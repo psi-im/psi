@@ -143,9 +143,12 @@ signals:
     void encryptionError(const XMPP::Jid &jid, const QString &message);
 
 private:
-    void reviewGroupchatTrust(const QString &methodId, const QList<XMPP::Jid> &members, int next,
-                              bool reviewed, const QPointer<QWidget> &parent, const QPointer<QObject> &scope,
-                              const std::function<void(bool)> &completion);
+#ifdef IRIS_ENABLE_OMEMO
+    class TrustReviewDialog;
+    bool enqueueTrustReview(std::function<QList<XMPP::OmemoDeviceInfo>()> collect,
+                            PsiOmemo::DeviceDecision purpose, QWidget *parent,
+                            std::function<void(bool)> completion);
+#endif
     class PluginMethodAdapter;
     struct PluginRegistration;
 
@@ -161,13 +164,12 @@ private:
     QMap<QString, QString>                                  selectedMethods_;
     QHash<EncryptionMethodProvider *, PluginRegistration *> pluginMethods_;
     QHash<QString, EncryptionMethodProvider *>              pluginMethodsById_;
-    QHash<QString, QList<std::function<void(bool)>>>        trustPromptWaiters_;
-    QSet<QString>                                           trustPromptsActive_;
     QHash<QString, qint64>                                  decryptionRecoveryAttempts_;
     QSet<QString>                                           decryptionRecoveriesActive_;
     QHash<QString, qint64>                                  decryptionFailureNotices_;
 
 #ifdef IRIS_ENABLE_OMEMO
+    QPointer<TrustReviewDialog> trustReview_;
     std::unique_ptr<PsiOmemoStorage> omemoStorage_;
     XMPP::OmemoEncryption           *omemo_ = nullptr;
     QSet<QString>                    legacyOmemoEnabled_;
