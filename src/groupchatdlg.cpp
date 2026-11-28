@@ -1907,7 +1907,9 @@ void GCMainDlg::doBookmark()
     QFormLayout *formLayout = new QFormLayout;
     QLineEdit   *txtName    = new QLineEdit;
     QLineEdit   *txtNick    = new QLineEdit;
-    // QCheckBox *chkAJoin = new QCheckBox;
+    auto *storeHistory = new QCheckBox(tr("Keep local message history"), dlg);
+    storeHistory->setChecked(b.storeHistory());
+    storeHistory->setToolTip(tr("Store this room's messages on this device when account history logging is enabled."));
     QComboBox *cbAutoJoin = new QComboBox;
     cbAutoJoin->addItems(ConferenceBookmark::joinTypeNames());
     QPushButton *saveBtn = new QPushButton(dlg->style()->standardIcon(QStyle::SP_DialogSaveButton), tr("Save"), dlg);
@@ -1924,12 +1926,14 @@ void GCMainDlg::doBookmark()
     formLayout->addRow(tr("&Name:"), txtName);
     formLayout->addRow(tr("N&ick:"), txtNick);
     formLayout->addRow(tr("&Auto join:"), cbAutoJoin);
+    formLayout->addRow(storeHistory);
     layout->addLayout(formLayout);
     layout->addLayout(blayout);
     dlg->setMinimumWidth(300);
-    dlg->connect(saveBtn, &QPushButton::clicked, this, [menu, txtName, txtNick, cbAutoJoin, this](bool) {
+    dlg->connect(saveBtn, &QPushButton::clicked, this, [menu, txtName, txtNick, cbAutoJoin, storeHistory, this](bool) {
         ConferenceBookmark conf(txtName->text(), jid(), ConferenceBookmark::JoinType(cbAutoJoin->currentIndex()),
                                 txtNick->text(), d->password);
+        conf.setStoreHistory(storeHistory->isChecked());
 
         auto bm = account()->bookmarkManager();
         if (bm->isAvailable()) {

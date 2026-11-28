@@ -5877,7 +5877,9 @@ void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationTy
                 || me->message().displayMessage().messageReceipt() == ReceiptReceived
                 || !me->message().displayMessage().displayedMarkerId().isEmpty()
                 || !me->message().displayMessage().reactions().targetId.isEmpty()
-                || !me->message().displayMessage().retraction().isEmpty()) {
+                || !me->message().displayMessage().retraction().isEmpty()
+                || (me->message().displayMessage().type() == Message::Type::Groupchat
+                    && !me->message().displayMessage().subject().isNull())) {
                 bool isMuc = false;
 #ifdef GROUPCHAT
                 if (me && me->message().displayMessage().type() == Message::Type::Groupchat)
@@ -5888,15 +5890,12 @@ void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationTy
                     int type    = findGCContact(chatJid) ? EDB::GroupChatContact : EDB::Contact;
                     logEvent(chatJid, e, type);
                 } else {
-                    // OMEMO ratchets cannot decrypt the same delivery again,
-                    // and the sending device has no recipient key in its own
-                    // MUC echo. Cache the authenticated plaintext under the
-                    // room's stanza ID for the existing MAM lookup path.
+                    // Live messages and the history delivered at room join use
+                    // the same opt-in local history policy. A stanza ID helps
+                    // reconcile with MAM but is not required for local history.
                     const auto message = me->message().displayMessage();
                     const auto room = message.from().withResource({});
-                    if (message.wasEncrypted() && !message.stanzaId(room).id.isEmpty()
-                        && !(message.processingHints() & (Message::NoStore | Message::NoPermanentStore))
-                        && (edb()->features() & EDB::ArchiveCache))
+                    if (!(message.processingHints() & (Message::NoStore | Message::NoPermanentStore)))
                         logEvent(room, e, EDB::GroupChat);
                 }
             }
@@ -6537,6 +6536,10 @@ void PsiAccount::logEvent(const Jid &j, const PsiEvent::Ptr &e, int type)
     if (!d->acc.opt_log)
         return;
 
+    if (type == EDB::GroupChat
+        && (!mucHistoryLoggingEnabled(j) || !(edb()->features() & EDB::ArchiveCache)))
+        return;
+
     if (type == EDB::GroupChatContact) {
         if (!PsiOptions::instance()->getOption("options.history.store-muc-private").toBool())
             return;
@@ -6601,6 +6604,32 @@ void PsiAccount::setIgnoreMucBookmarks(const QStringList &sl) { d->acc.ignoreMuc
 QStringList PsiAccount::localMucBookmarks() const { return d->acc.localMucBookmarks; }
 
 QStringList PsiAccount::ignoreMucBookmarks() const { return d->acc.ignoreMucBookmarks; }
+
+QStringList PsiAccount::mucHistoryRooms() const { return d->acc.mucHistoryRooms; }
+
+void PsiAccount::setMucHistoryRooms(const QStringList &rooms)
+{
+    QStringList normalized;
+    for (const auto &entry : rooms) {
+        const Jid room(entry);
+        if (room.isValid() && !room.node().isEmpty() && !normalized.contains(room.bare()))
+            normalized.append(room.bare());
+    }
+    if (d->acc.mucHistoryRooms == normalized)
+        return;
+    d->acc.mucHistoryRooms = normalized;
+    emit updatedAccount();
+}
+
+bool PsiAccount::mucHistoryEnabled(const Jid &room) const
+{
+    return d->acc.mucHistoryRooms.contains(room.bare());
+}
+
+bool PsiAccount::mucHistoryLoggingEnabled(const Jid &room) const
+{
+    return d->acc.opt_log && mucHistoryEnabled(room);
+}
 
 void PsiAccount::shareImage(const Jid &target, const QImage &image, const QString &description,
                             std::function<void(const QString &getUrl)> callback)
