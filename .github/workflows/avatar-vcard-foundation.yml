@@ -50,6 +50,7 @@ jobs:
         run: |
           cmake -S . -B build-vcard -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
+            -DQT_DEFAULT_MAJOR_VERSION=5 -DUSE_QT6=OFF \
             -DBUNDLED_IRIS=ON -DBUNDLED_IRIS_ALL=OFF \
             -DIRIS_SYSTEM_QCA=2 -DIRIS_ENABLE_OMEMO=OFF \
             -DENABLE_OMEMO=OFF -DENABLE_PLUGINS=OFF \
