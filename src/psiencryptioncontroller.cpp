@@ -943,8 +943,8 @@ bool PsiEncryptionController::enqueueTrustReview(std::function<QList<XMPP::Omemo
         trustReview_ = dialog;
         connect(dialog, &QDialog::finished, this, [this, dialog] {
             trustReview_.clear();
-            dialog->deleteLater();
             dialog->resolve();
+            dialog->deleteLater();
         });
         if (parent)
             dialog->move(parent->window()->geometry().center() - dialog->rect().center());
@@ -1160,8 +1160,8 @@ void PsiEncryptionController::recoverDecryption(const QString &methodId, const X
     }
 
     const auto finish = [this, job, methodId, displayPeer, recoveryKey]() {
-        decryptionRecoveriesActive_.remove(recoveryKey);
         if (!job->success()) {
+            decryptionRecoveriesActive_.remove(recoveryKey);
             emit encryptionError(displayPeer, tr("Could not prepare session recovery: %1").arg(job->errorString()));
             job->deleteLater();
             return;
@@ -1171,13 +1171,15 @@ void PsiEncryptionController::recoverDecryption(const QString &methodId, const X
         job->deleteLater();
         const bool requested = requestTrustDecision(
             methodId, prepared.sender, false, nullptr,
-            [this, methodId, displayPeer, prepared](bool approved) {
+            [this, methodId, displayPeer, prepared, recoveryKey](bool approved) {
+                decryptionRecoveriesActive_.remove(recoveryKey);
                 if (approved)
                     performDecryptionRecovery(methodId, displayPeer, prepared);
             },
             prepared.senderDeviceId, prepared.details.value(QStringLiteral("omemoProtocol")).toString(),
             PsiOmemo::DeviceDecision::RepairSession);
         if (!requested) {
+            decryptionRecoveriesActive_.remove(recoveryKey);
             emit encryptionError(displayPeer,
                                  tr("Session recovery was not offered because the sending device is unavailable or "
                                     "explicitly distrusted."));
