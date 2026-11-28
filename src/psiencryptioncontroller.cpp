@@ -447,6 +447,13 @@ PsiEncryptionController::PsiEncryptionController(PsiAccount *account, XMPP::Clie
                 // This is only safe once Iris resolved the actual sender.
                 const bool mucUntrusted = isMuc && !unresolvedMucSender
                     && errorCode == XMPP::EncryptionJob::Error::UntrustedIdentity;
+                // Historical ciphertext can be undecryptable even with a
+                // healthy current ratchet. Never repair a live session or
+                // prompt for trust in response to replay failures.
+                if (metadata.details.value(QStringLiteral("archiveReplay")).toBool()) {
+                    qCDebug(omemoTrustLog) << "Skip session recovery for archived message" << peer.full();
+                    return;
+                }
                 if ((errorCode == XMPP::EncryptionJob::Error::NoSession || broken || mucUntrusted)
                     && !unresolvedMucSender)
                     recoverDecryption(methodId, peer, metadata);
