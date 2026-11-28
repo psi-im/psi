@@ -1394,6 +1394,7 @@ void PsiEncryptionController::setUpOmemo(const QString &deviceLabel)
     auto      *job   = omemo_->setUp(label);
     const auto report = [this, job]() {
         if (!job->success()) {
+            qWarning().noquote() << "OMEMO setup failed for" << client_->jid().bare() << ":" << job->errorString();
             emit encryptionError({}, tr("OMEMO setup failed: %1").arg(job->errorString()));
             return;
         }
