@@ -2031,13 +2031,7 @@ void GCMainDlg::dropEvent(QDropEvent *e)
 {
     Jid droppedJid(e->mimeData()->text());
     if (droppedJid.isValid() && !droppedJid.node().isEmpty() && !d->usersModel->hasJid(droppedJid)) {
-        Message m;
-        m.setTo(this->jid());
-        m.addMUCInvite(MUCInvite(droppedJid));
-        if (!d->password.isEmpty())
-            m.setMUCPassword(d->password);
-        m.setTimeStamp(QDateTime::currentDateTime());
-        account()->dj_sendMessage(m);
+        account()->actionInvite(droppedJid, jid().bare());
     } else {
         shareFiles(e->mimeData());
     }

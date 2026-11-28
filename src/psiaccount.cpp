@@ -28,6 +28,7 @@
 #include "Certificates/CertificateHelpers.h"
 #include "accountconnectionguard.h"
 #include "accountincomingmessage.h"
+#include "accountoutgoingmessage.h"
 #include "historymessageextras.h"
 #include "accountmanagedlg.h"
 #include "accountmodifydlg.h"
@@ -5260,7 +5261,7 @@ void PsiAccount::actionInvite(const Jid &j, const QString &gc)
     m.setTo(room);
     m.addMUCInvite(MUCInvite(j));
 
-    QString password = d->client->groupChatPassword(room.node(), room.domain());
+    QString password = d->client->groupChatPassword(room.domain(), room.node());
     if (!password.isEmpty())
         m.setMUCPassword(password);
     m.setTimeStamp(QDateTime::currentDateTime());
@@ -5365,7 +5366,7 @@ void PsiAccount::openUri(const QUrl &uriToOpen)
 
 void PsiAccount::dj_sendMessage(Message &m, bool log)
 {
-    const QString methodId = m.xencrypted().isEmpty() && m.type() != Message::Type::Groupchat && d->encryptionController
+    const QString methodId = usesAutomaticContactEncryption(m) && d->encryptionController
         ? d->encryptionController->selectedMethod(m.to())
         : QString();
     sendMessageInternal(m, log, nullptr, methodId, true);

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "accountincomingmessage.h"
+#include "accountoutgoingmessage.h"
 
 #include <QHash>
 #include <QPointer>
@@ -136,6 +137,24 @@ struct Fixture {
 class MessageReceiptTest : public QObject {
     Q_OBJECT
 private slots:
+    void mediatedMucInvitationBypassesContactEncryption()
+    {
+        Message invite(Jid("room@conference.example.test"));
+        invite.addMUCInvite(MUCInvite(Jid("bob@example.test")));
+        invite.setMUCPassword(QStringLiteral("room-password"));
+        QVERIFY(!usesAutomaticContactEncryption(invite));
+
+        Message direct(Jid("bob@example.test"));
+        direct.setType(Message::Type::Chat);
+        direct.setBody(QStringLiteral("Private message"));
+        QVERIFY(usesAutomaticContactEncryption(direct));
+
+        Message groupchat(invite.to());
+        groupchat.setType(Message::Type::Groupchat);
+        groupchat.setBody(QStringLiteral("Room message"));
+        QVERIFY(!usesAutomaticContactEncryption(groupchat));
+    }
+
     void incomingPlaintextDirectMessages()
     {
         Fixture f;
