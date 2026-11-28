@@ -3160,6 +3160,7 @@ void GCMainDlg::closeRoomEncryptionSession()
 {
     delete roomEncryptionScope_.data();
     roomEncryptionScope_.clear();
+    uncoveredRoomRecipients_.clear();
     activeRoomMethod_.clear();
     disconnect(roomMembershipInvalidated_);
     disconnect(roomMethodUnregistered_);
@@ -3308,6 +3309,28 @@ void GCMainDlg::sendEncryptedGroupchat(const Message &message, const QString &me
     }
     XMPP::EncryptionContext context;
     context.recipients = members;
+    // Keep the full affiliation list. The method may tolerate a confirmed
+    // empty device list only for members currently absent from the room.
+    if (roomNonAnonymous_ && controller->groupchatRequirements(methodId).testFlag(Method::MemberJids)) {
+        QSet<QString> present;
+        bool complete = true;
+        for (const auto &nick : d->usersModel->nickList()) {
+            const auto *contact = d->usersModel->findEntry(nick);
+            if (!contact || !contact->status.mucItem().jid().isValid()) {
+                complete = false;
+                break;
+            }
+            present.insert(contact->status.mucItem().jid().bare());
+        }
+        if (complete) {
+            QStringList absent;
+            for (const auto &member : members) {
+                if (!present.contains(member.bare()))
+                    absent.append(member.bare());
+            }
+            context.options.insert(QStringLiteral("offlineRecipients"), absent);
+        }
+    }
     Message sent = message;
     if (sent.id().isEmpty())
         sent.setId(client->genUniqueId());
@@ -3315,8 +3338,19 @@ void GCMainDlg::sendEncryptedGroupchat(const Message &message, const QString &me
     auto *job = client->sendEncrypted(sent.toStanza(&client->stream()).element(), roomEncryptionSession_.data(), context);
     const auto finished = [this, scope, job, message, methodId, members, allowTrustPrompt]() {
         pendingEncryptedMessages_.remove(job);
-        if (job->success())
+        if (job->success()) {
+            auto uncovered = job->metadata().details.value(QStringLiteral("uncoveredRecipients")).toStringList();
+            uncovered.removeDuplicates();
+            uncovered.sort();
+            if (scope && uncovered != uncoveredRoomRecipients_) {
+                uncoveredRoomRecipients_ = uncovered;
+                if (!uncovered.isEmpty())
+                    appendSysMsg(tr("Encrypted messages cannot be read by the following absent members "
+                                    "because they have no published encryption devices: %1")
+                                     .arg(uncovered.join(QStringLiteral(", ")).toHtmlEscaped()), true);
+            }
             return; // The MUC service's own echo delivers the outgoing message.
+        }
         const auto errorText = job->errorString();
         if (scope && allowTrustPrompt && job->error() == XMPP::EncryptionJob::Error::UntrustedIdentity) {
             account()->encryptionController()->requestGroupchatTrustDecision(methodId, members, this, scope.data(),
