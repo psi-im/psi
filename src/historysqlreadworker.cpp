@@ -438,8 +438,8 @@ void HistorySqlReadWorker::write(HistoryWriteRequest request)
                 const auto suppressed
                     = HistoryArchive::applyLocalSuppression(db_, result.changedKey, delivery, &result.localDeletion);
                 result.localDeletion.suppressed = suppressed && *suppressed;
-                // Only a confirmed existing archived delivery can suppress
-                // a duplicate. Old servers may have no stable server IDs.
+                // Match a room-assigned ID plus the original message identity,
+                // or a confirmed archived delivery. No match on text alone.
                 QSqlError  error;
                 qint64 roomDelivery = 0;
                 if (suppressed && !*suppressed && event.isMessage && request.jidType == 3) {
@@ -453,7 +453,7 @@ void HistorySqlReadWorker::write(HistoryWriteRequest request)
                         }
                     }
                     roomDelivery = HistoryArchive::matchingRoomDelivery(db_, contactId, jid, uid,
-                                                                        event.timestamp, &error);
+                                                                        delivery, &error);
                 }
                 const bool existing = suppressed && !*suppressed && event.isMessage
                     && (roomDelivery || (!error.isValid()
@@ -484,6 +484,9 @@ void HistorySqlReadWorker::write(HistoryWriteRequest request)
                                 update.bindValue(":extra", event.extras);
                                 update.bindValue(":id", roomDelivery);
                                 ok = update.exec()
+                                    && HistoryArchive::recordRevision(db_, roomDelivery, contactId, event.type,
+                                                                       event.direction, event.sender, event.messageId,
+                                                                       event.replaceId)
                                     && HistoryArchive::recordMessageStates(db_, { roomDelivery })
                                     && (!eventStoredHook_ || eventStoredHook_(db_, roomDelivery,
                                                                              &result.mediaLinksRemoved));

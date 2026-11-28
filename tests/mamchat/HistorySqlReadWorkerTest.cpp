@@ -487,12 +487,12 @@ private slots:
         room.encoded.type = 9;
         room.encoded.sender = room.peer + QStringLiteral("/Bob");
         room.encoded.messageId = QStringLiteral("client-id");
-        room.encoded.extras = QStringLiteral(R"({"psi:decoded":true,"psi:ids":[{"by":"room@conference.example.test","id":"room-id"}]})");
+        room.encoded.extras = QStringLiteral(R"({"psi:decoded":true,"psi:message":{"from":"room@conference.example.test/Bob","id":"client-id"},"psi:ids":[{"by":"room@conference.example.test","id":"room-id"}]})");
         QVERIFY(enqueueWrite(room));
         room.id = 51;
         room.encoded.body.clear();
         room.encoded.matchBody.clear();
-        room.encoded.extras = QStringLiteral(R"({"psi:decoded":false,"psi:decryption-error":true,"psi:ids":[{"by":"room@conference.example.test","id":"room-id"}]})");
+        room.encoded.extras = QStringLiteral(R"({"psi:decoded":false,"psi:decryption-error":true,"psi:message":{"from":"room@conference.example.test/Bob","id":"client-id"},"psi:ids":[{"by":"room@conference.example.test","id":"room-id"}]})");
         QVERIFY(enqueueWrite(room));
         auto roomPage = page;
         roomPage.id = 52;
@@ -507,6 +507,15 @@ private slots:
         QVERIFY(roomRows.success);
         QCOMPARE(roomRows.rows.size(), 1);
         QCOMPARE(roomRows.rows.first().value(QStringLiteral("m_text")).toString(), QStringLiteral("same text"));
+
+        // A conflicting sender must not disappear just because its room ID
+        // collides with a previously stored row.
+        room.id = 53;
+        room.encoded.sender = room.peer + QStringLiteral("/Other");
+        room.encoded.extras.replace(QStringLiteral("/Bob"), QStringLiteral("/Other"));
+        QVERIFY(enqueueWrite(room));
+        QTRY_COMPARE(wrote.count(), 1);
+        QVERIFY(qvariant_cast<HistoryWriteResult>(wrote.takeFirst().first()).inserted);
 
         // The MAM cache page is written atomically on the same worker as
         // live messages and read again without a separate SQL owner.
@@ -637,7 +646,7 @@ private slots:
             q.finish();
             QVERIFY(q.exec(QStringLiteral("SELECT count(*) FROM events JOIN contacts ON contacts.id=events.contact_id "
                                           "WHERE contacts.jid='room@conference.example.test'")) && q.next());
-            QCOMPARE(q.value(0).toInt(), 1);
+            QCOMPARE(q.value(0).toInt(), 2);
             q.finish();
             db.close();
         }

@@ -27,6 +27,27 @@ bool parseXml(QDomDocument &doc, const QString &xml)
     return doc.setContent(xml, true);
 #endif
 }
+
+// Only the routing envelope is usable when decryption has failed. In
+// particular, unauthenticated corrections, HTML and media must not become
+// part of the local plaintext projection.
+XMPP::Message failedArchiveMessage(const XMPP::Message &envelope, XMPP::Message::DecryptionFailure failure)
+{
+    XMPP::Message message(envelope.to());
+    message.setFrom(envelope.from());
+    message.setType(envelope.type());
+    message.setTimeStamp(envelope.timeStamp());
+    message.setSpooled(true);
+    message.setId(envelope.id());
+    message.setOriginId(envelope.originId());
+    message.setStanzaIds(envelope.stanzaIds());
+    message.setOccupantId(envelope.occupantId());
+    message.setProcessingHints(envelope.processingHints());
+    message.setWasEncrypted(true);
+    message.setDecryptionFailure(failure);
+    message.setBody(HistoryMessageExtras::decryptionFailureText(failure));
+    return message;
+}
 }
 
 HistorySync::HistorySync(Context context, const QString &peer, bool room, const QString &before, QObject *parent,
@@ -564,9 +585,7 @@ void HistorySync::decodeNext()
         if (!supported) {
             XMPP::Forwarding wrapper;
             wrapper.fromXml(forwarded, context_.client);
-            auto plain = wrapper.message();
-            plain.setDecryptionFailure(XMPP::Message::DecryptionFailure::Failed);
-            plain.setBody(HistoryMessageExtras::decryptionFailureText(plain.decryptionFailure()));
+            const auto plain = failedArchiveMessage(wrapper.message(), XMPP::Message::DecryptionFailure::Failed);
             decoded_.insert(uid, plain);
             decryptionFailures_.insert(uid);
             continue;
@@ -610,9 +629,7 @@ void HistorySync::decodeNext()
             // failure to select a session into plaintext fallback.
             XMPP::Forwarding wrapper;
             wrapper.fromXml(results_.at(decodeIndex_ - 1).firstChildElement("forwarded"), context_.client);
-            auto plain = wrapper.message();
-            plain.setDecryptionFailure(XMPP::Message::DecryptionFailure::Failed);
-            plain.setBody(HistoryMessageExtras::decryptionFailureText(plain.decryptionFailure()));
+            const auto plain = failedArchiveMessage(wrapper.message(), XMPP::Message::DecryptionFailure::Failed);
             decoded_.insert(uid, plain);
             decryptionFailures_.insert(uid);
             QTimer::singleShot(0, this, &HistorySync::decodeNext);
@@ -638,9 +655,8 @@ void HistorySync::decodeNext()
                     protocolOnly_.insert(uid);
             } else {
                 // Never silently turn an encrypted message into a blank row.
-                plain.setDecryptionFailure(job->error() == XMPP::EncryptionJob::Error::NoRecipients
+                plain = failedArchiveMessage(plain, job->error() == XMPP::EncryptionJob::Error::NoRecipients
                     ? XMPP::Message::DecryptionFailure::NotForThisDevice : XMPP::Message::DecryptionFailure::Failed);
-                plain.setBody(HistoryMessageExtras::decryptionFailureText(plain.decryptionFailure()));
                 decryptionFailures_.insert(uid); // Retry later instead of certifying an error placeholder.
             }
             decoded_.insert(uid, plain);

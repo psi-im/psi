@@ -2786,16 +2786,11 @@ void GCMainDlg::appendMessage(const Message &m, bool alert)
     d->noteRoomActivity();
     Message dm = m.displayMessage();
     // figure out the encryption state
-    bool encChanged = false;
-    bool encEnabled = false;
-    {
-        if (!dm.spooled() && dm.decryptionFailure() == Message::DecryptionFailure::None) {
-            encChanged = lastWasEncrypted_ != dm.wasEncrypted();
-            lastWasEncrypted_ = dm.wasEncrypted();
-        }
-        encEnabled = lastWasEncrypted_;
-    }
-    if (encChanged && !dm.spooled() && dm.decryptionFailure() == Message::DecryptionFailure::None) {
+    const bool encChanged = !dm.spooled() && dm.decryptionFailure() == Message::DecryptionFailure::None
+        && lastWasEncrypted_ != dm.wasEncrypted();
+    if (encChanged) {
+        lastWasEncrypted_ = dm.wasEncrypted();
+        const bool encEnabled = lastWasEncrypted_;
         QString msg = QString("<icon name=\"psi/cryptoNo\"> ") + tr("Encryption is disabled");
         if (encEnabled) {
             if (!dm.encryptionProtocol().isEmpty()) {

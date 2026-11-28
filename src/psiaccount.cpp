@@ -1267,7 +1267,6 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
                         && cached.from().compare(peer)
                         && cached.stanzaId(room).id == uid && cached.id() == envelope.id()
                         && d->client->hasStream()) {
-                        qDebug() << "MUC history cache hit:" << room.bare() << uid;
                         cached.setTo(envelope.to());
                         auto plaintext = cached.toStanza(&d->client->stream()).element();
                         plaintext.setAttribute(QStringLiteral("from"), peer.full());
@@ -1292,8 +1291,6 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
                         return;
                     }
                 }
-                qDebug() << "MUC history cache miss:" << room.bare() << uid
-                         << "candidate:" << bool(item) << "logging:" << mucHistoryLoggingEnabled(room);
                 auto *job = decrypt();
                 if (!job) {
                     result->fail(EncryptionJob::Error::NoSession, tr("Cannot create a room history decryption session"));

@@ -845,10 +845,15 @@ private slots:
         QSignalSpy  done(&sync, &HistorySync::finished);
         sync.go();
         QTRY_COMPARE(f.wire.sent.size(), 1);
-        QVERIFY(f.reply(f.wire.sent.last(), { f.result("cipher", 1, "<encrypted xmlns='urn:psi:test:cipher'/>") }));
+        QVERIFY(f.reply(f.wire.sent.last(), { f.result("cipher", 1,
+            "<encrypted xmlns='urn:psi:test:cipher'/><subject>Unverified subject</subject>"
+            "<replace xmlns='urn:xmpp:message-correct:0' id='other-message'/>") }));
         QTRY_COMPARE(done.size(), 1);
         QVERIFY(sync.success());
         QCOMPARE(cipher->decryptions, 1);
+        QVERIFY(sync.message("cipher").wasEncrypted());
+        QVERIFY(sync.message("cipher").subject().isEmpty());
+        QVERIFY(sync.message("cipher").replaceId().isEmpty());
         QVERIFY(HistoryArchive::readPage(f.db, f.key, "", 40).found);
         QSqlQuery q(f.db);
         QVERIFY(q.exec("SELECT m_text FROM events"));

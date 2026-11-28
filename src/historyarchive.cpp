@@ -529,9 +529,10 @@ DisplayedCursor sentDisplayedCursor(QSqlDatabase db, const QString &account, con
 }
 
 qint64 matchingRoomDelivery(QSqlDatabase db, qint64 contact, const QString &room, const QString &uid,
-                            const QDateTime &time, QSqlError *error)
+                            const Entry &entry, QSqlError *error)
 {
-    if (room.isEmpty() || uid.isEmpty() || !time.isValid())
+    const auto &time = entry.timestamp;
+    if (room.isEmpty() || uid.isEmpty() || entry.sender.isEmpty() || !time.isValid())
         return 0;
     QSqlQuery q(db);
     q.prepare("SELECT e.id,e.extra_data FROM events e WHERE e.contact_id=:contact AND e.type=9 "
@@ -544,6 +545,9 @@ qint64 matchingRoomDelivery(QSqlDatabase db, qint64 contact, const QString &room
     qint64 match = 0;
     while (readNext(q, error)) {
         const auto extra = QJsonDocument::fromJson(q.value(1).toString().toUtf8()).object();
+        const auto envelope = extra.value("psi:message").toObject();
+        if (envelope.value("from").toString() != entry.sender || envelope.value("id").toString() != entry.messageId)
+            continue;
         for (const auto &value : extra.value("psi:ids").toArray()) {
             const auto sid = value.toObject();
             if (sid.value("by").toString() == room && sid.value("id").toString() == uid) {
@@ -966,7 +970,7 @@ bool storePage(QSqlDatabase db, const Key &key, const QString &before, int limit
         if (!eventId) {
             QSqlError error;
             if (key.room)
-                eventId = matchingRoomDelivery(db, contact, key.peer, entry.uid, entry.timestamp, &error);
+                eventId = matchingRoomDelivery(db, contact, key.peer, entry.uid, entry, &error);
             if (!eventId && !error.isValid())
                 eventId = matchingDelivery(db, contact, entry, false, &error);
             if (error.isValid()) {
