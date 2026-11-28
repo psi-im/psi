@@ -37,6 +37,9 @@ QList<QSqlRecord> localRecords(QSqlDatabase db, const QString &account, const QS
                                QSqlError *error = nullptr);
 DisplayedCursor   sentDisplayedCursor(QSqlDatabase db, const QString &account, const QString &peer,
                                       QSqlError *error = nullptr);
+// Match a room-assigned stanza ID irrespective of the decoded projection.
+qint64 matchingRoomDelivery(QSqlDatabase db, qint64 contact, const QString &room, const QString &uid,
+                            const QDateTime &time, QSqlError *error = nullptr);
 qint64   matchingDelivery(QSqlDatabase db, qint64 contact, const Entry &, bool archived, QSqlError *error = nullptr);
 qint64   matchingOwnPlaintext(QSqlDatabase db, const Key &, const QString &id, const QString &sender, const QDateTime &,
                               QSqlError *error = nullptr);
