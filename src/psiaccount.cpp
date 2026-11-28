@@ -1252,7 +1252,8 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
                 }
                 if (item && item->event() && item->event()->type() == PsiEvent::Message) {
                     auto cached = item->event().staticCast<MessageEvent>()->message().displayMessage();
-                    if (cached.wasEncrypted() && cached.from().compare(peer)
+                    if (cached.wasEncrypted() && cached.decryptionFailure() == Message::DecryptionFailure::None
+                        && cached.from().compare(peer)
                         && cached.stanzaId(room).id == uid && cached.id() == envelope.id()
                         && d->client->hasStream()) {
                         cached.setTo(envelope.to());
@@ -3288,6 +3289,8 @@ void PsiAccount::client_presenceError(const Jid &j, int, const QString &str)
 void PsiAccount::client_messageReceived(const Message &m)
 {
     Message                      _m(m);
+    if (_m.decryptionFailure() != Message::DecryptionFailure::None)
+        _m.setBody(HistoryMessageExtras::decryptionFailureText(_m.decryptionFailure()));
     Message                      dm = _m.displayMessage();
     const AccountIncomingMessage incoming(_m, d->client->currentEncryptionMetadata());
 

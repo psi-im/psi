@@ -975,14 +975,12 @@ GCMainDlg::GCMainDlg(PsiAccount *pa, const Jid &j, TabManager *tabManager) :
     setAcceptDrops(true);
 
     ui_.setupUi(this);
-    // Decryption happens before an encrypted MUC message reaches the chat.
-    // Show one placeholder per missed message, except for duplicate messages.
-    // Generic encryptionError notices are
-    // rate-limited per device and cannot account for every lost group message.
+    // Archived failures arrive as regular history entries. Keep the
+    // existing live failure notification until live failure routing is unified.
     connect(account()->client(), &XMPP::Client::stanzaDecryptionFailed, this,
             [this](const QString &methodId, const Jid &peer, XMPP::EncryptionJob::Error,
                    const QString &error, const XMPP::EncryptionMetadata &metadata) {
-                if (peer.bare() != jid().bare()
+                if (peer.bare() != jid().bare() || metadata.details.value(QStringLiteral("archiveReplay")).toBool()
                     || account()->encryptionController()->isDuplicateDecryptionFailure(methodId, metadata))
                     return;
                 const QString sender = peer.resource().isEmpty() ? peer.full() : peer.resource();
@@ -2791,13 +2789,13 @@ void GCMainDlg::appendMessage(const Message &m, bool alert)
     bool encChanged = false;
     bool encEnabled = false;
     {
-        if (lastWasEncrypted_ != dm.wasEncrypted()) {
-            encChanged = true;
+        if (!dm.spooled() && dm.decryptionFailure() == Message::DecryptionFailure::None) {
+            encChanged = lastWasEncrypted_ != dm.wasEncrypted();
+            lastWasEncrypted_ = dm.wasEncrypted();
         }
-        lastWasEncrypted_ = dm.wasEncrypted();
-        encEnabled        = lastWasEncrypted_;
+        encEnabled = lastWasEncrypted_;
     }
-    if (encChanged) {
+    if (encChanged && !dm.spooled() && dm.decryptionFailure() == Message::DecryptionFailure::None) {
         QString msg = QString("<icon name=\"psi/cryptoNo\"> ") + tr("Encryption is disabled");
         if (encEnabled) {
             if (!dm.encryptionProtocol().isEmpty()) {

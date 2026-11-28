@@ -416,8 +416,9 @@ PsiEncryptionController::PsiEncryptionController(PsiAccount *account, XMPP::Clie
                 // no ratchet state accepts comes from a broken session, which the user may repair.
                 constexpr int InvalidMac = -1004, InvalidMessage = -1005;
                 const int signalError = metadata.details.value(QStringLiteral("signalError")).toInt();
-                if (isDuplicateDecryptionFailure(methodId, metadata))
-                    return;
+                if (isDuplicateDecryptionFailure(methodId, metadata)
+                    || metadata.details.value(QStringLiteral("archiveReplay")).toBool())
+                    return; // Archived failures have their own timeline entry.
                 const bool broken = methodId == QLatin1String("omemo")
                     && (signalError == InvalidMac || signalError == InvalidMessage);
                 // One notice per sending device and kind of failure, not one per message.
@@ -447,13 +448,6 @@ PsiEncryptionController::PsiEncryptionController(PsiAccount *account, XMPP::Clie
                 // This is only safe once Iris resolved the actual sender.
                 const bool mucUntrusted = isMuc && !unresolvedMucSender
                     && errorCode == XMPP::EncryptionJob::Error::UntrustedIdentity;
-                // Historical ciphertext can be undecryptable even with a
-                // healthy current ratchet. Never repair a live session or
-                // prompt for trust in response to replay failures.
-                if (metadata.details.value(QStringLiteral("archiveReplay")).toBool()) {
-                    qCDebug(omemoTrustLog) << "Skip session recovery for archived message" << peer.full();
-                    return;
-                }
                 if ((errorCode == XMPP::EncryptionJob::Error::NoSession || broken || mucUntrusted)
                     && !unresolvedMucSender)
                     recoverDecryption(methodId, peer, metadata);

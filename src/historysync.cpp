@@ -565,7 +565,8 @@ void HistorySync::decodeNext()
             XMPP::Forwarding wrapper;
             wrapper.fromXml(forwarded, context_.client);
             auto plain = wrapper.message();
-            plain.setBody(tr("Unable to decrypt archived message"));
+            plain.setDecryptionFailure(XMPP::Message::DecryptionFailure::Failed);
+            plain.setBody(HistoryMessageExtras::decryptionFailureText(plain.decryptionFailure()));
             decoded_.insert(uid, plain);
             decryptionFailures_.insert(uid);
             continue;
@@ -610,7 +611,8 @@ void HistorySync::decodeNext()
             XMPP::Forwarding wrapper;
             wrapper.fromXml(results_.at(decodeIndex_ - 1).firstChildElement("forwarded"), context_.client);
             auto plain = wrapper.message();
-            plain.setBody(tr("Unable to decrypt archived message"));
+            plain.setDecryptionFailure(XMPP::Message::DecryptionFailure::Failed);
+            plain.setBody(HistoryMessageExtras::decryptionFailureText(plain.decryptionFailure()));
             decoded_.insert(uid, plain);
             decryptionFailures_.insert(uid);
             QTimer::singleShot(0, this, &HistorySync::decodeNext);
@@ -636,7 +638,9 @@ void HistorySync::decodeNext()
                     protocolOnly_.insert(uid);
             } else {
                 // Never silently turn an encrypted message into a blank row.
-                plain.setBody(tr("Unable to decrypt archived message"));
+                plain.setDecryptionFailure(job->error() == XMPP::EncryptionJob::Error::NoRecipients
+                    ? XMPP::Message::DecryptionFailure::NotForThisDevice : XMPP::Message::DecryptionFailure::Failed);
+                plain.setBody(HistoryMessageExtras::decryptionFailureText(plain.decryptionFailure()));
                 decryptionFailures_.insert(uid); // Retry later instead of certifying an error placeholder.
             }
             decoded_.insert(uid, plain);
