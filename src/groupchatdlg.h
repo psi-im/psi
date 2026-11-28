@@ -196,6 +196,7 @@ private:
     QAction *encryptionAction_ = nullptr;
     QMenu *encryptionMenu_ = nullptr;
     QPointer<QObject> roomEncryptionScope_;
+    QStringList uncoveredRoomRecipients_;
     QString activeRoomMethod_;
 
     QPointer<XMPP::EncryptedSession> roomEncryptionSession_;
