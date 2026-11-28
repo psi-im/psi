@@ -821,6 +821,19 @@ bool PsiEncryptionController::setSelectedMethod(const XMPP::Jid &jid, const QStr
     return true;
 }
 
+void PsiEncryptionController::adoptIncomingGroupchatMethod(const XMPP::Jid &room, const QString &methodId)
+{
+    // Only authenticated live messages may establish an initial preference.
+    // An explicit plaintext choice or another selected method is not replaced.
+    if (selectedMethods_.contains(room.bare()))
+        return;
+    using Method = XMPP::EncryptionMethod;
+    auto *method = client_->encryptionManager()->method(methodId);
+    const auto required = Method::XmppStanza | Method::Groupchat;
+    if (method && (method->capabilities() & required) == required)
+        setSelectedMethod(room, methodId);
+}
+
 QMap<QString, QString> PsiEncryptionController::selectedMethods() const { return selectedMethods_; }
 
 void PsiEncryptionController::setSelectedMethods(const QMap<QString, QString> &methods)

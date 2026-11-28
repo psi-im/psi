@@ -96,6 +96,7 @@ public:
     // otherwise @a completion runs after the answer.
     bool    requestJingleTrustDecision(const XMPP::Jid &jid, QWidget *parent, std::function<void()> completion);
     bool    setSelectedMethod(const XMPP::Jid &jid, const QString &methodId);
+    void    adoptIncomingGroupchatMethod(const XMPP::Jid &room, const QString &methodId);
 
     QMap<QString, QString> selectedMethods() const;
     void                   setSelectedMethods(const QMap<QString, QString> &methods);
