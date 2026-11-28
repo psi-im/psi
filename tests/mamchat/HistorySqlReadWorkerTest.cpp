@@ -630,7 +630,13 @@ private slots:
             db.setDatabaseName(path);
             QVERIFY(db.open());
             QSqlQuery q(db);
-            QVERIFY(q.exec(QStringLiteral("SELECT count(*) FROM events")) && q.next());
+            // The independent MUC delivery fixture also survives shutdown.
+            QVERIFY(q.exec(QStringLiteral("SELECT count(*) FROM events JOIN contacts ON contacts.id=events.contact_id "
+                                          "WHERE contacts.jid='bob@example.test'")) && q.next());
+            QCOMPARE(q.value(0).toInt(), 1);
+            q.finish();
+            QVERIFY(q.exec(QStringLiteral("SELECT count(*) FROM events JOIN contacts ON contacts.id=events.contact_id "
+                                          "WHERE contacts.jid='room@conference.example.test'")) && q.next());
             QCOMPARE(q.value(0).toInt(), 1);
             q.finish();
             db.close();
