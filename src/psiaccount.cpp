@@ -1189,8 +1189,9 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
     d->encryptionController
         = new PsiEncryptionController(this, d->client, acc.encryptionMethods,
                                       pathToProfile(activeProfile, ApplicationInfo::DataLocation), acc.id, this);
-    // Psi handles incoming encrypted stanzas after Iris has authenticated
-    // protocol-specific constraints (e.g. MUC sender identity).
+    // Psi handles incoming encrypted stanzas. Historical MUC deliveries
+    // may lack a real sender JID; restore cached plaintext before checking
+    // the prerequisites for actual cryptographic decryption.
     d->client->setIncomingEncryptedStanzaHandler([this](const QDomElement &stanza, const QString &methodId,
                                                         const EncryptionContext         &context,
                                                         Client::EncryptionSessionPurpose purpose) -> EncryptionJob * {
@@ -1215,6 +1216,16 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
             auto *registry = d->client->encryptionManager();
             if (!registry)
                 return nullptr;
+            const auto *method = registry->method(methodId);
+            if (replay && method && method->groupchatRequirements().testFlag(EncryptionMethod::NonAnonymous)) {
+                const Jid sender(context.options.value(QStringLiteral("mucRealSender")).toString());
+                if (!sender.isValid() || sender.node().isEmpty() || !sender.resource().isEmpty()) {
+                    auto *job = new EncryptionJob(registry);
+                    job->fail(EncryptionJob::Error::AuthenticationFailed,
+                              tr("No authenticated real JID for historical MUC sender %1").arg(peer.full()));
+                    return job;
+                }
+            }
             EncryptionContext base;
             base.recipients = { replay ? Jid(peer.bare()) : peer };
             auto *session = registry->startSession(methodId, EncryptionMethod::XmppStanza, base);
@@ -1256,6 +1267,7 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
                         && cached.from().compare(peer)
                         && cached.stanzaId(room).id == uid && cached.id() == envelope.id()
                         && d->client->hasStream()) {
+                        qDebug() << "MUC history cache hit:" << room.bare() << uid;
                         cached.setTo(envelope.to());
                         auto plaintext = cached.toStanza(&d->client->stream()).element();
                         plaintext.setAttribute(QStringLiteral("from"), peer.full());
@@ -1280,6 +1292,8 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
                         return;
                     }
                 }
+                qDebug() << "MUC history cache miss:" << room.bare() << uid
+                         << "candidate:" << bool(item) << "logging:" << mucHistoryLoggingEnabled(room);
                 auto *job = decrypt();
                 if (!job) {
                     result->fail(EncryptionJob::Error::NoSession, tr("Cannot create a room history decryption session"));
