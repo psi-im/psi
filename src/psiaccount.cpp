@@ -5953,9 +5953,7 @@ void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationTy
                 || me->message().displayMessage().messageReceipt() == ReceiptReceived
                 || !me->message().displayMessage().displayedMarkerId().isEmpty()
                 || !me->message().displayMessage().reactions().targetId.isEmpty()
-                || !me->message().displayMessage().retraction().isEmpty()
-                || (me->message().displayMessage().type() == Message::Type::Groupchat
-                    && !me->message().displayMessage().subject().isNull())) {
+                || !me->message().displayMessage().retraction().isEmpty()) {
                 bool isMuc = false;
 #ifdef GROUPCHAT
                 if (me && me->message().displayMessage().type() == Message::Type::Groupchat)
