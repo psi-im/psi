@@ -176,6 +176,62 @@ affects future persistence, not silent migration of earlier volatile data
 to disk or deletion of previous logs. Local deletion must invalidate RAM
 and durable projections, not allow a late page to resurrect them.
 
+## Operating system memory pressure
+
+Memory pressure is an independent reason to trim, even below the configured
+128 MiB upper limit. Use one application-level notification source (working
+name MemoryPressureMonitor), not one native observer per account, chat or
+cache. Keep native event adapters separate from history and make the
+notification source injectable for deterministic tests. Other disposable
+application caches may subscribe to the same notification.
+
+Platform adapters (best effort; no mandatory new dependency):
+
+- Windows: [CreateMemoryResourceNotification](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-creatememoryresourcenotification)
+  with LowMemoryResourceNotification and HighMemoryResourceNotification,
+  integrated with QWinEventNotifier. These are level-triggered conditions:
+  disable the active notifier and rearm on recovery/transition, never spin
+  while the handle stays signalled. Close handles on shutdown.
+- Linux desktop: optionally subscribe to the system bus
+  [org.freedesktop.LowMemoryMonitor](https://hadess.pages.freedesktop.org/low-memory-monitor/gdbus-org.freedesktop.LowMemoryMonitor.html)
+  LowMemoryWarning signal (including applicable desktop sandbox portal
+  support). Fall back where feasible to the service-manager
+  [memory-pressure protocol](https://systemd.io/MEMORY_PRESSURE/) or
+  [kernel PSI](https://docs.kernel.org/accounting/psi.html), preferably
+  the process cgroup when available. PSI triggers require supported kernel
+  interfaces and permission to register a threshold; use a pollable event
+  source rather than busy polling. Do not require systemd, GLib, elevated
+  privileges or an additional daemon. Missing or inaccessible facilities
+  leave ordinary budget enforcement intact.
+- macOS: [dispatch memory-pressure source](https://developer.apple.com/documentation/dispatch/dispatch_source_type_memorypressure)
+  with WARN, CRITICAL and NORMAL flags; marshal delivery to the cache
+  owner's thread. Use the corresponding native warning on iOS if supported
+  by a future build.
+- Android, if supported by a future build: bridge
+  [ComponentCallbacks2.onTrimMemory](https://developer.android.com/reference/android/content/ComponentCallbacks2)
+  through the existing Java/JNI integration. Modern Android no longer
+  delivers the old running-low/critical levels; handle supported background
+  callbacks as opportunities to reduce recoverable resources, not proof
+  of global pressure. UI_HIDDEN alone is not a critical memory warning.
+
+Keep severity/trim policy platform-independent. Proposed initial behavior:
+moderate pressure discards disposable rendering data and unpinned
+recoverable history, even below the normal target; critical pressure
+releases all eligible recoverable history and compacts indexes, allowing
+non-recoverable plaintext eviction only as a last resort. Never break
+active leases, force disk writes contrary to logging policy, or reset
+encryption sessions. Coalesce repeated events and suppress immediate
+speculative rehydration while pressure persists; restore the normal
+budget on recovery, without eagerly refilling the cache. A notification
+is advisory and may be late or absent. Native sources and recovery support
+vary, so do not rely on them for correctness or promise exact process RSS.
+
+Tests: inject pressure below the normal limit; verify severity escalation,
+prioritization, pin release, logging-disabled OMEMO retention, bounded
+repeated notifications, recovery without refetch, and shutdown with
+queued callbacks. Test platform adapter build/lifetime separately from
+policy; do not deliberately exhaust host memory in CI.
+
 ## Read/write flow
 
 1. At accepted ingress, publish the decoded live/received-carbon/sent-carbon
