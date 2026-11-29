@@ -252,6 +252,7 @@ public:
     int          decryptions = 0;
     bool         replay      = false;
     bool         fail        = false;
+    bool         duplicate   = false;
     QString      correctionTarget;
     QString      mucRealSender;
     QString      id() const override { return "test-archive"; }
@@ -272,6 +273,10 @@ public:
             method->replay = operation.isArchiveReplay();
             method->mucRealSender = operation.options.value(QStringLiteral("mucRealSender")).toString();
             auto *job      = new EncryptionJob(this);
+            if (method->duplicate) {
+                job->fail(EncryptionJob::Error::DuplicateMessage, "Controlled duplicate receive key");
+                return job;
+            }
             if (method->fail) {
                 job->fail(EncryptionJob::Error::NoRecipients, "Controlled missing-key error");
                 return job;
@@ -982,6 +987,40 @@ private slots:
             QVERIFY(cipher->replay);
             QCOMPARE(cipher->mucRealSender, QStringLiteral("bob@example.test"));
         }
+    }
+
+    void duplicateReplayWithoutLoggingDoesNotWriteOrDecryptAgain()
+    {
+        Fixture f;
+        auto *cipher = new ArchiveCipher;
+        cipher->duplicate = true;
+        cipher->setParent(&f.client);
+        QVERIFY(f.client.encryptionManager()->registerMethod(cipher));
+        auto context = f.context();
+        context.logging = [] { return false; };
+        int lookups = 0;
+        context.lookup = [&lookups](const HistoryArchive::Key &, const QString &, const QDateTime &) {
+            ++lookups;
+            return HistorySync::CachedMessage {};
+        };
+        context.merge = [](const HistoryArchive::Key &, const QString &, int, HistoryArchive::Page &) {
+            qFatal("History logging is disabled");
+            return false;
+        };
+        HistorySync sync(context, f.key.peer, false, {});
+        QSignalSpy done(&sync, &HistorySync::finished);
+        sync.go();
+        QTRY_COMPARE(f.wire.sent.size(), 1);
+        QVERIFY(f.reply(f.wire.sent.last(), { f.result("replayed", 1, "<encrypted xmlns='test:cipher'/>") }));
+        QTRY_COMPARE(done.size(), 1);
+        QVERIFY(sync.success());
+        QCOMPARE(cipher->decryptions, 1);
+        QCOMPARE(lookups, 2);
+        QCOMPARE(sync.entries().size(), 1);
+        QVERIFY(sync.message("replayed").decryptionFailure() == Message::DecryptionFailure::Failed);
+        QSqlQuery q(f.db);
+        QVERIFY(q.exec("SELECT count(*) FROM events") && q.next());
+        QCOMPARE(q.value(0).toInt(), 0);
     }
 
     void archiveDecryptionUsesReplayAndCachedPlaintext()
