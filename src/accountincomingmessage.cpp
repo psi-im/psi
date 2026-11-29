@@ -57,9 +57,13 @@ void AccountIncomingMessage::sendReceipt(XMPP::Client *client, ReceiptSent encry
         client->sendMessage(receipt);
         return;
     }
-    if (encryption->methodId == QLatin1String("otr")) {
-        // XEP-0364 §4.5: acknowledge only after successful live OTR
-        // decryption. XEP-0184 receipts have no text body for OTR to encrypt.
+    using Manager = XMPP::EncryptionManager;
+    const auto policy = client->encryptionManager()->notificationPolicy(
+        encryption->methodId, Manager::Notification::DeliveryReceipt);
+    if (policy == Manager::NotificationPolicy::Suppress)
+        return;
+    if (policy == Manager::NotificationPolicy::Plaintext) {
+        // Only acknowledge successfully decrypted live direct messages.
         // This is an explicit protocol reply, never a fallback on failure.
         if (!liveEncryption() || !isLiveDirectMessage()
             || message.forwarded().type() != XMPP::Forwarding::ForwardedNone)

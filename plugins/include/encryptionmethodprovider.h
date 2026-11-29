@@ -39,6 +39,8 @@ public:
         DataMessage = 0x02,
         DataStream  = 0x04,
         Groupchat   = 0x08, // Protect the entire groupchat message, including references.
+        TextBodyOnly = 0x10, // Cannot protect standalone non-text message notifications.
+        PlaintextDeliveryReceipts = 0x20, // Protocol explicitly permits unencrypted live delivery receipts.
     };
     Q_DECLARE_FLAGS(Capabilities, Capability)
 

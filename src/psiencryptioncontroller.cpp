@@ -140,6 +140,10 @@ XMPP::EncryptionMethod::Capabilities toIrisCapabilities(EncryptionMethodProvider
         result |= XMPP::EncryptionMethod::DataStream;
     if (capabilities.testFlag(EncryptionMethodProvider::Groupchat))
         result |= XMPP::EncryptionMethod::Groupchat;
+    if (capabilities.testFlag(EncryptionMethodProvider::TextBodyOnly))
+        result |= XMPP::EncryptionMethod::TextBodyOnly;
+    if (capabilities.testFlag(EncryptionMethodProvider::PlaintextDeliveryReceipts))
+        result |= XMPP::EncryptionMethod::PlaintextDeliveryReceipts;
     return result;
 }
 

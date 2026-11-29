@@ -12,9 +12,3 @@ inline bool usesAutomaticContactEncryption(const XMPP::Message &message)
         && message.mucInvites().isEmpty();
 }
 
-// OTR protects a single text body, not standalone XMPP chat-state or read
-// marker payloads. Do not silently expose these notifications in plaintext.
-inline bool supportsChatStateAndDisplayedMarkers(const QString &methodId)
-{
-    return methodId != QLatin1String("otr");
-}

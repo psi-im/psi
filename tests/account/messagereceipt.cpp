@@ -41,7 +41,8 @@ public:
     explicit RecordingMethod(const QString &id) : methodId(id) { }
     QString      id() const override { return methodId; }
     QString      name() const override { return methodId; }
-    Capabilities capabilities() const override { return XmppStanza; }
+    Capabilities methodCapabilities = XmppStanza;
+    Capabilities capabilities() const override { return methodCapabilities; }
     Features     features() const override { return {}; }
     bool         canDecrypt(const QDomElement &) const override { return false; }
 
@@ -241,35 +242,51 @@ private slots:
         QVERIFY(wire.firstChildElement("request").isNull());
         QVERIFY(wire.firstChildElement("body").isNull());
     }
-    void textOnlyOtrDoesNotGenerateStandaloneChatNotifications()
+    void notificationPolicies()
     {
-        QVERIFY(!supportsChatStateAndDisplayedMarkers(QStringLiteral("otr")));
-        QVERIFY(supportsChatStateAndDisplayedMarkers(QStringLiteral("omemo")));
-        QVERIFY(supportsChatStateAndDisplayedMarkers(QString()));
+        Fixture f;
+        RecordingMethod textOnly("text-only"), fullStanza("full-stanza");
+        textOnly.methodCapabilities |= EncryptionMethod::TextBodyOnly;
+        auto *manager = f.client.encryptionManager();
+        QVERIFY(manager->registerMethod(&textOnly));
+        QVERIFY(manager->registerMethod(&fullStanza));
+        using Notification = EncryptionManager::Notification;
+        using Policy = EncryptionManager::NotificationPolicy;
+        for (const auto kind : { Notification::ChatState, Notification::DisplayedMarker, Notification::DeliveryReceipt }) {
+            QCOMPARE(manager->notificationPolicy(textOnly.id(), kind), Policy::Suppress);
+            QCOMPARE(manager->notificationPolicy(fullStanza.id(), kind), Policy::Encrypt);
+            QCOMPARE(manager->notificationPolicy(QString(), kind), Policy::Plaintext);
+            QCOMPARE(manager->notificationPolicy(QStringLiteral("missing-method"), kind), Policy::Encrypt);
+        }
+        textOnly.methodCapabilities |= EncryptionMethod::PlaintextDeliveryReceipts;
+        QCOMPARE(manager->notificationPolicy(textOnly.id(), Notification::DeliveryReceipt), Policy::Plaintext);
+        QCOMPARE(manager->notificationPolicy(textOnly.id(), Notification::ChatState), Policy::Suppress);
+        QCOMPARE(manager->notificationPolicy(textOnly.id(), Notification::DisplayedMarker), Policy::Suppress);
     }
 
-    void otrReceipt_data()
+    void plaintextProtocolReceipt_data()
     {
         QTest::addColumn<bool>("archiveReplay");
         QTest::newRow("live") << false;
         QTest::newRow("archive") << true;
     }
-    void otrReceipt()
+    void plaintextProtocolReceipt()
     {
         QFETCH(bool, archiveReplay);
         Fixture f;
-        RecordingMethod otr("otr");
-        QVERIFY(f.client.encryptionManager()->registerMethod(&otr));
+        RecordingMethod method("text-only-with-receipts");
+        method.methodCapabilities |= EncryptionMethod::TextBodyOnly | EncryptionMethod::PlaintextDeliveryReceipts;
+        QVERIFY(f.client.encryptionManager()->registerMethod(&method));
         auto request = f.request();
         request.setType(Message::Type::Chat);
         request.setWasEncrypted(true);
         EncryptionMetadata metadata;
-        metadata.methodId = otr.id();
+        metadata.methodId = method.id();
         metadata.sender = request.from();
         metadata.details.insert(QStringLiteral("archiveReplay"), archiveReplay);
         AccountIncomingMessage(request, &metadata).sendReceipt(&f.client);
         QCoreApplication::processEvents();
-        QCOMPARE(otr.starts, 0);
+        QCOMPARE(method.starts, 0);
         if (archiveReplay) {
             QVERIFY(f.stream.written.isEmpty());
             return;

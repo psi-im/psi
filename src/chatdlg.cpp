@@ -20,7 +20,6 @@
 #include "chatdlg.h"
 #include "chateditproxy.h"
 
-#include "accountoutgoingmessage.h"
 #include "avatars.h"
 #include "eventdb.h"
 #include "filesharedlg.h"
@@ -36,6 +35,7 @@
 #include "pluginmanager.h"
 #endif
 #include "iris/xmpp_caps.h"
+#include "iris/xmpp_client.h"
 #include "iris/xmpp_forwarding.h"
 #include "iris/xmpp_htmlelement.h"
 #include "iris/xmpp_message.h"
@@ -757,7 +757,9 @@ void ChatDlg::doSend()
         //    account()->capsManager()->features(jid()).test(sl))) {
         // if (true) {
         m.setMessageReceipt(ReceiptRequest);
-        m.setMarkable(supportsChatStateAndDisplayedMarkers(encryptionMethodId()));
+        m.setMarkable(account()->client()->encryptionManager()->notificationPolicy(
+                          encryptionMethodId(), XMPP::EncryptionManager::Notification::DisplayedMarker)
+                      != XMPP::EncryptionManager::NotificationPolicy::Suppress);
         // rememberPosition(id);
         //}
     }
@@ -1073,7 +1075,9 @@ void ChatDlg::updateIsComposing(bool b) { setChatState(b ? XMPP::StateComposing 
 
 void ChatDlg::setChatState(ChatState state)
 {
-    if (!supportsChatStateAndDisplayedMarkers(encryptionMethodId())) {
+    if (account()->client()->encryptionManager()->notificationPolicy(
+            encryptionMethodId(), XMPP::EncryptionManager::Notification::ChatState)
+        == XMPP::EncryptionManager::NotificationPolicy::Suppress) {
         lastChatState_ = XMPP::StateNone;
         return;
     }
