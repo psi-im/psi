@@ -43,6 +43,7 @@
 #include "iconselect.h"
 #include "iconwidget.h"
 #include "iris/xmpp_caps.h"
+#include "iris/xmpp_client.h"
 #include "iris/xmpp_encryption.h"
 #include "iris/xmpp_forwarding.h"
 #include "iris/xmpp_mammanager.h"
@@ -1195,8 +1196,12 @@ void PsiChatDlg::activated()
 
 void PsiChatDlg::sendDisplayedMarkerForVisibleMessage()
 {
+    using Manager = XMPP::EncryptionManager;
     if (!nativeTimeline_ || !account()->isConnected() || !isActiveTab() || !window()->isActiveWindow()
         || window()->isMinimized()
+        || account()->client()->encryptionManager()->notificationPolicy(encryptionMethodId(),
+                                                                        Manager::Notification::DisplayedMarker)
+            == Manager::NotificationPolicy::Suppress
         || !PsiOptions::instance()->getOption("options.ui.notifications.send-receipts").toBool())
         return;
 

@@ -41,7 +41,7 @@ bool AccountIncomingMessage::isPlaintextDirectMessage() const
     return !encryption && !message.wasEncrypted() && !message.displayMessage().wasEncrypted() && isLiveDirectMessage();
 }
 
-void AccountIncomingMessage::sendReceipt(XMPP::Client *client) const
+void AccountIncomingMessage::sendReceipt(XMPP::Client *client, ReceiptSent encryptedSent) const
 {
     const auto request = message.displayMessage();
     if (!client || !client->hasStream() || request.messageReceipt() != XMPP::ReceiptRequest || request.id().isEmpty())
@@ -57,9 +57,33 @@ void AccountIncomingMessage::sendReceipt(XMPP::Client *client) const
         client->sendMessage(receipt);
         return;
     }
+    using Manager = XMPP::EncryptionManager;
+    const auto policy = client->encryptionManager()->notificationPolicy(
+        encryption->methodId, Manager::Notification::DeliveryReceipt);
+    if (policy == Manager::NotificationPolicy::Suppress)
+        return;
+    if (policy == Manager::NotificationPolicy::Plaintext) {
+        // Only acknowledge successfully decrypted live direct messages.
+        // This is an explicit protocol reply, never a fallback on failure.
+        if (!liveEncryption() || !isLiveDirectMessage()
+            || message.forwarded().type() != XMPP::Forwarding::ForwardedNone)
+            return;
+        receipt.setCarbonsPrivate(true);
+        receipt.setProcessingHints(XMPP::Message::NoCopy | XMPP::Message::NoPermanentStore);
+        client->sendMessage(receipt);
+        return;
+    }
     auto *job = client->replyEncrypted(receipt.toStanza(&client->stream()).element(), *encryption);
-    if (job->isFinished())
+    receipt.setWasEncrypted(true);
+    receipt.setEncryptionProtocol(encryption->methodId);
+    const auto finish = [job, receipt, encryptedSent = std::move(encryptedSent)] {
         job->deleteLater();
+        if (job->success() && encryptedSent)
+            encryptedSent(receipt,
+                          job->metadata().details.value(QStringLiteral("omemoCiphertextFingerprint")).toString());
+    };
+    if (job->isFinished())
+        finish();
     else
-        QObject::connect(job, &XMPP::EncryptionJob::finished, job, &QObject::deleteLater);
+        QObject::connect(job, &XMPP::EncryptionJob::finished, job, finish);
 }

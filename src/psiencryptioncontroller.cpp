@@ -140,6 +140,10 @@ XMPP::EncryptionMethod::Capabilities toIrisCapabilities(EncryptionMethodProvider
         result |= XMPP::EncryptionMethod::DataStream;
     if (capabilities.testFlag(EncryptionMethodProvider::Groupchat))
         result |= XMPP::EncryptionMethod::Groupchat;
+    if (capabilities.testFlag(EncryptionMethodProvider::TextBodyOnly))
+        result |= XMPP::EncryptionMethod::TextBodyOnly;
+    if (capabilities.testFlag(EncryptionMethodProvider::PlaintextDeliveryReceipts))
+        result |= XMPP::EncryptionMethod::PlaintextDeliveryReceipts;
     return result;
 }
 
@@ -1147,8 +1151,20 @@ PsiEncryptionController::Availability PsiEncryptionController::availability(cons
     return Availability::Unknown;
 }
 
+QString PsiEncryptionController::checkMessageSend(const QString &methodId, const XMPP::Jid &jid) const
+{
+    // Legacy OpenPGP still uses the existing Psi-only sending path.
+    if (methodId == QLatin1String(OpenPgpMethodId))
+        return {};
+    if (!hasMethod(methodId))
+        return tr("The selected encryption method is unavailable.");
+    return client_->encryptionManager()->checkMessageSend(methodId, capabilityJid(jid));
+}
+
 void PsiEncryptionController::reportError(const XMPP::Jid &jid, const QString &message)
 {
+    qWarning().noquote() << "Encryption error: account=" << client_->jid().bare() << "peer=" << jid.full()
+                         << message;
     emit encryptionError(jid, message);
 }
 

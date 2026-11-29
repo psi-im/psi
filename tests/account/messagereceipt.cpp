@@ -37,11 +37,12 @@ public:
     int               starts       = 0;
     EncryptionContext lastContext;
     QDomElement       plaintext;
+    Capabilities      methodCapabilities = XmppStanza;
 
     explicit RecordingMethod(const QString &id) : methodId(id) { }
     QString      id() const override { return methodId; }
     QString      name() const override { return methodId; }
-    Capabilities capabilities() const override { return XmppStanza; }
+    Capabilities capabilities() const override { return methodCapabilities; }
     Features     features() const override { return {}; }
     bool         canDecrypt(const QDomElement &) const override { return false; }
 
@@ -241,6 +242,85 @@ private slots:
         QVERIFY(wire.firstChildElement("request").isNull());
         QVERIFY(wire.firstChildElement("body").isNull());
     }
+    void notificationPolicies()
+    {
+        Fixture f;
+        RecordingMethod textOnly("text-only"), fullStanza("full-stanza");
+        textOnly.methodCapabilities |= EncryptionMethod::TextBodyOnly;
+        auto *manager = f.client.encryptionManager();
+        QVERIFY(manager->registerMethod(&textOnly));
+        QVERIFY(manager->registerMethod(&fullStanza));
+        using Notification = EncryptionManager::Notification;
+        using Policy = EncryptionManager::NotificationPolicy;
+        for (const auto kind : { Notification::ChatState, Notification::DisplayedMarker, Notification::DeliveryReceipt }) {
+            QCOMPARE(manager->notificationPolicy(textOnly.id(), kind), Policy::Suppress);
+            QCOMPARE(manager->notificationPolicy(fullStanza.id(), kind), Policy::Encrypt);
+            QCOMPARE(manager->notificationPolicy(QString(), kind), Policy::Plaintext);
+            QCOMPARE(manager->notificationPolicy(QStringLiteral("missing-method"), kind), Policy::Encrypt);
+        }
+        textOnly.methodCapabilities |= EncryptionMethod::PlaintextDeliveryReceipts;
+        QCOMPARE(manager->notificationPolicy(textOnly.id(), Notification::DeliveryReceipt), Policy::Plaintext);
+        QCOMPARE(manager->notificationPolicy(textOnly.id(), Notification::ChatState), Policy::Suppress);
+        QCOMPARE(manager->notificationPolicy(textOnly.id(), Notification::DisplayedMarker), Policy::Suppress);
+    }
+
+    void suppressedProtocolReceipt()
+    {
+        Fixture f;
+        RecordingMethod method("text-only-without-receipts");
+        method.methodCapabilities |= EncryptionMethod::TextBodyOnly;
+        QVERIFY(f.client.encryptionManager()->registerMethod(&method));
+        auto request = f.request();
+        request.setType(Message::Type::Chat);
+        request.setWasEncrypted(true);
+        EncryptionMetadata metadata;
+        metadata.methodId = method.id();
+        metadata.sender = request.from();
+        AccountIncomingMessage(request, &metadata).sendReceipt(&f.client);
+        QCoreApplication::processEvents();
+        QCOMPARE(method.starts, 0);
+        QVERIFY(f.stream.written.isEmpty());
+    }
+
+    void plaintextProtocolReceipt_data()
+    {
+        QTest::addColumn<bool>("archiveReplay");
+        QTest::newRow("live") << false;
+        QTest::newRow("archive") << true;
+    }
+    void plaintextProtocolReceipt()
+    {
+        QFETCH(bool, archiveReplay);
+        Fixture f;
+        RecordingMethod method("text-only-with-receipts");
+        method.methodCapabilities |= EncryptionMethod::TextBodyOnly | EncryptionMethod::PlaintextDeliveryReceipts;
+        QVERIFY(f.client.encryptionManager()->registerMethod(&method));
+        auto request = f.request();
+        request.setType(Message::Type::Chat);
+        request.setWasEncrypted(true);
+        EncryptionMetadata metadata;
+        metadata.methodId = method.id();
+        metadata.sender = request.from();
+        metadata.details.insert(QStringLiteral("archiveReplay"), archiveReplay);
+        AccountIncomingMessage(request, &metadata).sendReceipt(&f.client);
+        QCoreApplication::processEvents();
+        QCOMPARE(method.starts, 0);
+        if (archiveReplay) {
+            QVERIFY(f.stream.written.isEmpty());
+            return;
+        }
+        QTRY_COMPARE(f.stream.written.size(), 1);
+        const auto wire = f.stream.written.first();
+        QCOMPARE(wire.attribute(QStringLiteral("to")), request.from().full());
+        QCOMPARE(wire.firstChildElement(QStringLiteral("received")).attribute(QStringLiteral("id")), request.id());
+        QVERIFY(wire.firstChildElement(QStringLiteral("body")).isNull());
+        QVERIFY(wire.firstChildElement(QStringLiteral("encrypted")).isNull());
+        QCOMPARE(wire.firstChildElement(QStringLiteral("private")).namespaceURI(), QStringLiteral("urn:xmpp:carbons:2"));
+        QCOMPARE(wire.firstChildElement(QStringLiteral("no-copy")).namespaceURI(), QStringLiteral("urn:xmpp:hints"));
+        QCOMPARE(wire.firstChildElement(QStringLiteral("no-permanent-store")).namespaceURI(),
+                 QStringLiteral("urn:xmpp:hints"));
+    }
+
     void encrypted_data()
     {
         QTest::addColumn<bool>("asynchronous");
@@ -267,8 +347,20 @@ private slots:
         metadata.methodId       = other.id();
         metadata.senderDeviceId = 456;
         metadata.details.clear();
-        incoming.sendReceipt(&f.client);
+        int receiptCallbacks = 0;
+        Message sentReceipt;
+        incoming.sendReceipt(&f.client, [&](const Message &sent, const QString &) {
+            ++receiptCallbacks;
+            sentReceipt = sent;
+        });
         QTRY_COMPARE(f.stream.written.size(), 1);
+        QTRY_COMPARE(receiptCallbacks, 1);
+        QVERIFY(sentReceipt.wasEncrypted());
+        QCOMPARE(sentReceipt.encryptionProtocol(), original.id());
+        QCOMPARE(sentReceipt.messageReceipt(), ReceiptReceived);
+        QCOMPARE(sentReceipt.messageReceiptId(), request.id());
+        QVERIFY(!sentReceipt.id().isEmpty());
+        QCOMPARE(sentReceipt.to().full(), request.from().full());
         QCOMPARE(original.starts, 1);
         QCOMPARE(other.starts, 0);
         QVERIFY(original.lastContext.replyTo);
@@ -301,8 +393,12 @@ private slots:
         EncryptionMetadata metadata;
         metadata.methodId = method.id();
         metadata.sender   = f.request().from();
-        AccountIncomingMessage(f.request(), &metadata).sendReceipt(&f.client);
+        int receiptCallbacks = 0;
+        AccountIncomingMessage(f.request(), &metadata).sendReceipt(&f.client, [&](const Message &, const QString &) {
+            ++receiptCallbacks;
+        });
         QCoreApplication::processEvents();
+        QCOMPARE(receiptCallbacks, 0);
         QCOMPARE(method.starts, 1);
         QVERIFY(f.stream.written.isEmpty()); // No plaintext retry on an encryption error.
     }

@@ -35,6 +35,7 @@
 #include "pluginmanager.h"
 #endif
 #include "iris/xmpp_caps.h"
+#include "iris/xmpp_client.h"
 #include "iris/xmpp_forwarding.h"
 #include "iris/xmpp_htmlelement.h"
 #include "iris/xmpp_message.h"
@@ -687,6 +688,14 @@ void ChatDlg::doSend()
         return;
     }
 
+    // Preserve the draft when the selected method cannot attempt encryption.
+    auto *controller = account()->encryptionController();
+    const auto error = controller->checkMessageSend(encryptionMethodId(), jid());
+    if (!error.isEmpty()) {
+        controller->reportError(jid(), tr("Message NOT sent: %1").arg(error));
+        return;
+    }
+
     if (warnSend_) {
         warnSend_ = false;
         int n     = QMessageBox::information(this, tr("Warning"),
@@ -735,7 +744,10 @@ void ChatDlg::doSend()
         //    account()->capsManager()->features(jid()).test(sl))) {
         // if (true) {
         m.setMessageReceipt(ReceiptRequest);
-        m.setMarkable(true); // XEP-0333; the peer may confirm display separately.
+        using Manager = XMPP::EncryptionManager;
+        const auto markerPolicy = account()->client()->encryptionManager()->notificationPolicy(
+            encryptionMethodId(), Manager::Notification::DisplayedMarker);
+        m.setMarkable(markerPolicy != Manager::NotificationPolicy::Suppress);
         // rememberPosition(id);
         //}
     }
@@ -1051,6 +1063,14 @@ void ChatDlg::updateIsComposing(bool b) { setChatState(b ? XMPP::StateComposing 
 
 void ChatDlg::setChatState(ChatState state)
 {
+    using Manager = XMPP::EncryptionManager;
+    if (account()->client()->encryptionManager()->notificationPolicy(encryptionMethodId(),
+                                                                     Manager::Notification::ChatState)
+        == Manager::NotificationPolicy::Suppress) {
+        lastChatState_ = XMPP::StateNone;
+        return;
+    }
+
     if (PsiOptions::instance()->getOption("options.messages.send-composing-events").toBool()
         && (sendComposingEvents_ || (contactChatState_ != XMPP::StateNone))) {
         // Don't send to offline resource
@@ -1094,6 +1114,7 @@ void ChatDlg::setChatState(ChatState state)
         // Build event message
         if (!PsiOptions::instance()->getOption("options.messages.dont-send-composing-events").toBool()) {
             Message m(jid());
+            m.setProcessingHints(Message::NoStore);
             if (sendComposingEvents_) {
                 m.setEventId(eventId_);
                 if (state == XMPP::StateComposing) {
@@ -1116,6 +1137,9 @@ void ChatDlg::setChatState(ChatState state)
                 m.setChatState(state);
             }
 
+            // Standalone typing/activity notifications are transient, even
+            // when their contents are hidden inside an OMEMO envelope.
+            // Do not apply this hint to user messages or displayed markers.
             // Send event message
             if (m.containsEvents() || m.chatState() != XMPP::StateNone) {
                 m.setType(Message::Type::Chat);

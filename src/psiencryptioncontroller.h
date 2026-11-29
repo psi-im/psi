@@ -103,6 +103,7 @@ public:
 
     XMPP::Jid    capabilityJid(const XMPP::Jid &jid) const;
     Availability availability(const QString &methodId, const XMPP::Jid &jid) const;
+    QString      checkMessageSend(const QString &methodId, const XMPP::Jid &jid) const;
     void         reportError(const XMPP::Jid &jid, const QString &message);
 
     bool registerPluginMethod(int accountId, EncryptionMethodProvider *provider, QObject *pluginLifetime = nullptr);

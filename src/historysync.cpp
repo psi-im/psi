@@ -182,7 +182,9 @@ bool HistorySync::parseResults(const QList<QDomElement> &results, HistoryArchive
         const bool textless = !stanza.isNull() && !hasBody && stanza.firstChildElement("subject").isNull()
             && stanza.firstChildElement("html").isNull() && !MessageFileShares::hasFileShares(message)
             && message.body().isEmpty();
-        if (protocolOnly_.contains(entry.uid) || textless)
+        const bool failedProtocolOnly = decryptionFailures_.contains(entry.uid)
+            && context_.client->encryptionManager()->isProtocolOnlyStanza(stanza);
+        if (protocolOnly_.contains(entry.uid) || textless || failedProtocolOnly)
             extra.insert("psi:protocol-only", true);
         entry.extra     = QString::fromUtf8(QJsonDocument(extra).toJson(QJsonDocument::Compact));
         if (suppressionChecks_.value(entry.uid)) {
