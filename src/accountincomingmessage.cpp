@@ -57,6 +57,18 @@ void AccountIncomingMessage::sendReceipt(XMPP::Client *client) const
         client->sendMessage(receipt);
         return;
     }
+    if (encryption->methodId == QLatin1String("otr")) {
+        // XEP-0364 §4.5: acknowledge only after successful live OTR
+        // decryption. XEP-0184 receipts have no text body for OTR to encrypt.
+        // This is an explicit protocol reply, never a fallback on failure.
+        if (!liveEncryption() || !isLiveDirectMessage()
+            || message.forwarded().type() != XMPP::Forwarding::ForwardedNone)
+            return;
+        receipt.setCarbonsPrivate(true);
+        receipt.setProcessingHints(XMPP::Message::NoCopy | XMPP::Message::NoPermanentStore);
+        client->sendMessage(receipt);
+        return;
+    }
     auto *job = client->replyEncrypted(receipt.toStanza(&client->stream()).element(), *encryption);
     if (job->isFinished())
         job->deleteLater();

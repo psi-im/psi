@@ -20,6 +20,7 @@
 #include "chatdlg.h"
 #include "chateditproxy.h"
 
+#include "accountoutgoingmessage.h"
 #include "avatars.h"
 #include "eventdb.h"
 #include "filesharedlg.h"
@@ -735,7 +736,7 @@ void ChatDlg::doSend()
         //    account()->capsManager()->features(jid()).test(sl))) {
         // if (true) {
         m.setMessageReceipt(ReceiptRequest);
-        m.setMarkable(true); // XEP-0333; the peer may confirm display separately.
+        m.setMarkable(supportsChatStateAndDisplayedMarkers(encryptionMethodId()));
         // rememberPosition(id);
         //}
     }
@@ -1051,6 +1052,11 @@ void ChatDlg::updateIsComposing(bool b) { setChatState(b ? XMPP::StateComposing 
 
 void ChatDlg::setChatState(ChatState state)
 {
+    if (!supportsChatStateAndDisplayedMarkers(encryptionMethodId())) {
+        lastChatState_ = XMPP::StateNone;
+        return;
+    }
+
     if (PsiOptions::instance()->getOption("options.messages.send-composing-events").toBool()
         && (sendComposingEvents_ || (contactChatState_ != XMPP::StateNone))) {
         // Don't send to offline resource
