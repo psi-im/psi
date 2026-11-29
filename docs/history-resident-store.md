@@ -130,10 +130,104 @@ integration infrastructure (jinglepub-prosody and jingle-ft-memory) for
 real multi-resource Carbons, MAM, MUC, PEP and reconnect cases, and retain
 deterministic fixtures for race, cancellation, storage failure and budget
 tests. Psi tests cover the real EDB adapter, account policy, history dialog,
-projection, and file-sharing integration. Check GPL/LGPL provenance and
-permissions before migrating existing Psi code into Iris; implement
-library interfaces under the appropriate license, without mechanically
-relabeling GPL-only source files.
+projection, and file-sharing integration. The maintainer confirmed that the project's own HistorySync code can be
+relicensed to LGPL for the Iris migration. Preserve attribution and verify
+any third-party material separately.
+
+## Embedding contract and non-messenger compatibility
+
+Iris is an XMPP library for clients, servers and components, not a
+messenger framework. Its README explicitly names these use cases.
+The existing xmpp-core Stream/Stanza APIs and Client::connectToStream()
+support consumers that do not use an ordinary authenticated server.
+History is an optional high-level xmpp-im facility, never a prerequisite
+of xmpp-core, irisnet, Stream, Task, Message, transport or server code.
+
+### Activation and dependency direction
+
+- Construct a HistoryManager explicitly in the host. Creating a Client,
+  registering encryption, connecting, or receiving messages must not
+  instantiate history, allocate a resident cache, install a mandatory
+  history callback, start a background task, perform storage I/O, enable
+  Carbons, initiate MAM/disco, or alter advertised capabilities.
+- With no history association, Client behavior and raw stanza/Task paths
+  must be unchanged by this feature. Keep the existing encryption handler
+  contract and do not add mandatory history lookup to unrelated encryption
+  jobs (IQ, Jingle, PEP, protocol-only data and arbitrary encrypted elements).
+- Client must not depend on the concrete history manager or the host
+  database. The optional high-level module uses public protocol services.
+  If a pre-delivery/decrypt-success hook is necessary to avoid losing
+  plaintext, expose a narrowly scoped optional integration point with
+  explicit install/detach semantics and a cheap no-observer path. Preserve
+  existing signal ordering and handler ownership. Do not silently replace
+  an application's existing encryption or stanza handler.
+- Keep history headers/sources grouped under xmpp-im, use existing
+  Qt Core/Xml and protocol dependencies, and avoid new mandatory link
+  dependencies (QtSql, QtWidgets, SQLite, OMEMO). The module must work with
+  IRIS_ENABLE_OMEMO=OFF and an absent storage provider. Runtime opt-in is
+  mandatory; a separate compile-time feature switch is a possible later
+  packaging optimization, not required for correctness. Avoid gratuitous
+  new library targets or configuration variants unless justified.
+- Keep exported APIs additive and use private implementations as needed
+  to preserve the existing public Client/Message layout. Verify installed
+  SDK headers, not only the in-tree static build.
+
+### Host control over message semantics and scope
+
+- History admission is explicit; the host can select accounts,
+  conversations and accepted message classes or deliberately admit none.
+  Arbitrary message stanzas may be application commands, pubsub
+  notifications, Jingle signaling, transient data or request/reply
+  envelopes. Do not infer chat semantics from a body, a JID, a stanza ID,
+  or the fact that a stanza was successfully decrypted.
+- Offer a local-only mode for link-local transports, offline consumers,
+  bots and gateways. MAM is only used on explicit archive demand when
+  the attached connection and host policy permit it. Do not join a room,
+  enable archive features, create contacts or read a remote archive
+  implicitly. Reuse MAMTask and existing capability evidence.
+- A library may identify the same authenticated event and cache its
+  plaintext, but this is not authorization to discard arbitrary application
+  messages or execute their side effects. Do not introduce generic dedup
+  of equal body, IDs, or timestamps. Expose provenance and first/duplicate
+  delivery observations to the host; opt-in chat history can suppress
+  duplicate *rows* without changing other consumers' stanza delivery.
+  Existing encryption backend replay protection remains independent.
+- Separate volatile decryption retention from history admission and
+  durable persistence: a successful decode may need a short-lived
+  provisional handle until asynchronous host admission completes.
+  A denied record must not become readable as chat history or remain
+  retained indefinitely. Preserve authenticated scope and local suppression;
+  make privacy/admission choices explicit before optional disk I/O.
+- The host supplies stable, opaque account scopes and controls attachment
+  of Clients. Do not assume one Client per bare JID or one thread per
+  process, and do not share plaintext between two scopes just because
+  their JIDs match. Initially document manager/provider thread affinity
+  and queued cross-thread adaptation rather than promising concurrent
+  arbitrary-thread access. Cancel/detach by connection lifetime without
+  destroying offline history; distinguish account removal (purge scope)
+  from transport disconnect (retain admitted data).
+- Keep application concerns outside the module: rendering, nickname
+  display, notifications, unread counts, trust decisions, settings,
+  file-sharing catalog, full-text search/export policy, message editing
+  UX and server archive implementation. The host may use the resident
+  store independently of networking if useful; it is not an XMPP server's
+  MAM archive database.
+
+### Compatibility gates before production integration
+
+Test a headless Client with no history manager, including direct
+send/receive, repeated id-less or same-ID application messages, Carbons,
+IQ/PEP and Jingle paths; verify unchanged callbacks, no added IQs and no
+history/provider access. Exercise a raw Stream/Task consumer and
+Client::connectToStream() without a server or MAM. Test an explicitly
+attached memory-only history manager on an ordinary unencrypted account,
+selective admission for a bot, explicit MAM opt-out, two clients with
+the same bare JID but different host scopes, provider cancellation and
+manager/client destruction in either order. Run builds with OMEMO
+disabled and enabled, Qt5/Qt6 and installed SDK consumers. Use Prosody
+for enabled history interop; deterministic fixtures cover disabled
+behavior, storage failures and races. Do not claim compatibility with
+every external embedding application without testing it.
 
 ## Scope and identities
 
@@ -356,7 +450,8 @@ plaintext disk cache hidden from the logging setting.
    protocol-level history values, async optional host storage interface and
    bounded resident storage. Make memory hit/miss independent of durable
    write policy; implement configurable pressure/leases. Test this without
-   widgets, SQLite or an XMPP stream. Keep production routing unchanged until tested.
+   widgets, SQLite or an XMPP stream. Include the no-history compatibility
+   gates from the embedding contract before production routing changes.
 2. **Ingress and replay integration (Iris + Psi adapter).** Extract the
    protocol part of HistorySync, connect the existing Client paths and
    implement the host storage adapter over EDB. Admit accepted
