@@ -175,7 +175,7 @@ private slots:
         QTest::newRow("archive-index") << int(HistoryReadRequest::ArchiveIndex) << "archive_index_page_items";
         QTest::newRow("resolved-revision") << int(HistoryReadRequest::ResolveBatch) << "archive_items";
         QTest::newRow("archive-lookup") << int(HistoryReadRequest::ArchiveLookup) << "archive_items";
-        QTest::newRow("own-plaintext") << int(HistoryReadRequest::OwnPlaintext) << "events";
+        QTest::newRow("local-plaintext") << int(HistoryReadRequest::LocalPlaintext) << "events";
         QTest::newRow("media-links") << int(HistoryReadRequest::MediaLinks) << "message_media_refs";
         QTest::newRow("chat-media-links") << int(HistoryReadRequest::ChatMediaLinks) << "message_media_refs";
         QTest::newRow("chat-media-revisions") << int(HistoryReadRequest::ChatMediaLinks) << "message_revisions";
@@ -208,9 +208,10 @@ private slots:
         request.limit         = 1;
         request.eventIds      = { 1 };
         request.publicationIds = { QByteArrayLiteral("publication") };
-        request.messageId     = QStringLiteral("client-id");
-        request.sender        = fixture.key.archive + QStringLiteral("/desktop");
-        request.messageTime   = QDateTime::fromMSecsSinceEpoch(1000);
+        request.identity.messageId = QStringLiteral("client-id");
+        request.identity.sender    = fixture.key.archive + QStringLiteral("/desktop");
+        request.identity.direction = 1;
+        request.identity.timestamp = QDateTime::fromMSecsSinceEpoch(1000);
         request.fileDatabasePath = fixture.directory.filePath("files.db");
         fixture.worker.read(request);
         QCOMPARE(completed.count(), 1);
@@ -246,9 +247,10 @@ private slots:
         request.snapshotCount = 2;
         request.eventIds      = { 1 };
         request.publicationIds = { QByteArrayLiteral("publication") };
-        request.messageId     = QStringLiteral("missing-client-id");
-        request.sender        = fixture.key.archive + QStringLiteral("/desktop");
-        request.messageTime   = QDateTime::fromMSecsSinceEpoch(1000);
+        request.identity.messageId = QStringLiteral("missing-client-id");
+        request.identity.sender    = fixture.key.archive + QStringLiteral("/desktop");
+        request.identity.direction = 1;
+        request.identity.timestamp = QDateTime::fromMSecsSinceEpoch(1000);
         request.fileDatabasePath = fixture.directory.filePath("files.db");
         fixture.worker.read(request);
         QCOMPARE(completed.count(), 1);
@@ -269,7 +271,7 @@ private slots:
         request.type        = HistoryReadRequest::ArchiveLookup;
         request.archiveKey  = fixture.key;
         request.cursor      = QStringLiteral("1");
-        request.messageTime = QDateTime::fromMSecsSinceEpoch(1000);
+        request.identity.timestamp = QDateTime::fromMSecsSinceEpoch(1000);
         fixture.worker.read(request);
         QCOMPARE(completed.count(), 1);
         auto result = qvariant_cast<HistoryReadResult>(completed.takeFirst().first());
@@ -284,6 +286,55 @@ private slots:
         QVERIFY(result.success);
         QVERIFY(result.archiveExact);
         QCOMPARE(result.rows.size(), 3); // An undecoded hit still permits live-plaintext fallback.
+    }
+
+    void localCiphertextLookupRequiresTheSameUniqueDelivery()
+    {
+        HistoryDatabase     fixture;
+        HistoryWriteRequest append;
+        append.account       = fixture.key.account;
+        append.contactPeer   = fixture.key.peer;
+        append.jidType       = 1;
+        append.encoded.valid = append.encoded.isMessage = true;
+        append.encoded.type                             = 1;
+        append.encoded.direction                        = 2;
+        append.encoded.sender                           = QStringLiteral("bob@example.test/phone");
+        append.encoded.messageId                        = QStringLiteral("client-id");
+        append.encoded.timestamp                        = QDateTime::fromMSecsSinceEpoch(1000);
+        append.encoded.body = append.encoded.matchBody = QStringLiteral("locally decrypted text");
+        append.encoded.extras
+            = QStringLiteral("{\"psi:decoded\":true,\"psi:omemo-ciphertext\":\"digest\",\"psi:message\":{\"version\":1,"
+                             "\"id\":\"client-id\",\"from\":\"bob@example.test/phone\"}}");
+        fixture.worker.write(append);
+
+        HistoryReadRequest request;
+        request.type                           = HistoryReadRequest::LocalPlaintext;
+        request.archiveKey                     = fixture.key;
+        request.identity.direction             = append.encoded.direction;
+        request.identity.sender                = append.encoded.sender;
+        request.identity.timestamp             = append.encoded.timestamp;
+        request.identity.messageId             = append.encoded.messageId;
+        request.identity.ciphertextFingerprint = QStringLiteral("different-digest");
+        QSignalSpy completed(&fixture.worker, &HistorySqlReadWorker::completed);
+        fixture.worker.read(request);
+        QCOMPARE(completed.size(), 1);
+        auto result = qvariant_cast<HistoryReadResult>(completed.takeFirst().first());
+        QVERIFY(result.success && result.rows.isEmpty());
+
+        request.identity.messageId.clear();
+        request.identity.ciphertextFingerprint = QStringLiteral("digest");
+        fixture.worker.read(request);
+        QCOMPARE(completed.size(), 1);
+        result = qvariant_cast<HistoryReadResult>(completed.takeFirst().first());
+        QVERIFY(result.success);
+        QCOMPARE(result.rows.size(), 1);
+        QCOMPARE(result.rows.first().value("m_text").toString(), append.encoded.body);
+
+        fixture.worker.write(append);
+        fixture.worker.read(request);
+        QCOMPARE(completed.size(), 1);
+        result = qvariant_cast<HistoryReadResult>(completed.takeFirst().first());
+        QVERIFY(result.success && result.rows.isEmpty());
     }
 
     void localDeletionIsACommitBarrierAndQueuedAppendsCannotResurrect()

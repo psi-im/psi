@@ -211,16 +211,15 @@ void EDB::requestArchivedEvent(
     });
 }
 
-void EDB::requestOwnPlaintext(
-    const HistoryArchive::Key &key, const QString &id, const QString &sender, const QDateTime &time,
-    QObject *receiver, std::function<void(EDBItemPtr, bool)> finished)
+void EDB::requestLocalPlaintext(const HistoryArchive::Key &key, const HistoryArchive::Entry &identity,
+                                QObject *receiver, std::function<void(EDBItemPtr, bool)> finished)
 {
     if (!receiver)
         return;
     const QPointer<EDB> database(this);
-    QTimer::singleShot(0, receiver, [database, key, id, sender, time, finished] {
+    QTimer::singleShot(0, receiver, [database, key, identity, finished] {
         if (database)
-            finished(database->ownPlaintext(key, id, sender, time), true);
+            finished(database->localPlaintext(key, identity), true);
     });
 }
 

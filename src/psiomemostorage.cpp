@@ -30,6 +30,9 @@
 #include <QUuid>
 
 namespace {
+const auto RegisteredProfilesKey   = QStringLiteral("iris_registered_profiles");
+const auto RegistrationAttemptsKey = QStringLiteral("iris_registration_attempts");
+
 QString bareJid(const QString &jid)
 {
     const auto bare = XMPP::Jid(jid).bare();
@@ -228,6 +231,13 @@ XMPP::OmemoStorage::OmemoData PsiOmemoStorage::allData() const
         own.privateIdentityKey   = privateKey.toByteArray();
         own.label                = d->simpleValue(QStringLiteral("device_label")).toString();
         own.latestSignedPreKeyId = qMax<uint32_t>(1, d->simpleValue(QStringLiteral("signed_pre_key_id")).toUInt());
+        const auto registered    = d->simpleValue(RegisteredProfilesKey);
+        if (registered.isValid())
+            own.registeredProtocols = own.registrationAttempts & XMPP::OmemoProtocol(registered.toUInt());
+        const auto attempted = d->simpleValue(RegistrationAttemptsKey);
+        if (attempted.isValid())
+            own.registrationAttempts &= XMPP::OmemoProtocol(attempted.toUInt());
+        own.registrationAttempts &= ~own.registeredProtocols;
 
         QSqlQuery maxPre(d->database());
         if (maxPre.exec(QStringLiteral("SELECT MAX(id) FROM pre_key_store")) && maxPre.next())
@@ -385,28 +395,42 @@ bool PsiOmemoStorage::setOwnDevice(const std::optional<OwnDevice> &device)
 {
     if (!isOpen())
         return false;
+    auto db = d->database();
+    if (!db.transaction())
+        return false;
+    bool ok;
     if (!device) {
-        return d->removeSimpleValue(QStringLiteral("registration_id"))
+        ok = d->removeSimpleValue(QStringLiteral("registration_id"))
             && d->removeSimpleValue(QStringLiteral("own_public_key"))
             && d->removeSimpleValue(QStringLiteral("own_private_key"))
             && d->removeSimpleValue(QStringLiteral("device_label"))
             && d->removeSimpleValue(QStringLiteral("signed_pre_key_id"))
-            && d->removeSimpleValue(QStringLiteral("signed_pre_key"));
-    }
-    bool ok = d->setSimpleValue(QStringLiteral("registration_id"), device->id)
-        && d->setSimpleValue(QStringLiteral("own_public_key"), device->publicIdentityKey)
-        && d->setSimpleValue(QStringLiteral("own_private_key"), device->privateIdentityKey)
-        && d->setSimpleValue(QStringLiteral("device_label"), device->label)
-        && d->setSimpleValue(QStringLiteral("signed_pre_key_id"), device->latestSignedPreKeyId);
+            && d->removeSimpleValue(QStringLiteral("signed_pre_key")) && d->removeSimpleValue(RegisteredProfilesKey)
+            && d->removeSimpleValue(RegistrationAttemptsKey);
+    } else {
+        const auto label = device->label.isNull() ? QStringLiteral("") : device->label;
+        ok = d->setSimpleValue(QStringLiteral("registration_id"), device->id)
+            && d->setSimpleValue(QStringLiteral("own_public_key"), device->publicIdentityKey)
+            && d->setSimpleValue(QStringLiteral("own_private_key"), device->privateIdentityKey)
+            && d->setSimpleValue(QStringLiteral("device_label"), label)
+            && d->setSimpleValue(QStringLiteral("signed_pre_key_id"), device->latestSignedPreKeyId)
+            && d->setSimpleValue(RegisteredProfilesKey, int(device->registeredProtocols))
+            && d->setSimpleValue(RegistrationAttemptsKey, int(device->registrationAttempts));
 
-    QSqlQuery q(d->database());
-    q.prepare(QStringLiteral("SELECT data FROM omemo_signed_pre_key_store WHERE id = ?"));
-    q.addBindValue(device->latestSignedPreKeyId);
-    if (q.exec() && q.next())
-        ok = d->setSimpleValue(QStringLiteral("signed_pre_key"), q.value(0).toByteArray()) && ok;
-    else
-        ok = d->removeSimpleValue(QStringLiteral("signed_pre_key")) && ok;
-    return ok;
+        QSqlQuery q(db);
+        q.prepare(QStringLiteral("SELECT data FROM omemo_signed_pre_key_store WHERE id = ?"));
+        q.addBindValue(device->latestSignedPreKeyId);
+        if (!q.exec())
+            ok = false;
+        else if (q.next())
+            ok = ok && d->setSimpleValue(QStringLiteral("signed_pre_key"), q.value(0).toByteArray());
+        else
+            ok = ok && d->removeSimpleValue(QStringLiteral("signed_pre_key"));
+    }
+    if (ok && db.commit())
+        return true;
+    db.rollback();
+    return false;
 }
 
 bool PsiOmemoStorage::addSignedPreKeyPair(uint32_t keyId, const SignedPreKeyPair &keyPair)
@@ -645,9 +669,14 @@ bool PsiOmemoStorage::resetAll()
             return false;
         }
     }
-    const QStringList simpleKeys { QStringLiteral("registration_id"), QStringLiteral("own_public_key"),
-                                   QStringLiteral("own_private_key"), QStringLiteral("signed_pre_key_id"),
-                                   QStringLiteral("signed_pre_key"),  QStringLiteral("device_label") };
+    const QStringList simpleKeys { QStringLiteral("registration_id"),
+                                   QStringLiteral("own_public_key"),
+                                   QStringLiteral("own_private_key"),
+                                   QStringLiteral("signed_pre_key_id"),
+                                   QStringLiteral("signed_pre_key"),
+                                   QStringLiteral("device_label"),
+                                   RegisteredProfilesKey,
+                                   RegistrationAttemptsKey };
     for (const auto &key : simpleKeys) {
         if (!d->removeSimpleValue(key)) {
             db.rollback();

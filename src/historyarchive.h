@@ -32,6 +32,8 @@ bool backfillMessageStates(QSqlDatabase db, const std::function<void(qint64)> &p
 // error accumulator. Nested queries preserve the first error; callers must
 // discard the entire projection if it is valid.
 bool              isDecodedRecord(const QSqlRecord &record);
+QSqlRecord        archivedRoomRecord(QSqlDatabase db, const Key &, const QString &uid, const QDateTime &,
+                                     QSqlError *error = nullptr);
 QSqlRecord        resolvedRecord(QSqlDatabase db, qint64 eventId, QSqlError *error = nullptr);
 QList<QSqlRecord> localRecords(QSqlDatabase db, const QString &account, const QString &peer, qint64 before, int limit,
                                QSqlError *error = nullptr);
@@ -42,8 +44,7 @@ DisplayedCursor   sentDisplayedCursor(QSqlDatabase db, const QString &account, c
 qint64 matchingRoomDelivery(QSqlDatabase db, qint64 contact, const QString &room, const QString &uid,
                             const Entry &entry, QSqlError *error = nullptr);
 qint64   matchingDelivery(QSqlDatabase db, qint64 contact, const Entry &, bool archived, QSqlError *error = nullptr);
-qint64   matchingOwnPlaintext(QSqlDatabase db, const Key &, const QString &id, const QString &sender, const QDateTime &,
-                              QSqlError *error = nullptr);
+qint64            matchingLocalPlaintext(QSqlDatabase db, const Key &, const Entry &, QSqlError *error = nullptr);
 Snapshot readSnapshot(QSqlDatabase db, const Key &, QSqlError *error = nullptr);
 bool              storeSnapshot(QSqlDatabase db, const Key &, const Snapshot &);
 Page              readPage(QSqlDatabase db, const Key &, const QString &before, int limit, QSqlError *error = nullptr);

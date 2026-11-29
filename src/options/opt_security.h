@@ -58,6 +58,7 @@ private:
     QWidget      *omemoPage_         = nullptr;
     QLabel       *ownDeviceId_       = nullptr;
     QLabel       *ownFingerprint_    = nullptr;
+    QLabel       *omemoProfiles_     = nullptr;
     QLineEdit    *ownDeviceLabel_    = nullptr;
     QTreeWidget  *knownKeys_         = nullptr;
     QTreeWidget  *ownDevices_        = nullptr;

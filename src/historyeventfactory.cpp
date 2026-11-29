@@ -41,7 +41,7 @@ HistoryEventFactory::Encoded HistoryEventFactory::encode(const PsiEvent::Ptr &ev
         out.subject = message.subject(out.language);
         out.body = message.decryptionFailure() == Message::DecryptionFailure::None
             ? message.body(out.language) : QString();
-        out.extras   = HistoryMessageExtras::encode(message);
+        out.extras   = HistoryMessageExtras::encode(message, me->omemoCiphertext());
         // The live/MAM match uses the default-language payload, not the
         // localized fields chosen for the EDB text columns.
         out.matchBody = message.decryptionFailure() == Message::DecryptionFailure::None

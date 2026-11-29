@@ -51,9 +51,10 @@ namespace {
     QString       nonNull(const QString &s) { return s.isNull() ? QStringLiteral("") : s; }
     bool          ownSenderMatches(const QString &recorded, const QString &sender)
     {
-        // Older outgoing EDB records stored the bare account JID (or no
-        // sender). A recorded full JID must still match the exact resource.
-        return recorded.isEmpty() || recorded == sender || recorded == sender.section(QLatin1Char('/'), 0, 0);
+        // A copy may carry only the bare sender. If both have a resource,
+        // those resources must agree. Older EDB rows can omit the sender.
+        return recorded.isEmpty() || recorded == sender || recorded == sender.section(QLatin1Char('/'), 0, 0)
+            || sender == recorded.section(QLatin1Char('/'), 0, 0);
     }
     bool          revisionsExist(QSqlDatabase db)
     {
@@ -370,6 +371,8 @@ bool recordRevision(QSqlDatabase db, qint64 eventId, qint64 contactId, int type,
 bool isDecodedRecord(const QSqlRecord &record)
 {
     const auto extra = QJsonDocument::fromJson(record.value("extra_data").toString().toUtf8()).object();
+    if (extra.value("psi:decryption-error").toBool())
+        return false;
     if (extra.contains("psi:decoded"))
         return extra.value("psi:decoded").toBool();
     // Legacy unprocessed encrypted MAM rows must be decoded, not mistaken for
@@ -381,6 +384,95 @@ bool isDecodedRecord(const QSqlRecord &record)
             return false;
     }
     return true;
+}
+
+namespace {
+    QJsonObject roomProjection(QJsonObject extra, QJsonObject envelope)
+    {
+        // Delivery addresses and the set of server-assigned aliases can
+        // differ between the live reflection and the archived message.
+        envelope.remove("to");
+        extra.insert("psi:message", envelope);
+        extra.remove("psi:ids");
+        return extra;
+    }
+
+    QSqlRecord selectRoomDelivery(QSqlDatabase db, qint64 contact, const QString &room, const QString &uid,
+                                  const QDateTime &time, const Entry *identity, QSqlError *error)
+    {
+        if (room.isEmpty() || uid.isEmpty() || !time.isValid())
+            return {};
+        QSqlQuery q(db);
+        q.prepare(
+            "SELECT e.*,c.acc_id,c.jid,(SELECT xml FROM archive_items WHERE event_id=e.id LIMIT 1) AS archive_xml "
+            "FROM message_stanza_ids s JOIN events e ON e.id=s.event_id "
+            "JOIN contacts c ON c.id=e.contact_id AND c.id=s.contact_id "
+            "WHERE c.id=:contact AND c.jid=:room AND c.type=3 AND e.type=9 "
+            "AND s.authority=:room AND s.value=:uid AND e.history_date_ms BETWEEN :start AND :end "
+            "AND (e.message_flags & :deleted)=0 ORDER BY e.id");
+        q.bindValue(":contact", contact);
+        q.bindValue(":room", room);
+        q.bindValue(":uid", uid);
+        q.bindValue(":start", time.toMSecsSinceEpoch() - 300000);
+        q.bindValue(":end", time.toMSecsSinceEpoch() + 300000);
+        q.bindValue(":deleted", int(MessageState::LocalDeleted));
+        if (!readExec(q, error))
+            return {};
+
+        QSqlRecord  preferred;
+        QString     sender, clientId;
+        QJsonObject projection;
+        bool        decoded = false;
+        while (readNext(q, error)) {
+            const auto row      = q.record();
+            const auto extra    = QJsonDocument::fromJson(row.value("extra_data").toString().toUtf8()).object();
+            const auto envelope = extra.value("psi:message").toObject();
+            const auto from     = envelope.value("from").toString();
+            const auto id       = envelope.value("id").toString();
+            if (from.isEmpty() || (identity && (from != identity->sender || id != identity->messageId)))
+                continue;
+            if (!preferred.isEmpty() && (from != sender || id != clientId))
+                return {};
+            const bool candidateDecoded = isDecodedRecord(row);
+            const auto candidate        = roomProjection(extra, envelope);
+            const auto language         = row.value("lang").toString();
+            const auto savedLanguage    = preferred.value("lang").toString();
+            const bool languageConflict = !language.isEmpty() && !savedLanguage.isEmpty()
+                && language.compare(savedLanguage, Qt::CaseInsensitive) != 0;
+            if (candidateDecoded && decoded
+                && (candidate != projection || row.value("m_text").toString() != preferred.value("m_text").toString()
+                    || row.value("subject").toString() != preferred.value("subject").toString()
+                    || languageConflict))
+                return {}; // Conflicting decoded payloads cannot authenticate a local projection.
+            if (preferred.isEmpty() || (candidateDecoded && !decoded)) {
+                preferred  = row;
+                decoded    = candidateDecoded;
+                projection = candidate;
+                sender     = from;
+                clientId   = id;
+            }
+        }
+        return preferred;
+    }
+}
+
+QSqlRecord archivedRoomRecord(QSqlDatabase db, const Key &key, const QString &uid, const QDateTime &time,
+                              QSqlError *error)
+{
+    if (!key.room || key.archive != key.peer)
+        return {};
+    QSqlQuery q(db);
+    q.prepare("SELECT id FROM contacts WHERE acc_id=:account AND jid=:room AND type=3");
+    q.bindValue(":account", key.account);
+    q.bindValue(":room", key.peer);
+    if (!readExec(q, error) || !readNext(q, error))
+        return {};
+    const auto contact = q.value(0).toLongLong();
+    if (readNext(q, error))
+        return {};
+    q.finish();
+    const auto row = selectRoomDelivery(db, contact, key.peer, uid, time, nullptr, error);
+    return !row.isEmpty() && isDecodedRecord(row) ? row : QSqlRecord();
 }
 
 QSqlRecord resolvedRecord(QSqlDatabase db, qint64 eventId, QSqlError *error)
@@ -450,6 +542,28 @@ QSqlRecord resolvedRecord(QSqlDatabase db, qint64 eventId, QSqlError *error)
     }
     q.finish();
     const auto extra = QJsonDocument::fromJson(record.value("extra_data").toString().toUtf8()).object();
+    if (record.value("type").toInt() == 9 && extra.value("psi:decryption-error").toBool()) {
+        const auto room = record.value("jid").toString();
+        QString    uid;
+        for (const auto &value : extra.value("psi:ids").toArray()) {
+            const auto assigned = value.toObject();
+            if (assigned.value("by").toString() == room) {
+                uid = assigned.value("id").toString();
+                break;
+            }
+        }
+        const auto envelope = extra.value("psi:message").toObject();
+        Entry      identity;
+        identity.sender         = envelope.value("from").toString();
+        identity.messageId      = envelope.value("id").toString();
+        const auto revisionTime = record.value("revision_date").toDateTime();
+        const auto stamp        = revisionTime.isValid() ? revisionTime : record.value("date").toDateTime();
+        const auto saved
+            = selectRoomDelivery(db, record.value("contact_id").toLongLong(), room, uid, stamp, &identity, error);
+        if (!saved.isEmpty() && isDecodedRecord(saved))
+            for (const auto &field : { "m_text", "subject", "lang", "extra_data" })
+                record.setValue(QLatin1String(field), saved.value(QLatin1String(field)));
+    }
     if (record.value("direction").toInt() == 1 && record.value("type").toInt() != 9
         && extra.value("psi:decryption-error").toBool()) {
         // A local preload precedes MAM replay. Recover an old failed outgoing
@@ -460,9 +574,13 @@ QSqlRecord resolvedRecord(QSqlDatabase db, qint64 eventId, QSqlError *error)
                         record.value("jid").toString(), false };
         const auto envelope     = extra.value("psi:message").toObject();
         const auto revisionTime = record.value("revision_date").toDateTime();
-        const auto saved
-            = matchingOwnPlaintext(db, key, envelope.value("id").toString(), envelope.value("from").toString(),
-                                   revisionTime.isValid() ? revisionTime : record.value("date").toDateTime(), error);
+        Entry      identity;
+        identity.direction = 1;
+        identity.sender    = envelope.value("from").toString();
+        identity.messageId = envelope.value("id").toString();
+        identity.timestamp = revisionTime.isValid() ? revisionTime : record.value("date").toDateTime();
+        identity.extra     = record.value("extra_data").toString();
+        const auto saved   = matchingLocalPlaintext(db, key, identity, error);
         if (saved) {
             q.prepare("SELECT m_text,subject,lang,extra_data FROM events WHERE id=:id");
             q.bindValue(":id", saved);
@@ -531,38 +649,14 @@ DisplayedCursor sentDisplayedCursor(QSqlDatabase db, const QString &account, con
 qint64 matchingRoomDelivery(QSqlDatabase db, qint64 contact, const QString &room, const QString &uid,
                             const Entry &entry, QSqlError *error)
 {
-    const auto &time = entry.timestamp;
-    if (room.isEmpty() || uid.isEmpty() || entry.sender.isEmpty() || !time.isValid())
-        return 0;
-    QSqlQuery q(db);
-    q.prepare("SELECT e.id,e.extra_data FROM events e WHERE e.contact_id=:contact AND e.type=9 "
-              "AND e.history_date_ms BETWEEN :start AND :end ORDER BY e.id");
-    q.bindValue(":contact", contact);
-    q.bindValue(":start", time.toMSecsSinceEpoch() - 300000);
-    q.bindValue(":end", time.toMSecsSinceEpoch() + 300000);
-    if (!readExec(q, error))
-        return 0;
-    qint64 match = 0;
-    while (readNext(q, error)) {
-        const auto extra = QJsonDocument::fromJson(q.value(1).toString().toUtf8()).object();
-        const auto envelope = extra.value("psi:message").toObject();
-        if (envelope.value("from").toString() != entry.sender || envelope.value("id").toString() != entry.messageId)
-            continue;
-        for (const auto &value : extra.value("psi:ids").toArray()) {
-            const auto sid = value.toObject();
-            if (sid.value("by").toString() == room && sid.value("id").toString() == uid) {
-                if (match && match != q.value(0).toLongLong())
-                    return 0; // Existing ambiguous IDs must not overwrite a row.
-                match = q.value(0).toLongLong();
-            }
-        }
-    }
-    return match;
+    const auto row = selectRoomDelivery(db, contact, room, uid, entry.timestamp, &entry, error);
+    return row.isEmpty() ? 0 : row.value("id").toLongLong();
 }
 
 qint64 matchingDelivery(QSqlDatabase db, qint64 contact, const Entry &entry, bool archived, QSqlError *error)
 {
-    if (entry.messageId.isEmpty() || entry.sender.isEmpty() || !entry.timestamp.isValid())
+    if ((entry.messageId.isEmpty() && entry.ciphertextFingerprint.isEmpty()) || entry.sender.isEmpty()
+        || !entry.timestamp.isValid())
         return 0;
     QSqlQuery q(db);
     q.prepare("SELECT id,date,extra_data FROM events WHERE contact_id=:contact AND direction=:direction "
@@ -583,8 +677,11 @@ qint64 matchingDelivery(QSqlDatabase db, qint64 contact, const Entry &entry, boo
         const auto    timestamp    = q.value(1).toDateTime();
         const bool undatedOwnEvent = entry.direction == 1 && entry.body.isEmpty() && extra.value("psi:decoded").toBool()
             && !extra.value("psi:events").toObject().isEmpty();
-        if (envelope.value("id").toString() != entry.messageId
-            || (sender != entry.sender && !(entry.direction == 1 && ownSenderMatches(sender, entry.sender)))
+        const auto fingerprint = extra.value("psi:omemo-ciphertext").toString();
+        const bool matches     = !fingerprint.isEmpty() && !entry.ciphertextFingerprint.isEmpty()
+                ? fingerprint == entry.ciphertextFingerprint
+                : !entry.messageId.isEmpty() && envelope.value("id").toString() == entry.messageId;
+        if (!matches || (sender != entry.sender && !(entry.direction == 1 && ownSenderMatches(sender, entry.sender)))
             || (timestamp.isValid() ? qAbs(timestamp.msecsTo(entry.timestamp)) > 300000 : !undatedOwnEvent))
             continue;
         if (match)
@@ -594,45 +691,69 @@ qint64 matchingDelivery(QSqlDatabase db, qint64 contact, const Entry &entry, boo
     return match;
 }
 
-qint64 matchingOwnPlaintext(QSqlDatabase db, const Key &key, const QString &id, const QString &sender,
-                            const QDateTime &time, QSqlError *error)
+qint64 matchingLocalPlaintext(QSqlDatabase db, const Key &key, const Entry &entry, QSqlError *error)
 {
-    if (key.room || id.isEmpty() || sender.isEmpty() || !time.isValid()
-        || sender.section(QLatin1Char('/'), 0, 0) != key.archive)
+    const bool own      = entry.direction == 1;
+    const auto sender   = entry.sender.section(QLatin1Char('/'), 0, 0);
+    const auto identity = QJsonDocument::fromJson(entry.extra.toUtf8()).object();
+    const auto origin   = identity.value("psi:origin").toString();
+    if (key.room || sender.isEmpty() || sender != (own ? key.archive : key.peer) || !entry.timestamp.isValid()
+        || (!own && entry.direction != 2)
+        || (entry.ciphertextFingerprint.isEmpty() && (!own || (entry.messageId.isEmpty() && origin.isEmpty()))))
         return 0;
     QSqlQuery q(db);
     q.prepare("SELECT e.id,e.extra_data,e.m_text,e.history_date_ms FROM events e JOIN contacts c ON c.id=e.contact_id "
-              "WHERE c.acc_id=:account AND c.jid=:peer AND e.direction=1 "
-              "AND (e.history_date_ms BETWEEN :start AND :end OR e.history_date_ms=0 OR e.history_date_ms IS NULL)");
+              "WHERE c.acc_id=:account AND c.jid=:peer AND c.type=1 AND e.direction=:direction "
+              "AND e.type IN (0,1) AND (e.message_flags & :deleted)=0 AND (e.history_date_ms BETWEEN :start AND :end "
+              "OR (:own AND (e.history_date_ms=0 OR e.history_date_ms IS NULL)))");
     q.bindValue(":account", key.account);
     q.bindValue(":peer", key.peer);
-    q.bindValue(":start", time.toMSecsSinceEpoch() - 300000);
-    q.bindValue(":end", time.toMSecsSinceEpoch() + 300000);
-    qint64 found = 0;
+    q.bindValue(":direction", entry.direction);
+    q.bindValue(":deleted", int(MessageState::LocalDeleted));
+    q.bindValue(":own", own);
+    q.bindValue(":start", entry.timestamp.toMSecsSinceEpoch() - 300000);
+    q.bindValue(":end", entry.timestamp.toMSecsSinceEpoch() + 300000);
+    qint64 exact = 0, byOutgoingId = 0;
+    bool   ambiguousOutgoingId = false;
     if (!readExec(q, error))
         return 0;
     while (readNext(q, error)) {
         const auto extra = QJsonDocument::fromJson(q.value(1).toString().toUtf8()).object();
-        const bool protocolEvent = !extra.value("psi:events").toObject().isEmpty();
         if ((extra.contains("psi:decoded") && !extra.value("psi:decoded").toBool())
-            || extra.value("psi:decryption-error").toBool() || (q.value(2).toString().isEmpty() && !protocolEvent))
-            continue;
-        // Only known outgoing protocol events suffered from the missing
-        // Message timestamp bug. Do not relax time matching for user text.
-        if (q.value(3).toLongLong() == 0
-            && (!protocolEvent || !q.value(2).toString().isEmpty() || !extra.value("psi:decoded").toBool()))
+            || extra.value("psi:decryption-error").toBool())
             continue;
         const auto envelope = extra.value("psi:message").toObject();
-        if (envelope.value("id").toString() != id)
-            continue;
         const auto from = envelope.value("from").toString();
-        if (!ownSenderMatches(from, sender))
+        if ((!own && from.isEmpty()) || !ownSenderMatches(from, entry.sender))
             continue;
-        if (found)
-            return 0; // A reused ID is ambiguous even among our own records.
-        found = q.value(0).toLongLong();
+        const auto fingerprint = extra.value("psi:omemo-ciphertext").toString();
+        if (!fingerprint.isEmpty() && !entry.ciphertextFingerprint.isEmpty()) {
+            if (fingerprint == entry.ciphertextFingerprint) {
+                if (exact)
+                    return 0;
+                exact = q.value(0).toLongLong();
+            }
+            continue;
+        }
+        // Peers can choose and reuse their IDs. Only our own older rows may
+        // fall back to a unique client ID within the same conversation.
+        if (!own)
+            continue;
+        const bool protocolEvent = !extra.value("psi:events").toObject().isEmpty();
+        const bool hasBody       = !q.value(2).toString().isEmpty();
+        if ((!hasBody && !protocolEvent)
+            || (q.value(3).toLongLong() == 0 && (!protocolEvent || hasBody || !extra.value("psi:decoded").toBool())))
+            continue;
+        const auto recordedOrigin = extra.value("psi:origin").toString();
+        const bool sameId         = !entry.messageId.isEmpty() && envelope.value("id").toString() == entry.messageId;
+        if ((!origin.isEmpty() && !recordedOrigin.isEmpty()) ? origin != recordedOrigin : !sameId)
+            continue;
+        ambiguousOutgoingId |= byOutgoingId != 0;
+        byOutgoingId = q.value(0).toLongLong();
     }
-    return found;
+    if (exact)
+        return exact;
+    return ambiguousOutgoingId ? 0 : byOutgoingId;
 }
 
 Snapshot readSnapshot(QSqlDatabase db, const Key &key, QSqlError *error)

@@ -12,8 +12,8 @@ page writes introduced additional large transactions.
 - `EDBSqLite` is a **GUI-thread facade**. All normal `EDBHandle`
   `append/get/find/erase` requests, local chat/MUC history pagination,
   displayed-marker restoration, MAM page reads, archive snapshots,
-  **atomic MAM page stores**, archived plaintext lookup, own OMEMO
-  plaintext lookup, resolution of corrections, and attachment-link scans use a single
+  **atomic MAM page stores**, archived and local OMEMO plaintext lookups,
+  resolution of corrections, and attachment-link scans use a single
   `HistorySqlReadWorker` QObject moved to a dedicated QThread.
 - The worker owns its own SQLite connection. SQL commands are processed
   sequentially as queued slots. Results are value objects (`QSqlRecord`,
@@ -39,7 +39,7 @@ page writes introduced additional large transactions.
   revisions, message-state references, adjacency and archive checkpoint.
   The GUI advances no persistent archive cursor until the store succeeds.
 - `HistorySync` awaits its async cache fetch, decoded-plaintext lookups,
-  own plaintext fallback, page store, and batch resolved-revision lookup
+  local plaintext fallback, page store, and batch resolved-revision lookup
   before emitting the final `finished()` signal. SQL errors are distinct from
   successful cache misses; failed plaintext lookups stop replay before another
   decryption attempt. Ordinary live messages

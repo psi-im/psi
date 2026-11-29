@@ -581,7 +581,7 @@ private:
     void          processPgpEncryptedMessageDone();
     void sendMessageInternal(Message &message, bool log, XMPP::EncryptedSession *session, const QString &methodId,
                              bool allowTransientSession);
-    void finishSentMessage(const Message &message, bool log);
+    void finishSentMessage(const Message &message, bool log, const QString &omemoCiphertext = {});
     void sendEncryptedMessage(const Message &message, bool log, const QString &methodId,
                               XMPP::EncryptedSession *session, bool allowTransientSession);
     void verifyStatus(const Jid &j, const Status &s);

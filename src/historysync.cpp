@@ -7,6 +7,9 @@
 #include "iris/xmpp_encryption.h"
 #include "iris/xmpp_forwarding.h"
 #include "iris/xmpp_mammanager.h"
+#ifdef IRIS_ENABLE_OMEMO
+#include "iris/xmpp_omemo.h"
+#endif
 #include "iris/xmpp_stream.h"
 #include "iris/xmpp_xmlcommon.h"
 #include "messagefileshares.h"
@@ -162,6 +165,10 @@ bool HistorySync::parseResults(const QList<QDomElement> &results, HistoryArchive
         auto extra      = QJsonDocument::fromJson(entry.extra.toUtf8()).object();
         // Presence of an empty <body/> is content, unlike a receipt/chatstate.
         const auto stanza  = forwarded.firstChildElement(QStringLiteral("message"));
+#ifdef IRIS_ENABLE_OMEMO
+        if (!localLookups_.value(entry.uid).message.isNull())
+            entry.ciphertextFingerprint = XMPP::OmemoEncryption::ciphertextFingerprint(stanza);
+#endif
         const bool hasBody = !stanza.firstChildElement("body").isNull() || bodyElements_.contains(entry.uid);
         extra.insert("psi:has-body", hasBody);
         extra.insert("psi:decoded",
@@ -466,6 +473,8 @@ void HistorySync::requestPage()
             return;
         }
         results_ = task->archive();
+        if (!results_.isEmpty())
+            documents_.append(results_.constFirst().ownerDocument());
         qCDebug(PsiMam::historyLog) << "network-result account=" << key_.account << "peer=" << key_.peer
                                     << "events=" << results_.size() << "count=" << resultCount_
                                     << "firstIndex=" << firstResultIndex_ << "stable=" << networkStable_
@@ -516,10 +525,27 @@ void HistorySync::decodeNext()
             continue;
         auto         *crypto    = context_.client->encryptionManager();
         const bool    supported = crypto && crypto->methodForStanza(stanza);
-        const auto    encrypted = stanza.firstChildElement("encrypted");
-        if (!supported && encrypted.namespaceURI() != QLatin1String("urn:xmpp:omemo:2")
-            && encrypted.namespaceURI() != QLatin1String("eu.siacs.conversations.axolotl"))
+        const bool    omemo
+            = !childElementsByTagNameNS(stanza, QStringLiteral("urn:xmpp:omemo:2"), QStringLiteral("encrypted"))
+                   .isEmpty()
+            || !childElementsByTagNameNS(stanza, QStringLiteral("eu.siacs.conversations.axolotl"),
+                                         QStringLiteral("encrypted"))
+                    .isEmpty();
+        if (!supported && !omemo)
             continue;
+        if (key_.room && omemo) {
+            const auto    plain = context_.client->archivedGroupchatEcho(stanza, uid);
+            XMPP::Message message;
+            if (!plain.isNull() && message.fromStanza(XMPP::Stanza::fromXml(plain.documentElement()))) {
+                documents_.append(plain);
+                message.setWasEncrypted(true);
+                message.setEncryptionProtocol(QStringLiteral("omemo"));
+                if (!message.body().isNull())
+                    bodyElements_.insert(uid);
+                decoded_.insert(uid, message);
+                continue;
+            }
+        }
         const auto stamp = QDateTime::fromString(forwarded.firstChildElement("delay").attribute("stamp"), Qt::ISODate);
         if (context_.lookupAsync && !cachedLookups_.contains(uid)) {
             context_.lookupAsync(key_, uid, stamp, this, [this, uid](CachedMessage cached, bool ok) {
@@ -544,40 +570,52 @@ void HistorySync::decodeNext()
                 protocolOnly_.insert(uid);
             continue;
         }
-        // OMEMO does not encrypt a sent message for the sending device. Only
-        // an archived sender belonging to our account may use its uniquely
-        // recorded outgoing plaintext. The account JID is bare, and a restart
-        // can bind a different resource. Storage checks the recorded sender;
-        // peers' unverified client IDs must never use this fallback.
-        if (!key_.room && XMPP::Jid(stanza.attribute("from")).compare(context_.owner, false) && (context_.ownPlaintext || context_.ownPlaintextAsync)
-            && PsiMam::belongsToConversation(context_.owner.bare(), key_.peer,
-                                             XMPP::Jid(stanza.attribute("from")).bare(),
-                                             XMPP::Jid(stanza.attribute("to")).bare())) {
-            const auto time
-                = QDateTime::fromString(forwarded.firstChildElement("delay").attribute("stamp"), Qt::ISODate);
-            if (context_.ownPlaintextAsync && !ownLookups_.contains(uid)) {
-                context_.ownPlaintextAsync(key_, stanza.attribute("id"), stanza.attribute("from"), time, this,
-                                           [this, uid](CachedMessage cached, bool ok) {
-                                               if (cancelled_)
-                                                   return;
-                                               if (!ok) {
-                                                   finishError(tr("Could not read sent message plaintext"));
-                                                   return;
-                                               }
-                                               ownLookups_.insert(uid, std::move(cached));
-                                               --decodeIndex_;
-                                               QTimer::singleShot(0, this, &HistorySync::decodeNext);
-                                           });
-                return;
+        // A live OMEMO receive may already have consumed the message key,
+        // and a sent stanza need not contain a key for the sending device.
+        const XMPP::Jid from(stanza.attribute(QStringLiteral("from"))), to(stanza.attribute(QStringLiteral("to")));
+        const bool      own = from.compare(context_.owner, false);
+        if (!key_.room && (own || omemo) && (context_.localPlaintext || context_.localPlaintextAsync)
+            && PsiMam::belongsToConversation(context_.owner.bare(), key_.peer, from.bare(), to.bare())) {
+            if (!localLookups_.contains(uid)) {
+                XMPP::Message envelope;
+                if (!envelope.fromStanza(XMPP::Stanza::fromXml(stanza))) {
+                    finishError(tr("Invalid archive message"));
+                    return;
+                }
+                auto identity      = HistoryMessageExtras::identity(envelope, own, uid);
+                identity.timestamp = stamp;
+#ifdef IRIS_ENABLE_OMEMO
+                if (omemo)
+                    identity.ciphertextFingerprint = XMPP::OmemoEncryption::ciphertextFingerprint(stanza);
+#endif
+                if (context_.localPlaintextAsync) {
+                    context_.localPlaintextAsync(key_, identity, this, [this, uid](CachedMessage cached, bool ok) {
+                        if (cancelled_)
+                            return;
+                        if (!ok) {
+                            finishError(tr("Could not read local message plaintext"));
+                            return;
+                        }
+                        localLookups_.insert(uid, std::move(cached));
+                        --decodeIndex_;
+                        QTimer::singleShot(0, this, &HistorySync::decodeNext);
+                    });
+                    return;
+                }
+                localLookups_.insert(uid, context_.localPlaintext(key_, identity));
             }
-            const auto own = context_.ownPlaintextAsync
-                ? ownLookups_.value(uid)
-                : context_.ownPlaintext(key_, stanza.attribute("id"), stanza.attribute("from"), time);
-            if (!own.message.isNull()) {
-                decoded_.insert(uid, own.message);
-                if (!own.message.body().isNull())
+            auto local = localLookups_.value(uid);
+            if (!local.message.isNull()) {
+                // Retain the stored identity where it agrees with the archive
+                // routing. Older rows can omit the original addresses.
+                if (!local.message.from().compare(from, false))
+                    local.message.setFrom(from);
+                if (!local.message.to().compare(to, false))
+                    local.message.setTo(to);
+                decoded_.insert(uid, local.message);
+                if (!local.message.body().isNull())
                     bodyElements_.insert(uid);
-                if (own.protocolOnly)
+                if (local.protocolOnly)
                     protocolOnly_.insert(uid);
                 continue;
             }

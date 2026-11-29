@@ -148,12 +148,9 @@ public:
     }
     virtual void requestArchivedEvent(const HistoryArchive::Key &, const QString &, const QDateTime &, QObject *,
                                       std::function<void(EDBItemPtr, bool)> finished);
-    virtual void requestOwnPlaintext(const HistoryArchive::Key &, const QString &, const QString &, const QDateTime &,
-                                     QObject *, std::function<void(EDBItemPtr, bool)> finished);
-    virtual EDBItemPtr ownPlaintext(const HistoryArchive::Key &, const QString &, const QString &, const QDateTime &)
-    {
-        return {};
-    }
+    virtual void       requestLocalPlaintext(const HistoryArchive::Key &, const HistoryArchive::Entry &, QObject *,
+                                             std::function<void(EDBItemPtr, bool)> finished);
+    virtual EDBItemPtr localPlaintext(const HistoryArchive::Key &, const HistoryArchive::Entry &) { return {}; }
 
     // Optional persistent MAM support. Flat-file history keeps working without it.
     virtual HistoryArchive::Snapshot archiveSnapshot(const HistoryArchive::Key &) { return {}; }

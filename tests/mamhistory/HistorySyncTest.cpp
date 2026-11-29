@@ -159,24 +159,21 @@ struct Fixture {
             }
             return cached;
         };
-        c.ownPlaintext
-            = [this](const HistoryArchive::Key &k, const QString &id, const QString &sender, const QDateTime &time) {
-                  HistorySync::CachedMessage cached;
-                  const auto                 eventId = HistoryArchive::matchingOwnPlaintext(db, k, id, sender, time);
-                  QSqlQuery                  q(db);
-                  q.prepare("SELECT m_text,extra_data FROM events WHERE id=:id");
-                  q.bindValue(":id", eventId);
-                  if (eventId && q.exec() && q.next()) {
-                      cached.message.setType(Message::Type::Chat);
-                      cached.message.setBody(q.value(0).toString());
-                      HistoryMessageExtras::restore(q.value(1).toString(), cached.message);
-                      cached.message.setFrom(Jid(sender));
-                      cached.message.setTo(Jid(k.peer));
-                      cached.message.setTimeStamp(time);
-                      cached.protocolOnly = !cached.message.displayedMarkerId().isEmpty();
-                  }
-                  return cached;
-              };
+        c.localPlaintext = [this](const HistoryArchive::Key &k, const HistoryArchive::Entry &identity) {
+            HistorySync::CachedMessage cached;
+            const auto                 eventId = HistoryArchive::matchingLocalPlaintext(db, k, identity);
+            QSqlQuery                  q(db);
+            q.prepare("SELECT m_text,extra_data,date FROM events WHERE id=:id");
+            q.bindValue(":id", eventId);
+            if (eventId && q.exec() && q.next()) {
+                cached.message.setType(Message::Type::Chat);
+                cached.message.setBody(q.value(0).toString());
+                HistoryMessageExtras::restore(q.value(1).toString(), cached.message);
+                cached.message.setTimeStamp(q.value(2).toDateTime());
+                cached.protocolOnly = !cached.message.displayedMarkerId().isEmpty();
+            }
+            return cached;
+        };
         c.suppressionAsync = [this](const HistoryArchive::Key &k, HistoryArchive::Entry entry, QObject *receiver,
                                     std::function<void(bool, bool)> finished) {
             const auto checked = HistoryArchive::checkLocalSuppression(db, k, std::move(entry));
@@ -186,9 +183,6 @@ struct Fixture {
     }
     bool logOwnMessage(bool marker, const QString &target = QStringLiteral("previous-message"))
     {
-        QSqlQuery q(db);
-        if (!q.exec("INSERT OR IGNORE INTO contacts VALUES(1,'account',1,'bob@example.test',-1)"))
-            return false;
         Message message;
         message.setId("own-id");
         message.setType(Message::Type::Chat);
@@ -199,17 +193,28 @@ struct Fixture {
             message.setDisplayedMarkerId(target);
         else
             message.setBody("sent before restart");
+        if (!marker)
+            message.setTimeStamp(QDateTime::fromString("2026-10-18T10:00:01Z", Qt::ISODate));
+        return logLiveMessage(message, true);
+    }
+    bool logLiveMessage(const Message &message, bool outgoing, const QString &omemoCiphertext = {})
+    {
+        QSqlQuery q(db);
+        if (!q.exec("INSERT OR IGNORE INTO contacts VALUES(1,'account',1,'bob@example.test',-1)"))
+            return false;
+        const auto time = message.timeStamp();
         q.prepare("INSERT INTO events(contact_id,date,history_date_ms,type,direction,m_text,extra_data) "
-                  "VALUES(1,:date,:time,1,1,:body,:extra)");
-        const auto time = QDateTime::fromString("2026-10-18T10:00:01Z", Qt::ISODate);
-        q.bindValue(":date", marker ? QDateTime() : time);
-        q.bindValue(":time", marker ? qint64(0) : time.toMSecsSinceEpoch());
-        q.bindValue(":body", marker ? QStringLiteral("") : message.body());
-        q.bindValue(":extra", HistoryMessageExtras::encode(message));
+                  "VALUES(1,:date,:time,1,:direction,:body,:extra)");
+        const int direction = outgoing ? 1 : 2;
+        q.bindValue(":date", time);
+        q.bindValue(":time", time.isValid() ? time.toMSecsSinceEpoch() : qint64(0));
+        q.bindValue(":direction", direction);
+        q.bindValue(":body", message.body().isNull() ? QStringLiteral("") : message.body());
+        q.bindValue(":extra", HistoryMessageExtras::encode(message, omemoCiphertext));
         if (!q.exec())
             return false;
         const auto id = q.lastInsertId().toLongLong();
-        return HistoryArchive::recordRevision(db, id, 1, 1, 1, message.from().full(), message.id(), {})
+        return HistoryArchive::recordRevision(db, id, 1, 1, direction, message.from().full(), message.id(), {})
             && HistoryArchive::recordMessageStates(db, { id });
     }
     bool reply(const QDomElement &request, const QList<QDomElement> &results, bool complete = true, int firstIndex = -1,
@@ -740,9 +745,9 @@ private slots:
                   ++lookups;
                   QTimer::singleShot(0, receiver, [done, own] { done({}, own); });
               };
-        context.ownPlaintextAsync
-            = [&lookups](const HistoryArchive::Key &, const QString &, const QString &, const QDateTime &,
-                         QObject *receiver, std::function<void(HistorySync::CachedMessage, bool)> done) {
+        context.localPlaintextAsync
+            = [&lookups](const HistoryArchive::Key &, const HistoryArchive::Entry &, QObject *receiver,
+                         std::function<void(HistorySync::CachedMessage, bool)> done) {
                   ++lookups;
                   QTimer::singleShot(0, receiver, [done] { done({}, false); });
               };
@@ -806,19 +811,18 @@ private slots:
         cipher->setParent(&f.client);
         QVERIFY(f.client.encryptionManager()->registerMethod(cipher));
         auto context = f.context();
-        context.ownPlaintext
-            = [](const HistoryArchive::Key &, const QString &id, const QString &sender, const QDateTime &) {
-                  HistorySync::CachedMessage cached;
-                  if (id != "own-id")
-                      return cached;
-                  cached.message.setId(id);
-                  cached.message.setFrom(Jid(sender));
-                  cached.message.setTo(Jid("bob@example.test/phone"));
-                  cached.message.setType(Message::Type::Chat);
-                  cached.message.setBody("sent once");
-                  cached.message.setWasEncrypted(true);
-                  return cached;
-              };
+        context.localPlaintext = [](const HistoryArchive::Key &, const HistoryArchive::Entry &identity) {
+            HistorySync::CachedMessage cached;
+            if (identity.messageId != "own-id")
+                return cached;
+            cached.message.setId(identity.messageId);
+            cached.message.setFrom(Jid(identity.sender));
+            cached.message.setTo(Jid("bob@example.test/phone"));
+            cached.message.setType(Message::Type::Chat);
+            cached.message.setBody("sent once");
+            cached.message.setWasEncrypted(true);
+            return cached;
+        };
         HistorySync sync(context, f.key.peer, false, {});
         QSignalSpy  done(&sync, &HistorySync::finished);
         sync.go();
@@ -882,11 +886,10 @@ private slots:
         QVERIFY(f.client.encryptionManager()->registerMethod(cipher));
         auto context = f.context();
         int  lookups = 0;
-        context.ownPlaintext
-            = [&lookups](const HistoryArchive::Key &, const QString &, const QString &, const QDateTime &) {
-                  ++lookups;
-                  return HistorySync::CachedMessage {};
-              };
+        context.localPlaintext = [&lookups](const HistoryArchive::Key &, const HistoryArchive::Entry &) {
+            ++lookups;
+            return HistorySync::CachedMessage {};
+        };
         HistorySync sync(context, f.key.peer, false, {});
         QSignalSpy  done(&sync, &HistorySync::finished);
         sync.go();
@@ -1084,16 +1087,85 @@ private slots:
     }
 
 #ifdef PSI_TEST_REAL_OMEMO
+    void realMucSelfEchoCanBeReadFromMamWithoutLocalLogging()
+    {
+        Fixture       f;
+        const Jid     room(QStringLiteral("room@conference.example.test"));
+        const QString nick     = QStringLiteral("Alice");
+        const auto    occupant = room.withResource(nick);
+        f.key.room             = true;
+        f.key.archive = f.key.peer = room.bare();
+        Endpoint alice(QStringLiteral("alice"));
+        Endpoint bob(QStringLiteral("bob"));
+        pep.clear();
+        for (auto *endpoint : { &alice, &bob }) {
+            if (!endpoint->omemo->supportedProtocols().testFlag(OmemoProtocol::Omemo2))
+                QSKIP("OMEMO 2 unavailable");
+            QVERIFY(wait(endpoint->omemo->setUp(), alice, bob)->success());
+        }
+        QVERIFY(alice.client.groupChatJoin(room.domain(), room.node(), nick));
+        alice.stream.inject(f.xml(QStringLiteral("<presence xmlns='jabber:client' from='%1'/>").arg(occupant.full())));
+
+        Message sent(room);
+        sent.setId(QStringLiteral("sent-room-message"));
+        sent.setType(Message::Type::Groupchat);
+        sent.setBody(QStringLiteral("sent before rejoin"));
+        EncryptionContext send;
+        send.recipients = { bob.jid.bare() };
+        QDomDocument wire;
+        onStanza = [&](const Endpoint &source, QDomElement &stanza) {
+            if (source.jid == alice.jid && stanza.attribute("type") == QLatin1String("groupchat"))
+                wire.appendChild(wire.importNode(stanza, true));
+        };
+        auto *job = wait(alice.client.sendMessageEncrypted(sent, OmemoEncryption::methodId(), send), alice, bob);
+        pump(alice, bob);
+        onStanza = {};
+        QVERIFY(job->success());
+        auto echo = wire.documentElement();
+        QVERIFY(!echo.isNull());
+        echo.setAttribute("from", occupant.full());
+        echo.setAttribute("to", alice.jid.full());
+        alice.stream.inject(echo); // Confirmed by the room, with local logging disabled.
+        alice.client.groupChatLeave(room.domain(), room.node());
+        pump(alice, bob);
+
+        auto context    = f.context();
+        context.client  = &alice.client;
+        context.owner   = Jid(alice.jid.bare());
+        context.logging = [] { return false; };
+        HistorySync sync(context, room.bare(), true, {});
+        QSignalSpy  done(&sync, &HistorySync::finished);
+        alice.stream.written.clear();
+        sync.go();
+        QTRY_VERIFY(!alice.stream.written.isEmpty());
+        auto result    = f.result("room-uid", 1);
+        auto forwarded = result.firstChildElement("forwarded");
+        auto archived  = forwarded.ownerDocument().importNode(echo, true).toElement();
+        archived.removeAttribute("to");
+        forwarded.replaceChild(archived, forwarded.firstChildElement("message"));
+        QVERIFY(f.reply(alice.stream.written.last(), { result }, true, -1, -1, &alice.client));
+        QTRY_COMPARE(done.size(), 1);
+        QVERIFY2(sync.success(), qPrintable(sync.statusString()));
+        QCOMPARE(sync.message("room-uid").body(), sent.body());
+        QVERIFY(sync.message("room-uid").wasEncrypted());
+        QVERIFY(HistoryArchive::localRecords(f.db, f.key.account, f.key.peer, 0, 40).isEmpty());
+        pep.clear();
+    }
+
     void realOmemoHistorySurvivesDatabaseAndClientRestart_data()
     {
         QTest::addColumn<QString>("profile");
-        QTest::newRow("omemo2") << QStringLiteral("omemo2");
-        QTest::newRow("legacy") << QStringLiteral("legacy");
+        QTest::addColumn<bool>("deliveredLive");
+        QTest::newRow("omemo2") << QStringLiteral("omemo2") << false;
+        QTest::newRow("legacy") << QStringLiteral("legacy") << false;
+        QTest::newRow("omemo2-live") << QStringLiteral("omemo2") << true;
+        QTest::newRow("legacy-live") << QStringLiteral("legacy") << true;
     }
 
     void realOmemoHistorySurvivesDatabaseAndClientRestart()
     {
         QFETCH(QString, profile);
+        QFETCH(bool, deliveredLive);
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         const auto path = dir.filePath("history.db");
@@ -1112,6 +1184,7 @@ private slots:
             for (auto *endpoint : { &alice, &bob })
                 QVERIFY(wait(endpoint->omemo->setUp(), alice, bob)->success());
 
+            QString    sentFingerprint;
             const auto encryptForArchive = [&](Endpoint &sender, Endpoint &recipient, const QString &uid,
                                                 const QString &id, const QString &body, int second) {
                 QDomDocument doc;
@@ -1132,6 +1205,9 @@ private slots:
                 check(session != nullptr, "Cannot create real OMEMO session");
                 auto *job = wait(session->encrypt(stanza), alice, bob);
                 check(job->success(), "Cannot encrypt MAM test message");
+                if (&sender == &alice)
+                    sentFingerprint
+                        = job->metadata().details.value(QStringLiteral("omemoCiphertextFingerprint")).toString();
                 auto raw = f.result(uid, second, QStringLiteral("<body/>"), id);
                 auto forwarded = raw.firstChildElement(QStringLiteral("forwarded"));
                 auto old = forwarded.firstChildElement(QStringLiteral("message"));
@@ -1145,19 +1221,64 @@ private slots:
                 return f.xml(wire.toString(-1));
             };
 
-            // The incoming message was never delivered live. The outgoing
-            // message has no key for the sending device: log its plaintext.
             const auto received = encryptForArchive(bob, alice, QStringLiteral("real-in"), QStringLiteral("remote-id"),
                                                     incoming, 0);
             const auto sent = encryptForArchive(alice, bob, QStringLiteral("real-out"), QStringLiteral("own-id"),
                                                 outgoing, 1);
-            QVERIFY(f.logOwnMessage(false));
+            if (deliveredLive) {
+                // The server delivers the ciphertext live before the MAM query
+                // and does not attach a live stanza-id. Signal consumes the key.
+                Message    live;
+                QString    fingerprint;
+                const auto delivery
+                    = connect(&alice.client, &Client::messageReceived, &alice.client, [&](const Message &message) {
+                          live = message;
+                          if (const auto *metadata = alice.client.currentEncryptionMetadata())
+                              fingerprint
+                                  = metadata->details.value(QStringLiteral("omemoCiphertextFingerprint")).toString();
+                      });
+                auto delivered = received.firstChildElement("forwarded").firstChildElement("message");
+                delivered.removeAttribute("id");
+                alice.stream.inject(delivered);
+                QTRY_COMPARE(live.body(), incoming);
+                disconnect(delivery);
+                QVERIFY(!fingerprint.isEmpty());
+                live.setTimeStamp(QDateTime::fromString("2026-10-18T10:00:00Z", Qt::ISODate));
+                QVERIFY(f.logLiveMessage(live, false, fingerprint));
+
+                Message recorded(Jid(f.key.peer));
+                recorded.setFrom(alice.jid);
+                recorded.setType(Message::Type::Chat);
+                recorded.setId(QStringLiteral("own-id"));
+                recorded.setBody(outgoing);
+                recorded.setWasEncrypted(true);
+                recorded.setTimeStamp(QDateTime::fromString("2026-10-18T10:00:01Z", Qt::ISODate));
+                QVERIFY(!sentFingerprint.isEmpty());
+                QVERIFY(f.logLiveMessage(recorded, true, sentFingerprint));
+                auto archived = sent.firstChildElement("forwarded").firstChildElement("message");
+                archived.setAttribute("from", alice.jid.bare());
+                archived.setAttribute("id", QStringLiteral("archived-own-id"));
+                auto       payload = archived.firstChildElement("encrypted").firstChildElement("payload").firstChild();
+                const auto base64  = payload.nodeValue();
+                payload.setNodeValue(base64.left(12) + QStringLiteral("\n  ") + base64.mid(12));
+            } else {
+                // The outgoing stanza has no key for the sending device.
+                QVERIFY(f.logOwnMessage(false));
+            }
             pump(alice, bob);
             alice.stream.written.clear();
 
             auto context = f.context();
             context.client = &alice.client;
             context.owner = Jid(alice.jid.bare());
+            if (deliveredLive) {
+                context.localPlaintextAsync = [read = std::move(context.localPlaintext)](
+                                                  const HistoryArchive::Key &key, const HistoryArchive::Entry &identity,
+                                                  QObject                                              *receiver,
+                                                  std::function<void(HistorySync::CachedMessage, bool)> done) {
+                    QTimer::singleShot(0, receiver, [read, key, identity, done] { done(read(key, identity), true); });
+                };
+            }
             HistorySync sync(context, f.key.peer, false, {});
             QSignalSpy done(&sync, &HistorySync::finished);
             sync.go();

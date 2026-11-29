@@ -243,6 +243,20 @@ cached independently of decoding: `psi:decoded=false` lets subsequent replay
 retry decryption without downloading the same archive events again. This flag
 uses the existing options map and does not change EncryptionContext's object layout.
 
+Direct-chat messages logged after a successful OMEMO operation carry a digest of
+the encrypted element. MAM can recover the same local plaintext before touching
+the ratchet when the live copy lacks an archive ID or the sending device has no
+encrypted key in the archived copy. A digest match must be unique within the
+account, conversation, sender, direction and time window. Older outgoing rows
+can use a unique matching origin or client ID with the recorded sender. An
+incoming client ID alone cannot bind ciphertext to stored plaintext.
+
+For rooms, Iris can restore a confirmed local OMEMO echo from memory during the
+same XMPP session. This covers join history and MAM even with local room history
+disabled. SQLite uses the room-assigned stanza ID to find a saved projection.
+Identical decoded copies of the same delivery can supply plaintext for old
+failure rows. Conflicting payloads leave the replay unverified.
+
 Database upgrades with existing history run through HistoryUpgrade's startup
 gate: explicit consent, a modal progress window, a worker-owned SQL connection,
 and an atomic transaction. Declining stops startup; a failure rolls back. New

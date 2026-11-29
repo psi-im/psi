@@ -730,6 +730,8 @@ PsiEncryptionController::PsiEncryptionController(PsiAccount *account, XMPP::Clie
                 [this](const XMPP::Jid &, uint32_t) { emit methodStateChanged(XMPP::OmemoEncryption::methodId()); });
         connect(omemo_, &XMPP::OmemoEncryption::readyChanged, this,
                 [this](bool) { emit methodStateChanged(XMPP::OmemoEncryption::methodId()); });
+        connect(omemo_, &XMPP::OmemoEncryption::profileStateChanged, this,
+                [this](XMPP::OmemoProtocol) { emit methodStateChanged(XMPP::OmemoEncryption::methodId()); });
         connect(omemo_, &XMPP::OmemoEncryption::warning, this,
                 [this](const QString &message) { emit encryptionError({}, message); });
     } else {
@@ -856,6 +858,15 @@ QString PsiEncryptionController::groupchatAvailabilityError(const QString &metho
         return tr("This encryption method requires a members-only room");
     if (requirements.testFlag(Method::NonAnonymous) && !nonAnonymous)
         return tr("This encryption method requires a non-anonymous room");
+#ifdef IRIS_ENABLE_OMEMO
+    if (method == omemo_) {
+        const auto state = omemo_->profileState(XMPP::OmemoProtocol::Omemo2);
+        if (state == XMPP::OmemoEncryption::ProfileState::ServerUnsupported)
+            return tr("This account's server cannot publish OMEMO 2 keys for groupchat");
+        if (state != XMPP::OmemoEncryption::ProfileState::Ready)
+            return tr("The OMEMO 2 profile is not ready for groupchat");
+    }
+#endif
     return {};
 }
 
@@ -1393,23 +1404,12 @@ void PsiEncryptionController::setUpOmemo(const QString &deviceLabel)
     const auto label = deviceLabel.isNull() && !omemo_->ownDeviceId() ? ApplicationInfo::name() : deviceLabel;
     auto      *job   = omemo_->setUp(label);
     const auto report = [this, job]() {
-        if (!job->success()) {
-            qWarning().noquote() << "OMEMO setup failed for" << client_->jid().bare() << ":" << job->errorString();
-            emit encryptionError({}, tr("OMEMO setup failed: %1").arg(job->errorString()));
+        if (job->success() || job->error() == XMPP::EncryptionJob::Error::Cancelled)
             return;
-        }
-        // Own devices that publish no bundle at all cannot receive anything; they are retired from the device
-        // lists so contacts stop seeing them. A device that is alive announces itself again.
-        auto      *sanitize = omemo_->sanitizeOwnPep();
-        const auto done     = [sanitize]() {
-            if (!sanitize->success())
-                qWarning("OMEMO own device check failed: %s", qUtf8Printable(sanitize->errorString()));
-            sanitize->deleteLater();
-        };
-        if (sanitize->isFinished())
-            done();
-        else
-            connect(sanitize, &XMPP::EncryptionJob::finished, this, done);
+        const auto successful = job->metadata().details.value(QStringLiteral("successfulProfiles")).toStringList();
+        qWarning().noquote() << "OMEMO publication for" << client_->jid().bare() << job->errorString();
+        if (successful.isEmpty())
+            emit encryptionError({}, tr("OMEMO setup failed: %1").arg(job->errorString()));
     };
     if (job->isFinished()) {
         report();

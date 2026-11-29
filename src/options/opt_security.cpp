@@ -77,6 +77,28 @@ QString omemoProtocolText(XMPP::OmemoProtocol protocol)
 {
     return protocol == XMPP::OmemoProtocol::Legacy ? QObject::tr("Legacy") : QObject::tr("OMEMO 2");
 }
+
+QString omemoProfileStateText(XMPP::OmemoEncryption::ProfileState state)
+{
+    using State = XMPP::OmemoEncryption::ProfileState;
+    switch (state) {
+    case State::ServerUnknown:
+        return QObject::tr("Server capabilities unknown");
+    case State::LocalUnavailable:
+        return QObject::tr("Unavailable locally");
+    case State::ServerUnsupported:
+        return QObject::tr("Unavailable on this server");
+    case State::NeedsSetup:
+        return QObject::tr("Awaiting publication");
+    case State::Initializing:
+        return QObject::tr("Publishing keys…");
+    case State::Ready:
+        return QObject::tr("Ready");
+    case State::PublicationError:
+        return QObject::tr("Publication failed");
+    }
+    return {};
+}
 #endif
 } // namespace
 
@@ -149,12 +171,14 @@ QWidget *OptionsTabSecurity::widget()
     auto *identityLayout   = new QFormLayout(identityGroup);
     ownDeviceId_           = new QLabel(identityGroup);
     ownFingerprint_        = new QLabel(identityGroup);
+    omemoProfiles_         = new QLabel(identityGroup);
     ownFingerprint_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     ownFingerprint_->setWordWrap(true);
     ownDeviceLabel_ = new QLineEdit(identityGroup);
     identityLayout->addRow(tr("Device ID:"), ownDeviceId_);
     identityLayout->addRow(tr("Device name:"), ownDeviceLabel_);
     identityLayout->addRow(tr("Fingerprint:"), ownFingerprint_);
+    identityLayout->addRow(tr("Published profiles:"), omemoProfiles_);
     setUpOmemo_ = new QPushButton(identityGroup);
     identityLayout->addRow(setUpOmemo_);
     ownDevicesLayout->addWidget(identityGroup);
@@ -248,7 +272,6 @@ QWidget *OptionsTabSecurity::widget()
         auto *controller = account->encryptionController();
         if (!controller || !controller->omemoEncryption())
             return;
-        accountStatus_->setText(tr("Publishing OMEMO keys…"));
         controller->setUpOmemo(ownDeviceLabel_->text());
 #endif
     });
@@ -263,8 +286,8 @@ QWidget *OptionsTabSecurity::widget()
         const auto answer = QMessageBox::warning(
             w_, tr("Sanitize OMEMO PEP"),
             tr("Psi will verify this account's OMEMO 2 device list and bundles. A broken bundle for this device "
-               "will be republished. A broken bundle belonging to another device will be retracted and that "
-               "device will stop receiving new encrypted messages."),
+               "will be republished. Devices with no published bundle in either profile will be removed from "
+               "the device lists and will stop receiving new encrypted messages."),
             QMessageBox::Cancel | QMessageBox::Ok, QMessageBox::Cancel);
         if (answer != QMessageBox::Ok)
             return;
@@ -463,8 +486,7 @@ void OptionsTabSecurity::refreshMethods()
 
 #ifdef IRIS_ENABLE_OMEMO
         if (method.id == XMPP::OmemoEncryption::methodId() && controller->omemoEncryption()) {
-            methodTabs_->setTabToolTip(index,
-                                       controller->omemoEncryption()->isReady() ? tr("Ready") : tr("Not set up"));
+            methodTabs_->setTabToolTip(index, tr("Manage OMEMO devices and publication"));
         } else
 #endif
             methodTabs_->setTabToolTip(index, tr("Available"));
@@ -483,6 +505,7 @@ void OptionsTabSecurity::refreshOmemo()
 {
     ownDeviceId_->clear();
     ownFingerprint_->clear();
+    omemoProfiles_->clear();
     ownDeviceLabel_->clear();
     knownKeys_->clear();
     ownDevices_->clear();
@@ -509,7 +532,13 @@ void OptionsTabSecurity::refreshOmemo()
     ownDeviceLabel_->setText(omemo->isReady() ? omemo->ownDeviceLabel() : QStringLiteral("Psi"));
     setUpOmemo_->setEnabled(true);
     setUpOmemo_->setText(omemo->isReady() ? tr("Save name and republish") : tr("Set up OMEMO"));
-    sanitizePep_->setEnabled(omemo->isReady());
+    QStringList states;
+    for (const auto profile : { XMPP::OmemoProtocol::Omemo2, XMPP::OmemoProtocol::Legacy }) {
+        states.append(
+            tr("%1 — %2").arg(omemoProtocolText(profile), omemoProfileStateText(omemo->profileState(profile))));
+    }
+    omemoProfiles_->setText(states.join(QLatin1Char('\n')));
+    sanitizePep_->setEnabled(omemo->readyProtocols().testFlag(XMPP::OmemoProtocol::Omemo2));
 
     for (const auto &device : omemo->devices()) {
         if (device.identityKey.isEmpty())

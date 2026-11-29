@@ -5,6 +5,8 @@
 #include <iris/xmpp_client.h>
 #include <iris/xmpp_omemo.h>
 
+#include <QSqlDatabase>
+#include <QSqlQuery>
 #include <QTemporaryDir>
 #include <QtCrypto>
 #include <QtTest>
@@ -47,6 +49,38 @@ void checkDeviceTrust(PsiOmemoStorage &storage, EncryptionTrustLevel expected)
 class OmemoStorageTest : public QObject {
     Q_OBJECT
 private slots:
+    void historicalIdentityRequiresOwnershipCheck()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        {
+            PsiOmemoStorage         storage(dir.path(), Account);
+            OmemoStorage::OwnDevice own;
+            own.id                  = DeviceId;
+            own.publicIdentityKey   = StoredKey;
+            own.privateIdentityKey  = QByteArray(32, 's');
+            own.registeredProtocols = OmemoProtocol::Legacy;
+            QVERIFY(storage.setOwnDevice(own));
+        }
+        const auto connection = QStringLiteral("historical-omemo-storage-test");
+        {
+            auto db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection);
+            db.setDatabaseName(dir.filePath(QStringLiteral("omemo-%1.sqlite").arg(Account)));
+            QVERIFY(db.open());
+            QSqlQuery query(db);
+            QVERIFY(query.exec(QStringLiteral(
+                "DELETE FROM simple_store WHERE key IN ('iris_registered_profiles', 'iris_registration_attempts')")));
+        }
+        QSqlDatabase::removeDatabase(connection);
+        PsiOmemoStorage storage(dir.path(), Account);
+        const auto      own = storage.allData().ownDevice;
+        QVERIFY(own.has_value());
+        QCOMPARE(own->id, DeviceId);
+        QCOMPARE(own->publicIdentityKey, StoredKey);
+        QVERIFY(!own->registeredProtocols);
+        QCOMPARE(own->registrationAttempts, OmemoProtocol::Legacy | OmemoProtocol::Omemo2);
+    }
+
     void verifiedIncomingSenderDoesNotPromptAboutOtherDevices()
     {
         OmemoDeviceInfo sender;

@@ -82,6 +82,47 @@ private slots:
         db = {};
         QSqlDatabase::removeDatabase("test-history");
     }
+    void roomHistoryReusesIdenticalDecodedCopies()
+    {
+        QVERIFY(migrate(db));
+        const Key     room { key.account, "room@example.org", "room@example.org", true };
+        const auto    stamp = QDateTime::fromString("2026-10-18T10:00:01Z", Qt::ISODate);
+        const QString metadata
+            = QStringLiteral("\"psi:message\":{\"version\":1,\"from\":\"room@example.org/Alice\",\"id\":\"client-id\"},"
+                             "\"psi:encrypted\":true,\"psi:ids\":[{\"by\":\"room@example.org\",\"id\":\"room-uid\"}]");
+        QSqlQuery q(db);
+        QVERIFY(q.exec("INSERT INTO contacts VALUES(1,'account-a',3,'room@example.org',-1)"));
+        q.prepare("INSERT INTO events(id,contact_id,date,history_date_ms,type,direction,m_text,lang,extra_data) "
+                  "VALUES(:id,1,:date,:time,9,2,:body,:lang,:extra)");
+        for (int i = 1; i <= 3; ++i) {
+            const bool decoded = i != 3;
+            q.bindValue(":id", i);
+            q.bindValue(":date", stamp.addMSecs(i));
+            q.bindValue(":time", stamp.toMSecsSinceEpoch() + i);
+            q.bindValue(":body", decoded ? QStringLiteral("saved room plaintext") : QStringLiteral(""));
+            q.bindValue(":lang", i == 1 ? QStringLiteral("en") : QStringLiteral(""));
+            q.bindValue(":extra",
+                        (decoded ? QStringLiteral("{\"psi:decoded\":true,")
+                                 : QStringLiteral("{\"psi:decoded\":false,\"psi:decryption-error\":true,"))
+                            + metadata + QLatin1Char('}'));
+            QVERIFY(q.exec());
+        }
+        QVERIFY(recordMessageStates(db, { 1, 2, 3 }));
+        Entry replay;
+        replay.uid       = "room-uid";
+        replay.timestamp = stamp;
+        replay.type      = 9;
+        replay.sender    = "room@example.org/Alice";
+        replay.messageId = "client-id";
+        QCOMPARE(matchingRoomDelivery(db, 1, room.peer, replay.uid, replay), qint64(1));
+        QCOMPARE(archivedRoomRecord(db, room, replay.uid, stamp).value("id").toLongLong(), qint64(1));
+        QCOMPARE(resolvedRecord(db, 3).value("m_text").toString(), QStringLiteral("saved room plaintext"));
+
+        QVERIFY(q.exec("UPDATE events SET m_text='conflicting room text' WHERE id=2"));
+        QCOMPARE(matchingRoomDelivery(db, 1, room.peer, replay.uid, replay), qint64(0));
+        QVERIFY(archivedRoomRecord(db, room, replay.uid, stamp).isEmpty());
+        QVERIFY(resolvedRecord(db, 3).value("m_text").toString().isEmpty());
+    }
     void archiveSnapshotIsScopedAndDoesNotCertifyOrReplacePages()
     {
         QVERIFY(migrate(db));
@@ -631,21 +672,28 @@ private slots:
             = "{\"psi:message\":{\"version\":1,\"id\":\"own-id\",\"from\":\"me@example.org/desktop\"}}";
         p.entries.first().messageId = "own-id";
         QVERIFY(storePage(db, key, "", 1, p));
-        const auto time = p.entries.first().timestamp;
-        QCOMPARE(matchingOwnPlaintext(db, key, "own-id", "me@example.org/desktop", time), p.entries.first().eventId);
-        QCOMPARE(matchingOwnPlaintext(db, key, "own-id", "someone@example.org/phone", time), qint64(0));
+        const auto original = p.entries.first();
+        QCOMPARE(matchingLocalPlaintext(db, key, original), original.eventId);
+        auto identity   = original;
+        identity.sender = "me@example.org";
+        QCOMPARE(matchingLocalPlaintext(db, key, identity), original.eventId);
+        identity.sender = "someone@example.org/phone";
+        QCOMPARE(matchingLocalPlaintext(db, key, identity), qint64(0));
         auto other    = key;
         other.account = "other";
-        QCOMPARE(matchingOwnPlaintext(db, other, "own-id", "me@example.org/desktop", time), qint64(0));
+        QCOMPARE(matchingLocalPlaintext(db, other, original), qint64(0));
         other      = key;
         other.peer = "someone@example.org";
-        QCOMPARE(matchingOwnPlaintext(db, other, "own-id", "me@example.org/desktop", time), qint64(0));
-        QCOMPARE(matchingOwnPlaintext(db, key, "own-id", "me@example.org/other-device", time), qint64(0));
-        QCOMPARE(matchingOwnPlaintext(db, key, "own-id", "me@example.org/desktop", time.addSecs(301)), qint64(0));
+        QCOMPARE(matchingLocalPlaintext(db, other, original), qint64(0));
+        identity.sender = "me@example.org/other-device";
+        QCOMPARE(matchingLocalPlaintext(db, key, identity), qint64(0));
+        identity           = original;
+        identity.timestamp = original.timestamp.addSecs(301);
+        QCOMPARE(matchingLocalPlaintext(db, key, identity), qint64(0));
         p.entries.first().uid  = "different-delivery";
         p.entries.first().body = "different body";
         QVERIFY(storePage(db, key, "", 1, p));
-        QCOMPARE(matchingOwnPlaintext(db, key, "own-id", "me@example.org/desktop", time), qint64(0));
+        QCOMPARE(matchingLocalPlaintext(db, key, original), qint64(0));
     }
 
     void ownPlaintextRecoversLegacyBareSenderAndUndatedMarker()
@@ -659,8 +707,10 @@ private slots:
         e.extra     = "{\"psi:decoded\":true,\"psi:message\":{\"version\":1,\"id\":\"own-id\","
                       "\"from\":\"me@example.org\"}}";
         QVERIFY(storePage(db, key, "", 1, p));
-        QCOMPARE(matchingOwnPlaintext(db, key, e.messageId, e.sender, e.timestamp), e.eventId);
-        QCOMPARE(matchingOwnPlaintext(db, key, e.messageId, "someone@example.org/desktop", e.timestamp), qint64(0));
+        QCOMPARE(matchingLocalPlaintext(db, key, e), e.eventId);
+        auto other   = e;
+        other.sender = "someone@example.org/desktop";
+        QCOMPARE(matchingLocalPlaintext(db, key, other), qint64(0));
 
         // finishSentMessage used to log encrypted protocol events with a bare
         // sender and no Message timestamp, despite having an event timestamp.
@@ -670,11 +720,11 @@ private slots:
         q.prepare("UPDATE events SET date=NULL,history_date_ms=0,m_text='',extra_data=:extra");
         q.bindValue(":extra", QString::fromUtf8(QJsonDocument(extra).toJson(QJsonDocument::Compact)));
         QVERIFY(q.exec());
-        QCOMPARE(matchingOwnPlaintext(db, key, e.messageId, e.sender, e.timestamp), e.eventId);
+        QCOMPARE(matchingLocalPlaintext(db, key, e), e.eventId);
         extra.insert("psi:decoded", false);
         q.bindValue(":extra", QString::fromUtf8(QJsonDocument(extra).toJson(QJsonDocument::Compact)));
         QVERIFY(q.exec());
-        QCOMPARE(matchingOwnPlaintext(db, key, e.messageId, e.sender, e.timestamp), qint64(0));
+        QCOMPARE(matchingLocalPlaintext(db, key, e), qint64(0));
     }
 
     void archivedMarkerAdoptsLegacyUndatedOutgoingDelivery()

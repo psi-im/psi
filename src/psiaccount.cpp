@@ -1405,6 +1405,16 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
     // Initialize server info stuff
     connect(d->client->serverInfoManager(), &ServerInfoManager::featuresChanged, this,
             &PsiAccount::serverFeaturesChanged);
+#ifdef IRIS_ENABLE_OMEMO
+    connect(d->client->serverInfoManager(), &ServerInfoManager::accountDiscoveryFinished, this, [this]() {
+        if (!isDisconnecting && isConnected() && d->encryptionController)
+            d->encryptionController->setUpOmemo();
+    });
+    connect(d->client->encryptionManager(), &EncryptionManager::featuresChanged, this, [this]() {
+        if (isAvailable())
+            updateFeatures();
+    });
+#endif
 
     d->client->setNetworkAccessManager(d->psi->networkAccessManager());
 
@@ -2505,10 +2515,6 @@ void PsiAccount::sessionStart_finished()
 
 void PsiAccount::sessionStarted()
 {
-#ifdef IRIS_ENABLE_OMEMO
-    if (d->encryptionController)
-        d->encryptionController->setUpOmemo();
-#endif
     if (d->voiceCaller)
         d->voiceCaller->initialize();
 
@@ -3627,8 +3633,10 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
             return;
     }
 
-    MessageEvent::Ptr me(new MessageEvent(m, this));
-    me->setOriginLocal(false);
+    const auto omemoCiphertext = incoming.encryption
+        ? incoming.encryption->details.value(QStringLiteral("omemoCiphertextFingerprint")).toString() : QString();
+    MessageEvent::Ptr me(new MessageEvent(m, this, omemoCiphertext));
+    me->setOriginLocal(selfMessage);
     handleEvent(me, IncomingStanza);
 }
 
@@ -5495,7 +5503,8 @@ void PsiAccount::sendMessageWithEncryptionContext(Message message, XMPP::Encrypt
         const auto error = job->errorString();
         const bool untrusted = job->error() == XMPP::EncryptionJob::Error::UntrustedIdentity;
         if (success)
-            finishSentMessage(message, true);
+            finishSentMessage(message, true,
+                              job->metadata().details.value(QStringLiteral("omemoCiphertextFingerprint")).toString());
         job->deleteLater();
         completed(success, untrusted, error);
     };
@@ -5558,7 +5567,7 @@ void PsiAccount::sendMessageInternal(Message &m, bool log, XMPP::EncryptedSessio
     finishSentMessage(m, log);
 }
 
-void PsiAccount::finishSentMessage(const Message &sent, bool log)
+void PsiAccount::finishSentMessage(const Message &sent, bool log, const QString &omemoCiphertext)
 {
     // Let the chat show whether this message actually went out encrypted.
     if (sent.type() != Message::Type::Groupchat && !sent.id().isEmpty() && !sent.body().isEmpty())
@@ -5576,7 +5585,7 @@ void PsiAccount::finishSentMessage(const Message &sent, bool log)
             recorded.setFrom(d->client->jid().isEmpty() ? jid() : d->client->jid());
         if (!recorded.timeStamp().isValid())
             recorded.setTimeStamp(QDateTime::currentDateTime());
-        MessageEvent::Ptr me(new MessageEvent(recorded, this));
+        MessageEvent::Ptr me(new MessageEvent(recorded, this, omemoCiphertext));
         me->setOriginLocal(true);
         me->setTimeStamp(recorded.timeStamp());
         const AddressList al = sent.addresses();
@@ -5659,7 +5668,8 @@ void PsiAccount::sendEncryptedMessage(const Message &message, bool log, const QS
         if (oneShotSession)
             oneShotSession->close();
         if (job->success()) {
-            finishSentMessage(sent, log);
+            finishSentMessage(sent, log,
+                              job->metadata().details.value(QStringLiteral("omemoCiphertextFingerprint")).toString());
             return;
         }
 

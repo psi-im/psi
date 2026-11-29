@@ -29,7 +29,7 @@ struct HistoryReadRequest {
         ArchiveIndex,
         ResolveBatch,
         ArchiveLookup,
-        OwnPlaintext,
+        LocalPlaintext,
         MediaLinks,
         ChatMediaLinks,
         ChatMediaStatistics,
@@ -42,8 +42,7 @@ struct HistoryReadRequest {
     QString cursor;
     QString fileDatabasePath;
     HistoryMediaRefs::Query mediaQuery;
-    QString sender, messageId;
-    QDateTime messageTime;
+    HistoryArchive::Entry   identity;
     int archiveIndex = -1, snapshotCount = -1;
     QList<qint64> eventIds;
     QList<QByteArray>   publicationIds;

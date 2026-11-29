@@ -26,6 +26,7 @@ struct Entry {
     // Application-parsed fields for the existing EDB events table.
     QDateTime timestamp;
     QString   body, subject, language, extra, messageId, sender, replaceId;
+    QString   ciphertextFingerprint; // OMEMO identity for looking up an existing local projection.
     int       type = 1, direction = 2;
     bool      storable   = true;
     bool      suppressed = false; // An archive position without a renderable/decryptable payload.

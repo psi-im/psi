@@ -63,9 +63,9 @@ public:
     EDBItemPtr archivedEvent(const HistoryArchive::Key &, const QString &, const QDateTime & = {}) override;
     void requestArchivedEvent(const HistoryArchive::Key &, const QString &, const QDateTime &, QObject *,
                               std::function<void(EDBItemPtr, bool)>) override;
-    void requestOwnPlaintext(const HistoryArchive::Key &, const QString &, const QString &, const QDateTime &,
-                             QObject *, std::function<void(EDBItemPtr, bool)>) override;
-    EDBItemPtr ownPlaintext(const HistoryArchive::Key &, const QString &, const QString &, const QDateTime &) override;
+    void       requestLocalPlaintext(const HistoryArchive::Key &, const HistoryArchive::Entry &, QObject *,
+                                     std::function<void(EDBItemPtr, bool)>) override;
+    EDBItemPtr localPlaintext(const HistoryArchive::Key &, const HistoryArchive::Entry &) override;
     HistoryArchive::DisplayedCursor sentDisplayedCursor(const QString &, const XMPP::Jid &) override;
     void requestSentDisplayedCursor(const QString &, const XMPP::Jid &, QObject *,
                                     std::function<void(HistoryArchive::DisplayedCursor, bool)>) override;
@@ -115,14 +115,12 @@ private:
         HistoryEventFactory::Encoded encoded;
         HistoryArchive::Key archiveKey;
         HistoryArchive::Page archivePage;
-        HistoryArchive::Entry        suppressionIdentity;
+        HistoryArchive::Entry        identity;
         QList<qint64> eventIds;
         QList<QByteArray>            publicationIds;
         QString archiveCursor;
         HistoryMediaRefs::Query      mediaQuery;
         QString fileDatabasePath;
-        QString ownSender, ownMessageId;
-        QDateTime ownTime;
         ArchiveReadMode archiveMode = ArchiveReadMode::Before;
         int archiveIndex = -1, snapshotCount = -1;
 
@@ -202,7 +200,7 @@ private:
         std::function<void(EDBItemPtr, bool)> finished;
         HistoryArchive::Key key;
         QString uid;
-        bool own = false;
+        bool                                  localPlaintext = false;
     };
     QHash<int, PendingMessageLookup> pendingMessageLookups_;
 

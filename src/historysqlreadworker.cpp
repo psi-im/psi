@@ -154,14 +154,22 @@ void HistorySqlReadWorker::read(HistoryReadRequest request)
         // transferring every message in the ten-minute fallback window for
         // each element of an already cached page.
         const bool decoded = result.archiveExact && HistoryArchive::isDecodedRecord(result.rows.first());
-        if (!error.isValid() && !decoded && request.messageTime.isValid()) {
+        if (!error.isValid() && !decoded && request.identity.timestamp.isValid()) {
+            if (request.archiveKey.room) {
+                const auto room = HistoryArchive::archivedRoomRecord(db_, request.archiveKey, request.cursor,
+                                                                     request.identity.timestamp, &error);
+                if (!room.isEmpty())
+                    result.rows.append(room);
+                finish();
+                return;
+            }
             q.prepare(QStringLiteral(
                 "SELECT e.*,c.acc_id,c.jid FROM events e JOIN contacts c ON c.id=e.contact_id "
                 "WHERE c.acc_id=:account AND c.jid=:peer AND e.history_date_ms BETWEEN :start AND :end"));
             q.bindValue(QStringLiteral(":account"), request.archiveKey.account);
             q.bindValue(QStringLiteral(":peer"), request.archiveKey.peer);
-            q.bindValue(QStringLiteral(":start"), request.messageTime.toMSecsSinceEpoch() - 300000);
-            q.bindValue(QStringLiteral(":end"), request.messageTime.toMSecsSinceEpoch() + 300000);
+            q.bindValue(QStringLiteral(":start"), request.identity.timestamp.toMSecsSinceEpoch() - 300000);
+            q.bindValue(QStringLiteral(":end"), request.identity.timestamp.toMSecsSinceEpoch() + 300000);
             if (!q.exec()) {
                 error = q.lastError();
             } else {
@@ -173,9 +181,8 @@ void HistorySqlReadWorker::read(HistoryReadRequest request)
         finish();
         return;
     }
-    if (request.type == HistoryReadRequest::OwnPlaintext) {
-        const auto id = HistoryArchive::matchingOwnPlaintext(db_, request.archiveKey, request.messageId, request.sender,
-                                                             request.messageTime, &error);
+    if (request.type == HistoryReadRequest::LocalPlaintext) {
+        const auto id = HistoryArchive::matchingLocalPlaintext(db_, request.archiveKey, request.identity, &error);
         if (id > 0) {
             QSqlQuery q(db_);
             q.prepare(QStringLiteral("SELECT e.*,c.acc_id,c.jid FROM events e "

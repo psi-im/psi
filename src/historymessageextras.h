@@ -12,7 +12,7 @@ inline constexpr int mediaRefsVersion = 2;
 // Identity-only projection for local suppression, before decrypt/display.
 HistoryArchive::Entry identity(const XMPP::Message &, bool local, const QString &archiveUid = {});
 QString decryptionFailureText(XMPP::Message::DecryptionFailure failure);
-QString encode(const XMPP::Message &message);
+QString               encode(const XMPP::Message &message, const QString &omemoCiphertext = {});
 void    restore(const QString &json, XMPP::Message &message);
 // Value-only index of attachment ordinals, fingerprints and resource identities.
 // Build on the GUI thread, alongside the protocol snapshot. SQL workers consume

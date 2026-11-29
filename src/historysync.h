@@ -51,8 +51,7 @@ public:
         std::function<HistoryArchive::Page(const HistoryArchive::Key &, int, int, int)>                readIndex;
         std::function<HistoryArchive::Page(const HistoryArchive::Key &, const QString &, int, int)>    readAfter;
         std::function<CachedMessage(const HistoryArchive::Key &, const QString &, const QDateTime &)>  lookup;
-        std::function<CachedMessage(const HistoryArchive::Key &, const QString &, const QString &, const QDateTime &)>
-            ownPlaintext;
+        std::function<CachedMessage(const HistoryArchive::Key &, const HistoryArchive::Entry &)>       localPlaintext;
         // Optional async store API for worker-backed databases. The callback
         // is receiver-scoped; completed pages may update persistent event IDs.
         std::function<void(const HistoryArchive::Key &, Query, QObject *,
@@ -66,9 +65,9 @@ public:
         std::function<void(const HistoryArchive::Key &, const QString &, const QDateTime &, QObject *,
                            std::function<void(CachedMessage, bool)>)>
             lookupAsync;
-        std::function<void(const HistoryArchive::Key &, const QString &, const QString &, const QDateTime &, QObject *,
+        std::function<void(const HistoryArchive::Key &, const HistoryArchive::Entry &, QObject *,
                            std::function<void(CachedMessage, bool)>)>
-            ownPlaintextAsync;
+            localPlaintextAsync;
         std::function<void(const HistoryArchive::Key &, HistoryArchive::Entry, QObject *,
                            std::function<void(bool, bool)>)>
             suppressionAsync;
@@ -150,7 +149,7 @@ private:
     QHash<QString, QPointer<XMPP::EncryptedSession>> archiveSessions_;
     HistoryArchive::Page          page_;
     QHash<qint64, ResolvedMessage> resolved_;
-    QHash<QString, CachedMessage> cachedLookups_, ownLookups_;
+    QHash<QString, CachedMessage>                    cachedLookups_, localLookups_;
     HistoryArchive::Page pendingSavedPage_;
     int savedLookupsRemaining_ = 0;
     bool savedLookupsStarted_ = false;

@@ -241,15 +241,14 @@ void EDBSqLite::requestArchivedEvent(
     r->type = item_query_req::Type_lookup;
     r->archiveKey = key;
     r->archiveCursor = uid;
-    r->ownTime = time;
+    r->identity.timestamp = time;
     pendingMessageLookups_.insert(r->id, { receiver, std::move(finished), key, uid, false });
     rlist.append(r);
     QTimer::singleShot(FAKEDELAY, this, SLOT(performRequests()));
 }
 
-void EDBSqLite::requestOwnPlaintext(
-    const HistoryArchive::Key &key, const QString &id, const QString &sender, const QDateTime &time,
-    QObject *receiver, std::function<void(EDBItemPtr, bool)> finished)
+void EDBSqLite::requestLocalPlaintext(const HistoryArchive::Key &key, const HistoryArchive::Entry &identity,
+                                      QObject *receiver, std::function<void(EDBItemPtr, bool)> finished)
 {
     if (!receiver)
         return;
@@ -262,9 +261,7 @@ void EDBSqLite::requestOwnPlaintext(
     r->id = genUniqueId();
     r->type = item_query_req::Type_plaintext;
     r->archiveKey = key;
-    r->ownMessageId = id;
-    r->ownSender = sender;
-    r->ownTime = time;
+    r->identity   = identity;
     pendingMessageLookups_.insert(r->id, { receiver, std::move(finished), key, {}, true });
     rlist.append(r);
     QTimer::singleShot(FAKEDELAY, this, SLOT(performRequests()));
@@ -315,6 +312,13 @@ EDBItemPtr EDBSqLite::archivedEvent(const HistoryArchive::Key &key, const QStrin
     if (!time.isValid())
         return {};
     q.finish();
+    if (key.room) {
+        const auto row = HistoryArchive::archivedRoomRecord(QSqlDatabase::database("history"), key, uid, time);
+        if (row.isEmpty())
+            return {};
+        const auto event = HistoryEventFactory::decode(psi(), row);
+        return event ? EDBItemPtr(new EDBItem(event, row.value("id").toString(), 0, uid)) : EDBItemPtr();
+    }
     // A live stanza may already carry the authenticated archive-assigned ID
     // before any MAM page has associated it with its existing EDB event.
     q.prepare("SELECT e.*,c.acc_id,c.jid FROM events e JOIN contacts c ON c.id=e.contact_id "
@@ -400,11 +404,10 @@ void EDBSqLite::requestSentDisplayedCursor(
     QTimer::singleShot(FAKEDELAY, this, SLOT(performRequests()));
 }
 
-EDBItemPtr EDBSqLite::ownPlaintext(const HistoryArchive::Key &key, const QString &id, const QString &sender,
-                                   const QDateTime &time)
+EDBItemPtr EDBSqLite::localPlaintext(const HistoryArchive::Key &key, const HistoryArchive::Entry &identity)
 {
 
-    const auto eventId = HistoryArchive::matchingOwnPlaintext(QSqlDatabase::database("history"), key, id, sender, time);
+    const auto eventId = HistoryArchive::matchingLocalPlaintext(QSqlDatabase::database("history"), key, identity);
     if (!eventId)
         return {};
     QSqlQuery q(QSqlDatabase::database("history"));
@@ -605,8 +608,8 @@ void EDBSqLite::requestDeleteLocalMessage(const HistoryArchive::Key &key, qint64
     r->type                          = item_query_req::Type_deleteLocal;
     r->archiveKey                    = key;
     r->localBefore                   = id;
-    r->suppressionIdentity.messageId = clientId;
-    r->suppressionIdentity.direction = direction;
+    r->identity.messageId            = clientId;
+    r->identity.direction            = direction;
     pendingLocalDeletion_.insert(r->id, { receiver, [finished](bool, bool ok) { finished(ok); } });
     rlist.append(r);
     QTimer::singleShot(0, this, &EDBSqLite::performRequests);
@@ -621,7 +624,7 @@ void EDBSqLite::requestLocalSuppression(const HistoryArchive::Key &key, HistoryA
     r->id                  = genUniqueId();
     r->type                = item_query_req::Type_checkSuppression;
     r->archiveKey          = key;
-    r->suppressionIdentity = std::move(identity);
+    r->identity            = std::move(identity);
     pendingLocalDeletion_.insert(r->id, { receiver, std::move(finished) });
     rlist.append(r);
     QTimer::singleShot(0, this, &EDBSqLite::performRequests);
@@ -849,7 +852,7 @@ void EDBSqLite::onHistoryReadCompleted(HistoryReadResult read)
             return;
         EDBItemPtr found;
         if (read.success) {
-            if (pending.own) {
+            if (pending.localPlaintext) {
                 if (!read.rows.isEmpty()) {
                     const auto &row = read.rows.first();
                     if (const auto event = HistoryEventFactory::decode(psi(), row))
@@ -1030,9 +1033,7 @@ void EDBSqLite::performRequests()
         read.snapshotCount = r->snapshotCount;
         read.eventIds = r->eventIds;
         read.publicationIds = r->publicationIds;
-        read.sender = r->ownSender;
-        read.messageId = r->ownMessageId;
-        read.messageTime = r->ownTime;
+        read.identity         = std::move(r->identity);
         if (type == item_query_req::Type_mediaLinks)
             read.type = HistoryReadRequest::MediaLinks;
         else if (type == item_query_req::Type_chatMediaStatistics)
@@ -1050,7 +1051,7 @@ void EDBSqLite::performRequests()
         else if (type == item_query_req::Type_lookup)
             read.type = HistoryReadRequest::ArchiveLookup;
         else if (type == item_query_req::Type_plaintext)
-            read.type = HistoryReadRequest::OwnPlaintext;
+            read.type = HistoryReadRequest::LocalPlaintext;
         else if (type == item_query_req::Type_find)
             read.type = HistoryReadRequest::Find;
         else if (type == item_query_req::Type_archiveRead)
@@ -1086,7 +1087,7 @@ void EDBSqLite::performRequests()
     write.archivePage = r->archivePage;
     write.limit = r->len;
     write.eventId     = r->localBefore;
-    write.identity    = r->suppressionIdentity;
+    write.identity    = std::move(r->identity);
     if (type == item_query_req::Type_archiveWrite || type == item_query_req::Type_deleteLocal
         || type == item_query_req::Type_checkSuppression)
         delete r;
