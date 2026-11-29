@@ -92,8 +92,7 @@ public:
         });
         view->setVideoSupported(AvCallManager::isVideoSupported());
         updateSharingSupport();
-        connect(MediaDeviceWatcher::instance(), &MediaDeviceWatcher::capabilitiesChanged, this,
-                &Private::updateSharingSupport);
+
         if (AvCallManager::isSupported()) {
             const auto config = MediaDeviceWatcher::instance()->configuration();
             AvCallManager::setAudioOutDevice(config.audioOutDeviceId);
@@ -170,6 +169,31 @@ public:
                               choices(watcher->videoInputDevices()), cameraId);
     }
 
+    XMPP::Jid capabilityPeer() const
+    {
+        if (auto jingle = jingleSession())
+            return jingle->peer();
+        return XMPP::Jid(view->peer());
+    }
+
+    void updateAvailability()
+    {
+        const auto peer = capabilityPeer();
+        if (finished || !peer.isValid())
+            return;
+        view->setMediaAvailable(view->whiteboardOnly() ? mediaAvailable(peer) : account->callUsesMedia(peer));
+        view->setVideoSupported(AvCallManager::isVideoSupported());
+        updateSharingSupport();
+        updateWhiteboardSupport();
+    }
+
+    void updatePeerAvailability(const XMPP::Jid &jid)
+    {
+        const auto peer = capabilityPeer();
+        if (peer.isValid() && peer.compare(jid, false))
+            updateAvailability();
+    }
+
     void updateSharingSupport()
     {
         const bool supported = active && session ? session->screenSharingSupported()
@@ -234,6 +258,9 @@ public:
     void bind(AvCall *call)
     {
         session = call;
+        // A normal incoming/outgoing call already owns media, unlike an idle whiteboard.
+        if (!view->whiteboardOnly())
+            view->setMediaSessionAvailable(true);
         session->setAudioInputDevice(microphoneId);
         session->setVideoInputDevice(cameraId);
         connect(call, &AvCall::ringing, this, [this] { ring(CallRinger::Outgoing); });
@@ -242,8 +269,9 @@ public:
             active = true;
             view->setConnecting(false);
             view->setActive(true);
+            view->setMediaSessionAvailable(true);
             view->setWhiteboardOnly(false);
-            updateSharingSupport();
+            updateAvailability();
 
             session->setIncomingVideo(view->remoteVideo());
             session->setIncomingPresentation(view->remotePresentation());
@@ -345,6 +373,7 @@ public:
                 return;
             }
         }
+        updateAvailability();
         requiresEndToEnd = endToEndRequired(XMPP::Jid(view->peer()));
         joined           = true;
         if (view->whiteboardOnly()) {
@@ -444,8 +473,10 @@ public:
     void updateWhiteboardSupport()
     {
         Jingle::Session *jingle    = jingleSession();
-        const bool       supported = jingle ? account->wbManager() && account->wbManager()->checkSupport(jingle->peer())
-                                            : account->canWhiteboard(XMPP::Jid(view->peer()));
+        const bool       supported = (whiteboard && whiteboard->state() < Jingle::State::Finishing)
+            || (jingle && offeredWhiteboard(jingle))
+            || (session && session->proposedCompanions().contains(SXE::NS_SVG_WHITEBOARD))
+            || (jingle ? account->canWhiteboard(jingle->peer()) : account->canWhiteboard(XMPP::Jid(view->peer())));
         // In a whiteboard-only session the whiteboard is the session; it cannot be chosen away before it starts.
         view->setWhiteboardSupported(supported && (!view->whiteboardOnly() || active));
     }
@@ -533,8 +564,7 @@ public:
         connect(jingle, &Jingle::Session::activated, this, [this] {
             stopRinging();
             active = true;
-            if (wbSession)
-                view->setMediaAvailable(mediaAvailable(wbSession->peer()));
+            updateAvailability();
             view->setConnecting(false);
             view->setActive(true);
 
@@ -853,6 +883,12 @@ public:
 CallDlg::CallDlg(PsiAccount *account, QWidget *parent) : QDialog(parent), d(new Private(this))
 {
     d->account = account;
+    connect(MediaDeviceWatcher::instance(), &MediaDeviceWatcher::capabilitiesChanged, d,
+            &Private::updateAvailability);
+    connect(account->client()->capsManager(), &XMPP::CapsManager::capsChanged, d,
+            &Private::updatePeerAvailability);
+    connect(account, static_cast<void (PsiAccount::*)(const XMPP::Jid &, bool)>(&PsiAccount::updateContact), d,
+            [this](const XMPP::Jid &jid, bool) { d->updatePeerAvailability(jid); });
     if (account->wbManager())
         d->watchProposals();
     account->dialogRegister(this);
@@ -871,19 +907,17 @@ void CallDlg::setOutgoing(const XMPP::Jid &jid)
 {
     d->view->setPeer(jid.full());
     d->view->setIncoming(false);
-    d->view->setMediaAvailable(d->account->callUsesMedia(jid));
-    d->updateWhiteboardSupport();
+    d->updateAvailability();
 }
 void CallDlg::setOutgoingWhiteboard(const XMPP::Jid &jid)
 {
     setWindowTitle(tr("Whiteboard"));
     setWindowIcon(IconsetFactory::icon("psi/whiteboard").icon());
     d->view->setWhiteboardOnly(true);
-    d->view->setMediaAvailable(d->mediaAvailable(jid));
     d->view->setWhiteboardEnabled(true);
     d->view->setPeer(jid.full());
     d->view->setIncoming(false);
-    d->updateWhiteboardSupport();
+    d->updateAvailability();
 }
 void CallDlg::setIncoming(AvCall *session)
 {
@@ -892,7 +926,7 @@ void CallDlg::setIncoming(AvCall *session)
     d->view->setPeer(session->jid().full());
     d->view->setIncoming(true);
 
-    d->updateWhiteboardSupport();
+    d->updateAvailability();
     // A whiteboard offered with the call is shown as chosen; a call proposal shows it once the session comes.
     if (auto jingle = session->jingleSession();
         (jingle && d->offeredWhiteboard(jingle)) || session->proposedCompanions().contains(SXE::NS_SVG_WHITEBOARD)) {
@@ -908,13 +942,12 @@ void CallDlg::setIncomingWhiteboard(XMPP::Jingle::SXE::Application *whiteboard)
     setWindowIcon(IconsetFactory::icon("psi/whiteboard").icon());
     d->incoming = true;
     d->view->setWhiteboardOnly(true);
-    d->view->setMediaAvailable(d->mediaAvailable(jingle->peer()));
     d->view->setPeer(jingle->peer().full());
     d->view->setIncoming(true);
 
     d->bindWhiteboardSession(jingle);
     d->bindWhiteboard(whiteboard);
-    d->updateWhiteboardSupport();
+    d->updateAvailability();
     d->ring(CallRinger::Incoming, false);
 }
 void CallDlg::setIncomingWhiteboardProposal(const XMPP::Jid &peer, const QString &proposalId)
@@ -924,11 +957,10 @@ void CallDlg::setIncomingWhiteboardProposal(const XMPP::Jid &peer, const QString
     d->incoming   = true;
     d->proposalId = proposalId;
     d->view->setWhiteboardOnly(true);
-    d->view->setMediaAvailable(d->mediaAvailable(peer));
     d->view->setWhiteboardEnabled(true);
     d->view->setPeer(peer.full());
     d->view->setIncoming(true);
 
-    d->updateWhiteboardSupport();
+    d->updateAvailability();
     d->ring(CallRinger::Incoming, false);
 }
