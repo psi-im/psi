@@ -3624,7 +3624,12 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
                     || (!d->loginStatus.isInvisible() && (u = d->userList.find(dj))
                         && (u->subscription().type() == Subscription::To
                             || u->subscription().type() == Subscription::Both))) {
-                    incoming.sendReceipt(d->client);
+                    incoming.sendReceipt(
+                        d->client, [guard = QPointer<PsiAccount>(this)](const Message &receipt,
+                                                                        const QString &fingerprint) {
+                            if (guard)
+                                guard->finishSentMessage(receipt, true, fingerprint);
+                        });
                 }
             }
         }

@@ -3,6 +3,7 @@
 
 #include <iris/xmpp_encryption.h>
 #include <iris/xmpp_message.h>
+#include <functional>
 #include <optional>
 
 namespace XMPP {
@@ -15,7 +16,8 @@ struct AccountIncomingMessage {
     explicit AccountIncomingMessage(const XMPP::Message &message, const XMPP::EncryptionMetadata *metadata = nullptr);
 
     // The caller applies the account's receipt/subscription policy first.
-    void sendReceipt(XMPP::Client *client) const;
+    using ReceiptSent = std::function<void(const XMPP::Message &, const QString &ciphertextFingerprint)>;
+    void sendReceipt(XMPP::Client *client, ReceiptSent encryptedSent = {}) const;
     const XMPP::EncryptionMetadata *liveEncryption() const;
     // True for live direct messages carrying ordinary user text.
     bool isLiveDirectMessage() const;

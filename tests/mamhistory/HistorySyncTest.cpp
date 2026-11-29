@@ -843,6 +843,52 @@ private slots:
         QCOMPARE(sync.message("own-cipher").body(), QString("sent once"));
     }
 
+    void keyOnlyOmemoArchiveFailureIsNotAChatMessage_data()
+    {
+        QTest::addColumn<QString>("ns");
+        QTest::newRow("omemo2") << QStringLiteral("urn:xmpp:omemo:2");
+        QTest::newRow("legacy") << QStringLiteral("eu.siacs.conversations.axolotl");
+    }
+    void keyOnlyOmemoArchiveFailureIsNotAChatMessage()
+    {
+        QFETCH(QString, ns);
+        Fixture f;
+        auto *cipher = new ArchiveCipher;
+        cipher->fail = true;
+        cipher->setParent(&f.client);
+        QVERIFY(f.client.encryptionManager()->registerMethod(cipher));
+        const auto encrypted = QStringLiteral("<encrypted xmlns='%1'><header sid='123'/></encrypted>").arg(ns);
+        const auto withPayload = QStringLiteral(
+            "<encrypted xmlns='%1'><header sid='123'/><payload>YWJj</payload></encrypted>").arg(ns);
+        auto control = f.result("key-only", 1, encrypted);
+        auto text = f.result("user-content", 2, withPayload);
+        for (const auto &result : { control, text }) {
+            auto stanza = result.firstChildElement("forwarded").firstChildElement("message");
+            stanza.setAttribute("from", f.client.jid().full());
+            stanza.setAttribute("to", f.key.peer);
+        }
+        HistorySync sync(f.context(), f.key.peer, false, {});
+        QSignalSpy done(&sync, &HistorySync::finished);
+        sync.go();
+        QTRY_COMPARE(f.wire.sent.size(), 1);
+        QVERIFY(f.reply(f.wire.sent.last(), { control, text }));
+        QTRY_COMPARE(done.size(), 1);
+        QVERIFY(sync.success());
+        QCOMPARE(cipher->decryptions, 2);
+        QCOMPARE(sync.entries().size(), 2);
+        QVERIFY(sync.protocolOnly("key-only"));
+        QVERIFY(!sync.protocolOnly("user-content"));
+        QCOMPARE(sync.message("user-content").decryptionFailure(), Message::DecryptionFailure::NotForThisDevice);
+        QVERIFY(!sync.message("user-content").body().isEmpty());
+        const auto page = HistoryArchive::readPage(f.db, f.key, "", 40);
+        QVERIFY(page.found);
+        QCOMPARE(page.entries.size(), 2);
+        const auto first = QJsonDocument::fromJson(page.entries.first().extra.toUtf8()).object();
+        QVERIFY(first.value("psi:protocol-only").toBool());
+        QVERIFY(first.value("psi:decryption-error").toBool());
+        QVERIFY(!first.value("psi:decoded").toBool());
+    }
+
     void undecodedCiphertextKeepsCoverageAndCanBeRetriedOffline()
     {
         Fixture f;

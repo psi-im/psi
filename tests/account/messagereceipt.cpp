@@ -241,6 +241,51 @@ private slots:
         QVERIFY(wire.firstChildElement("request").isNull());
         QVERIFY(wire.firstChildElement("body").isNull());
     }
+    void textOnlyOtrDoesNotGenerateStandaloneChatNotifications()
+    {
+        QVERIFY(!supportsChatStateAndDisplayedMarkers(QStringLiteral("otr")));
+        QVERIFY(supportsChatStateAndDisplayedMarkers(QStringLiteral("omemo")));
+        QVERIFY(supportsChatStateAndDisplayedMarkers(QString()));
+    }
+
+    void otrReceipt_data()
+    {
+        QTest::addColumn<bool>("archiveReplay");
+        QTest::newRow("live") << false;
+        QTest::newRow("archive") << true;
+    }
+    void otrReceipt()
+    {
+        QFETCH(bool, archiveReplay);
+        Fixture f;
+        RecordingMethod otr("otr");
+        QVERIFY(f.client.encryptionManager()->registerMethod(&otr));
+        auto request = f.request();
+        request.setType(Message::Type::Chat);
+        request.setWasEncrypted(true);
+        EncryptionMetadata metadata;
+        metadata.methodId = otr.id();
+        metadata.sender = request.from();
+        metadata.details.insert(QStringLiteral("archiveReplay"), archiveReplay);
+        AccountIncomingMessage(request, &metadata).sendReceipt(&f.client);
+        QCoreApplication::processEvents();
+        QCOMPARE(otr.starts, 0);
+        if (archiveReplay) {
+            QVERIFY(f.stream.written.isEmpty());
+            return;
+        }
+        QTRY_COMPARE(f.stream.written.size(), 1);
+        const auto wire = f.stream.written.first();
+        QCOMPARE(wire.attribute(QStringLiteral("to")), request.from().full());
+        QCOMPARE(wire.firstChildElement(QStringLiteral("received")).attribute(QStringLiteral("id")), request.id());
+        QVERIFY(wire.firstChildElement(QStringLiteral("body")).isNull());
+        QVERIFY(wire.firstChildElement(QStringLiteral("encrypted")).isNull());
+        QCOMPARE(wire.firstChildElement(QStringLiteral("private")).namespaceURI(), QStringLiteral("urn:xmpp:carbons:2"));
+        QCOMPARE(wire.firstChildElement(QStringLiteral("no-copy")).namespaceURI(), QStringLiteral("urn:xmpp:hints"));
+        QCOMPARE(wire.firstChildElement(QStringLiteral("no-permanent-store")).namespaceURI(),
+                 QStringLiteral("urn:xmpp:hints"));
+    }
+
     void encrypted_data()
     {
         QTest::addColumn<bool>("asynchronous");
@@ -267,8 +312,20 @@ private slots:
         metadata.methodId       = other.id();
         metadata.senderDeviceId = 456;
         metadata.details.clear();
-        incoming.sendReceipt(&f.client);
+        int receiptCallbacks = 0;
+        Message sentReceipt;
+        incoming.sendReceipt(&f.client, [&](const Message &sent, const QString &) {
+            ++receiptCallbacks;
+            sentReceipt = sent;
+        });
         QTRY_COMPARE(f.stream.written.size(), 1);
+        QTRY_COMPARE(receiptCallbacks, 1);
+        QVERIFY(sentReceipt.wasEncrypted());
+        QCOMPARE(sentReceipt.encryptionProtocol(), original.id());
+        QCOMPARE(sentReceipt.messageReceipt(), ReceiptReceived);
+        QCOMPARE(sentReceipt.messageReceiptId(), request.id());
+        QVERIFY(!sentReceipt.id().isEmpty());
+        QCOMPARE(sentReceipt.to().full(), request.from().full());
         QCOMPARE(original.starts, 1);
         QCOMPARE(other.starts, 0);
         QVERIFY(original.lastContext.replyTo);
@@ -301,8 +358,12 @@ private slots:
         EncryptionMetadata metadata;
         metadata.methodId = method.id();
         metadata.sender   = f.request().from();
-        AccountIncomingMessage(f.request(), &metadata).sendReceipt(&f.client);
+        int receiptCallbacks = 0;
+        AccountIncomingMessage(f.request(), &metadata).sendReceipt(&f.client, [&](const Message &, const QString &) {
+            ++receiptCallbacks;
+        });
         QCoreApplication::processEvents();
+        QCOMPARE(receiptCallbacks, 0);
         QCOMPARE(method.starts, 1);
         QVERIFY(f.stream.written.isEmpty()); // No plaintext retry on an encryption error.
     }

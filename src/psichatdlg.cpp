@@ -27,6 +27,7 @@
 #include "widgets/MamHistoryLog.h"
 
 #include "accountlabel.h"
+#include "accountoutgoingmessage.h"
 #include "actionlist.h"
 #include "activecontactsmenu.h"
 #include "avatars.h"
@@ -1196,7 +1197,7 @@ void PsiChatDlg::activated()
 void PsiChatDlg::sendDisplayedMarkerForVisibleMessage()
 {
     if (!nativeTimeline_ || !account()->isConnected() || !isActiveTab() || !window()->isActiveWindow()
-        || window()->isMinimized()
+        || window()->isMinimized() || !supportsChatStateAndDisplayedMarkers(encryptionMethodId())
         || !PsiOptions::instance()->getOption("options.ui.notifications.send-receipts").toBool())
         return;
 
