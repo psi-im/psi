@@ -623,16 +623,13 @@ PsiEncryptionController::PsiEncryptionController(PsiAccount *account, XMPP::Clie
     connect(client_, &XMPP::Client::stanzaDecryptionFailed, this,
             [this](const QString &methodId, const XMPP::Jid &peer, XMPP::EncryptionJob::Error errorCode,
                    const QString &error, const XMPP::EncryptionMetadata &metadata) {
+                using Error = XMPP::EncryptionJob::Error;
+                if (errorCode == Error::DuplicateMessage || errorCode == Error::Cancelled)
+                    return;
                 qWarning().noquote() << QStringLiteral("%1 stanza decryption failed: %2").arg(methodId, error);
-                // libomemo-c codes: a message received twice is ignored silently (XEP-0384 section 6); a message
-                // no ratchet state accepts comes from a broken session, which the user may repair.
-                constexpr int InvalidMac = -1004, InvalidMessage = -1005;
-                const int signalError = metadata.details.value(QStringLiteral("signalError")).toInt();
-                if (isDuplicateDecryptionFailure(methodId, metadata)
-                    || metadata.details.value(QStringLiteral("archiveReplay")).toBool())
+                if (metadata.details.value(QStringLiteral("archiveReplay")).toBool())
                     return; // Archived failures have their own timeline entry.
-                const bool broken = methodId == QLatin1String("omemo")
-                    && (signalError == InvalidMac || signalError == InvalidMessage);
+                const bool repairSuggested = errorCode == Error::SessionRecoverySuggested;
                 // One notice per sending device and kind of failure, not one per message.
                 const QString key = QStringLiteral("%1|%2|%3|%4")
                                         .arg(methodId, metadata.sender.bare())
@@ -643,8 +640,8 @@ PsiEncryptionController::PsiEncryptionController(PsiAccount *account, XMPP::Clie
                 if (now - decryptionFailureNotices_.value(key, -NoticeIntervalMs) >= NoticeIntervalMs) {
                     decryptionFailureNotices_.insert(key, now);
                     emit encryptionError(peer,
-                                         broken ? tr("Could not decrypt a message: the encryption session with this "
-                                                     "device is broken (%1)")
+                                         repairSuggested ? tr("Could not decrypt a message: the encryption session with this "
+                                                     "device may need repair (%1)")
                                                       .arg(error)
                                                 : tr("Decryption failed: %1").arg(error));
                 }
@@ -660,7 +657,7 @@ PsiEncryptionController::PsiEncryptionController(PsiAccount *account, XMPP::Clie
                 // This is only safe once Iris resolved the actual sender.
                 const bool mucUntrusted = isMuc && !unresolvedMucSender
                     && errorCode == XMPP::EncryptionJob::Error::UntrustedIdentity;
-                if ((errorCode == XMPP::EncryptionJob::Error::NoSession || broken || mucUntrusted)
+                if ((errorCode == Error::NoSession || repairSuggested || mucUntrusted)
                     && !unresolvedMucSender)
                     recoverDecryption(methodId, peer, metadata);
             });
@@ -899,13 +896,6 @@ void PsiEncryptionController::populateMethodMenu(
         action->setChecked(true);
         action->setEnabled(false);
     }
-}
-
-bool PsiEncryptionController::isDuplicateDecryptionFailure(const QString &methodId,
-                                                          const XMPP::EncryptionMetadata &metadata) const
-{
-    return methodId == QLatin1String("omemo")
-        && metadata.details.value(QStringLiteral("signalError")).toInt() == -1001;
 }
 
 void PsiEncryptionController::requestGroupchatTrustDecision(const QString &methodId, const QList<XMPP::Jid> &members,

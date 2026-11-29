@@ -984,10 +984,11 @@ GCMainDlg::GCMainDlg(PsiAccount *pa, const Jid &j, TabManager *tabManager) :
     // Archived failures arrive as regular history entries. Keep the
     // existing live failure notification until live failure routing is unified.
     connect(account()->client(), &XMPP::Client::stanzaDecryptionFailed, this,
-            [this](const QString &methodId, const Jid &peer, XMPP::EncryptionJob::Error,
+            [this](const QString &methodId, const Jid &peer, XMPP::EncryptionJob::Error errorCode,
                    const QString &error, const XMPP::EncryptionMetadata &metadata) {
+                using Error = XMPP::EncryptionJob::Error;
                 if (peer.bare() != jid().bare() || metadata.details.value(QStringLiteral("archiveReplay")).toBool()
-                    || account()->encryptionController()->isDuplicateDecryptionFailure(methodId, metadata))
+                    || errorCode == Error::DuplicateMessage || errorCode == Error::Cancelled)
                     return;
                 const QString sender = peer.resource().isEmpty() ? peer.full() : peer.resource();
                 appendSysMsg(tr("Could not decrypt %1 message from %2: %3").arg(methodId, sender, error));
