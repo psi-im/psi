@@ -1149,6 +1149,8 @@ PsiEncryptionController::Availability PsiEncryptionController::availability(cons
 
 void PsiEncryptionController::reportError(const XMPP::Jid &jid, const QString &message)
 {
+    qWarning().noquote() << "Encryption error: account=" << client_->jid().bare() << "peer=" << jid.full()
+                         << message;
     emit encryptionError(jid, message);
 }
 

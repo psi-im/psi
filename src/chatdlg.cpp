@@ -38,6 +38,9 @@
 #include "iris/xmpp_forwarding.h"
 #include "iris/xmpp_htmlelement.h"
 #include "iris/xmpp_message.h"
+#ifdef IRIS_ENABLE_OMEMO
+#include "iris/xmpp_omemo.h"
+#endif
 #include "psiaccount.h"
 #include "psichatdlg.h"
 #include "psicontactlist.h"
@@ -686,6 +689,24 @@ void ChatDlg::doSend()
     if (!account()->loggedIn()) {
         return;
     }
+
+#ifdef IRIS_ENABLE_OMEMO
+    // Keep the draft intact if an encrypted send cannot even start. An
+    // enabled preference is not evidence that a wire profile was published.
+    if (encryptionMethodId() == XMPP::OmemoEncryption::methodId()) {
+        auto *controller = account()->encryptionController();
+        auto *omemo = controller ? controller->omemoEncryption() : nullptr;
+        if (!omemo || !omemo->readyProtocols()) {
+            appendSysMsg(tr("Message NOT sent: no OMEMO profile is ready. Check the account's OMEMO setup."));
+            return;
+        }
+        const auto advertised = omemo->protocolsFor(controller->capabilityJid(jid()));
+        if (advertised && !(advertised & omemo->readyProtocols())) {
+            appendSysMsg(tr("Message NOT sent: no ready OMEMO profile is shared with the recipient."));
+            return;
+        }
+    }
+#endif
 
     if (warnSend_) {
         warnSend_ = false;
