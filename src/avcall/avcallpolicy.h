@@ -11,16 +11,23 @@ namespace AvCallPolicy {
 using Origin = XMPP::Jingle::Origin;
 
 // Content names also become RTP MIDs. Keep the audio-/camera-/screen- prefixes
-// used by the UI, with a per-call counter that fits WebRTC's 16-byte MID limit.
+// used by the UI, with disjoint role namespaces and a per-call counter.
+// A 7-digit base36 quint32 plus the longest prefix and role marker fits 16 bytes.
 class ContentNameGenerator {
 public:
     QString next(const QString &prefix, XMPP::Jingle::Session *session = nullptr)
     {
+        const auto role = session ? session->role() : Origin::Initiator;
         QString name;
         do {
-            name = prefix + QString::number(++sequence_, 36);
+            name = prefix + roleMarker(role) + QString::number(++sequence_, 36);
         } while (session && (session->content(name, Origin::Initiator) || session->content(name, Origin::Responder)));
         return name;
+    }
+
+    static QString roleMarker(Origin role)
+    {
+        return role == Origin::Responder ? QStringLiteral("r-") : QStringLiteral("i-");
     }
 
 private:
