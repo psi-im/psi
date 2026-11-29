@@ -160,21 +160,192 @@ if ($RunTests) {
         throw 'BUILD_TESTING configure argument is missing'
     }
     $configureArgs[$testingArg] = '-DBUILD_TESTING=ON'
+    $configureArgs += '-DIRIS_BUILD_TESTS=ON'
     Invoke-Checked cmake @configureArgs
     $testTargets = @(
         'avcallpolicy_test', 'avcall_backend_lifecycle_test', 'avcall_capability_refresh_test',
-        'discovery_items_test', 'crypto_native_provider_test'
+        'discovery_items_test', 'crypto_native_provider_test',
+        'omemo_element_test', 'omemo_bundle_item_test', 'omemo_jet_test'
     )
     Invoke-Checked cmake --build $buildDir --target @testTargets --parallel 4
     $testPath = "$(Join-Path $env:QT_ROOT_DIR 'bin');$(Join-Path $sdkDir 'bin');$env:PATH"
     # The test binaries run from the build tree; point QCA at the SDK providers
-    # and fail instead of skipping when DTLS-SRTP is unavailable.
+    # and fail instead of skipping when DTLS-SRTP or a required OMEMO primitive
+    # is unavailable. The Iris tests exercise both message profiles and JET.
     $testArgs = @(
         '-E', 'env', "PATH=$testPath", "QCA_PLUGIN_PATH=$qcaPluginPath", 'PSI_TEST_REQUIRE_DTLS=1',
         'QT_FORCE_STDERR_LOGGING=1', 'QT_QPA_PLATFORM=offscreen', 'ctest',
         '--test-dir', $buildDir,
         '--output-on-failure',
-        '-R', '^(avcall(policy|_(backend_lifecycle|capability_refresh))_test|discovery_items|crypto_native_provider)$',
+        '--no-tests=error',
+        '-R', '^(avcall(policy|_(backend_lifecycle|capability_refresh))_test|discovery_items|crypto_native_provider|omemo_(element|bundle_item|jet))
+        '-j', '1'
+    )
+    & cmake @testArgs
+    if ($LASTEXITCODE -ne 0) {
+        $ctestStatus = $LASTEXITCODE
+        # QTest's console output can be lost on Windows; write it to a file
+        # and report the raw exit status (an NTSTATUS for crashes).
+        $previousPath = $env:PATH
+        $env:PATH = $testPath
+        $env:QCA_PLUGIN_PATH = $qcaPluginPath
+        $env:PSI_TEST_REQUIRE_DTLS = '1'
+        $env:QT_QPA_PLATFORM = 'offscreen'
+        foreach ($name in $testTargets) {
+            $exe = Get-ChildItem -Path $buildDir -Recurse -Filter "$name.exe" | Select-Object -First 1
+            if (-not $exe) { continue }
+            $log = Join-Path $buildDir "$name-qtest.txt"
+            & $exe.FullName -o "$log,txt"
+            $status = $LASTEXITCODE
+            if ($status -ne 0) {
+                Write-Host ("{0} exited with {1} (0x{2:X8})" -f $name, $status, $status)
+                if (Test-Path $log) { Get-Content $log }
+            }
+        }
+        $env:PATH = $previousPath
+        throw "Regression tests failed with exit code $ctestStatus"
+    }
+}
+# Regular CI stops after compilation and regression tests. No install tree,
+# ZIP, NSIS, runtime deployment, or released extensions are needed.
+if ($BuildOnly) {
+    if ($ReleaseVersion) { throw 'BuildOnly must not set a release version' }
+    Write-Host 'Psi build and tests succeeded; packaging intentionally skipped.'
+    return
+}
+
+if (-not $ReleaseVersion) {
+    throw 'All-in-one packaging requires an explicit release version'
+}
+Invoke-Checked cmake --install $buildDir
+
+# Only an explicit all-in-one Psi release includes externally released
+# plugins and PsiMedia. Ordinary CI/branch builds package Psi alone.
+if ($ReleaseVersion) {
+    Invoke-Checked python packaging/windows/stage_released_extensions.py `
+        --root $stageDir `
+        --plugins (Join-Path $sourceDir 'released-plugins') `
+        --media (Join-Path $sourceDir 'released-media') `
+        --lock (Join-Path $sourceDir 'dependencies.lock.json')
+}
+
+$psiExe = Join-Path $stageDir 'psi.exe'
+if (-not (Test-Path $psiExe)) {
+    throw "Installed Psi executable is missing: $psiExe"
+}
+
+$translation = Get-ChildItem (Join-Path $stageDir 'translations') -Filter 'psi_*.qm' -File -ErrorAction SilentlyContinue |
+    Select-Object -First 1
+if (-not $translation) {
+    throw 'No installed Psi translations were found'
+}
+
+Copy-Item (Join-Path $sourceDir 'COPYING') (Join-Path $stageDir 'COPYING')
+Copy-Item (Join-Path $sourceDir 'README.html') (Join-Path $stageDir 'README.html')
+
+Invoke-Checked python packaging/windows/prepare_package_msvc.py `
+    --root $stageDir `
+    --sdk $sdkDir `
+    --qt-root $env:QT_ROOT_DIR `
+    --source-root $sourceDir `
+    --qt-conf (Join-Path $sourceDir 'win32\qt.conf') `
+    --report $report
+
+# Exclude infrastructure tags: they are not application versions.
+$baseTag = (git describe --tags --abbrev=0 --exclude 'windows-sdk-*').Trim()
+if (-not $baseTag) {
+    throw 'Could not determine the base Psi version tag'
+}
+$commitCountText = (git rev-list --count "$baseTag..HEAD").Trim()
+$commitCount = [int]$commitCountText
+$appVersion = if ($ReleaseVersion) {
+    $ReleaseVersion
+} elseif ($commitCount -gt 0) {
+    "$baseTag.$commitCount"
+} else {
+    $baseTag
+}
+
+# NSIS has two version fields: arbitrary display text, plus strictly numeric
+# VIProductVersion. Preserve 1.6_b1 in the first while mapping it to 1.6.1.0
+# (or 1.6.1.N for post-beta development builds) for Windows file metadata.
+if ($appVersion -match '^([0-9]+)\.([0-9]+)_b([0-9]+)(?:\.([0-9]+))?$') {
+    $parts = @($Matches[1], $Matches[2], $Matches[3],
+        $(if ($Matches.ContainsKey('4') -and $Matches['4']) { $Matches['4'] } else { '0' }))
+} else {
+    $parts = @($appVersion.Split('.'))
+}
+if ($parts.Count -eq 0 -or ($parts | Where-Object { $_ -notmatch '^[0-9]+$' })) {
+    throw "NSIS requires a numeric Windows file version, got: $appVersion"
+}
+while ($parts.Count -lt 4) {
+    $parts += '0'
+}
+if ($parts.Count -gt 4) {
+    $parts = $parts[0..3]
+}
+foreach ($part in $parts) {
+    if ([int]$part -gt 65535) {
+        throw "NSIS version component exceeds 65535: $appVersion"
+    }
+}
+$numericVersion = $parts -join '.'
+
+$psiRevision = (git rev-parse HEAD).Trim()
+$qtVersion = (& "$env:QT_ROOT_DIR\bin\qmake.exe" -query QT_VERSION).Trim()
+@"
+Psi Windows package
+===================
+Psi version: $appVersion
+Psi revision: $psiRevision
+Windows profile: modern
+Compiler: MSVC $env:VCToolsVersion
+Target baseline: Windows 10 (_WIN32_WINNT=0x0A00, WINVER=0x0A00)
+Qt: $qtVersion
+Chat rendering: BASIC
+Translations: psi-im/psi-l10n $l10nRevision
+"@ | Set-Content (Join-Path $stageDir 'BUILD-INFO.txt') -Encoding utf8
+
+$packageBase = "psi-$appVersion-win10-x64-basic"
+$zipFile = Join-Path $outputDir "$packageBase.zip"
+$setupFile = Join-Path $outputDir "$packageBase-setup.exe"
+$manifest = Join-Path $outputDir 'uninstall-modern.nsh'
+
+Invoke-Checked python packaging/windows/generate_nsis_manifest.py `
+    --root $stageDir `
+    --output $manifest
+
+Remove-Item $zipFile, $setupFile -Force -ErrorAction SilentlyContinue
+Push-Location $stageDir
+try {
+    Invoke-Checked cmake '-E' tar cf $zipFile --format=zip .
+} finally {
+    Pop-Location
+}
+Invoke-Checked cmake '-E' tar tf $zipFile
+
+$makensis = (Get-Command makensis.exe -ErrorAction Stop).Source
+$nsisArgs = @(
+    "-DAPP_VERSION=$appVersion",
+    "-DAPP_VERSION_NUMERIC=$numericVersion",
+    "-DSOURCE_DIR=$stageDir",
+    "-DUNINSTALL_MANIFEST=$manifest",
+    "-DOUTPUT_FILE=$setupFile",
+    "-DAPP_ICON=$(Join-Path $sourceDir 'win32\app.ico')",
+    "-DLICENSE_FILE=$(Join-Path $sourceDir 'COPYING')",
+    (Join-Path $sourceDir 'packaging\windows\psi.nsi')
+)
+
+Invoke-Checked $makensis @nsisArgs
+
+if (-not (Test-Path $setupFile) -or (Get-Item $setupFile).Length -eq 0) {
+    throw "Installer was not created: $setupFile"
+}
+
+Set-Content (Join-Path $outputDir 'version-modern.txt') $appVersion -Encoding ascii
+Write-Host "Created $zipFile"
+Write-Host "Created $setupFile"
+,
         '-j', '1'
     )
     & cmake @testArgs
