@@ -13,6 +13,7 @@ GroupchatTopicDlg::GroupchatTopicDlg(GCMainDlg *parent) :
     QDialog(parent), m_ui(new Ui::GroupchatTopicDlg), m_addLangUi(new Ui::GroupChatTopicAddLangDlg)
 {
     m_ui->setupUi(this);
+    m_ui->lbEncryptionWarning->hide();
     QKeySequence sendKey = ShortcutManager::instance()->shortcut("chat.send");
     if (sendKey == QKeySequence(Qt::Key_Enter) || sendKey == QKeySequence(Qt::Key_Return)) {
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
@@ -116,6 +117,11 @@ void GroupchatTopicDlg::setSubjectMap(const QMap<LanguageManager::LangId, QStrin
     for (auto it = topics.constBegin(); it != topics.constEnd(); ++it) {
         addLanguage(it.key(), it.value());
     }
+}
+
+void GroupchatTopicDlg::setEncryptionSelected(bool selected)
+{
+    m_ui->lbEncryptionWarning->setVisible(selected);
 }
 
 void GroupchatTopicDlg::addLanguage(const LanguageManager::LangId &id, const QString &text)
