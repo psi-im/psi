@@ -141,8 +141,14 @@ resource subsystems; do not charge media file contents to message storage.
 
 Recommended initial configurable policy (not a measured optimum):
 
-- One profile/application-wide accounted resident limit: 500 MiB.
-- Trim target after pressure: 400 MiB; validate target <= limit.
+- One profile/application-wide accounted resident limit: 128 MiB.
+- Trim target after pressure: 64 MiB; validate target <= limit.
+- Typical short chat messages have small text bodies; object, metadata and
+  index overhead is likely to dominate. Even at an estimated 2–4 KiB per
+  retained record, these budgets accommodate about 16,000–32,000 records
+  after trimming and 32,000–65,000 at the limit. Measure representative
+  short messages, rich messages and the full projection/index overhead in
+  a benchmark before treating those estimates as actual capacity.
 - No automatic message-body TTL, idle-channel cutoff or timer-driven
   eviction just because a conversation was not viewed for a while.
 - Trim on admission, release and settings changes; batch bookkeeping if
