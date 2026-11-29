@@ -31,6 +31,7 @@
 #include "activecontactsmenu.h"
 #include "avatars.h"
 #include "avcall/avcall.h"
+#include "avcall/mediadevicewatcher.h"
 #include "chatmediaviewersource.h"
 #include "coloropt.h"
 #include "eventdb.h"
@@ -695,6 +696,8 @@ void PsiChatDlg::rebuildEncryptionSession()
 void PsiChatDlg::initUi()
 {
     ui_.setupUi(this);
+    connect(MediaDeviceWatcher::instance(), &MediaDeviceWatcher::capabilitiesChanged, this,
+            &PsiChatDlg::updateCallAction);
 
     nativeTimeline_ = new MamChatWidget(ui_.topFrame);
     delete ui_.topFrame->layout()->replaceWidget(ui_.log, nativeTimeline_);
@@ -1065,8 +1068,9 @@ void PsiChatDlg::updateCallAction()
     auto action = actions_->action("chat_voice");
     if (!action)
         return;
-    const bool media      = account()->callUsesMedia(jid());
-    const bool whiteboard = account()->canWhiteboard(jid());
+    const auto target     = autoSelectContact() ? account()->sessionTarget(jid()) : jid();
+    const bool media      = account()->callUsesMedia(target);
+    const bool whiteboard = account()->canWhiteboard(target);
     action->setPsiIcon(media ? QStringLiteral("psi/avcall") : QStringLiteral("psi/whiteboard"));
     action->setText(media ? tr("Voice Call") : tr("Whiteboard"));
     action->setToolTip(action->text());
@@ -1846,6 +1850,7 @@ void PsiChatDlg::contactChanged() /* current jid was chanegd in Jid combobox.TOD
         autoSelectContact_ = false;
         setJid(jid_);
         updateAutojidIcon();
+        updateCallAction();
     }
 }
 
@@ -1898,6 +1903,7 @@ void PsiChatDlg::doSwitchJidMode()
         userStatus = userStatusFor(jid(), ul, false);
         contactUpdated(userStatus.userListItem, userStatus.statusType, userStatus.status);
     }
+    updateCallAction();
 }
 
 #include "psichatdlg.moc"
