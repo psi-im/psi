@@ -137,6 +137,8 @@ private:
     QSet<QString>                 protocolOnly_;
     QHash<QString, bool>           suppressionChecks_;
     QSet<QString>                 decryptionFailures_;
+    QSet<QString>                 duplicateReplays_;
+    QHash<QString, QString>       authenticatedFingerprints_;
     QSet<QString>                 bodyElements_;
     int                           pageSize_        = PageSize;
     int                           decodeIndex_     = 0;

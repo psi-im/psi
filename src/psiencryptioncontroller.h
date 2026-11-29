@@ -78,7 +78,6 @@ public:
     // Retry only after at least one trust decision was requested and approved.
     void requestGroupchatTrustDecision(const QString &methodId, const QList<XMPP::Jid> &members,
                                        QWidget *parent, QObject *scope, std::function<void(bool)> completion);
-    bool isDuplicateDecryptionFailure(const QString &methodId, const XMPP::EncryptionMetadata &metadata) const;
 
     // Persistent per-contact preference. An open chat copies this value when
     // it is created and then owns an independent active method/session.

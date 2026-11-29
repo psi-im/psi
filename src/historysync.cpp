@@ -165,10 +165,13 @@ bool HistorySync::parseResults(const QList<QDomElement> &results, HistoryArchive
         auto extra      = QJsonDocument::fromJson(entry.extra.toUtf8()).object();
         // Presence of an empty <body/> is content, unlike a receipt/chatstate.
         const auto stanza  = forwarded.firstChildElement(QStringLiteral("message"));
+        entry.ciphertextFingerprint = authenticatedFingerprints_.value(entry.uid);
 #ifdef IRIS_ENABLE_OMEMO
-        if (!localLookups_.value(entry.uid).message.isNull())
+        if (entry.ciphertextFingerprint.isEmpty() && !localLookups_.value(entry.uid).message.isNull())
             entry.ciphertextFingerprint = XMPP::OmemoEncryption::ciphertextFingerprint(stanza);
 #endif
+        if (!entry.ciphertextFingerprint.isEmpty() && !decryptionFailures_.contains(entry.uid))
+            extra.insert("psi:omemo-ciphertext", entry.ciphertextFingerprint);
         const bool hasBody = !stanza.firstChildElement("body").isNull() || bodyElements_.contains(entry.uid);
         extra.insert("psi:has-body", hasBody);
         extra.insert("psi:decoded",
@@ -620,7 +623,10 @@ void HistorySync::decodeNext()
                 continue;
             }
         }
-        if (!supported) {
+        if (!supported || duplicateReplays_.contains(uid)) {
+            // A second lookup after a receive-key replay may still miss (for
+            // example logging is off). Keep an unavailable archive position,
+            // but never submit the same ciphertext to the ratchet again.
             XMPP::Forwarding wrapper;
             wrapper.fromXml(forwarded, context_.client);
             const auto plain = failedArchiveMessage(wrapper.message(), XMPP::Message::DecryptionFailure::Failed);
@@ -689,8 +695,23 @@ void HistorySync::decodeNext()
                         bodyElements_.insert(uid);
                 }
                 plain.setWasEncrypted(true);
+                const auto fingerprint
+                    = job->metadata().details.value(QStringLiteral("omemoCiphertextFingerprint")).toString();
+                if (!fingerprint.isEmpty())
+                    authenticatedFingerprints_.insert(uid, fingerprint);
                 if (job->metadata().protocolOnly)
                     protocolOnly_.insert(uid);
+            } else if (job->error() == XMPP::EncryptionJob::Error::DuplicateMessage) {
+                // Live/Carbon may have consumed the key between our first
+                // asynchronous history lookup and decryption. Recheck the
+                // existing local projection once, not the ratchet.
+                duplicateReplays_.insert(uid);
+                cachedLookups_.remove(uid);
+                localLookups_.remove(uid);
+                --decodeIndex_;
+                job->deleteLater();
+                QTimer::singleShot(0, this, &HistorySync::decodeNext);
+                return;
             } else {
                 // Never silently turn an encrypted message into a blank row.
                 plain = failedArchiveMessage(plain, job->error() == XMPP::EncryptionJob::Error::NoRecipients
