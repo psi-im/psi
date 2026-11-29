@@ -696,8 +696,6 @@ void PsiChatDlg::rebuildEncryptionSession()
 void PsiChatDlg::initUi()
 {
     ui_.setupUi(this);
-    connect(MediaDeviceWatcher::instance(), &MediaDeviceWatcher::capabilitiesChanged, this,
-            &PsiChatDlg::updateCallAction);
 
     nativeTimeline_ = new MamChatWidget(ui_.topFrame);
     delete ui_.topFrame->layout()->replaceWidget(ui_.log, nativeTimeline_);
@@ -874,6 +872,8 @@ void PsiChatDlg::initUi()
     ui_.tb_actions->setMenu(pm_settings_);
 
     connect(account()->client()->capsManager(), &CapsManager::capsChanged, this, &PsiChatDlg::capsChanged);
+    connect(MediaDeviceWatcher::instance(), &MediaDeviceWatcher::capabilitiesChanged, this,
+            &PsiChatDlg::updateCallAction);
 
     logHeight      = PsiOptions::instance()->getOption("options.ui.chat.log-height").toInt();
     chateditHeight = PsiOptions::instance()->getOption("options.ui.chat.chatedit-height").toInt();
@@ -964,7 +964,8 @@ void PsiChatDlg::setLooks()
             ui_.toolbar->hide();
             ui_.tb_emoticons->setVisible(
                 PsiOptions::instance()->getOption("options.ui.emoticons.use-emoticons").toBool());
-            ui_.tb_voice->setVisible(AvCallManager::isSupported() || account()->canWhiteboard(jid()));
+            const auto target = autoSelectContact() ? account()->sessionTarget(jid()) : jid();
+            ui_.tb_voice->setVisible(AvCallManager::isSupported() || account()->canWhiteboard(target));
         }
     }
 
@@ -1693,9 +1694,7 @@ void PsiChatDlg::buildMenu()
     pm_settings_->addAction(actions_->action("chat_clear"));
     pm_settings_->addSeparator();
 
-    if (AvCallManager::isSupported() || account()->canWhiteboard(jid())) {
-        pm_settings_->addAction(actions_->action("chat_voice"));
-    }
+    pm_settings_->addAction(actions_->action("chat_voice"));
     // The settings menu deliberately contains a named submenu, while the
     // encryption toolbutton shows its choices directly.
     encryptionMenu_->setIcon(actions_->action("chat_pgp")->icon());
