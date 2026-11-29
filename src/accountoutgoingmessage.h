@@ -11,4 +11,3 @@ inline bool usesAutomaticContactEncryption(const XMPP::Message &message)
     return message.xencrypted().isEmpty() && message.type() != XMPP::Message::Type::Groupchat
         && message.mucInvites().isEmpty();
 }
-

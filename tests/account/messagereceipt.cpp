@@ -37,11 +37,11 @@ public:
     int               starts       = 0;
     EncryptionContext lastContext;
     QDomElement       plaintext;
+    Capabilities      methodCapabilities = XmppStanza;
 
     explicit RecordingMethod(const QString &id) : methodId(id) { }
     QString      id() const override { return methodId; }
     QString      name() const override { return methodId; }
-    Capabilities methodCapabilities = XmppStanza;
     Capabilities capabilities() const override { return methodCapabilities; }
     Features     features() const override { return {}; }
     bool         canDecrypt(const QDomElement &) const override { return false; }
@@ -262,6 +262,24 @@ private slots:
         QCOMPARE(manager->notificationPolicy(textOnly.id(), Notification::DeliveryReceipt), Policy::Plaintext);
         QCOMPARE(manager->notificationPolicy(textOnly.id(), Notification::ChatState), Policy::Suppress);
         QCOMPARE(manager->notificationPolicy(textOnly.id(), Notification::DisplayedMarker), Policy::Suppress);
+    }
+
+    void suppressedProtocolReceipt()
+    {
+        Fixture f;
+        RecordingMethod method("text-only-without-receipts");
+        method.methodCapabilities |= EncryptionMethod::TextBodyOnly;
+        QVERIFY(f.client.encryptionManager()->registerMethod(&method));
+        auto request = f.request();
+        request.setType(Message::Type::Chat);
+        request.setWasEncrypted(true);
+        EncryptionMetadata metadata;
+        metadata.methodId = method.id();
+        metadata.sender = request.from();
+        AccountIncomingMessage(request, &metadata).sendReceipt(&f.client);
+        QCoreApplication::processEvents();
+        QCOMPARE(method.starts, 0);
+        QVERIFY(f.stream.written.isEmpty());
     }
 
     void plaintextProtocolReceipt_data()

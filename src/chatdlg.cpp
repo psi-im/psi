@@ -757,9 +757,10 @@ void ChatDlg::doSend()
         //    account()->capsManager()->features(jid()).test(sl))) {
         // if (true) {
         m.setMessageReceipt(ReceiptRequest);
-        m.setMarkable(account()->client()->encryptionManager()->notificationPolicy(
-                          encryptionMethodId(), XMPP::EncryptionManager::Notification::DisplayedMarker)
-                      != XMPP::EncryptionManager::NotificationPolicy::Suppress);
+        using Manager = XMPP::EncryptionManager;
+        const auto markerPolicy = account()->client()->encryptionManager()->notificationPolicy(
+            encryptionMethodId(), Manager::Notification::DisplayedMarker);
+        m.setMarkable(markerPolicy != Manager::NotificationPolicy::Suppress);
         // rememberPosition(id);
         //}
     }
@@ -1075,9 +1076,10 @@ void ChatDlg::updateIsComposing(bool b) { setChatState(b ? XMPP::StateComposing 
 
 void ChatDlg::setChatState(ChatState state)
 {
-    if (account()->client()->encryptionManager()->notificationPolicy(
-            encryptionMethodId(), XMPP::EncryptionManager::Notification::ChatState)
-        == XMPP::EncryptionManager::NotificationPolicy::Suppress) {
+    using Manager = XMPP::EncryptionManager;
+    if (account()->client()->encryptionManager()->notificationPolicy(encryptionMethodId(),
+                                                                     Manager::Notification::ChatState)
+        == Manager::NotificationPolicy::Suppress) {
         lastChatState_ = XMPP::StateNone;
         return;
     }
