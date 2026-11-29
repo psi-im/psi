@@ -1,0 +1,291 @@
+# Unified resident history and archive access
+
+Status: proposed architecture; implementation is staged below. This is a
+separate development branch from the typed encryption/replay fixes
+(Psi #1163, Iris #183). It must not replace the existing history implementation
+until its behavioral invariants have regression coverage.
+
+## Motivation and current boundaries
+
+The current code already contains most of the interface seams:
+
+- `PsiCon` owns one profile-wide EDB, currently an EDBSqLite instance.
+  `PsiAccount::logEvent()` rejects writes when account logging or the
+  relevant MUC policy is disabled. `finishSentMessage()` and incoming event
+  handling contain further admission decisions.
+- EDB exposes asynchronous local page, archived event, local plaintext,
+  revision resolution, archive page read/store and suppression operations.
+  EDBSqLite dispatches SQL to the existing ordered HistorySqlReadWorker.
+- HistorySync is a bounded, receiver-scoped MAM operation. The production
+  account adapter uses EDB, but `Context::logging()` currently gates both
+  archive cache use and persistence. These are distinct decisions.
+- PsiChatDlg and GCMainDlg each orchestrate local preload, cursor paging,
+  indexed archive demand, reconnect and cancellation, and convert the
+  result through nativechathistory.
+- MamHistorySource is currently owned by MamChatWidget. Its rows own
+  MessageView values (including rendered strings, state and media
+  references); its rank maps, navigation target and estimated logical
+  positions describe the current presentation. The widget accesses rows
+  directly, merges revisions and applies protocol events.
+- Theme changes replace materialized widgets and keep these MessageView
+  rows. No EDB or MAM reload is needed. This explains working theme changes
+  with logging and MAM disabled; it does not provide a backend plaintext
+  lookup for another consumer.
+
+The existing [async EDB contract](async-edb-architecture.md),
+[MAM integration](mam-history-integration.md) and
+[local deletion contract](local-message-deletion.md) remain in force.
+
+MatterLeast's post cache provides useful precedents: a global accounted
+memory budget, LRU pressure, explicit pins, source identity independent of
+materialized bodies and cache settings. Its idle TTL and assumption that an
+evicted payload is recoverable over HTTP do not transfer to XMPP E2EE.
+
+## Decision: one local history API, two tiers, scoped conversation access
+
+Do not instantiate a full EDB per dialog and do not choose an exclusive
+memory-versus-SQLite backend. EDB remains the application-facing local
+history interface. Introduce a profile-owned resident tier behind that
+interface and keep the existing SQLite worker as its optional durable tier.
+A small internal resident store (working name EDBMemory) need not inherit
+EDB or implement its unrelated legacy database administration methods.
+The eventual implementation may use a composite EDB facade or the existing
+facade with internal tier composition; callers must not select the backend.
+Keep the concrete SQLite dependency needed by file-sharing publication sync
+behind the durable tier until that integration is migrated.
+
+```mermaid
+flowchart TD
+    V[Chat timeline / view] --> S[Conversation history source]
+    S --> R[EDB: local history API]
+    S --> H[HistorySync: bounded archive operation]
+    H --> R
+    H --> M[Iris MAM / encryption]
+    I[PsiAccount: incoming and outgoing] --> R
+    R --> C[Profile-wide resident store]
+    R --> D[SQLite durable tier]
+```
+
+A conversation source is a lightweight, non-owning scoped interface for
+history demand. It can satisfy a page or lookup from resident records and
+then durable records; missing archive ranges are requested through
+HistorySync when allowed by the account and server. EDB is local-only:
+HistorySync calls EDB for plaintext lookup, so making EDB call HistorySync
+on that same lookup would be a recursion and would conflate cache miss
+with network demand. In particular, a lookup performed before OMEMO replay
+must never itself start another MAM request.
+
+Evolve the existing MamHistorySource rather than replacing its navigation
+algorithms. Extract its reusable conversation/data-access portion and
+delegate body ownership to the resident tier. Leave the view-specific
+projection in MamHistorySource (or its renamed successor). No widgets,
+MessageView, rendered HTML, scroll positions, current nick presentation or
+renderer references in the local history store. A closed view releases its
+leases and navigation state, not necessarily its conversation's data.
+
+## Scope and identities
+
+Separate conversation identity, archive identity, logical event identity and
+view identity:
+
+| Scope | Identity / responsibility |
+| --- | --- |
+| Profile | Owns shared resident budget and durable EDB |
+| Account | Stable Psi account ID, not just its JID or current resource |
+| Conversation | Account + contact kind + normalized peer JID |
+| MAM archive | Existing HistoryArchive::Key (account, archive, peer, room/contact kind) and server UID |
+| Logical event | Store-generated resident identity plus verified delivery/revision aliases; durable event ID optional |
+| View | Its own filters, loaded intervals, anchor, navigation generation and presentation state |
+
+For direct chats the conversation peer is normally a bare JID; private MUC
+chats use the full occupant JID under their distinct contact kind; public
+MUCs use the room bare JID. Preserve existing full-resource routing and
+serverless behavior. Derive the conversation key in one place from the
+existing account/contact policy, not independently from a window title or
+a MAM result. The account archive and a public room archive are different
+authorities even when the same UID string occurs. The archived sender of
+a MUC must not be inferred from the current occupant roster. Retain
+authenticated real sender identity (and protocol/device metadata where
+required) independently of occupant display identity.
+
+An in-memory identity is not a fake positive SQLite event ID. A durable
+commit may attach its real ID to an existing resident identity; views and
+leases remain stable. Identical text or timestamps cannot identify two
+id-less messages. Reuse the existing proven stanza-ID, archive UID,
+ciphertext fingerprint, revision and suppression rules. Require exact
+authenticated context for ciphertext reuse; a nickname or bare client ID
+alone cannot authorize restoration of another sender's plaintext.
+
+## Canonical data and memory policy
+
+Retain the full decoded XMPP::Message (or existing immutable EDBItem /
+MessageEvent projection where appropriate), with delivery identity,
+authenticated encryption metadata and revision/protocol state. Do not
+reconstruct protocol data from MessageView. Store original event/revision
+identity separately from the latest renderable projection: an old encrypted
+correction must not be restored as the newest text for another ciphertext.
+Protocol-only events and local deletion records must keep their semantics
+without requiring a visible row.
+
+Expose immutable shared record handles or explicit RAII leases from the
+resident tier. A row retains an identity and an optional bounded
+presentation projection; a materialized widget, edit/reply operation or
+in-flight decode can pin the record while required. Keep weak/non-owning
+references for unmaterialized rows. A change of theme rerenders resident
+records, not MAM. Never count the same shared record twice; account for
+rendered copies and auxiliary indexes as well as canonical message data.
+If projected text is retained separately it must be bounded under the
+same aggregate budget (or explicitly charged and evicted). Widget
+materialization and file/image/video byte caches remain independent
+resource subsystems; do not charge media file contents to message storage.
+
+Recommended initial configurable policy (not a measured optimum):
+
+- One profile/application-wide accounted resident limit: 500 MiB.
+- Trim target after pressure: 400 MiB; validate target <= limit.
+- No automatic message-body TTL, idle-channel cutoff or timer-driven
+  eviction just because a conversation was not viewed for a while.
+- Trim on admission, release and settings changes; batch bookkeeping if
+  necessary, without polling to fix ordering. Prefer eviction of unpinned
+  durable records, then recoverable plaintext, then non-durable encrypted
+  plaintext as a last resort. Use LRU within an eviction class.
+- Keep visible/editing/reply/decode leases safe even if pinned data
+  temporarily exceeds the budget; report pressure and trim upon release.
+- Bound metadata, identity aliases, archive windows and empty conversation
+  containers too. Compact indexes after bulk eviction. Do not replace
+  unbounded payload growth with unbounded lightweight-ID growth.
+- Account conservatively for retained capacities, strings/XML, records,
+  indexes and view projections. This is a cache budget, not a promise of
+  an exact process RSS limit (Qt sharing, allocator and other subsystems
+  make that impossible). Expose diagnostics for accounted/pinned bytes,
+  hit/miss and irreversible evictions, without logging plaintext.
+
+Put the limit and trim target in Psi's Cache settings, apply changes
+without restart, keep default values in the existing options system.
+Do not apply a disposable cache size limit to the user's durable logged
+history. Disk quotas for media/attachments are separate. No disk writes
+for disabled logging or NoStore/NoPermanentStore data; audit transient
+retention versus the existing message processing hints. A logging toggle
+affects future persistence, not silent migration of earlier volatile data
+to disk or deletion of previous logs. Local deletion must invalidate RAM
+and durable projections, not allow a late page to resurrect them.
+
+## Read/write flow
+
+1. At accepted ingress, publish the decoded live/received-carbon/sent-carbon
+   or outgoing event to the resident tier before UI delivery and before an
+   asynchronous disk append. Do not change notification, trust, receipt,
+   filtering or local suppression policy. MUC self-echo and MUC join history
+   need the same admission point; do not log an unconfirmed outgoing echo
+   as an additional row. Ensure that a successful cryptographic operation
+   cannot lose its only plaintext just because a view is closed or an
+   archive request cancelled. Distinguish provisional decode publication
+   from accepted application delivery where suppression is asynchronous.
+2. Durable persistence is a per-conversation/per-event policy. Preserve
+   the existing ordered SQLite queue, batch flush, commit acknowledgement
+   and publication sync. Do not block the live path on disk. Failed writes
+   do not acquire durable identity or cursor authority.
+3. Local lookup returns hit, successful miss or error, preserving the
+   existing receiver-scoped asynchronous API. RAM hit does not issue a
+   disk query; RAM miss may use existing durable history even when new
+   logging is disabled, consistent with the existing read/privacy policy.
+   Do not classify a failed durable lookup as permission to consume another
+   receive key. Do not certify a fallback body as decoded.
+4. Conversation page demand checks complete resident coverage, then
+   durable coverage, then requests MAM only for missing/refreshable
+   ranges. Identity/payload hit is not proof of page completeness. Preserve
+   archive UID adjacency and stability rules, opaque cursors, non-rendered
+   protocol positions, provisional versus verified RSM coordinates and
+   existing local-only tails. Do not fetch already certified ranges just
+   because a widget is recreated. Missing payload in a known range is
+   distinct from unknown range coverage.
+5. On successful archive decryption, publish the canonical event and its
+   authenticated identity to RAM promptly, before yielding to the next
+   event or waiting for disk/page projection. Keep page leases until
+   subscribers have consumed results. Merge the durable page only when
+   policy allows; update persistent cursor only on commit. A cancelled
+   subscriber cannot discard the only decrypted record or attach a late
+   page to a different conversation.
+6. Handle live/archive overlap at application identity level. A MAM-first
+   receive-key consumption followed by live delivery may still require
+   live-delivery effects (unread, notification, marker policy); a duplicate
+   ciphertext is not proof that these effects have run. Track accepted
+   delivery provenance separately from decoded-content availability. Use
+   cached authenticated plaintext when possible, without treating an archive
+   replay as a newly received live message, sending duplicate receipts, or
+   applying protocol events twice. The typed DuplicateMessage error from
+   Iris is a crypto result, not a database identity assertion.
+7. Keep request demand/coalescing separate from view navigation generations.
+   Two views may subscribe to the same scoped page; cancelling one must
+   not cancel the other. Use existing HistorySync and Iris MAMTask rather
+   than a second protocol stack. Preserve bounded pages and independent
+   distant seek demand. Do not infer history gaps from local timestamps.
+
+## Irrecoverable data and offline behavior
+
+With no logging, no durable plaintext is promised across process restart.
+A consumed Double Ratchet receive key cannot generally decrypt an archived
+ciphertext again. After pressure evicts its last volatile plaintext, the
+entry may have to render as unavailable even if MAM supplies the encrypted
+stanza. No automatic repair or insecure fallback can recover it. A room
+without MAM has the same limitation for ordinary volatile messages. Keep
+an honest gap/availability state rather than inventing text or silently
+advancing a verified durable boundary. Prefer eviction of reloadable data,
+and make the memory settings explain this trade-off. No mandatory
+plaintext disk cache hidden from the logging setting.
+
+## Implementation sequence and gates
+
+1. **Storage contract and tests.** Introduce canonical scoped identity and
+   bounded resident storage in the history layer. Reuse EDBItem/event
+   types, make memory hit/miss independent of the durable write policy,
+   and implement configurable pressure/leases. Test this without widgets,
+   SQLite or an XMPP stream. Keep production routing unchanged until tested.
+2. **Ingress and replay integration.** Integrate the resident tier behind
+   existing EDB lookups, then admit accepted incoming/outgoing, MAM and
+   local history records. Separate cache use from logging and make
+   cancellation safe. Add live/received/sent-carbon/MAM order tests and
+   verify real OMEMO2/legacy replay, MUC sender scoping and suppression.
+   At this checkpoint the old UI still owns MessageView rows; do not claim
+   the whole application history budget is enforced yet.
+3. **Conversation source.** Consolidate duplicated local/MAM loading in
+   PsiChatDlg and GCMainDlg into a scoped source, reuse HistorySync and
+   existing navigation request types. Test shared subscriptions, stale
+   callbacks, offline/reconnect and serverless/no-MAM behavior. Do not
+   alter viewport anchoring or initial tail follow.
+4. **Projection/eviction.** Migrate MamHistorySource rows from independent
+   payload ownership to stable record IDs/handles and bounded projections.
+   Incrementally update only affected rows and retain active leases.
+   Test themes, corrections, reactions, reply targets, deletion,
+   long scroll/seek, media lifetime and two views of the same peer.
+5. **Settings and final audit.** Wire cache options and diagnostics,
+   verify live limit changes, memory pressure across accounts, index
+   compaction, no hidden writes, and run Qt5/Qt6 and platform CI. Do
+   not ship until the combined resident + projection budget is tested.
+
+## Regression matrix
+
+Test all combinations of logging on/off, available/absent MAM, direct
+chat/public room/private occupant/serverless as applicable, and the
+following delivery orders:
+
+- live before MAM; received and sent carbon before MAM; MAM before each
+  live/carbon path; concurrent operations and overlapping MAM windows;
+- MUC join history before/after MAM, changed nick, reused nick by a
+  different real JID, same UID in separate rooms/accounts;
+- own message without a key for the originating device, MUC self echo,
+  protocol-only messages, edits and out-of-order reactions/receipts;
+- disk write queued, committed, failed; local deletion racing with a
+  late read; lookup error versus miss; logging disabled and NoStore hints;
+- close/reopen a chat, change theme, clear view, reconnect, change
+  resource or account, cancel after decode and before page commit;
+- budget exceeded with and without leases, trim target, lowered settings,
+  pin release, evicted reloadable payload, evicted irrecoverable payload,
+  bounded metadata and no duplicate projections across views.
+
+Use deterministic test scheduling, no sleeps to make races pass.
+For logging-disabled cases assert zero new durable history rows and no
+durable cursor advance. For cached history assert no extra decrypt,
+network fetch or disk read on a resident hit. For duplicate delivery assert
+at most one canonical event and one application delivery side effect,
+with no ratchet recovery prompt or unauthenticated fallback.
