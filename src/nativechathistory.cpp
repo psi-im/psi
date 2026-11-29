@@ -70,6 +70,7 @@ void applyLocalHistoryPage(MamChatWidget *timeline, PsiAccount *account, const Q
             mv.setRetractionTargetId(entry->retractionTarget());
         mv.setArchiveId(entry->archiveId());
         mv.setMessageId(message.id());
+        mv.setOriginId(message.originId());
         mv.setReplaceId(message.replaceId());
         mv.setUserId(message.from().full());
         mv.setNick(room             ? message.from().resource()
@@ -180,6 +181,7 @@ NativeHistoryPage nativeArchivePage(PsiAccount *account, HistorySync *task, cons
         view.setRetractionTargetId(retractionTarget);
         view.setEncrypted(archived.wasEncrypted(), archived.encryptionProtocol());
         view.setMessageId(archived.id());
+        view.setOriginId(archived.originId());
         view.setReplaceId(archived.replaceId());
         view.setUserId(archived.from().full());
         view.setNick(room ? archived.from().resource() : nickname ? nickname(local) : local ? ownNick : peer.bare());

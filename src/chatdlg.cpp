@@ -956,6 +956,7 @@ void ChatDlg::appendMessage(const Message &m, bool local, qint64 historyId, cons
         mv.setPlainText(body);
     }
     mv.setMessageId(dm.id());
+    mv.setOriginId(dm.originId());
     mv.setReactionTargetId(MessageView::reactionTarget(dm));
     mv.setRetractionTargetId(MessageView::retractionTarget(dm));
     // A local echo of a message being sent learns its encryption state later

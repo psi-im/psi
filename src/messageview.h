@@ -170,6 +170,8 @@ public:
     inline const QString                  &nick() const { return _nick; }
     inline void                            setMessageId(const QString &id) { _messageId = id; }
     inline const QString                  &messageId() const { return _messageId; }
+    void setOriginId(const QString &id) { _originId = id; }
+    const QString &originId() const { return _originId; }
     // Verified archive UID from a MAM result; never substitute for stanza id.
     inline void                            setArchiveId(const QString &id) { _archiveId = id; }
     inline const QString                  &archiveId() const { return _archiveId; }
@@ -210,6 +212,7 @@ private:
     int                      _status;
     int                      _statusPriority;
     QString                  _messageId;
+    QString                  _originId;
     QString                  _archiveId;
     qint64                   _historyId = 0;
     QString                  _userId;   // TODO: convert to XMPP::Jid, only used in message corrections as of now

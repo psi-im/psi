@@ -1073,6 +1073,16 @@ int MamChatWidget::findRelatedMessage(const MessageView &incoming, bool allowHis
         if (!incoming.archiveId().isEmpty() && incoming.archiveId() == previous.archiveId())
             return i;
 
+        // An own XEP-0359 origin ID identifies the same outgoing revision,
+        // even when a wire filter changes the body. Do not collapse two
+        // distinct archive positions or trust a remote sender's origin ID.
+        if (!groupChat_ && incoming.isLocal() && !incoming.originId().isEmpty()
+            && incoming.originId() == previous.originId()
+            && (incoming.archiveId().isEmpty() != previous.archiveId().isEmpty())
+            && incoming.dateTime().isValid() && previous.dateTime().isValid()
+            && qAbs(incoming.dateTime().secsTo(previous.dateTime())) <= 300)
+            return i;
+
         // Explicit correction edges connect revisions even when the target
         // was fetched before or after the correction, or hours earlier.
         if (!incoming.replaceId().isEmpty() && row.stanzaIds.contains(incoming.replaceId()))
@@ -1159,6 +1169,15 @@ void MamChatWidget::mergeMessage(int index, const MessageView &incoming, const Q
         searchPlainTextCache_.remove(row.key);
         replaceRow(index);
     }
+
+    // Preserve the source identity when adopting an archive row without
+    // replacing the displayed revision.
+    if (row.message.archiveId().isEmpty())
+        row.message.setArchiveId(incoming.archiveId());
+    if (row.message.originId().isEmpty() && row.message.messageId() == incoming.messageId())
+        row.message.setOriginId(incoming.originId());
+    if (row.message.historyId() <= 0)
+        row.message.setHistoryId(incoming.historyId());
 
     // Multiple MAM archive UIDs (one per edit) and any local EDB key belong
     // to this one row; never replace its stable selection/scroll anchor key.

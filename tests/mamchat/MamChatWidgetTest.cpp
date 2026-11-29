@@ -3204,6 +3204,36 @@ private slots:
         QCOMPARE(chat.messageCount(), 2);
     }
 
+    void ownOriginIdAdoptsArchiveDespiteWireBodyChange()
+    {
+        MamChatWidget chat;
+        chat.setHistoryLoading(true);
+        auto live = message("sent-id", "1");
+        live.setLocal(true);
+        live.setOriginId("own-origin");
+        chat.appendMessage(live);
+        auto archive = live;
+        archive.setPlainText(QStringLiteral("1 \t  \t\t\t\t \t \t \t    \t\t  \t\t"));
+        archive.setArchiveId("uid-a");
+        archive.setSpooled(true);
+        QCOMPARE(chat.prependArchivePage({ { QStringLiteral("uid-a"), archive } }), 0);
+        QCOMPARE(chat.messageCount(), 1);
+        auto distinct = archive;
+        distinct.setArchiveId("uid-b");
+        distinct.setMessageId("other-id");
+        distinct.setPlainText("different message");
+        QCOMPARE(chat.prependArchivePage({ { QStringLiteral("uid-b"), distinct } }), 1);
+        QCOMPARE(chat.messageCount(), 2);
+
+        MamChatWidget remote;
+        remote.setHistoryLoading(true);
+        live.setLocal(false);
+        archive.setLocal(false);
+        remote.appendMessage(live);
+        QCOMPARE(remote.prependArchivePage({ { QStringLiteral("uid-a"), archive } }), 1);
+        QCOMPARE(remote.messageCount(), 2);
+    }
+
     void resolvedCorrectionUpdatesKnownArchiveKeyWithoutMovingOriginalTime()
     {
         MamChatWidget chat;
