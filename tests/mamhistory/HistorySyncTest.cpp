@@ -1156,16 +1156,20 @@ private slots:
     {
         QTest::addColumn<QString>("profile");
         QTest::addColumn<bool>("deliveredLive");
-        QTest::newRow("omemo2") << QStringLiteral("omemo2") << false;
-        QTest::newRow("legacy") << QStringLiteral("legacy") << false;
-        QTest::newRow("omemo2-live") << QStringLiteral("omemo2") << true;
-        QTest::newRow("legacy-live") << QStringLiteral("legacy") << true;
+        QTest::addColumn<bool>("lateLookup");
+        QTest::newRow("omemo2") << QStringLiteral("omemo2") << false << false;
+        QTest::newRow("legacy") << QStringLiteral("legacy") << false << false;
+        QTest::newRow("omemo2-live") << QStringLiteral("omemo2") << true << false;
+        QTest::newRow("legacy-live") << QStringLiteral("legacy") << true << false;
+        QTest::newRow("omemo2-live-after-first-lookup") << QStringLiteral("omemo2") << true << true;
+        QTest::newRow("legacy-live-after-first-lookup") << QStringLiteral("legacy") << true << true;
     }
 
     void realOmemoHistorySurvivesDatabaseAndClientRestart()
     {
         QFETCH(QString, profile);
         QFETCH(bool, deliveredLive);
+        QFETCH(bool, lateLookup);
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         const auto path = dir.filePath("history.db");
@@ -1271,12 +1275,16 @@ private slots:
             auto context = f.context();
             context.client = &alice.client;
             context.owner = Jid(alice.jid.bare());
+            int incomingLookups = 0;
             if (deliveredLive) {
-                context.localPlaintextAsync = [read = std::move(context.localPlaintext)](
+                context.localPlaintextAsync = [read = std::move(context.localPlaintext), lateLookup, &incomingLookups](
                                                   const HistoryArchive::Key &key, const HistoryArchive::Entry &identity,
                                                   QObject                                              *receiver,
                                                   std::function<void(HistorySync::CachedMessage, bool)> done) {
-                    QTimer::singleShot(0, receiver, [read, key, identity, done] { done(read(key, identity), true); });
+                    const bool miss = identity.direction == 2 && ++incomingLookups == 1 && lateLookup;
+                    QTimer::singleShot(0, receiver, [read, key, identity, done, miss] {
+                        done(miss ? HistorySync::CachedMessage {} : read(key, identity), true);
+                    });
                 };
             }
             HistorySync sync(context, f.key.peer, false, {});
@@ -1289,6 +1297,8 @@ private slots:
             QVERIFY2(sync.success(), qPrintable(sync.statusString()));
             QCOMPARE(sync.message(QStringLiteral("real-in")).body(), incoming);
             QCOMPARE(sync.message(QStringLiteral("real-out")).body(), outgoing);
+            if (deliveredLive)
+                QCOMPARE(incomingLookups, lateLookup ? 2 : 1);
             QVERIFY(sync.message(QStringLiteral("real-in")).wasEncrypted());
             QVERIFY(sync.message(QStringLiteral("real-out")).wasEncrypted());
 
@@ -1302,6 +1312,8 @@ private slots:
                 QVERIFY(extra.value("psi:decoded").toBool());
                 QVERIFY(extra.value("psi:encrypted").toBool());
                 QVERIFY(!extra.value("psi:decryption-error").toBool());
+                if (body == incoming)
+                    QVERIFY(!extra.value("psi:omemo-ciphertext").toString().isEmpty());
             }
             QVERIFY(!q.next());
             pep.clear();
