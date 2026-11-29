@@ -1151,6 +1151,16 @@ PsiEncryptionController::Availability PsiEncryptionController::availability(cons
     return Availability::Unknown;
 }
 
+QString PsiEncryptionController::messageSendError(const QString &methodId, const XMPP::Jid &jid) const
+{
+    // Legacy OpenPGP still uses the existing Psi-only sending path.
+    if (methodId == QLatin1String(OpenPgpMethodId))
+        return {};
+    if (!hasMethod(methodId))
+        return tr("The selected encryption method is unavailable.");
+    return client_->encryptionManager()->messageSendError(methodId, capabilityJid(jid));
+}
+
 void PsiEncryptionController::reportError(const XMPP::Jid &jid, const QString &message)
 {
     qWarning().noquote() << "Encryption error: account=" << client_->jid().bare() << "peer=" << jid.full()
