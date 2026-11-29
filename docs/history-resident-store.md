@@ -263,6 +263,41 @@ plaintext disk cache hidden from the logging setting.
    compaction, no hidden writes, and run Qt5/Qt6 and platform CI. Do
    not ship until the combined resident + projection budget is tested.
 
+## History dialog
+
+HistoryDlg is another consumer of conversation history, not an owner of
+a separate resident message cache. Its current DisplayProxy and SearchProxy
+use EDBHandle directly; DisplayProxy implements date/offset pagination,
+while SearchProxy finds local text matches and requests surrounding rows.
+HistoryContactListModel enumerates EDB contacts by account and contact kind.
+
+For a selected conversation, migrate display paging and date navigation to
+the same scoped conversation source used by ordinary and group chat views.
+Keep independent view anchors, subscriptions and filters. Opening history
+must not instantiate a chat dialog, join a room, or mark messages read.
+Reuse the canonical records and existing presentation machinery where
+appropriate, without forcing chat-specific controls into the history dialog.
+
+Keep cross-contact/account queries, contact enumeration, local text search,
+export and destructive local history operations at the EDB/profile scope.
+Make resident/durable union searches deduplicate canonical identities and
+state their coverage: neither a memory hit nor a local search certifies
+that all remote archive contents have been searched. Preserve the existing
+local-only browsing/search/export behavior by default; remote page demand
+must be explicit or governed by a visible archive browsing mode and existing
+MAM capability/access rules. Do not automatically scan all remote archives
+or imply server-side full-text search. Distinguish an export of durable
+history from an explicit export including volatile messages. Keep local
+deletion semantics separate from remote retraction and invalidate shared
+resident projections on a successful local deletion.
+
+Integrate this consumer after the conversation-source and projection stages;
+add tests for simultaneous chat/history views, date navigation, account
+switching, offline and deleted contacts, local-only search/export,
+logging-disabled volatile messages, and deletion without resurrection.
+Migrate the existing synchronous contacts/eventsCount queries to the
+ordered worker as part of the history-dialog work.
+
 ## Regression matrix
 
 Test all combinations of logging on/off, available/absent MAM, direct
