@@ -26,7 +26,7 @@ class QObject;
 class QWidget;
 
 /**
- * Stable Psi plugin-side abstraction of an encryption method.
+ * Psi plugin-side abstraction of an encryption method.
  *
  * This interface deliberately contains no Iris/XMPP implementation types.
  * Psi adapts it internally to the encryption backend used by the application.
@@ -108,7 +108,10 @@ public:
     public:
         virtual ~Session() = default;
 
-        /** completion must be called exactly once while context is alive. */
+        /** Complete on the calling thread, once, while context is alive.
+         * For asynchronous work, copy the stanza or data before returning and
+         * use context as the receiver for callbacks.
+         */
         // Per-stanza context is independent of the long-lived peer session.
         // Do not cache it in the Session: multiple operations may overlap.
         virtual void encryptStanza(const QDomElement &stanza, const Context &operation, QObject *context,
@@ -143,7 +146,6 @@ public:
          * Submit the next chunk only after the previous completion succeeds; final=true
          * terminates the stream and must validate authentication during decryption.
          * Until that final success, decrypted data is unauthenticated and MUST NOT be exposed.
-         * Existing plugins can omit these optional virtual methods.
          */
         virtual void encryptChunk(const QByteArray &chunk, bool final, QObject *context, Completion completion)
         {
@@ -185,20 +187,11 @@ public:
      * Application-level availability for a concrete peer/resource.
      * The JID is passed as a string so the plugin API does not expose Iris.
      */
-    virtual bool isAvailable(int account, const QString &fullJid) const
+    virtual Availability availability(int account, const QString &fullJid) const
     {
         Q_UNUSED(account);
         Q_UNUSED(fullJid);
-        return true;
-    }
-
-    /**
-     * Tri-state availability for methods whose peer support may be unknown.
-     * The default preserves the original boolean API for existing providers.
-     */
-    virtual Availability availability(int account, const QString &fullJid) const
-    {
-        return isAvailable(account, fullJid) ? Availability::Available : Availability::Unavailable;
+        return Availability::Available;
     }
 
     /**

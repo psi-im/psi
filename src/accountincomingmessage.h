@@ -16,8 +16,9 @@ struct AccountIncomingMessage {
 
     // The caller applies the account's receipt/subscription policy first.
     void sendReceipt(XMPP::Client *client) const;
-    // A true incoming plaintext direct chat message, not a receipt, an
-    // archived event, a sent carbon or an already decrypted secure delivery.
+    const XMPP::EncryptionMetadata *liveEncryption() const;
+    // True for live direct messages carrying ordinary user text.
+    bool isLiveDirectMessage() const;
     bool isPlaintextDirectMessage() const;
 
     XMPP::Message                           message;

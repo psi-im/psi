@@ -72,8 +72,8 @@ public:
     XMPP::EncryptionMethod::GroupchatRequirements groupchatRequirements(const QString &methodId) const;
     QString groupchatAvailabilityError(const QString &methodId, bool roomInfoKnown, bool membersOnly,
                                        bool nonAnonymous) const;
-    void populateMethodMenu(QMenu *menu, XMPP::EncryptionMethod::Capabilities capabilities,
-                            const QString &current, const std::function<QString(const QString &)> &unavailableReason,
+    void populateMethodMenu(QMenu *menu, const XMPP::Jid &jid, XMPP::EncryptionMethod::Capabilities capabilities,
+                            const std::function<QString(const QString &)> &unavailableReason,
                             const std::function<void(const QString &)> &select) const;
     // Retry only after at least one trust decision was requested and approved.
     void requestGroupchatTrustDecision(const QString &methodId, const QList<XMPP::Jid> &members,
@@ -95,7 +95,8 @@ public:
     // otherwise @a completion runs after the answer.
     bool    requestJingleTrustDecision(const XMPP::Jid &jid, QWidget *parent, std::function<void()> completion);
     bool    setSelectedMethod(const XMPP::Jid &jid, const QString &methodId);
-    void    adoptIncomingGroupchatMethod(const XMPP::Jid &room, const QString &methodId);
+    void    adoptIncomingMethod(const XMPP::Jid &peer, const QString &methodId,
+                                XMPP::EncryptionMethod::Capabilities required);
 
     QMap<QString, QString> selectedMethods() const;
     void                   setSelectedMethods(const QMap<QString, QString> &methods);

@@ -11,10 +11,18 @@ AccountIncomingMessage::AccountIncomingMessage(const XMPP::Message &message, con
         encryption = *metadata;
 }
 
-bool AccountIncomingMessage::isPlaintextDirectMessage() const
+const XMPP::EncryptionMetadata *AccountIncomingMessage::liveEncryption() const
+{
+    if (!encryption || encryption->details.value(QStringLiteral("archiveReplay")).toBool()
+        || encryption->details.value(QStringLiteral("localMucEcho")).toBool())
+        return nullptr;
+    return &*encryption;
+}
+
+bool AccountIncomingMessage::isLiveDirectMessage() const
 {
     const auto display = message.displayMessage();
-    if (encryption || message.wasEncrypted() || display.wasEncrypted() || display.spooled())
+    if (display.spooled())
         return false;
     const auto forwarding = message.forwarded().type();
     if (forwarding != XMPP::Forwarding::ForwardedNone
@@ -26,6 +34,11 @@ bool AccountIncomingMessage::isPlaintextDirectMessage() const
     // Do not change session policy based on chat states, receipts, forms,
     // or a message with only a subject/URL and no ordinary user text.
     return !display.body().isEmpty();
+}
+
+bool AccountIncomingMessage::isPlaintextDirectMessage() const
+{
+    return !encryption && !message.wasEncrypted() && !message.displayMessage().wasEncrypted() && isLiveDirectMessage();
 }
 
 void AccountIncomingMessage::sendReceipt(XMPP::Client *client) const

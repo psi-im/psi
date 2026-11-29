@@ -1592,10 +1592,9 @@ void PsiChatDlg::buildEncryptionMenu()
 
     encryptionMenu_->clear();
 
-    const QString current = selectedEncryptionMethod_;
-    actions_->action("chat_pgp")->setChecked(!current.isEmpty());
+    actions_->action("chat_pgp")->setChecked(!controller->selectedMethod(jid()).isEmpty());
 
-    controller->populateMethodMenu(encryptionMenu_, XMPP::EncryptionMethod::XmppStanza, current,
+    controller->populateMethodMenu(encryptionMenu_, jid(), XMPP::EncryptionMethod::XmppStanza,
         [this, controller](const QString &id) {
             return controller->availability(id, jid()) == PsiEncryptionController::Availability::Unavailable
                 ? tr("This encryption method is not available for the selected resource.") : QString();

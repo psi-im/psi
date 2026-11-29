@@ -1410,11 +1410,11 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
         if (!isDisconnecting && isConnected() && d->encryptionController)
             d->encryptionController->setUpOmemo();
     });
+#endif
     connect(d->client->encryptionManager(), &EncryptionManager::featuresChanged, this, [this]() {
         if (isAvailable())
             updateFeatures();
     });
-#endif
 
     d->client->setNetworkAccessManager(d->psi->networkAccessManager());
 
@@ -3328,11 +3328,10 @@ void PsiAccount::client_messageReceived(const Message &m)
     // OMEMO identity without delaying or hiding the already authenticated
     // plaintext message. The prompt itself is queued by the controller.
     if (d->encryptionController) {
-        if (const auto *metadata = d->client->currentEncryptionMetadata(); metadata && !metadata->methodId.isEmpty()
-            && !metadata->details.value(QStringLiteral("localMucEcho")).toBool()
-            && !metadata->details.value(QStringLiteral("archiveReplay")).toBool()) {
+        if (const auto *metadata = incoming.liveEncryption()) {
             if (dm.type() == Message::Type::Groupchat)
-                d->encryptionController->adoptIncomingGroupchatMethod(Jid(dm.from().bare()), metadata->methodId);
+                d->encryptionController->adoptIncomingMethod(dm.from(), metadata->methodId,
+                    EncryptionMethod::XmppStanza | EncryptionMethod::Groupchat);
             d->encryptionController->requestTrustDecision(
                 metadata->methodId, metadata->sender, false, findChatDialog(metadata->sender), {},
                 metadata->senderDeviceId, metadata->details.value(QStringLiteral("omemoProtocol")).toString());
@@ -3559,14 +3558,18 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
             && _m.rosterExchangeItems().isEmpty())
             toggleSecurity(dj, _m.wasEncrypted());
 
-        // toggleSecurity() changes roster indicators only. Updating the
-        // outgoing per-contact encryption method is a separate operation.
-        // Scope this to genuine inbound direct plaintext, excluding MUC
-        // private messages and traffic from this account's other resources.
-        if (!selfMessage && incoming.isPlaintextDirectMessage() && _m.invite().isEmpty() && _m.mucInvites().isEmpty()
-            && _m.rosterExchangeItems().isEmpty() && !groupchats().contains(dj.bare()) && dj.bare() != jid().bare()
-            && d->encryptionController && !d->encryptionController->selectedMethod(dj).isEmpty())
-            d->encryptionController->setSelectedMethod(dj, {});
+        // A live direct message can establish the initial outgoing method.
+        // Base the choice on the successful decryption result.
+        if (d->encryptionController && !selfMessage && dj.bare() != jid().bare() && !groupchats().contains(dj.bare())
+            && _m.invite().isEmpty() && _m.mucInvites().isEmpty() && _m.rosterExchangeItems().isEmpty()) {
+            if (const auto *metadata = incoming.liveEncryption();
+                metadata && incoming.isLiveDirectMessage() && !dm.hasMUCUser() && !findGCContact(dm.from())) {
+                d->encryptionController->adoptIncomingMethod(dj, metadata->methodId, EncryptionMethod::XmppStanza);
+            } else if (incoming.isPlaintextDirectMessage()
+                       && !d->encryptionController->selectedMethod(dj).isEmpty()) {
+                d->encryptionController->setSelectedMethod(dj, {});
+            }
+        }
 
         // Roster item exchange
         if (!_m.forwarded().isCarbons() && !_m.rosterExchangeItems().isEmpty()) {

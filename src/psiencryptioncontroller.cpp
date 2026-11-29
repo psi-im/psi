@@ -26,6 +26,7 @@
 #endif
 
 #include <QAbstractItemView>
+#include <QActionGroup>
 #include <QApplication>
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -430,18 +431,21 @@ public:
     private:
         void detachProvider()
         {
-            const auto operations = activeOperations_;
-            activeOperations_.clear();
-            for (auto it = operations.cbegin(); it != operations.cend(); ++it) {
-                delete it.value(); // asks the plugin to cancel queued/asynchronous work
-                if (it.key() && !it.key()->isFinished())
-                    it.key()->fail(XMPP::EncryptionJob::Error::Cancelled,
-                                   QStringLiteral("Encryption plugin was unloaded"));
+            while (!activeOperations_.isEmpty()) {
+                const auto it = activeOperations_.begin();
+                const QPointer<XMPP::EncryptionJob> job(it.key());
+                auto *guard = it.value();
+                activeOperations_.erase(it);
+                delete guard; // Cancels the plugin's queued/asynchronous work.
+                if (job && !job->isFinished())
+                    job->fail(XMPP::EncryptionJob::Error::Cancelled,
+                              QStringLiteral("Encryption plugin was unloaded"));
             }
             pluginSession_.reset();
         }
 
-        XMPP::EncryptionJob *runStanza(bool encrypting, const QDomElement &xml, const XMPP::EncryptionContext &context)
+        template <typename Start>
+        XMPP::EncryptionJob *runOperation(Start start, bool stanza, const QDomDocument &document = {})
         {
             auto *job = new XMPP::EncryptionJob(this);
             if (!method_ || !pluginSession_) {
@@ -450,64 +454,56 @@ public:
                 return job;
             }
 
-            auto                         *guard = new QObject(job);
-            QPointer<XMPP::EncryptionJob> weakJob(job);
+            auto *guard = new QObject(job);
             activeOperations_.insert(job, guard);
             connect(job, &XMPP::EncryptionJob::finished, this, [this, job]() { activeOperations_.remove(job); });
             connect(job, &QObject::destroyed, this, [this, job]() { activeOperations_.remove(job); });
-            auto completion = [weakJob, methodId = methodId()](EncryptionMethodProvider::Result result) {
-                if (!weakJob || weakJob->isFinished())
+            auto completion = [weakJob = QPointer<XMPP::EncryptionJob>(job), lifetime = QPointer<QObject>(guard),
+                               methodId = methodId(), stanza, document](EncryptionMethodProvider::Result result) {
+                Q_UNUSED(document); // Qt 5 element handles may outlive their caller's document.
+                if (!lifetime || !weakJob || weakJob->isFinished())
                     return;
+                const auto metadata = toIrisMetadata(methodId, result.metadata);
                 if (!result.success) {
-                    weakJob->fail(toIrisError(result.error), result.errorString);
-                    return;
+                    weakJob->fail(toIrisError(result.error), result.errorString, metadata);
+                } else if (!stanza) {
+                    weakJob->complete(result.data, metadata);
+                } else if (result.stanza.isNull() && !metadata.protocolOnly) {
+                    weakJob->fail(XMPP::EncryptionJob::Error::ProtocolError,
+                                  QStringLiteral("Encryption plugin returned an empty stanza"), metadata);
+                } else {
+                    weakJob->complete(result.stanza, metadata);
                 }
-                weakJob->complete(result.stanza, toIrisMetadata(methodId, result.metadata));
             };
-
-            if (encrypting)
-                pluginSession_->encryptStanza(xml, toPluginContext(context), guard, std::move(completion));
-            else
-                pluginSession_->decryptStanza(xml, toPluginContext(context), guard, std::move(completion));
+            start(guard, std::move(completion));
             return job;
+        }
+
+        XMPP::EncryptionJob *runStanza(bool encrypting, const QDomElement &xml, const XMPP::EncryptionContext &context)
+        {
+            return runOperation([&](QObject *guard, EncryptionMethodProvider::Completion completion) {
+                if (encrypting)
+                    pluginSession_->encryptStanza(xml, toPluginContext(context), guard, std::move(completion));
+                else
+                    pluginSession_->decryptStanza(xml, toPluginContext(context), guard, std::move(completion));
+            }, true, xml.ownerDocument());
         }
 
         XMPP::EncryptionJob *runData(bool encrypting, const QByteArray &data, bool streaming = false,
                                      bool final = false)
         {
-            auto *job = new XMPP::EncryptionJob(this);
-            if (!method_ || !pluginSession_) {
-                job->fail(XMPP::EncryptionJob::Error::Cancelled,
-                          QStringLiteral("Encryption plugin is no longer available"));
-                return job;
-            }
-
-            auto                         *guard = new QObject(job);
-            QPointer<XMPP::EncryptionJob> weakJob(job);
-            activeOperations_.insert(job, guard);
-            connect(job, &XMPP::EncryptionJob::finished, this, [this, job]() { activeOperations_.remove(job); });
-            connect(job, &QObject::destroyed, this, [this, job]() { activeOperations_.remove(job); });
-            auto completion = [weakJob, methodId = methodId()](EncryptionMethodProvider::Result result) {
-                if (!weakJob || weakJob->isFinished())
-                    return;
-                if (!result.success) {
-                    weakJob->fail(toIrisError(result.error), result.errorString);
-                    return;
+            return runOperation([&](QObject *guard, EncryptionMethodProvider::Completion completion) {
+                if (streaming) {
+                    if (encrypting)
+                        pluginSession_->encryptChunk(data, final, guard, std::move(completion));
+                    else
+                        pluginSession_->decryptChunk(data, final, guard, std::move(completion));
+                } else if (encrypting) {
+                    pluginSession_->encryptData(data, guard, std::move(completion));
+                } else {
+                    pluginSession_->decryptData(data, guard, std::move(completion));
                 }
-                weakJob->complete(result.data, toIrisMetadata(methodId, result.metadata));
-            };
-
-            if (streaming) {
-                if (encrypting)
-                    pluginSession_->encryptChunk(data, final, guard, std::move(completion));
-                else
-                    pluginSession_->decryptChunk(data, final, guard, std::move(completion));
-            } else if (encrypting) {
-                pluginSession_->encryptData(data, guard, std::move(completion));
-            } else {
-                pluginSession_->decryptData(data, guard, std::move(completion));
-            }
-            return job;
+            }, false);
         }
 
         QPointer<PluginMethodAdapter>                      method_;
@@ -519,7 +515,7 @@ public:
 
     PluginMethodAdapter(int accountId, EncryptionMethodProvider *provider, QObject *parent = nullptr) :
         XMPP::EncryptionMethod(parent), accountId_(accountId), provider_(provider),
-        id_(provider ? provider->id() : QString())
+        id_(provider ? provider->id() : QString()), announcedFeatures_(features())
     {
     }
 
@@ -556,6 +552,14 @@ public:
     {
         return provider_ ? XMPP::Features(provider_->features()) : XMPP::Features();
     }
+    void updateFeatures()
+    {
+        const auto current = features();
+        if (!(announcedFeatures_ == current)) {
+            announcedFeatures_ = current;
+            emit featuresChanged();
+        }
+    }
     bool canDecrypt(const QDomElement &stanza) const override
     {
         return provider_ && provider_->canDecrypt(accountId_, stanza);
@@ -591,6 +595,7 @@ public:
     int                       accountId_ = -1;
     EncryptionMethodProvider *provider_  = nullptr;
     QString                   id_;
+    XMPP::Features            announcedFeatures_;
     QSet<Session *>           sessions_;
 };
 
@@ -599,6 +604,7 @@ struct PsiEncryptionController::PluginRegistration {
     EncryptionMethodProvider *provider  = nullptr;
     PluginMethodAdapter      *adapter   = nullptr;
     QMetaObject::Connection   lifetimeConnection;
+    QList<QPointer<QWidget>>  settingsWidgets;
 };
 
 PsiEncryptionController::PsiEncryptionController(PsiAccount *account, XMPP::Client *client,
@@ -868,18 +874,24 @@ QString PsiEncryptionController::groupchatAvailabilityError(const QString &metho
 }
 
 void PsiEncryptionController::populateMethodMenu(
-    QMenu *menu, XMPP::EncryptionMethod::Capabilities capabilities, const QString &current,
+    QMenu *menu, const XMPP::Jid &jid, XMPP::EncryptionMethod::Capabilities capabilities,
     const std::function<QString(const QString &)> &unavailableReason,
     const std::function<void(const QString &)> &select) const
 {
+    const bool groupchat = capabilities.testFlag(XMPP::EncryptionMethod::Groupchat);
+    const auto current   = groupchat ? explicitlySelectedMethod(jid) : selectedMethod(jid);
+
     auto *plain = menu->addAction(tr("No encryption"));
+    // Rebuilding the menu deletes the action and its group together.
+    auto *choices = new QActionGroup(plain);
+    choices->addAction(plain);
     plain->setCheckable(true);
     plain->setChecked(current.isEmpty());
-    connect(plain, &QAction::triggered, menu, [select]() { select({}); });
 
     bool found = current.isEmpty();
     for (const auto &info : methods(capabilities)) {
         auto *action = menu->addAction(info.icon, info.name);
+        choices->addAction(action);
         action->setCheckable(true);
         action->setData(info.id);
         action->setChecked(current == info.id);
@@ -887,15 +899,28 @@ void PsiEncryptionController::populateMethodMenu(
         const auto reason = unavailableReason(info.id);
         action->setEnabled(reason.isEmpty());
         action->setToolTip(reason);
-        connect(action, &QAction::triggered, menu, [select, id = info.id]() { select(id); });
     }
     if (!found) {
         const auto info = methodInfo(current);
         auto *action = menu->addAction(tr("%1 (unavailable)").arg(info.name.isEmpty() ? current : info.name));
+        choices->addAction(action);
+        action->setData(current);
         action->setCheckable(true);
         action->setChecked(true);
         action->setEnabled(false);
     }
+    connect(choices, &QActionGroup::triggered, menu, [select](QAction *action) { select(action->data().toString()); });
+    connect(this, &PsiEncryptionController::selectedMethodChanged, choices,
+            [choices, bare = jid.bare()](const XMPP::Jid &changed, const QString &methodId) {
+                if (changed.bare() != bare)
+                    return;
+                for (auto *action : choices->actions()) {
+                    if (action->data().toString() == methodId) {
+                        action->setChecked(true);
+                        return;
+                    }
+                }
+            });
 }
 
 void PsiEncryptionController::requestGroupchatTrustDecision(const QString &methodId, const QList<XMPP::Jid> &members,
@@ -1060,17 +1085,17 @@ bool PsiEncryptionController::setSelectedMethod(const XMPP::Jid &jid, const QStr
     return true;
 }
 
-void PsiEncryptionController::adoptIncomingGroupchatMethod(const XMPP::Jid &room, const QString &methodId)
+void PsiEncryptionController::adoptIncomingMethod(const XMPP::Jid &peer, const QString &methodId,
+                                                  XMPP::EncryptionMethod::Capabilities required)
 {
     // Only authenticated live messages may establish an initial preference.
-    // An explicit plaintext choice or another selected method is not replaced.
-    if (selectedMethods_.contains(room.bare()))
-        return;
     using Method = XMPP::EncryptionMethod;
+    if (selectedMethods_.contains(peer.bare())
+        || (!required.testFlag(Method::Groupchat) && !selectedMethod(peer).isEmpty()))
+        return;
     auto *method = client_->encryptionManager()->method(methodId);
-    const auto required = Method::XmppStanza | Method::Groupchat;
     if (method && (method->capabilities() & required) == required)
-        setSelectedMethod(room, methodId);
+        setSelectedMethod(peer, methodId);
 }
 
 QMap<QString, QString> PsiEncryptionController::selectedMethods() const { return selectedMethods_; }
@@ -1271,6 +1296,8 @@ void PsiEncryptionController::unregisterPluginMethod(EncryptionMethodProvider *p
     pluginMethodsById_.remove(registration->adapter->id());
     disconnect(registration->lifetimeConnection);
 
+    for (const auto &widget : std::as_const(registration->settingsWidgets))
+        delete widget.data();
     registration->adapter->detachProvider();
     client_->encryptionManager()->unregisterMethod(registration->adapter);
     delete registration->adapter;
@@ -1282,7 +1309,10 @@ void PsiEncryptionController::pluginMethodStateChanged(EncryptionMethodProvider 
     const auto it = pluginMethods_.constFind(provider);
     if (it == pluginMethods_.cend())
         return;
-    emit methodStateChanged(it.value()->adapter->id());
+    auto *adapter = it.value()->adapter;
+    const auto id = adapter->id();
+    adapter->updateFeatures();
+    emit methodStateChanged(id);
 }
 
 QWidget *PsiEncryptionController::createSettingsWidget(const QString &methodId, QWidget *parent) const
@@ -1290,8 +1320,14 @@ QWidget *PsiEncryptionController::createSettingsWidget(const QString &methodId, 
     auto *provider = pluginProvider(methodId);
     if (!provider)
         return nullptr;
-    const auto &registration = pluginMethods_.value(provider);
-    return provider->createSettingsWidget(registration->accountId, parent);
+    auto *registration = pluginMethods_.value(provider);
+    auto *widget = provider->createSettingsWidget(registration->accountId, parent);
+    auto &widgets = registration->settingsWidgets;
+    widgets.erase(std::remove_if(widgets.begin(), widgets.end(),
+                                 [](const auto &item) { return item.isNull(); }), widgets.end());
+    if (widget)
+        widgets.append(widget);
+    return widget;
 }
 
 QWidget *PsiEncryptionController::createKeyManagementWidget(const QString &methodId, const XMPP::Jid &jid,

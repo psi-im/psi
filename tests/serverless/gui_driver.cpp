@@ -14,6 +14,7 @@
 #include <QPointer>
 #include <QProxyStyle>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QStyleFactory>
 #include <QStylePlugin>
 #include <QTabWidget>
@@ -28,6 +29,8 @@ public:
     QElapsedTimer     elapsed;
     int               stage   = 0;
     bool              bounced = false;
+    bool              checkedOtrSettings = false;
+    bool              sentOtrReply = false;
     QString           lastRestartUiStatus;
     qint64            deletionStarted = -1;
     QPointer<QWidget> options, chat;
@@ -78,6 +81,81 @@ public:
         }
         return {};
     }
+    bool checkOtrSettings(QWidget *dialog)
+    {
+        for (auto *list : dialog->findChildren<QListWidget *>()) {
+            for (int row = 0; row < list->count(); ++row) {
+                if (list->item(row)->data(Qt::UserRole).toString() == "security")
+                    list->setCurrentRow(row);
+            }
+        }
+        for (auto *tabs : dialog->findChildren<QTabWidget *>()) {
+            QWidget *otr = nullptr;
+            bool omemo = false;
+            for (int index = 0; index < tabs->count(); ++index) {
+                auto *page = tabs->widget(index);
+                const auto id = page->property("encryptionMethodId").toString();
+                if (id == "otr") {
+                    otr = page;
+                    tabs->setCurrentIndex(index);
+                } else if (id == "omemo") {
+                    omemo = true;
+                }
+            }
+            if (!otr || !omemo)
+                continue;
+            QRadioButton *disable = nullptr;
+            QRadioButton *manual = nullptr;
+            for (auto *radio : otr->findChildren<QRadioButton *>()) {
+                if (radio->text() == "Disable private messaging")
+                    disable = radio;
+                else if (radio->text() == "Manually start private messaging")
+                    manual = radio;
+            }
+            if (!disable || !manual) {
+                fail("OTR tab has no plugin settings");
+                return false;
+            }
+            disable->click();
+            manual->click();
+            qInfo("UI-PROBE OTR SETTINGS: OTR and OMEMO tabs are present and OTR policy controls are usable");
+            return true;
+        }
+        return false;
+    }
+    QMenu *encryptionMenu(QWidget *widget)
+    {
+        for (auto *menu : widget->findChildren<QMenu *>())
+            if (menu->title() == "Encryption")
+                return menu;
+        return nullptr;
+    }
+    bool hasEncryptionSelection(QMenu *menu, const QString &method)
+    {
+        int checked = 0;
+        for (auto *action : menu->actions()) {
+            if (!action->isChecked())
+                continue;
+            if (action->data().toString() != method)
+                return false;
+            ++checked;
+        }
+        return checked == 1;
+    }
+    bool sendChatMessage(QWidget *widget, const QString &body)
+    {
+        auto *send = widget->findChild<QPushButton *>("pb_send");
+        if (!send)
+            return false;
+        for (auto *editor : widget->findChildren<QTextEdit *>()) {
+            if (editor->isReadOnly())
+                continue;
+            editor->setPlainText(body);
+            send->click();
+            return true;
+        }
+        return false;
+    }
     void disable()
     {
         auto *enabled = options->findChild<QCheckBox *>("serverlessEnabled");
@@ -112,6 +190,11 @@ public:
                 if (!widget->inherits("OptionsDlg"))
                     continue;
                 options = widget;
+                if (qEnvironmentVariableIsSet("PSI_UI_OTR_TEST") && !checkedOtrSettings) {
+                    if (!checkOtrSettings(widget))
+                        return;
+                    checkedOtrSettings = true;
+                }
                 for (auto *list : widget->findChildren<QListWidget *>())
                     for (int row = 0; row < list->count(); ++row)
                         if (list->item(row)->data(Qt::UserRole).toString() == "accounts")
@@ -196,23 +279,77 @@ public:
                 if (!widget->inherits("ChatDlg"))
                     continue;
                 chat = widget;
-                for (auto *editor : widget->findChildren<QTextEdit *>()) {
-                    if (editor->isReadOnly())
-                        continue;
-                    editor->setPlainText("serverless-ui-test");
-                    auto *send = widget->findChild<QPushButton *>("pb_send");
-                    if (!send) {
-                        fail("Chat send action missing");
+                const bool otrTest = qEnvironmentVariableIsSet("PSI_UI_OTR_TEST");
+                const bool incoming = otrTest && qEnvironmentVariableIsSet("PSI_UI_OTR_INCOMING_TEST");
+                if (otrTest) {
+                    auto *menu = encryptionMenu(widget);
+                    if (!menu || !QMetaObject::invokeMethod(menu, "aboutToShow", Qt::DirectConnection)
+                        || !hasEncryptionSelection(menu, {})) {
+                        fail("New chat is missing its initial encryption menu selection");
                         return;
                     }
-                    send->click();
-                    stage = 5;
+                    if (!incoming) {
+                        for (auto *action : menu->actions()) {
+                            if (action->data().toString() == "otr" && action->isEnabled()) {
+                                action->trigger();
+                                break;
+                            }
+                        }
+                        if (!hasEncryptionSelection(menu, QStringLiteral("otr"))) {
+                            fail("Selecting OTR did not update the checked encryption method");
+                            return;
+                        }
+                    }
+                }
+                const auto first = incoming ? QStringLiteral("serverless-otr-start")
+                                            : QStringLiteral("serverless-ui-test");
+                if (!sendChatMessage(widget, first)
+                    || (otrTest && !incoming && !sendChatMessage(widget, QStringLiteral("serverless-ui-test-queued")))) {
+                    fail("Chat send action or editor missing");
                     return;
                 }
+                stage = 5;
+                return;
             }
         } else if (stage == 5) {
             if (!chat) {
                 fail("Chat disappeared");
+                return;
+            }
+            if (qEnvironmentVariableIsSet("PSI_UI_OTR_TEST")) {
+                const bool incoming = qEnvironmentVariableIsSet("PSI_UI_OTR_INCOMING_TEST");
+                QStringList messages;
+                for (auto *text : chat->findChildren<QTextEdit *>()) {
+                    if (text->isReadOnly() && text->inherits("ChatMessageText"))
+                        messages.append(text->toPlainText());
+                }
+                const auto rendered = messages.join(QLatin1Char('\n'));
+                if (rendered.contains("Unverified OTR subject") || rendered.contains("?OTR:")) {
+                    fail("Unauthenticated OTR content appeared in the chat");
+                    return;
+                }
+                if (!rendered.contains("OTR response <b>literal</b>"))
+                    return;
+                if (incoming && !sentOtrReply) {
+                    auto *menu = encryptionMenu(chat);
+                    if (!menu || !hasEncryptionSelection(menu, QStringLiteral("otr"))) {
+                        fail("The peer started OTR but the chat still shows the old encryption choice");
+                        return;
+                    }
+                    QMetaObject::invokeMethod(menu, "aboutToShow", Qt::DirectConnection);
+                    if (!hasEncryptionSelection(menu, QStringLiteral("otr"))
+                        || !sendChatMessage(chat, QStringLiteral("serverless-ui-test"))) {
+                        fail("Could not reply using the auto-selected OTR method");
+                        return;
+                    }
+                    qInfo("UI-PROBE OTR SELECTION: incoming OTR updated the check mark");
+                    sentOtrReply = true;
+                    return;
+                }
+                if (!incoming || rendered.contains("OTR reply accepted")) {
+                    qInfo("UI-PROBE OTR MESSAGES: encrypted reply rendered as authenticated literal text");
+                    disable();
+                }
                 return;
             }
             int copies = 0;

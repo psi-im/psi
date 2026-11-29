@@ -196,15 +196,23 @@ private slots:
         message.setType(Message::Type::Chat);
         message.setWasEncrypted(true);
         QVERIFY(!AccountIncomingMessage(message).isPlaintextDirectMessage());
+        QVERIFY(!AccountIncomingMessage(message).liveEncryption());
         message.setWasEncrypted(false);
 
         EncryptionMetadata metadata;
         metadata.methodId = QStringLiteral("omemo");
         metadata.sender = message.from();
-        QVERIFY(!AccountIncomingMessage(message, &metadata).isPlaintextDirectMessage());
+        const AccountIncomingMessage authenticated(message, &metadata);
+        QVERIFY(!authenticated.isPlaintextDirectMessage());
+        QVERIFY(authenticated.isLiveDirectMessage());
+        QVERIFY(authenticated.liveEncryption());
+
+        metadata.details.insert(QStringLiteral("archiveReplay"), true);
+        QVERIFY(!AccountIncomingMessage(message, &metadata).liveEncryption());
 
         message.setSpooled(true);
         QVERIFY(!AccountIncomingMessage(message).isPlaintextDirectMessage());
+        QVERIFY(!AccountIncomingMessage(message).isLiveDirectMessage());
     }
 
     void plaintextWithEncryptionAvailable_data()

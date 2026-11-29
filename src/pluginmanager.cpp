@@ -476,10 +476,9 @@ void PluginManager::processOutgoingStanza(PsiAccount *account, QDomElement &stan
 void PluginManager::startLogin(PsiAccount *account)
 {
     const int acc_id = accountIds_.id(account);
-    for (PluginHost *host : std::as_const(pluginByFile_)) {
+    for (PluginHost *host : std::as_const(pluginByFile_))
         host->logout(acc_id);
-        emit accountBeforeLogin(acc_id);
-    }
+    emit accountBeforeLogin(acc_id);
 }
 
 /**
@@ -488,10 +487,9 @@ void PluginManager::startLogin(PsiAccount *account)
 void PluginManager::logout(PsiAccount *account)
 {
     const int acc_id = accountIds_.id(account);
-    for (PluginHost *host : std::as_const(pluginByFile_)) {
+    for (PluginHost *host : std::as_const(pluginByFile_))
         host->logout(acc_id);
-        emit accountLoggedOut(acc_id);
-    }
+    emit accountLoggedOut(acc_id);
 }
 
 void PluginManager::addSettingPage(OAH_PluginOptionsTab *tab)

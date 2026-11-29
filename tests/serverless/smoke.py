@@ -19,16 +19,24 @@ import signal
 import xml.etree.ElementTree as ET
 
 NS = "{http://psi-im.org/options}"
+otr_plugin = Path(sys.argv[4]).resolve(strict=True) if len(sys.argv) > 4 else None
 with tempfile.TemporaryDirectory(prefix="psi-serverless-ui-") as temporary:
     base = Path(temporary)
     profile = base / "profiles/default"
     profile.mkdir(parents=True)
     config = profile / "accounts.xml"
-    config.write_text('''<accounts xmlns="http://psi-im.org/options" version="1.6"><accounts><a0>
+    config.write_text(f'''<accounts xmlns="http://psi-im.org/options" version="1.6"><accounts><a0>
 <id type="QString">existing-xmpp-fixture</id><type type="QString">xmpp</type>
 <name type="QString">Existing XMPP</name><jid type="QString">fixture@example.invalid</jid>
-<enabled type="bool">false</enabled><auto type="bool">false</auto>
+<enabled type="bool">{"true" if otr_plugin else "false"}</enabled><auto type="bool">false</auto>
 </a0></accounts></accounts>''')
+    if otr_plugin:
+        plugins = base / "plugins"
+        plugins.mkdir()
+        (plugins / otr_plugin.name).symlink_to(otr_plugin)
+        (profile / "options.xml").write_text('''<options xmlns="http://psi-im.org/options" version="1.6">
+<plugins><auto-load><otr type="bool">true</otr></auto-load></plugins>
+</options>''')
     (base / "psirc").write_text("[General]\nlast_profile=default\nauto_open=true\nlast_lang=en\n")
 
     # The catalog of an older Psi. The fixture account shared one file, and merely received another.
@@ -63,12 +71,14 @@ with tempfile.TemporaryDirectory(prefix="psi-serverless-ui-") as temporary:
                        QT_PLUGIN_PATH=sys.argv[2], LANG="C.UTF-8",
                        PSI_UI_SCREENSHOT=str(base / "settings.png"))
     persistent_id = None
+    if otr_plugin:
+        environment["PSI_UI_OTR_TEST"] = "1"
     deleting = bool(environment.get("PSI_UI_DELETE_TEST"))
     if deleting:
         # Capture account shutdown/restart transitions only in the flaky test.
         environment["QT_LOGGING_RULES"] = ";".join(filter(None, (
             environment.get("QT_LOGGING_RULES", ""), "psi.serverless.lifecycle.debug=true")))
-    for run in range(2):
+    for run in range(1 if otr_plugin else 2):
         environment["PSI_UI_EXPECTED_NAME"] = environment.get("USER", environment.get("USERNAME", "Psi")) if run == 0 else "UI Alice"
         peer = None
         with (base / "peer.log").open("w+") as log:
@@ -100,13 +110,18 @@ with tempfile.TemporaryDirectory(prefix="psi-serverless-ui-") as temporary:
                             result.wait(timeout=5)
                         raise AssertionError((base / "app.log").read_text())
                 app_log = (base / "app.log").read_text()
-                assert result.returncode == 0 and "UI-PROBE PASS" in app_log, f"Psi exit={result.returncode}:\n{app_log}"
+                peer_log = (base / "peer.log").read_text()
+                assert result.returncode == 0 and "UI-PROBE PASS" in app_log, (
+                    f"Psi exit={result.returncode}:\n{app_log}\nPeer log:\n{peer_log}")
                 if run == 0:
-                    assert "UI-PROBE MESSAGES" in app_log, app_log
-                    if deleting:
-                        assert "UI-PROBE LOCAL-DELETION" in app_log, app_log
-                    peer_log = (base / "peer.log").read_text()
-                    assert "PEER-MESSAGE-OK" in peer_log, f"Expected {environment['PSI_UI_PEER_NAME']}:\n{peer_log}\n{app_log}"
+                    if otr_plugin:
+                        assert "UI-PROBE OTR SETTINGS" in app_log and "UI-PROBE OTR MESSAGES" in app_log, app_log
+                        assert "PEER-OTR-MESSAGE-OK" in peer_log, f"{peer_log}\n{app_log}"
+                    else:
+                        assert "UI-PROBE MESSAGES" in app_log, app_log
+                        if deleting:
+                            assert "UI-PROBE LOCAL-DELETION" in app_log, app_log
+                        assert "PEER-MESSAGE-OK" in peer_log, f"Expected {environment['PSI_UI_PEER_NAME']}:\n{peer_log}\n{app_log}"
             finally:
                 if peer is not None:
                     peer.terminate()
@@ -115,6 +130,11 @@ with tempfile.TemporaryDirectory(prefix="psi-serverless-ui-") as temporary:
                     except subprocess.TimeoutExpired:
                         peer.kill()
                         peer.wait(timeout=5)
+        if otr_plugin:
+            options = ET.parse(profile / "options.xml").getroot()
+            path = f"{NS}plugins/{NS}options/{NS}otr/{NS}otr-policy"
+            assert options.findtext(path) == "1", "The OTR settings tab did not persist the selected policy"
+            continue
         accounts = ET.parse(config).getroot().find(f"{NS}accounts")
         existing = [item for item in accounts if item.findtext(f"{NS}id") == "existing-xmpp-fixture"]
         assert len(existing) == 1 and existing[0].findtext(f"{NS}jid") == "fixture@example.invalid"
@@ -167,4 +187,7 @@ with tempfile.TemporaryDirectory(prefix="psi-serverless-ui-") as temporary:
             assert imported == [(1, "fixture@example.invalid")], imported
         database.close()
         assert not legacy_catalog.exists(), "The old catalog was left behind"
-    print("PASS: settings, discovered peer, two-process chat, file publications, roster, disable and profile restart")
+    if otr_plugin:
+        print("PASS: OTR and OMEMO settings tabs, encrypted send and authenticated reply")
+    else:
+        print("PASS: settings, discovered peer, two-process chat, file publications, roster, disable and profile restart")

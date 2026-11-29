@@ -8,6 +8,9 @@
 #include <iris/xmpp_linklocalservice.h>
 #include <iris/xmpp_message.h>
 #include <iris/xmpp_reference.h>
+#ifdef PSI_SERVERLESS_OTR_TEST
+bool setupOtrPeer(XMPP::Client &client, QCoreApplication &app);
+#endif
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
@@ -22,7 +25,16 @@ int main(int argc, char **argv)
         qInfo("PEER-READY");
     });
     QObject::connect(&service, &XMPP::Stream::error, &app, [&](int) { app.exit(2); });
-    QObject::connect(&client, &XMPP::Client::messageReceived, &app, [&](const XMPP::Message &message) {
+    const bool otrTest = qEnvironmentVariableIsSet("PSI_UI_OTR_TEST");
+#ifdef PSI_SERVERLESS_OTR_TEST
+    if (otrTest && !setupOtrPeer(client, app))
+        return 2;
+#else
+    if (otrTest)
+        return 2;
+#endif
+    if (!otrTest)
+        QObject::connect(&client, &XMPP::Client::messageReceived, &app, [&](const XMPP::Message &message) {
         if (!message.retraction().isEmpty()) {
             qCritical("Unexpected message retraction during local deletion");
             app.exit(5);

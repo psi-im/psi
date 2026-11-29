@@ -3,6 +3,8 @@
 
 #include <QtPlugin>
 
+class QDomElement;
+
 class QObject;
 class QString;
 
