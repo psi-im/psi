@@ -41,47 +41,99 @@ memory budget, LRU pressure, explicit pins, source identity independent of
 materialized bodies and cache settings. Its idle TTL and assumption that an
 evicted payload is recoverable over HTTP do not transfer to XMPP E2EE.
 
-## Decision: one local history API, two tiers, scoped conversation access
+## Decision: shared protocol history in Iris, application-provided persistence
 
-Do not instantiate a full EDB per dialog and do not choose an exclusive
-memory-versus-SQLite backend. EDB remains the application-facing local
-history interface. Introduce a profile-owned resident tier behind that
-interface and keep the existing SQLite worker as its optional durable tier.
-A small internal resident store (working name EDBMemory) need not inherit
-EDB or implement its unrelated legacy database administration methods.
-The eventual implementation may use a composite EDB facade or the existing
-facade with internal tier composition; callers must not select the backend.
-Keep the concrete SQLite dependency needed by file-sharing publication sync
-behind the durable tier until that integration is migrated.
+Move the reusable conversation-history, resident storage, archive
+coordination and authenticated delivery identity logic into Iris. Keep
+Psi's EDB as the application storage facade and durable provider adapter,
+not a second owner of resident message bodies. The existing HistorySync
+Context callbacks demonstrate the separation, but their current
+HistoryArchive::Entry, MessageState, SQL event IDs, PsiMessageExtras JSON
+and application-specific file sharing projection must not become Iris
+API dependencies. Extract the protocol contract first.
 
 ```mermaid
 flowchart TD
-    V[Chat timeline / view] --> S[Conversation history source]
-    S --> R[EDB: local history API]
-    S --> H[HistorySync: bounded archive operation]
-    H --> R
-    H --> M[Iris MAM / encryption]
-    I[PsiAccount: incoming and outgoing] --> R
-    R --> C[Profile-wide resident store]
-    R --> D[SQLite durable tier]
+    subgraph Psi
+      V[Chat timeline / HistoryDlg]
+      P[Psi account and logging policy]
+      D[EDB adapter / SQLite worker]
+    end
+    subgraph Iris
+      R[HistoryManager / shared resident budget]
+      S[ConversationHistory]
+      C[ResidentHistory]
+      H[HistorySync]
+      M[Client / MAMTask / encryption]
+    end
+    V --> S
+    P --> R
+    R --> S
+    S --> C
+    S --> H
+    H --> M
+    M --> R
+    H --> C
+    S -->|async durable page requests| D
+    H -->|local lookup and persistence callbacks| D
 ```
 
-A conversation source is a lightweight, non-owning scoped interface for
-history demand. It can satisfy a page or lookup from resident records and
-then durable records; missing archive ranges are requested through
-HistorySync when allowed by the account and server. EDB is local-only:
-HistorySync calls EDB for plaintext lookup, so making EDB call HistorySync
-on that same lookup would be a recursion and would conflate cache miss
-with network demand. In particular, a lookup performed before OMEMO replay
-must never itself start another MAM request.
+The application constructs and owns a shared history manager, with an
+optional storage provider and explicit budget. Do not create a hidden
+process singleton or a separate budget per Client. Bind account scopes to
+the corresponding Client while connected, detach them safely on shutdown
+or reconnect; preserve offline browsing without creating a live account
+or joining a room. Account keys are supplied by the host, opaque to Iris.
+A conversation handle is scoped to account, peer and conversation kind;
+its lifetime is independent of a particular view or transport connection.
+The manager owns or accounts for resident records and coalesces compatible
+requests. MamHistorySource remains a per-view projection of these records,
+retaining its existing navigation and rank algorithms where possible.
 
-Evolve the existing MamHistorySource rather than replacing its navigation
-algorithms. Extract its reusable conversation/data-access portion and
-delegate body ownership to the resident tier. Leave the view-specific
-projection in MamHistorySource (or its renamed successor). No widgets,
-MessageView, rendered HTML, scroll positions, current nick presentation or
-renderer references in the local history store. A closed view releases its
-leases and navigation state, not necessarily its conversation's data.
+ConversationHistory can satisfy demand from RAM, the host storage provider,
+then MAM. Local-only lookup is a separate operation and must never
+recursively launch MAM: HistorySync itself needs this operation before
+decryption. Keep request range, identity and provenance in protocol-level
+types (Jid, Message, timestamps, archive UIDs, opaque cursor, stable
+snapshot, delivery provenance, authenticated encryption metadata).
+Do not pass widgets, PsiEvent, EDBItem, SQL identifiers, translated
+fallback text, or Psi JSON through Iris. A provider may retain opaque
+application record references if required; do not treat them as protocol
+identities. Psi maps the protocol types to the existing durable schema
+and resolves its application-specific state and file-sharing metadata.
+
+Define a narrow optional asynchronous storage interface rather than
+copying the current collection of synchronous and asynchronous callbacks
+wholesale. It must distinguish hit, miss, suppressed and error, return
+exact decrypted revisions (not the latest display text as a substitute),
+read scoped pages with coverage evidence, acknowledge durable commits
+and preserve cancellation/account isolation. The host controls whether
+a record may be retained, persisted or suppressed, including message
+hints and per-room settings. Iris does not impose disk writes, global
+search, export, local deletion UX or a storage format. Use a memory-only
+provider or no durable provider for standalone clients and tests.
+Application delivery side effects remain at the host; library-level
+provenance must let it distinguish first live delivery from archive reuse.
+
+The existing low-level MAMManager/MAMTask remain transport primitives;
+the new high-level coordination must reuse them rather than introduce
+another MAM stack. Archive-session selection and crypto backend behavior
+must use Iris's existing encryption interfaces. Do not route unrelated
+incoming stanzas through a history-specific session resolver.
+Keep the history manager opt-in initially so clients not using it retain
+their current delivery behavior. No generic caching of arbitrary IQs,
+encrypted file bytes or other protocol data.
+
+Iris should be directly testable with independent Client instances and an
+in-memory or recording storage adapter. Reuse the existing Prosody CI
+integration infrastructure (jinglepub-prosody and jingle-ft-memory) for
+real multi-resource Carbons, MAM, MUC, PEP and reconnect cases, and retain
+deterministic fixtures for race, cancellation, storage failure and budget
+tests. Psi tests cover the real EDB adapter, account policy, history dialog,
+projection, and file-sharing integration. Check GPL/LGPL provenance and
+permissions before migrating existing Psi code into Iris; implement
+library interfaces under the appropriate license, without mechanically
+relabeling GPL-only source files.
 
 ## Scope and identities
 
@@ -90,8 +142,8 @@ view identity:
 
 | Scope | Identity / responsibility |
 | --- | --- |
-| Profile | Owns shared resident budget and durable EDB |
-| Account | Stable Psi account ID, not just its JID or current resource |
+| Profile | Host owns shared Iris history manager and durable EDB provider |
+| Account | Opaque host-supplied stable account key, not just its JID or current resource |
 | Conversation | Account + contact kind + normalized peer JID |
 | MAM archive | Existing HistoryArchive::Key (account, archive, peer, room/contact kind) and server UID |
 | Logical event | Store-generated resident identity plus verified delivery/revision aliases; durable event ID optional |
@@ -118,8 +170,8 @@ alone cannot authorize restoration of another sender's plaintext.
 
 ## Canonical data and memory policy
 
-Retain the full decoded XMPP::Message (or existing immutable EDBItem /
-MessageEvent projection where appropriate), with delivery identity,
+Retain the full decoded XMPP::Message in an immutable Iris history record,
+with delivery identity,
 authenticated encryption metadata and revision/protocol state. Do not
 reconstruct protocol data from MessageView. Store original event/revision
 identity separately from the latest renderable projection: an old encrypted
@@ -167,7 +219,9 @@ Recommended initial configurable policy (not a measured optimum):
   hit/miss and irreversible evictions, without logging plaintext.
 
 Put the limit and trim target in Psi's Cache settings, apply changes
-without restart, keep default values in the existing options system.
+without restart through the shared Iris history manager, keep default values
+in the existing options system. Iris accepts the supplied budget and pressure
+notifications; it does not read Psi settings or create OS-specific monitors.
 Do not apply a disposable cache size limit to the user's durable logged
 history. Disk quotas for media/attachments are separate. No disk writes
 for disabled logging or NoStore/NoPermanentStore data; audit transient
@@ -298,21 +352,22 @@ plaintext disk cache hidden from the logging setting.
 
 ## Implementation sequence and gates
 
-1. **Storage contract and tests.** Introduce canonical scoped identity and
-   bounded resident storage in the history layer. Reuse EDBItem/event
-   types, make memory hit/miss independent of the durable write policy,
-   and implement configurable pressure/leases. Test this without widgets,
-   SQLite or an XMPP stream. Keep production routing unchanged until tested.
-2. **Ingress and replay integration.** Integrate the resident tier behind
-   existing EDB lookups, then admit accepted incoming/outgoing, MAM and
-   local history records. Separate cache use from logging and make
+1. **Storage contract and tests (Iris).** Introduce canonical scoped identity,
+   protocol-level history values, async optional host storage interface and
+   bounded resident storage. Make memory hit/miss independent of durable
+   write policy; implement configurable pressure/leases. Test this without
+   widgets, SQLite or an XMPP stream. Keep production routing unchanged until tested.
+2. **Ingress and replay integration (Iris + Psi adapter).** Extract the
+   protocol part of HistorySync, connect the existing Client paths and
+   implement the host storage adapter over EDB. Admit accepted
+   incoming/outgoing, MAM and local history records. Separate cache use from logging and make
    cancellation safe. Add live/received/sent-carbon/MAM order tests and
    verify real OMEMO2/legacy replay, MUC sender scoping and suppression.
    At this checkpoint the old UI still owns MessageView rows; do not claim
    the whole application history budget is enforced yet.
-3. **Conversation source.** Consolidate duplicated local/MAM loading in
-   PsiChatDlg and GCMainDlg into a scoped source, reuse HistorySync and
-   existing navigation request types. Test shared subscriptions, stale
+3. **Conversation source (Iris + Psi).** Consolidate duplicated local/MAM loading
+   in PsiChatDlg and GCMainDlg into a scoped Iris conversation source,
+   reuse HistorySync and map existing navigation request types. Test shared subscriptions, stale
    callbacks, offline/reconnect and serverless/no-MAM behavior. Do not
    alter viewport anchoring or initial tail follow.
 4. **Projection/eviction.** Migrate MamHistorySource rows from independent
@@ -342,8 +397,9 @@ appropriate, without forcing chat-specific controls into the history dialog.
 
 Keep cross-contact/account queries, contact enumeration, local text search,
 export and destructive local history operations at the EDB/profile scope.
-Make resident/durable union searches deduplicate canonical identities and
-state their coverage: neither a memory hit nor a local search certifies
+Combine resident search results from the Iris manager with durable EDB
+results without creating a second resident store. Deduplicate canonical
+identities and state coverage: neither a memory hit nor a local search certifies
 that all remote archive contents have been searched. Preserve the existing
 local-only browsing/search/export behavior by default; remote page demand
 must be explicit or governed by a visible archive browsing mode and existing
