@@ -263,6 +263,12 @@ public:
     {
         return !element.firstChildElement("encrypted").isNull();
     }
+    bool isProtocolOnlyStanza(const QDomElement &stanza) const override
+    {
+        const auto encrypted = stanza.firstChildElement(QStringLiteral("encrypted"));
+        return encrypted.namespaceURI() == QLatin1String("test:archive-control")
+            && encrypted.attribute(QStringLiteral("kind")) == QLatin1String("control");
+    }
     class Session final : public EncryptedSession {
     public:
         ArchiveCipher *method;
@@ -843,23 +849,15 @@ private slots:
         QCOMPARE(sync.message("own-cipher").body(), QString("sent once"));
     }
 
-    void keyOnlyOmemoArchiveFailureIsNotAChatMessage_data()
+    void protocolOnlyArchiveFailureIsNotAChatMessage()
     {
-        QTest::addColumn<QString>("ns");
-        QTest::newRow("omemo2") << QStringLiteral("urn:xmpp:omemo:2");
-        QTest::newRow("legacy") << QStringLiteral("eu.siacs.conversations.axolotl");
-    }
-    void keyOnlyOmemoArchiveFailureIsNotAChatMessage()
-    {
-        QFETCH(QString, ns);
         Fixture f;
         auto *cipher = new ArchiveCipher;
         cipher->fail = true;
         cipher->setParent(&f.client);
         QVERIFY(f.client.encryptionManager()->registerMethod(cipher));
-        const auto encrypted = QStringLiteral("<encrypted xmlns='%1'><header sid='123'/></encrypted>").arg(ns);
-        const auto withPayload = QStringLiteral(
-            "<encrypted xmlns='%1'><header sid='123'/><payload>YWJj</payload></encrypted>").arg(ns);
+        const auto encrypted = QStringLiteral("<encrypted xmlns='test:archive-control' kind='control'/>");
+        const auto withPayload = QStringLiteral("<encrypted xmlns='test:archive-control' kind='content'/>");
         auto control = f.result("key-only", 1, encrypted);
         auto text = f.result("user-content", 2, withPayload);
         for (const auto &result : { control, text }) {

@@ -31,36 +31,6 @@ bool parseXml(QDomDocument &doc, const QString &xml)
 #endif
 }
 
-// A key-only OMEMO packet cannot contain an encrypted chat body. This is
-// a wire-format distinction, not a claim that the packet is authenticated.
-// Keep the archive position and retry state, but never create a chat bubble
-// for such a packet. Do not apply this rule to SCE payloads without an outer
-// body: those may contain arbitrary user content.
-bool isOmemoKeyOnlyMessage(const QDomElement &stanza)
-{
-    if (!stanza.firstChildElement(QStringLiteral("body")).isNull()
-        || !stanza.firstChildElement(QStringLiteral("subject")).isNull()
-        || !stanza.firstChildElement(QStringLiteral("html")).isNull()
-        || !stanza.firstChildElement(QStringLiteral("reference")).isNull()
-        || !stanza.firstChildElement(QStringLiteral("file-sharing")).isNull())
-        return false;
-    for (const auto &ns : { QStringLiteral("urn:xmpp:omemo:2"),
-                            QStringLiteral("eu.siacs.conversations.axolotl") }) {
-        const auto encrypted = childElementsByTagNameNS(stanza, ns, QStringLiteral("encrypted"));
-        if (encrypted.size() != 1)
-            continue;
-        const auto element = encrypted.item(0).toElement();
-        const auto headers = childElementsByTagNameNS(element, ns, QStringLiteral("header"));
-        bool validSid = false;
-        if (headers.size() == 1)
-            validSid = headers.item(0).toElement().attribute(QStringLiteral("sid")).toUInt() != 0;
-        if (validSid && element.firstChildElement(QStringLiteral("payload")).isNull()
-            && childElementsByTagNameNS(element, ns, QStringLiteral("payload")).isEmpty())
-            return true;
-    }
-    return false;
-}
-
 // Only the routing envelope is usable when decryption has failed. In
 // particular, unauthenticated corrections, HTML and media must not become
 // part of the local plaintext projection.
@@ -212,8 +182,9 @@ bool HistorySync::parseResults(const QList<QDomElement> &results, HistoryArchive
         const bool textless = !stanza.isNull() && !hasBody && stanza.firstChildElement("subject").isNull()
             && stanza.firstChildElement("html").isNull() && !MessageFileShares::hasFileShares(message)
             && message.body().isEmpty();
-        const bool failedKeyOnly = decryptionFailures_.contains(entry.uid) && isOmemoKeyOnlyMessage(stanza);
-        if (protocolOnly_.contains(entry.uid) || textless || failedKeyOnly)
+        const bool failedProtocolOnly = decryptionFailures_.contains(entry.uid)
+            && context_.client->encryptionManager()->isProtocolOnlyStanza(stanza);
+        if (protocolOnly_.contains(entry.uid) || textless || failedProtocolOnly)
             extra.insert("psi:protocol-only", true);
         entry.extra     = QString::fromUtf8(QJsonDocument(extra).toJson(QJsonDocument::Compact));
         if (suppressionChecks_.value(entry.uid)) {
