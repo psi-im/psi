@@ -52,6 +52,19 @@ int main()
     check(Policy::hangupReason(false, false) == Reason::Cancel, "unanswered outgoing call was not cancelled");
     check(Policy::hangupReason(false, true) == Reason::Decline, "unanswered incoming call was not declined");
 
+    check(Policy::ContentNameGenerator::roleMarker(Origin::Initiator) == QStringLiteral("i-"),
+          "initiator role marker lost");
+    check(Policy::ContentNameGenerator::roleMarker(Origin::Responder) == QStringLiteral("r-"),
+          "responder role marker lost");
+    for (const auto &prefix : prefixes) {
+        const auto suffix = QString::number(quint32(0xffffffffu), 36);
+        const auto initiatorName = prefix + Policy::ContentNameGenerator::roleMarker(Origin::Initiator) + suffix;
+        const auto responderName = prefix + Policy::ContentNameGenerator::roleMarker(Origin::Responder) + suffix;
+        check(initiatorName != responderName && initiatorName.toUtf8().size() <= 16
+                  && responderName.toUtf8().size() <= 16,
+              "role namespaces overlap or exceed MID limit");
+    }
+
     const Origin roles[]      = { Origin::Initiator, Origin::Responder };
     const Origin directions[] = { Origin::None, Origin::Both, Origin::Initiator, Origin::Responder };
 
