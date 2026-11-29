@@ -55,6 +55,8 @@ public:
     bool whiteboardOnly() const;
     // Whether this side and the peer can use audio and video; without it the media buttons are disabled.
     void setMediaAvailable(bool available);
+    // An existing media call does not depend on discovery or a new backend probe.
+    void setMediaSessionAvailable(bool available);
     void setMicrophoneChecked(bool enabled);
     void setWhiteboardSupported(bool supported);
     void setWhiteboardEnabled(bool enabled);
@@ -111,6 +113,7 @@ private:
     bool                   finished_       = false;
     bool                   connecting_     = false;
     bool                   mediaAvailable_ = true;
+    bool                   mediaSessionAvailable_ = false;
     bool                   updatingAppearance_ = false;
     QString                elapsedText_ = QStringLiteral("00:00:00");
     QString                shareSource_;

@@ -46,6 +46,12 @@ int main()
         }
     }
 
+    using Reason = XMPP::Jingle::Reason;
+    check(Policy::hangupReason(true, false) == Reason::Success, "active outgoing call did not finish successfully");
+    check(Policy::hangupReason(true, true) == Reason::Success, "active incoming call did not finish successfully");
+    check(Policy::hangupReason(false, false) == Reason::Cancel, "unanswered outgoing call was not cancelled");
+    check(Policy::hangupReason(false, true) == Reason::Decline, "unanswered incoming call was not declined");
+
     const Origin roles[]      = { Origin::Initiator, Origin::Responder };
     const Origin directions[] = { Origin::None, Origin::Both, Origin::Initiator, Origin::Responder };
 

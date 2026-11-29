@@ -509,7 +509,7 @@ public:
         }
 
         stopPsiMediaJingleTransmit(session);
-        session->terminate(Jingle::Reason::Decline);
+        session->terminate(AvCallPolicy::hangupReason(active, incoming));
     }
 
     bool configureBackend()

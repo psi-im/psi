@@ -138,7 +138,7 @@ CallView::CallView(QWidget *parent) : QWidget(parent)
     camera_->setObjectName(QStringLiteral("callCamera"));
     camera_->setCheckable(true);
     connect(camera_, &QPushButton::toggled, this, [this](bool enabled) {
-        updateControlPresentation();
+        updateMediaButtons();
         emit cameraChanged(enabled);
     });
 
@@ -398,7 +398,7 @@ void CallView::setVideoSupported(bool supported)
 {
     videoSupported_ = supported;
     updateMediaButtons();
-    if (!supported)
+    if (!supported && !mediaSessionAvailable_)
         camera_->setChecked(false);
 }
 void CallView::setSharingSupported(bool supported)
@@ -410,7 +410,7 @@ void CallView::setCameraEnabled(bool enabled)
 {
     const QSignalBlocker blocked(camera_);
     camera_->setChecked(enabled);
-    updateControlPresentation();
+    updateMediaButtons();
 }
 void CallView::setFinished()
 {
@@ -487,6 +487,11 @@ void CallView::setMediaAvailable(bool available)
     mediaAvailable_ = available;
     updateMediaButtons();
 }
+void CallView::setMediaSessionAvailable(bool available)
+{
+    mediaSessionAvailable_ = available;
+    updateMediaButtons();
+}
 void CallView::setMicrophoneChecked(bool enabled)
 {
     const QSignalBlocker blocked(microphone_);
@@ -496,15 +501,16 @@ void CallView::setMicrophoneChecked(bool enabled)
 void CallView::updateMediaButtons()
 {
     // A session that started as a whiteboard gets media once it is connected, if both sides can use it.
-    const bool media = !finished_ && mediaAvailable_ && (!whiteboardOnly_ || active_);
+    const bool available = mediaAvailable_ || mediaSessionAvailable_;
+    const bool media = !finished_ && available && (!whiteboardOnly_ || active_);
     microphone_->setEnabled(media);
-    camera_->setEnabled(media && videoSupported_ && !connecting_);
-    microphoneDevices_->setEnabled(!finished_ && mediaAvailable_ && microphonesAvailable_);
-    cameraDevices_->setEnabled(!finished_ && mediaAvailable_ && videoSupported_ && camerasAvailable_);
+    camera_->setEnabled(media && (videoSupported_ || (mediaSessionAvailable_ && camera_->isChecked())) && !connecting_);
+    microphoneDevices_->setEnabled(!finished_ && available && microphonesAvailable_);
+    cameraDevices_->setEnabled(!finished_ && available && videoSupported_ && camerasAvailable_);
     // Selecting a source is allowed before a call starts. An existing selection
     // must also remain cancellable if media capabilities disappear meanwhile.
-    share_->setEnabled(!finished_ && (sharing_ || selecting_ || (mediaAvailable_ && shareSupported_)));
-    const QString unavailable = whiteboardOnly_ && !mediaAvailable_ ? tr("Calls are not available with this contact")
+    share_->setEnabled(!finished_ && (sharing_ || selecting_ || (available && shareSupported_)));
+    const QString unavailable = whiteboardOnly_ && !available ? tr("Calls are not available with this contact")
                                                                     : QString();
     updateControlPresentation();
     if (!unavailable.isEmpty()) {

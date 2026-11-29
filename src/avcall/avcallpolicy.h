@@ -42,6 +42,13 @@ inline bool mediaTypeSupported(bool backendAvailable, bool probeComplete, bool s
     return backendAvailable && probeComplete && secureRtp && hasModes;
 }
 
+// XEP-0166: normal hangup is success; only an unanswered request is declined/cancelled.
+inline XMPP::Jingle::Reason::Condition hangupReason(bool active, bool incoming)
+{
+    using Reason = XMPP::Jingle::Reason;
+    return active ? Reason::Success : (incoming ? Reason::Decline : Reason::Cancel);
+}
+
 inline Origin peerRole(Origin localRole)
 {
     return localRole == Origin::Initiator ? Origin::Responder : Origin::Initiator;

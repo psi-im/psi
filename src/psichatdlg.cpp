@@ -31,6 +31,7 @@
 #include "activecontactsmenu.h"
 #include "avatars.h"
 #include "avcall/avcall.h"
+#include "avcall/mediadevicewatcher.h"
 #include "chatmediaviewersource.h"
 #include "coloropt.h"
 #include "eventdb.h"
@@ -871,6 +872,8 @@ void PsiChatDlg::initUi()
     ui_.tb_actions->setMenu(pm_settings_);
 
     connect(account()->client()->capsManager(), &CapsManager::capsChanged, this, &PsiChatDlg::capsChanged);
+    connect(MediaDeviceWatcher::instance(), &MediaDeviceWatcher::capabilitiesChanged, this,
+            &PsiChatDlg::updateCallAction);
 
     logHeight      = PsiOptions::instance()->getOption("options.ui.chat.log-height").toInt();
     chateditHeight = PsiOptions::instance()->getOption("options.ui.chat.chatedit-height").toInt();
@@ -961,7 +964,8 @@ void PsiChatDlg::setLooks()
             ui_.toolbar->hide();
             ui_.tb_emoticons->setVisible(
                 PsiOptions::instance()->getOption("options.ui.emoticons.use-emoticons").toBool());
-            ui_.tb_voice->setVisible(AvCallManager::isSupported() || account()->canWhiteboard(jid()));
+            const auto target = autoSelectContact() ? account()->sessionTarget(jid()) : jid();
+            ui_.tb_voice->setVisible(AvCallManager::isSupported() || account()->canWhiteboard(target));
         }
     }
 
@@ -1065,8 +1069,9 @@ void PsiChatDlg::updateCallAction()
     auto action = actions_->action("chat_voice");
     if (!action)
         return;
-    const bool media      = account()->callUsesMedia(jid());
-    const bool whiteboard = account()->canWhiteboard(jid());
+    const auto target     = autoSelectContact() ? account()->sessionTarget(jid()) : jid();
+    const bool media      = account()->callUsesMedia(target);
+    const bool whiteboard = account()->canWhiteboard(target);
     action->setPsiIcon(media ? QStringLiteral("psi/avcall") : QStringLiteral("psi/whiteboard"));
     action->setText(media ? tr("Voice Call") : tr("Whiteboard"));
     action->setToolTip(action->text());
@@ -1689,9 +1694,7 @@ void PsiChatDlg::buildMenu()
     pm_settings_->addAction(actions_->action("chat_clear"));
     pm_settings_->addSeparator();
 
-    if (AvCallManager::isSupported() || account()->canWhiteboard(jid())) {
-        pm_settings_->addAction(actions_->action("chat_voice"));
-    }
+    pm_settings_->addAction(actions_->action("chat_voice"));
     // The settings menu deliberately contains a named submenu, while the
     // encryption toolbutton shows its choices directly.
     encryptionMenu_->setIcon(actions_->action("chat_pgp")->icon());
@@ -1846,6 +1849,7 @@ void PsiChatDlg::contactChanged() /* current jid was chanegd in Jid combobox.TOD
         autoSelectContact_ = false;
         setJid(jid_);
         updateAutojidIcon();
+        updateCallAction();
     }
 }
 
@@ -1898,6 +1902,7 @@ void PsiChatDlg::doSwitchJidMode()
         userStatus = userStatusFor(jid(), ul, false);
         contactUpdated(userStatus.userListItem, userStatus.statusType, userStatus.status);
     }
+    updateCallAction();
 }
 
 #include "psichatdlg.moc"
