@@ -497,7 +497,13 @@ join <channel>{,<channel>} [pass{,<pass>}
                 LanguageManager::LangId id; // no language identifier
                 auto                    topicMap = dlg->d->subjectMap;
                 topicMap.insert(id, topic);
-                dlg->sendNewTopic(topicMap);
+                // A topic is server-maintained room state, not encrypted chat content.
+                if (dlg->account()->encryptionController()->explicitlySelectedMethod(dlg->jid()).isEmpty()
+                    || QMessageBox::warning(dlg, tr("Room Topic"),
+                                            tr("The room topic is not end-to-end encrypted. Send it anyway?"),
+                                            QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes) {
+                    dlg->sendNewTopic(topicMap);
+                }
             } else if (cmd == "version" && command.count() > 1) {
                 QString           nick    = command[1].trimmed();
                 Jid               target  = dlg->jid().withResource(nick);
@@ -1791,6 +1797,7 @@ void GCMainDlg::openTopic()
         ::bringToFront(d->topicDlg);
     } else {
         d->topicDlg = new GroupchatTopicDlg(this);
+        d->topicDlg->setEncryptionSelected(!account()->encryptionController()->explicitlySelectedMethod(jid()).isEmpty());
         d->topicDlg->setSubjectMap(d->subjectMap);
         d->topicDlg->setAttribute(Qt::WA_DeleteOnClose);
         d->topicDlg->show();
@@ -1801,13 +1808,24 @@ void GCMainDlg::openTopic()
 
 void GCMainDlg::sendNewTopic(const QMap<LanguageManager::LangId, QString> &topics)
 {
+    auto *client = account()->client();
+    if (!client->hasStream()) {
+        appendSysMsg(tr("The room topic was not sent: no active XMPP stream."), true);
+        return;
+    }
+
     Message m(jid());
     m.setType(Message::Type::Groupchat);
     for (auto it = topics.constBegin(); it != topics.constEnd(); ++it) {
         m.setSubject(it.value(), LanguageManager::toString(it.key()));
     }
+    if (topics.isEmpty())
+        m.setSubject(QStringLiteral(""));
     m.setTimeStamp(QDateTime::currentDateTime());
-    emit aSend(m);
+
+    // XEP-0045 requires the room service to process and persist the subject.
+    // Do not route this dedicated operation through chat message encryption.
+    client->sendMessage(m);
 }
 
 void GCMainDlg::doShowInfo()
@@ -3185,6 +3203,8 @@ void GCMainDlg::updateEncryptionAction()
     auto *controller = account()->encryptionController();
     const QString method = controller->explicitlySelectedMethod(jid());
     const bool selected = !method.isEmpty();
+    if (d->topicDlg)
+        d->topicDlg->setEncryptionSelected(selected);
     const auto error = selected ? roomEncryptionError(method) : QString();
     const bool enabled = selected && error.isEmpty();
     if (!enabled || activeRoomMethod_ != method)
