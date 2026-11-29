@@ -224,6 +224,38 @@ private slots:
         QVERIFY(view.microphoneEnabled() && view.cameraEnabled());
     }
 
+    void mediaControlsSurviveDiscoveryAndProbeChanges()
+    {
+        CallView view;
+        auto *mic = view.findChild<QPushButton *>(QStringLiteral("callMicrophone"));
+        auto *camera = view.findChild<QPushButton *>(QStringLiteral("callCamera"));
+        auto *screen = view.findChild<QPushButton *>(QStringLiteral("callShare"));
+        auto *micDevices = view.findChild<QToolButton *>(QStringLiteral("callMicrophoneDevices"));
+        QVERIFY(mic && camera && screen && micDevices);
+        view.setInputDevices({ { "mic", "Microphone", true } }, "mic", {}, {});
+        view.setSharingSupported(true);
+        view.setMediaAvailable(false);
+        QVERIFY(!mic->isEnabled() && !camera->isEnabled() && !screen->isEnabled());
+        view.setMediaAvailable(true);
+        QVERIFY(mic->isEnabled() && camera->isEnabled() && screen->isEnabled());
+        view.setMediaAvailable(false);
+        view.setMediaSessionAvailable(true);
+        view.setActive(true);
+        QVERIFY(mic->isEnabled() && camera->isEnabled() && screen->isEnabled() && micDevices->isEnabled());
+        QSignalSpy cameraChanged(&view, &CallView::cameraChanged);
+        view.setCameraEnabled(true);
+        view.setVideoSupported(false);
+        QVERIFY(camera->isEnabled() && camera->isChecked());
+        QCOMPARE(cameraChanged.count(), 0);
+        camera->click();
+        QVERIFY(!camera->isChecked() && !camera->isEnabled());
+        QCOMPARE(cameraChanged.count(), 1);
+        view.setVideoSupported(true);
+        QVERIFY(camera->isEnabled());
+        view.setFinished();
+        QVERIFY(!mic->isEnabled() && !camera->isEnabled() && !screen->isEnabled());
+    }
+
     void screenSelectionBeforeConnection()
     {
         CallView view;
