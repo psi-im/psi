@@ -690,7 +690,7 @@ void ChatDlg::doSend()
 
     // Preserve the draft when the selected method cannot attempt encryption.
     auto *controller = account()->encryptionController();
-    const auto error = controller->messageSendError(encryptionMethodId(), jid());
+    const auto error = controller->checkMessageSend(encryptionMethodId(), jid());
     if (!error.isEmpty()) {
         controller->reportError(jid(), tr("Message NOT sent: %1").arg(error));
         return;
