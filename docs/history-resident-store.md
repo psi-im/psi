@@ -1,9 +1,12 @@
 # Unified resident history and archive access
 
-Status: proposed architecture; implementation is staged below. This is a
-separate development branch from the typed encryption/replay fixes
-(Psi #1163, Iris #183). It must not replace the existing history implementation
-until its behavioral invariants have regression coverage.
+Status: proposed post-release architecture. Implementation, including the
+extraction into Iris, is deferred until after the upcoming release and tracked
+in [Iris #186](https://github.com/psi-im/iris/issues/186). This document records
+the design, not a commitment to the final API or a release prerequisite.
+The merged typed encryption/replay fixes (Psi #1163, Iris #183) are independent.
+Do not replace the existing history implementation until its behavioral
+invariants have regression coverage.
 
 ## Motivation and current boundaries
 
