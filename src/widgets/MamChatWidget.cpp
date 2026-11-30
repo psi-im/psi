@@ -1539,6 +1539,10 @@ bool MamChatWidget::applyProtocolEvent(const MessageView &event)
             return true;
         reactionEvents_[target][actor].message = event;
     } else if (event.type() == MessageView::MessageRetraction) {
+        if (event.isModeratedRetraction()) {
+            applyModeratedRetraction(event.retractionId());
+            return true;
+        }
         target = event.retractionId();
         retractions_[target].append(event);
     } else
