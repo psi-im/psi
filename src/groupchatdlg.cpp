@@ -2516,6 +2516,8 @@ void GCMainDlg::message(const Message &_m, const PsiEvent::Ptr &e)
             nativeTimeline_->applyModeratedRetraction(dm.retraction());
         return;
     }
+    if (dm.moderatedRetraction().kind == Message::ModeratedRetraction::Kind::Tombstone)
+        return; // Tombstones are authoritative only inside a verified archive result.
     MessageView protocol(MessageView::System);
     if (MessageView::protocolMessage(dm, from == nick(), protocol)) {
         dispatchMessage(protocol);
