@@ -129,8 +129,7 @@ void prependLocalChatHistoryAsync(MamChatWidget *timeline, PsiAccount *account, 
 }
 
 NativeHistoryPage nativeArchivePage(PsiAccount *account, HistorySync *task, const XMPP::Jid &peer, bool room,
-                                    const QString &ownNick, const std::function<QString(bool)> &nickname,
-                                    bool moderationSupported)
+                                    const QString &ownNick, const std::function<QString(bool)> &nickname)
 {
     NativeHistoryPage page;
     for (const auto &entry : task->entries()) {
@@ -145,7 +144,7 @@ NativeHistoryPage nativeArchivePage(PsiAccount *account, HistorySync *task, cons
         const bool roomSource = room && archived.from().compare(peer, false)
             && archived.type() == XMPP::Message::Type::Groupchat;
         if (moderation.kind == XMPP::Message::ModeratedRetraction::Kind::Action) {
-            if (roomSource && moderationSupported && archived.from().isBare()) {
+            if (roomSource && archived.from().isBare()) {
                 MessageView event(MessageView::MessageRetraction);
                 event.setRetractionId(archived.retraction());
                 event.setModeratedRetraction();
@@ -186,7 +185,7 @@ NativeHistoryPage nativeArchivePage(PsiAccount *account, HistorySync *task, cons
             ++page.protocolEvents;
             continue;
         }
-        const bool tombstone = roomSource && moderationSupported
+        const bool tombstone = roomSource
             && moderation.kind == XMPP::Message::ModeratedRetraction::Kind::Tombstone;
         if (task->protocolOnly(uid) && !tombstone) {
             ++page.protocolEvents;
