@@ -179,6 +179,8 @@ private slots:
 
     void outgoingReactions(const QString &messageId, const QSet<QString> &reactions);
     void sendMessageRetraction(const QString &messageId);
+    void sendModeratedRetraction(const QString &roomStanzaId);
+    bool canModerateMessages() const;
 
 public:
     class Private;
@@ -191,6 +193,7 @@ private:
     bool lastWasEncrypted_ = false;
     QPointer<XMPP::DiscoInfoTask> roomDiscoTask_;
     bool roomInfoKnown_ = false;
+    bool roomModerationSupported_ = false;
     bool roomMembersOnly_ = false;
     bool roomNonAnonymous_ = false;
     QAction *encryptionAction_ = nullptr;
