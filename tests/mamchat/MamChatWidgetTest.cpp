@@ -934,6 +934,57 @@ private slots:
         QCOMPARE(chat.selectedMessageCount(), 0);
     }
 
+    void selectedRemoteRetractionUsesOwnMessagesAndVerifiedRoomIds()
+    {
+        MamChatWidget chat;
+        chat.setHistoryLoading(true);
+        chat.appendMessage(message("own", "own text", 0, true));
+        chat.appendMessage(message("peer", "peer text", 1));
+        chat.selectMessageRange(0, 1);
+        QSignalSpy own(&chat, &MamChatWidget::outgoingMessageRetraction);
+        QSignalSpy moderated(&chat, &MamChatWidget::moderatedRetractionRequested);
+        chat.retractSelectedMessages();
+        QCOMPARE(own.size(), 1);
+        QCOMPARE(own[0][0].toString(), QString("own"));
+        QCOMPARE(moderated.size(), 0);
+
+        MamChatWidget room;
+        room.setGroupChat(true);
+        room.setHistoryLoading(true);
+        bool moderator = false;
+        room.setModerationPermissionResolver([&] { return moderator; });
+        auto peer = message("peer", "room peer text", 0);
+        peer.setRetractionTargetId("room-assigned");
+        peer.setRoomStanzaId("room-assigned");
+        room.appendMessage(peer);
+        auto fallback = message("fallback", "no room stanza ID", 1);
+        fallback.setRetractionTargetId("origin-only");
+        room.appendMessage(fallback);
+        auto local = message("own", "room own text", 2, true);
+        local.setRetractionTargetId("own-room");
+        room.appendMessage(local);
+        room.selectMessageRange(0, 2);
+        QSignalSpy roomOwn(&room, &MamChatWidget::outgoingMessageRetraction);
+        QSignalSpy roomModerated(&room, &MamChatWidget::moderatedRetractionRequested);
+        room.retractSelectedMessages();
+        QCOMPARE(roomOwn.size(), 1);
+        QCOMPARE(roomOwn[0][0].toString(), QString("own-room"));
+        QCOMPARE(roomModerated.size(), 0);
+        moderator = true;
+        room.retractSelectedMessages();
+        QCOMPARE(roomOwn.size(), 1);
+        QCOMPARE(roomModerated.size(), 1);
+        QCOMPARE(roomModerated[0][0].toString(), QString("room-assigned"));
+
+        // Requesting moderation is not proof of success.
+        room.applyModeratedRetraction("origin-only");
+        room.retractSelectedMessages();
+        QCOMPARE(roomModerated.size(), 2);
+        room.applyModeratedRetraction("room-assigned");
+        room.retractSelectedMessages();
+        QCOMPARE(roomModerated.size(), 2);
+    }
+
     void nativeMessageMenuCopiesQuotesSelectsAndForwards()
     {
         MamChatWidget chat;
