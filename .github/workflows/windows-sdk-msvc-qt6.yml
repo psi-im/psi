@@ -309,7 +309,7 @@ jobs:
               QCA::Initializer init;
               QCoreApplication app(argc, argv);
               QKeychain::ReadPasswordJob job(QStringLiteral("psi-sdk-test"));
-              const bool dtls = QCA::isSupported("dtls", QStringLiteral("qca-wincrypto"))
+              const bool dtls = QCA::isSupported("dtls,dsa-raw", QStringLiteral("qca-wincrypto"))
                   && QCA::findProvider(QStringLiteral("qca-wincrypto"))
                   && !QCA::findProvider(QStringLiteral("qca-ossl"));
               const bool sasl = QCA::isSupported("sasl", QStringLiteral("qca-cyrus-sasl"))

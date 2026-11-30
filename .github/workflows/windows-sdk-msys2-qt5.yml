@@ -217,7 +217,7 @@ jobs:
               QCA::Initializer init;
               QCoreApplication app(argc, argv);
               QKeychain::ReadPasswordJob job(QStringLiteral("psi-sdk-test"));
-              const bool native = QCA::isSupported("dtls-srtp", QStringLiteral("qca-wincrypto"))
+              const bool native = QCA::isSupported("dtls-srtp,dsa-raw", QStringLiteral("qca-wincrypto"))
                   && !QCA::findProvider(QStringLiteral("qca-ossl"))
                   && QCA::isSupported("sasl", QStringLiteral("qca-wingss"));
               return !job.service().isEmpty() && native ? 0 : 1;
