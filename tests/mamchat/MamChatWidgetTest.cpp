@@ -868,6 +868,72 @@ private slots:
         QCOMPARE(retracted.size(), 0);
     }
 
+    void wholeMessageSelectionContextMenuUsesAllSelectedMessages()
+    {
+        MamChatWidget chat;
+        chat.resize(550, 350);
+        chat.setHistoryLoading(true);
+        chat.setLocalDeletionEnabled(true);
+        auto incoming = message("incoming", "incoming secret");
+        incoming.setHistoryId(101);
+        auto outgoing = message("outgoing", "outgoing text", 1, true);
+        outgoing.setHistoryId(102);
+        chat.appendMessage(incoming);
+        chat.appendMessage(outgoing);
+        chat.appendMessage(message("other", "not selected", 2));
+        chat.show();
+        QTRY_VERIFY(chat.itemWidget(0));
+        auto *body = chat.itemWidget(0)->findChild<ChatMessageText *>();
+        QVERIFY(body);
+        auto openMenu = [&]() -> QMenu * {
+            QContextMenuEvent event(QContextMenuEvent::Mouse, QPoint(3, 3),
+                                    body->viewport()->mapToGlobal(QPoint(3, 3)));
+            QApplication::sendEvent(body->viewport(), &event);
+            return chat.findChild<QMenu *>("mamMessageContextMenu");
+        };
+
+        chat.selectMessageRange(0, 1);
+        QCOMPARE(chat.selectedMessageCount(), 2);
+        QCOMPARE(body->textInteractionFlags(), Qt::TextInteractionFlags(Qt::NoTextInteraction));
+        auto *menu = openMenu();
+        QVERIFY(menu);
+        auto *copy = menu->findChild<QAction *>("mamCopySelectedMessages");
+        auto *clear = menu->findChild<QAction *>("mamClearMessageSelection");
+        QVERIFY(copy);
+        QVERIFY(clear);
+        QVERIFY(!menu->findChild<QAction *>("mamCopyMessage"));
+        copy->trigger();
+        const auto copied = QApplication::clipboard()->text();
+        QVERIFY(copied.contains("incoming secret"));
+        QVERIFY(copied.contains("outgoing text"));
+        QVERIFY(!copied.contains("not selected"));
+        QCOMPARE(chat.selectedMessageCount(), 2);
+        clear->trigger();
+        QCOMPARE(chat.selectedMessageCount(), 0);
+        delete menu;
+
+        chat.selectMessageRange(0, 1);
+        menu = openMenu();
+        QVERIFY(menu);
+        auto *remove = menu->findChild<QAction *>("mamDeleteSelectedMessagesLocally");
+        QVERIFY(remove);
+        QVERIFY(remove->isEnabled());
+        QSignalSpy requested(&chat, &MamChatWidget::deleteMessageLocallyRequested);
+        QSignalSpy retracted(&chat, &MamChatWidget::outgoingMessageRetraction);
+        remove->trigger();
+        QCOMPARE(requested.size(), 2);
+        QCOMPARE(requested[0][0].toLongLong(), qint64(101));
+        QCOMPARE(requested[0][2].toBool(), false);
+        QCOMPARE(requested[1][0].toLongLong(), qint64(102));
+        QCOMPARE(requested[1][2].toBool(), true);
+        QCOMPARE(retracted.size(), 0);
+        QCOMPARE(chat.itemCount(), 3);
+        delete menu;
+        chat.removeLocallyDeleted({ 101, 102 }, { "incoming" }, { "outgoing" });
+        QCOMPARE(chat.itemCount(), 1);
+        QCOMPARE(chat.selectedMessageCount(), 0);
+    }
+
     void nativeMessageMenuCopiesQuotesSelectsAndForwards()
     {
         MamChatWidget chat;
