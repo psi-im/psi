@@ -16,7 +16,7 @@ namespace {
     // Content is also indexed for messages without an ID. Protocol references
     // are retained even when their target has not been downloaded yet.
     // Persisted values: append new kinds without renumbering the existing ones.
-    enum RefKind { Content = 0, ClientId = 1, OriginId = 2, RoomId = 3, Displayed = 4, Receipt = 5, Retract = 6 };
+    enum RefKind { Content = 0, ClientId = 1, OriginId = 2, RoomId = 3, Displayed = 4, Receipt = 5, Retract = 6, Moderate = 7 };
     using Ref = QPair<int, QString>;
     struct Event {
         qint64      id = 0, contact = 0, root = 0, time = 0;
@@ -198,6 +198,8 @@ namespace {
                 add(Receipt, effects.value("receipt").toString());
             }
             add(Retract, effects.value("retract").toString());
+            if (event.type == 9 && event.sender == event.peer && !event.peer.isEmpty())
+                add(Moderate, effects.value("moderate").toString());
         }
         std::sort(event.refs.begin(), event.refs.end());
         event.refs.erase(std::unique(event.refs.begin(), event.refs.end()), event.refs.end());
@@ -218,6 +220,26 @@ namespace {
         QSqlQuery query(db);
         // A direct marker names message@id. Retractions can also name an older
         // origin ID; MUC retractions use room IDs, with origin IDs as fallback.
+        if (ref.first == Moderate) {
+            // Only an action from the room itself may bypass the same-author check.
+            // Use explicit room-assigned stanza IDs, never client or origin aliases.
+            if (effect.type != 9 || effect.sender != effect.peer || effect.peer.isEmpty())
+                return true;
+            query.prepare("SELECT DISTINCT COALESCE(r.root_id,e.id) FROM message_stanza_ids s "
+                          "JOIN events e ON e.id=s.event_id LEFT JOIN message_revisions r ON r.event_id=e.id "
+                          "JOIN message_state_refs content ON content.event_id=e.id AND content.kind=0 "
+                          "WHERE s.contact_id=:contact AND s.authority=:room AND s.value=:target AND e.type=9");
+            query.bindValue(":contact", effect.contact);
+            query.bindValue(":room", effect.peer);
+            query.bindValue(":target", ref.second);
+            if (!run(query))
+                return false;
+            QList<qint64> roots;
+            while (query.next())
+                roots.append(query.value(0).toLongLong());
+            query.finish();
+            return roots.size() != 1 || setFlags(db, roots.first(), MessageState::Retracted);
+        }
         const QString kinds = ref.first != Retract ? QStringLiteral("1")
             : effect.type == 9                     ? QStringLiteral("2,3")
                                                    : QStringLiteral("1,2");
