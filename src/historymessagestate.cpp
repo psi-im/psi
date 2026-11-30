@@ -16,7 +16,7 @@ namespace {
     // Content is also indexed for messages without an ID. Protocol references
     // are retained even when their target has not been downloaded yet.
     // Persisted values: append new kinds without renumbering the existing ones.
-    enum RefKind { Content = 0, ClientId = 1, OriginId = 2, RoomId = 3, Displayed = 4, Receipt = 5, Retract = 6, Moderate = 7 };
+    enum RefKind { Content = 0, ClientId = 1, OriginId = 2, RoomId = 3, Displayed = 4, Receipt = 5, Retract = 6, Moderate = 7, ModerationTombstone = 8 };
     using Ref = QPair<int, QString>;
     struct Event {
         qint64      id = 0, contact = 0, root = 0, time = 0;
@@ -165,8 +165,10 @@ namespace {
         if (event.replace.isEmpty())
             event.replace = envelope.value("replace").toString();
         const auto effects = event.extra.value("psi:events").toObject();
+        const bool tombstone = event.type == 9 && event.extra.value("psi:mam-tombstone").toBool()
+            && event.extra.value("psi:moderation").toObject().value("kind").toString() == QLatin1String("tombstone");
         event.content      = effects.isEmpty() && !event.extra.value("psi:protocol-only").toBool()
-            && (row.value("has_body").toBool() || row.value("has_subject").toBool() || event.extra.contains("psi:html")
+            && (tombstone || row.value("has_body").toBool() || row.value("has_subject").toBool() || event.extra.contains("psi:html")
                 || event.extra.contains("urn:xmpp:reference:0") || event.extra.contains("urn:xmpp:sfs:0")
                 || event.extra.contains("jabber:x:oob"));
         auto add = [&event](int kind, const QString &target) {
@@ -175,6 +177,8 @@ namespace {
         };
         if (event.content) {
             add(Content, QStringLiteral(""));
+            if (tombstone)
+                add(ModerationTombstone, QStringLiteral("mam-tombstone"));
             add(ClientId, event.stanza);
             add(OriginId, event.extra.value("psi:origin").toString());
             if (event.type == 9) {
@@ -220,6 +224,11 @@ namespace {
         QSqlQuery query(db);
         // A direct marker names message@id. Retractions can also name an older
         // origin ID; MUC retractions use room IDs, with origin IDs as fallback.
+        if (ref.first == ModerationTombstone) {
+            if (effect.type != 9 || !effect.content || !effect.extra.value("psi:mam-tombstone").toBool())
+                return true;
+            return setFlags(db, effect.root, MessageState::Retracted);
+        }
         if (ref.first == Moderate) {
             // Only an action from the room itself may bypass the same-author check.
             // Use explicit room-assigned stanza IDs, never client or origin aliases.
@@ -449,6 +458,9 @@ namespace {
         if (event.content) {
             if ((event.edited || !event.replace.isEmpty()) && !setFlags(db, event.root, MessageState::Edited))
                 return false;
+            for (const auto &ref : event.refs)
+                if (ref.first == ModerationTombstone && !applyEffect(db, event, ref))
+                    return false;
             QSqlQuery query(db);
             if (event.type != 9 && event.validTime) {
                 // A newly loaded old page inherits the already persisted prefix.
@@ -469,7 +481,7 @@ namespace {
             QSet<qint64>  effects;
             QSet<QString> checked;
             for (const auto &ref : event.refs) {
-                if (ref.first == Content || checked.contains(ref.second))
+                if (ref.first == Content || ref.first > RoomId || checked.contains(ref.second))
                     continue;
                 checked.insert(ref.second);
                 query.prepare(
