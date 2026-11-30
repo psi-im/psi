@@ -3693,6 +3693,13 @@ void MamChatWidget::retractMessage(const QString &key)
     hideMessageActions();
 }
 
+void MamChatWidget::refreshRetractionActions()
+{
+    hideMessageActions();
+    if (auto *retract = selectionToolbar_->findChild<QPushButton *>(QStringLiteral("mamRetractSelected")))
+        retract->setEnabled(canRetractSelectedMessages());
+}
+
 void MamChatWidget::retractSelectedMessages()
 {
     QStringList keys;
