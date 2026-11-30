@@ -119,6 +119,7 @@ public:
     void selectMessageRange(int first, int last);
     void setMessageSelected(int index, bool selected);
     void copySelectedMessages();
+    void deleteSelectedMessagesLocally();
     // Copy selection from native message texts or code blocks when the composer
     // owns keyboard focus but has no selection of its own.
     bool copyCurrentTextSelection();
@@ -272,6 +273,9 @@ private:
     const QString &searchablePlainText(const Row &);
     QString copiedMessage(const Row &) const;
     QMenu *createMessageContextMenu(const QString &key, QWidget *target, const QPoint &globalPosition);
+    QMenu *createSelectionContextMenu();
+    bool canDeleteMessageLocally(const Row &row) const;
+    bool canDeleteSelectedMessagesLocally() const;
     int  replyTargetIndex(const ChatReply &) const;
     bool resolveReply(const ChatReply &, QString &author, QString &html, QDateTime &when) const;
     void navigateToReply(const ChatReply &);
