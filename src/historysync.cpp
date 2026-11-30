@@ -15,6 +15,7 @@
 #include "messagefileshares.h"
 #include "widgets/MamArchivePeerPolicy.h"
 #include "widgets/MamHistorySourcePolicy.h"
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 
