@@ -357,8 +357,13 @@ QString HistoryMessageExtras::encode(const XMPP::Message &message, const QString
             reactions.append(reaction);
         events.insert("reactions", reactions);
     }
-    if (!message.retraction().isEmpty())
-        events.insert("retract", message.retraction());
+    if (!message.retraction().isEmpty()) {
+        if (message.moderatedRetraction().kind == XMPP::Message::ModeratedRetraction::Kind::Action
+            && message.type() == XMPP::Message::Type::Groupchat && message.from().isBare())
+            events.insert("moderate", message.retraction());
+        else
+            events.insert("retract", message.retraction());
+    }
     if (!events.isEmpty())
         extra.insert("psi:events", events);
     if (!message.html().body().isNull())
