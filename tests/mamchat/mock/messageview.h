@@ -68,6 +68,8 @@ public:
     QString        retractionTargetId() const { return retractTarget_; }
     void setRoomStanzaId(const QString &id) { roomStanzaId_ = id; }
     QString roomStanzaId() const { return roomStanzaId_; }
+    void setModeratedRetraction(bool value = true) { moderatedRetraction_ = value; }
+    bool isModeratedRetraction() const { return moderatedRetraction_; }
     void           setUserId(const QString &id) { userId_ = id; }
     QString        userId() const { return userId_; }
     void           setReactionsId(const QString &id) { reactionsId_ = id; }
@@ -137,6 +139,7 @@ private:
     QString       userText_;
     QString       nick_;
     QDateTime     when_;
+    bool          moderatedRetraction_ = false;
     bool          local_   = false;
     bool          spooled_ = false;
     bool          edited_  = false;
