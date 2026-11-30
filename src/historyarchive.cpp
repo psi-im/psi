@@ -1169,7 +1169,8 @@ bool storePage(QSqlDatabase db, const Key &key, const QString &before, int limit
                 || incoming.value("psi:decryption-error").toBool();
             const bool savedPlaintext = merged.value("psi:decoded").toBool()
                 || (!merged.contains("psi:decoded") && !q.value(1).toString().isEmpty());
-            preserveProjection = failedReplay && savedPlaintext;
+            preserveProjection = (failedReplay && savedPlaintext)
+                || (merged.value("psi:mam-tombstone").toBool() && !incoming.value("psi:mam-tombstone").toBool());
             q.finish();
             // Archive connectivity and plaintext availability are independent.
             // Even an unverified live row can contain successfully decrypted
@@ -1181,6 +1182,7 @@ bool storePage(QSqlDatabase db, const Key &key, const QString &before, int limit
                 // Replace known protocol fields, retaining extension/plugin data.
                 for (const auto &name : { "psi:message", "psi:events", "psi:html", "psi:ids", "psi:origin",
                                           "psi:encrypted", "psi:encryption-protocol", "psi:decoded", "psi:has-body",
+                                          "psi:moderation", "psi:mam-tombstone",
                                           "psi:decryption-error", "psi:decryption-not-for-device", "psi:protocol-only", "psi:media-refs", "psi:media-resources",
                                           "urn:xmpp:reference:0", "urn:xmpp:sfs:0", "jabber:x:oob" })
                     merged.remove(QLatin1String(name));
