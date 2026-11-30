@@ -49,6 +49,11 @@ void applyLocalHistoryPage(MamChatWidget *timeline, PsiAccount *account, const Q
             continue;
         const auto  me      = event.staticCast<MessageEvent>();
         const auto  message = me->message().displayMessage();
+        if (room && message.moderatedRetraction().kind == XMPP::Message::ModeratedRetraction::Kind::Action) {
+            if (message.from().isBare() && message.from().compare(XMPP::Jid(peer), false))
+                timeline->applyModeratedRetraction(message.retraction());
+            continue;
+        }
         MessageView protocol(MessageView::System);
         const bool  local = room ? message.from().resource() == ownNick : me->originLocal();
         if (MessageView::protocolMessage(message, local, protocol)) {
@@ -179,26 +184,30 @@ NativeHistoryPage nativeArchivePage(PsiAccount *account, HistorySync *task, cons
             ++page.protocolEvents;
             continue;
         }
-        if (task->protocolOnly(uid)) {
+        const bool tombstone = roomSource && moderationSupported
+            && moderation.kind == XMPP::Message::ModeratedRetraction::Kind::Tombstone;
+        if (task->protocolOnly(uid) && !tombstone) {
             ++page.protocolEvents;
             continue;
         }
         if (room && (!archived.from().compare(peer, false) || archived.type() != XMPP::Message::Type::Groupchat))
             continue;
-        auto view = nativeHistoryMessage(account, peer, archived, local);
+        auto view = tombstone ? MessageView::fromPlainText(QString(), MessageView::Message)
+                              : nativeHistoryMessage(account, peer, archived, local);
         if (room && archived.from().resource().isEmpty() && view.type() == MessageView::Message)
             view = MessageView::fromPlainText(archived.body(), MessageView::System);
         view.setArchiveId(uid);
         view.setHistoryId(historyId);
-        if (roomSource && moderationSupported
-            && moderation.kind == XMPP::Message::ModeratedRetraction::Kind::Tombstone)
+        if (tombstone)
             messageState |= MessageState::Retracted;
         view.setMessageState(messageState);
         view.setRevisionTime(revisionTime);
         view.setReactionTargetId(reactionTarget);
         view.setRetractionTargetId(retractionTarget);
-        if (room)
-            view.setRoomStanzaId(archived.stanzaId(peer.withResource({})).id);
+        if (room) {
+            const auto assigned = archived.stanzaId(peer.withResource({})).id;
+            view.setRoomStanzaId(assigned.isEmpty() ? uid : assigned);
+        }
         view.setEncrypted(archived.wasEncrypted(), archived.encryptionProtocol());
         view.setMessageId(archived.id());
         view.setReplaceId(archived.replaceId());
