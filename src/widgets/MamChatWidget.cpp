@@ -316,10 +316,15 @@ MamChatWidget::MamChatWidget(QWidget *parent) : Mattermost::LongListWidget(paren
     tools->addWidget(selectionCountLabel_);
     auto *copy = new QPushButton(tr("Copy"), selectionToolbar_);
     copy->setObjectName(QStringLiteral("mamCopySelected"));
+    auto *remove = new QPushButton(tr("Delete locally"), selectionToolbar_);
+    remove->setObjectName(QStringLiteral("mamDeleteSelectedLocally"));
+    remove->setToolTip(tr("Remove selected messages from this device. Cached files are kept."));
     auto *cancel = new QPushButton(tr("Cancel"), selectionToolbar_);
     tools->addWidget(copy);
+    tools->addWidget(remove);
     tools->addWidget(cancel);
     connect(copy, &QPushButton::clicked, this, &MamChatWidget::copySelectedMessages);
+    connect(remove, &QPushButton::clicked, this, &MamChatWidget::deleteSelectedMessagesLocally);
     connect(cancel, &QPushButton::clicked, this, &MamChatWidget::cancelMessageSelection);
     selectionToolbar_->hide();
     // MatterLeast-style floating message actions: one rounded overlay frame
@@ -3645,6 +3650,39 @@ void MamChatWidget::copySelectedMessages()
         QApplication::clipboard()->setText(blocks.join(QStringLiteral("\n\n")));
 }
 
+bool MamChatWidget::canDeleteMessageLocally(const Row &row) const
+{
+    return localDeletionEnabled_ && !groupChat_ && row.message.type() == MessageView::Message
+        && (row.message.historyId() > 0 || !row.message.messageId().isEmpty());
+}
+
+bool MamChatWidget::canDeleteSelectedMessagesLocally() const
+{
+    bool found = false;
+    for (const auto &row : items_) {
+        if (!selectedKeys_.contains(row.key) || row.message.type() != MessageView::Message)
+            continue;
+        if (!canDeleteMessageLocally(row))
+            return false;
+        found = true;
+    }
+    return found;
+}
+
+void MamChatWidget::deleteSelectedMessagesLocally()
+{
+    if (!canDeleteSelectedMessagesLocally())
+        return;
+    // A deletion notification can change the model and clear the selection.
+    // Collect all targets before dispatching any requests.
+    QList<MessageView> messages;
+    for (const auto &row : items_)
+        if (selectedKeys_.contains(row.key) && canDeleteMessageLocally(row))
+            messages.append(row.message);
+    for (const auto &message : std::as_const(messages))
+        emit deleteMessageLocallyRequested(message.historyId(), message.messageId(), message.isLocal());
+}
+
 QString MamChatWidget::richMessage(const Row &row) const
 {
     const auto &message = row.message;
@@ -3908,6 +3946,29 @@ QString selectedPlainText(const QTextCursor &cursor)
 }
 }
 
+QMenu *MamChatWidget::createSelectionContextMenu()
+{
+    auto *menu = new QMenu(this);
+    menu->setObjectName(QStringLiteral("mamMessageContextMenu"));
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    menu->setToolTipsVisible(true);
+    auto *copy = menu->addAction(tr("Copy selected messages"));
+    copy->setObjectName(QStringLiteral("mamCopySelectedMessages"));
+    connect(copy, &QAction::triggered, this, &MamChatWidget::copySelectedMessages);
+    if (localDeletionEnabled_ && !groupChat_) {
+        auto *remove = menu->addAction(tr("Delete locally"));
+        remove->setObjectName(QStringLiteral("mamDeleteSelectedMessagesLocally"));
+        remove->setToolTip(tr("Remove selected messages from this device. Cached files are kept."));
+        remove->setEnabled(canDeleteSelectedMessagesLocally());
+        connect(remove, &QAction::triggered, this, &MamChatWidget::deleteSelectedMessagesLocally);
+    }
+    menu->addSeparator();
+    auto *cancel = menu->addAction(tr("Clear selection"));
+    cancel->setObjectName(QStringLiteral("mamClearMessageSelection"));
+    connect(cancel, &QAction::triggered, this, &MamChatWidget::cancelMessageSelection);
+    return menu;
+}
+
 QMenu *MamChatWidget::createMessageContextMenu(const QString &key, QWidget *target, const QPoint &globalPosition)
 {
     const int at = indexOfKey(key);
@@ -4002,8 +4063,7 @@ QMenu *MamChatWidget::createMessageContextMenu(const QString &key, QWidget *targ
                 emit editMessageRequested(message.messageId(), plainMessage(items_.at(index)));
         });
     }
-    if (localDeletionEnabled_ && !groupChat_
-        && (items_.at(at).message.historyId() > 0 || !items_.at(at).message.messageId().isEmpty())) {
+    if (canDeleteMessageLocally(items_.at(at))) {
         auto *remove = menu->addAction(tr("Delete locally"));
         remove->setObjectName(QStringLiteral("mamDeleteLocally"));
         remove->setToolTip(tr("Remove this message from this device. Cached files are kept."));
@@ -4127,8 +4187,11 @@ void MamChatWidget::updateRowSelection(QFrame *row, bool selected)
             author->setSelection(0, 0);
     }
     if (auto *body = rowBody(row))
-        for (auto *prose : body->prose())
+        for (auto *prose : body->prose()) {
             prose->setWholeMessageSelectionMode(selecting);
+            // Keep the timeline's filter ahead of the scroll area's viewport filter.
+            prose->viewport()->installEventFilter(this);
+        }
 }
 
 void MamChatWidget::setHoveredNoticeTimestamp(QFrame *row)
@@ -4241,6 +4304,10 @@ void MamChatWidget::refreshSelection()
         selectionToolbar_->hide();
         return;
     }
+    if (auto *remove = selectionToolbar_->findChild<QPushButton *>(QStringLiteral("mamDeleteSelectedLocally"))) {
+        remove->setVisible(localDeletionEnabled_ && !groupChat_);
+        remove->setEnabled(canDeleteSelectedMessagesLocally());
+    }
     selectionCountLabel_->setText(tr("%1 selected").arg(selectedKeys_.size()));
     positionSelectionToolbar();
     selectionToolbar_->show();
@@ -4339,6 +4406,13 @@ bool MamChatWidget::eventFilter(QObject *target, QEvent *event)
             return true;
     }
     if (event->type() == QEvent::ContextMenu) {
+        if (!selectedKeys_.isEmpty() && (target == viewport() || eventRow(target))) {
+            auto *context = static_cast<QContextMenuEvent *>(event);
+            hideMessageActions();
+            createSelectionContextMenu()->popup(context->globalPos());
+            context->accept();
+            return true;
+        }
         if (auto *row = eventRow(target)) {
             auto *context = static_cast<QContextMenuEvent *>(event);
             for (auto *child = qobject_cast<QWidget *>(target); groupChat_ && child && child != row;
