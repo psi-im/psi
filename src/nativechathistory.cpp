@@ -65,6 +65,8 @@ void applyLocalHistoryPage(MamChatWidget *timeline, PsiAccount *account, const Q
         if (!entry->reactionTarget().isEmpty())
             mv.setReactionTargetId(entry->reactionTarget());
         mv.setRetractionTargetId(MessageView::retractionTarget(message));
+        if (room)
+            mv.setRoomStanzaId(message.stanzaId(XMPP::Jid(peer)).id);
         mv.setEncrypted(message.wasEncrypted(), message.encryptionProtocol());
         if (!entry->retractionTarget().isEmpty())
             mv.setRetractionTargetId(entry->retractionTarget());
@@ -178,6 +180,8 @@ NativeHistoryPage nativeArchivePage(PsiAccount *account, HistorySync *task, cons
         view.setRevisionTime(revisionTime);
         view.setReactionTargetId(reactionTarget);
         view.setRetractionTargetId(retractionTarget);
+        if (room)
+            view.setRoomStanzaId(archived.stanzaId(peer.withResource({})).id);
         view.setEncrypted(archived.wasEncrypted(), archived.encryptionProtocol());
         view.setMessageId(archived.id());
         view.setReplaceId(archived.replaceId());
