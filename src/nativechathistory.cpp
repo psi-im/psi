@@ -122,7 +122,8 @@ void prependLocalChatHistoryAsync(MamChatWidget *timeline, PsiAccount *account, 
 }
 
 NativeHistoryPage nativeArchivePage(PsiAccount *account, HistorySync *task, const XMPP::Jid &peer, bool room,
-                                    const QString &ownNick, const std::function<QString(bool)> &nickname)
+                                    const QString &ownNick, const std::function<QString(bool)> &nickname,
+                                    bool moderationSupported)
 {
     NativeHistoryPage page;
     for (const auto &entry : task->entries()) {
@@ -133,6 +134,19 @@ NativeHistoryPage nativeArchivePage(PsiAccount *account, HistorySync *task, cons
         if (entry.suppressed)
             continue;
         auto archived = task->message(uid);
+        const auto moderation = archived.moderatedRetraction();
+        const bool roomSource = room && archived.from().compare(peer, false)
+            && archived.type() == XMPP::Message::Type::Groupchat;
+        if (moderation.kind == XMPP::Message::ModeratedRetraction::Kind::Action) {
+            if (roomSource && moderationSupported && archived.from().isBare()) {
+                MessageView event(MessageView::MessageRetraction);
+                event.setRetractionId(archived.retraction());
+                event.setModeratedRetraction();
+                page.messages.append(qMakePair(uid, event));
+            }
+            ++page.protocolEvents;
+            continue;
+        }
         if (entry.timestamp.isValid())
             archived.setTimeStamp(entry.timestamp);
         QDateTime revisionTime;
@@ -176,6 +190,9 @@ NativeHistoryPage nativeArchivePage(PsiAccount *account, HistorySync *task, cons
             view = MessageView::fromPlainText(archived.body(), MessageView::System);
         view.setArchiveId(uid);
         view.setHistoryId(historyId);
+        if (roomSource && moderationSupported
+            && moderation.kind == XMPP::Message::ModeratedRetraction::Kind::Tombstone)
+            messageState |= MessageState::Retracted;
         view.setMessageState(messageState);
         view.setRevisionTime(revisionTime);
         view.setReactionTargetId(reactionTarget);
