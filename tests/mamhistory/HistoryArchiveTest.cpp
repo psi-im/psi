@@ -989,6 +989,33 @@ private slots:
         QCOMPARE(flags(message.eventId), int(MessageState::Retracted));
     }
 
+    void moderatedArchiveTombstoneSurvivesReplayAndStateRebuild()
+    {
+        QVERIFY(migrate(db));
+        Key roomKey { key.account, "room@example.org", "room@example.org", true };
+        auto original = page({ "room-uid" });
+        original.entries[0].type = 9;
+        original.entries[0].sender = "room@example.org/Alice";
+        QVERIFY(storePage(db, roomKey, "edge", 1, original));
+        const auto id = original.entries[0].eventId;
+        auto tombstone = original;
+        auto &entry = tombstone.entries[0];
+        entry.body.clear();
+        auto extra = QJsonDocument::fromJson(entry.extra.toUtf8()).object();
+        extra.insert("psi:decoded", true);
+        extra.insert("psi:protocol-only", false);
+        extra.insert("psi:mam-tombstone", true);
+        extra.insert("psi:moderation", QJsonObject { { "kind", "tombstone" } });
+        entry.extra = QString::fromUtf8(QJsonDocument(extra).toJson(QJsonDocument::Compact));
+        QVERIFY(storePage(db, roomKey, "edge", 1, tombstone));
+        QCOMPARE(entry.eventId, id);
+        QCOMPARE(flags(id), int(MessageState::Retracted));
+        QVERIFY(storePage(db, roomKey, "edge", 1, original));
+        QCOMPARE(flags(id), int(MessageState::Retracted));
+        QVERIFY(backfillMessageStates(db));
+        QCOMPARE(flags(id), int(MessageState::Retracted));
+    }
+
     void failedReplayCannotEraseMaterializedMessageState()
     {
         QVERIFY(migrate(db));
