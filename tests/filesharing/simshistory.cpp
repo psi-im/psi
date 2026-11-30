@@ -2,9 +2,13 @@
 #include "historyarchive.h"
 #include "historymessageextras.h"
 #include "iris/jingle-pub.h"
+#include "iris/xmpp_stanza.h"
 #include "messagefileshares.h"
 #include <QCryptographicHash>
 #include <QDateTime>
+#include <QDomDocument>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QFile>
 #include <QSqlQuery>
 #include <QTemporaryDir>
@@ -29,6 +33,67 @@ class SimsHistoryTest : public QObject {
         return reference;
     }
 private slots:
+    void moderatedActionRoundTripsThroughLocalHistory()
+    {
+        QDomDocument doc;
+        const QString xml = QStringLiteral(
+            "<message xmlns='jabber:client' type='groupchat' from='room@example.org' id='action'>"
+            "<retract xmlns='urn:xmpp:message-retract:1' id='room-id'>"
+            "<moderated xmlns='urn:xmpp:message-moderate:1' by='room@example.org/mod'>"
+            "<occupant-id xmlns='urn:xmpp:occupant-id:0' id='moderator-id'/></moderated>"
+            "<reason>spam</reason></retract></message>");
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+        QVERIFY(bool(doc.setContent(xml, QDomDocument::ParseOption::UseNamespaceProcessing)));
+#else
+        QVERIFY(doc.setContent(xml, true));
+#endif
+        Message original;
+        QVERIFY(original.fromStanza(Stanza::fromXml(doc.documentElement())));
+        QCOMPARE(original.moderatedRetraction().kind, Message::ModeratedRetraction::Kind::Action);
+        Message restored;
+        restored.setType(Message::Type::Groupchat);
+        restored.setTimeStamp(QDateTime::fromString("2026-11-30T10:00:00Z", Qt::ISODate));
+        restored.setSpooled(true);
+        const auto when = restored.timeStamp();
+        HistoryMessageExtras::restore(HistoryMessageExtras::encode(original), restored);
+        QCOMPARE(restored.retraction(), QString("room-id"));
+        QCOMPARE(restored.from().full(), QString("room@example.org"));
+        QCOMPARE(restored.moderatedRetraction().kind, Message::ModeratedRetraction::Kind::Action);
+        QCOMPARE(restored.moderatedRetraction().by.full(), QString("room@example.org/mod"));
+        QCOMPARE(restored.moderatedRetraction().moderatorOccupantId, QString("moderator-id"));
+        QCOMPARE(restored.moderatedRetraction().reason, QString("spam"));
+        QCOMPARE(restored.timeStamp(), when);
+        QVERIFY(restored.spooled());
+    }
+
+    void moderatedTombstoneRequiresArchiveProvenance()
+    {
+        QDomDocument doc;
+        const QString xml = QStringLiteral(
+            "<message xmlns='jabber:client' type='groupchat' from='room@example.org/alice' id='original'>"
+            "<retracted xmlns='urn:xmpp:message-retract:1' stamp='2026-11-30T11:00:00Z'>"
+            "<moderated xmlns='urn:xmpp:message-moderate:1'/></retracted></message>");
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+        QVERIFY(bool(doc.setContent(xml, QDomDocument::ParseOption::UseNamespaceProcessing)));
+#else
+        QVERIFY(doc.setContent(xml, true));
+#endif
+        Message original;
+        QVERIFY(original.fromStanza(Stanza::fromXml(doc.documentElement())));
+        QCOMPARE(original.moderatedRetraction().kind, Message::ModeratedRetraction::Kind::Tombstone);
+        Message restored;
+        restored.setType(Message::Type::Groupchat);
+        const auto encoded = HistoryMessageExtras::encode(original);
+        HistoryMessageExtras::restore(encoded, restored);
+        QCOMPARE(restored.moderatedRetraction().kind, Message::ModeratedRetraction::Kind::None);
+        auto extra = QJsonDocument::fromJson(encoded.toUtf8()).object();
+        extra.insert("psi:mam-tombstone", true);
+        HistoryMessageExtras::restore(QString::fromUtf8(QJsonDocument(extra).toJson(QJsonDocument::Compact)), restored);
+        QCOMPARE(restored.moderatedRetraction().kind, Message::ModeratedRetraction::Kind::Tombstone);
+        QCOMPARE(restored.moderatedRetraction().stamp, QString("2026-11-30T11:00:00Z"));
+        QVERIFY(restored.retraction().isEmpty());
+    }
+
     void protocolEventsAndArchiveIdentitiesRoundTrip()
     {
         Message original;
