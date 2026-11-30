@@ -196,7 +196,7 @@ bool HistorySync::parseResults(const QList<QDomElement> &results, HistoryArchive
             extra.insert("psi:mam-tombstone", true);
             extra.insert("psi:decoded", true);
             extra.remove("psi:decryption-error");
-            extra.remove("psi:protocol-only");
+            extra.insert("psi:protocol-only", false);
         } else if (protocolOnly_.contains(entry.uid) || textless || failedProtocolOnly)
             extra.insert("psi:protocol-only", true);
         if (key_.room && result.namespaceURI() == QLatin1String("urn:xmpp:mam:2")) {
