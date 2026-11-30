@@ -70,8 +70,10 @@ void applyLocalHistoryPage(MamChatWidget *timeline, PsiAccount *account, const Q
         if (!entry->reactionTarget().isEmpty())
             mv.setReactionTargetId(entry->reactionTarget());
         mv.setRetractionTargetId(MessageView::retractionTarget(message));
-        if (room)
-            mv.setRoomStanzaId(message.stanzaId(XMPP::Jid(peer)).id);
+        if (room) {
+            const auto assigned = message.stanzaId(XMPP::Jid(peer)).id;
+            mv.setRoomStanzaId(assigned.isEmpty() ? entry->archiveId() : assigned);
+        }
         mv.setEncrypted(message.wasEncrypted(), message.encryptionProtocol());
         if (!entry->retractionTarget().isEmpty())
             mv.setRetractionTargetId(entry->retractionTarget());
