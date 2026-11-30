@@ -33,5 +33,4 @@ struct NativeHistoryPage {
 };
 // Canonical replay projection shared by cursor pages and random-seek islands.
 NativeHistoryPage nativeArchivePage(PsiAccount *, HistorySync *, const XMPP::Jid &peer, bool room,
-                                    const QString &ownNick, const std::function<QString(bool)> &nickname = {},
-                                    bool moderationSupported = false);
+                                    const QString &ownNick, const std::function<QString(bool)> &nickname = {});
