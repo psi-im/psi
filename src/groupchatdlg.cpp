@@ -1608,6 +1608,8 @@ void GCMainDlg::invalidateRoomConfiguration()
 {
     roomInfoKnown_ = false;
     roomModerationSupported_ = false;
+    if (nativeTimeline_)
+        nativeTimeline_->refreshRetractionActions();
     closeRoomEncryptionSession();
     // Only the current disco task can establish room policy.
     const auto previous = roomDiscoTask_;
@@ -1644,6 +1646,7 @@ void GCMainDlg::discoInfoFinished()
         roomNonAnonymous_ = features.test("muc_nonanonymous");
         roomInfoKnown_ = true;
     }
+    nativeTimeline_->refreshRetractionActions();
     updateEncryptionAction();
 
     const DiscoItem::Identities &i = t->item().identities();
@@ -2405,6 +2408,8 @@ void GCMainDlg::presence(const QString &nick, const Status &s)
         d->usersModel->removeEntry(nick);
     }
 
+    if (isSelf)
+        nativeTimeline_->refreshRetractionActions();
     if (s.caps().isValid()) {
         Jid caps_jid(s.mucItem().jid().isEmpty() || !d->nonAnonymous ? Jid(jid()).withResource(nick)
                                                                      : s.mucItem().jid());
@@ -2512,7 +2517,7 @@ void GCMainDlg::message(const Message &_m, const PsiEvent::Ptr &e)
     }
 
     if (dm.moderatedRetraction().kind == Message::ModeratedRetraction::Kind::Action) {
-        if (roomModerationSupported_ && dm.from().isBare() && dm.from().compare(jid(), false))
+        if (dm.from().isBare() && dm.from().compare(jid(), false))
             nativeTimeline_->applyModeratedRetraction(dm.retraction());
         return;
     }
@@ -2736,7 +2741,7 @@ void GCMainDlg::loadOlderMamMessages()
                     task->deleteLater();
                     return;
                 }
-                const auto    loaded   = nativeArchivePage(account(), task, room, true, nick(), {}, roomModerationSupported_);
+                const auto    loaded   = nativeArchivePage(account(), task, room, true, nick());
                 const auto   &page     = loaded.messages;
                 const QString oldest   = loaded.uids.value(0);
                 const bool initial = requestedBefore.isEmpty();
@@ -2805,7 +2810,7 @@ void GCMainDlg::loadMamRange(const MamHistorySource::Request &request)
         const bool samePeer   = peer.compare(jid(), false);
         const bool positioned = request.kind != MamHistorySource::Request::Index || task->firstResultIndex() >= 0;
         if (task->success() && samePeer && positioned) {
-            const auto page = nativeArchivePage(account(), task, peer, true, nick(), {}, roomModerationSupported_);
+            const auto page = nativeArchivePage(account(), task, peer, true, nick());
             if (!page.uids.isEmpty()
                 && (request.kind == MamHistorySource::Request::Before
                     || (task->firstResultIndex() >= 0
