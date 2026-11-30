@@ -160,21 +160,26 @@ if ($RunTests) {
         throw 'BUILD_TESTING configure argument is missing'
     }
     $configureArgs[$testingArg] = '-DBUILD_TESTING=ON'
+    $configureArgs += '-DIRIS_BUILD_TESTS=ON'
     Invoke-Checked cmake @configureArgs
     $testTargets = @(
         'avcallpolicy_test', 'avcall_backend_lifecycle_test', 'avcall_capability_refresh_test',
-        'discovery_items_test', 'crypto_native_provider_test'
+        'discovery_items_test', 'crypto_native_provider_test',
+        'omemo_element_test', 'omemo_bundle_item_test', 'omemo_jet_test',
+        'jingle_jetcipher_test', 'jingle_jet_connection_test'
     )
     Invoke-Checked cmake --build $buildDir --target @testTargets --parallel 4
     $testPath = "$(Join-Path $env:QT_ROOT_DIR 'bin');$(Join-Path $sdkDir 'bin');$env:PATH"
     # The test binaries run from the build tree; point QCA at the SDK providers
-    # and fail instead of skipping when DTLS-SRTP is unavailable.
+    # and fail instead of skipping when DTLS-SRTP or a required OMEMO primitive
+    # is unavailable. The Iris tests exercise both message profiles and JET.
     $testArgs = @(
         '-E', 'env', "PATH=$testPath", "QCA_PLUGIN_PATH=$qcaPluginPath", 'PSI_TEST_REQUIRE_DTLS=1',
         'QT_FORCE_STDERR_LOGGING=1', 'QT_QPA_PLATFORM=offscreen', 'ctest',
         '--test-dir', $buildDir,
         '--output-on-failure',
-        '-R', '^(avcall(policy|_(backend_lifecycle|capability_refresh))_test|discovery_items|crypto_native_provider)$',
+        '--no-tests=error',
+        '-R', '^(avcall(policy|_(backend_lifecycle|capability_refresh))_test|discovery_items|crypto_native_provider|omemo_(element|bundle_item|jet)|jingle_(jetcipher|jet_connection))$',
         '-j', '1'
     )
     & cmake @testArgs

@@ -20,8 +20,11 @@ private Q_SLOTS:
             QCA::isSupported(QStringList { QStringLiteral("random"), QStringLiteral("sha1"), QStringLiteral("sha256"),
                                            QStringLiteral("sha512"), QStringLiteral("hmac(sha256)"),
                                            QStringLiteral("hkdf(sha256)"), QStringLiteral("pbkdf2(sha1)"),
-                                           QStringLiteral("aes128-cbc-pkcs7"), QStringLiteral("aes128-ctr"),
-                                           QStringLiteral("aes256-gcm"), QStringLiteral("rsa"), QStringLiteral("cert"),
+                                           QStringLiteral("aes128-cbc-pkcs7"), QStringLiteral("aes192-cbc-pkcs7"),
+                                           QStringLiteral("aes256-cbc-pkcs7"), QStringLiteral("aes128-ctr"),
+                                           QStringLiteral("aes192-ctr"), QStringLiteral("aes256-ctr"),
+                                           QStringLiteral("aes128-gcm"), QStringLiteral("aes256-gcm"),
+                                           QStringLiteral("rsa"), QStringLiteral("cert"),
                                            QStringLiteral("tls"), QStringLiteral("dtls"), QStringLiteral("dtls-srtp") },
                              native));
         QCA::Hash hash(QStringLiteral("sha256"));
