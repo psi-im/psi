@@ -319,6 +319,11 @@ MamChatWidget::MamChatWidget(QWidget *parent) : Mattermost::LongListWidget(paren
     auto *remove = new QPushButton(tr("Delete locally"), selectionToolbar_);
     remove->setObjectName(QStringLiteral("mamDeleteSelectedLocally"));
     remove->setToolTip(tr("Remove selected messages from this device. Cached files are kept."));
+    auto *retractSelected = new QPushButton(tr("Retract"), selectionToolbar_);
+    retractSelected->setObjectName(QStringLiteral("mamRetractSelected"));
+    retractSelected->setToolTip(tr("Request retraction for eligible selected messages."));
+    tools->addWidget(retractSelected);
+    connect(retractSelected, &QPushButton::clicked, this, &MamChatWidget::retractSelectedMessages);
     auto *cancel = new QPushButton(tr("Cancel"), selectionToolbar_);
     tools->addWidget(copy);
     tools->addWidget(remove);
@@ -427,19 +432,7 @@ MamChatWidget::MamChatWidget(QWidget *parent) : Mattermost::LongListWidget(paren
         messageMenu_->popup(moreActions_->mapToGlobal(QPoint(0, moreActions_->height())));
     });
     connect(retract, &QAction::triggered, this, [this] {
-        const int at = indexOfKey(messageMenu_->property("_psiMamRowKey").toString());
-        if (at < 0 || !items_.at(at).message.isLocal() || isRetracted(items_.at(at)))
-            return;
-        const QString id = retractionTarget(items_.at(at).message);
-        if (id.isEmpty())
-            return;
-        emit        outgoingMessageRetraction(id);
-        MessageView event(MessageView::MessageRetraction);
-        event.setLocal(true);
-        event.setNick(items_.at(at).message.nick());
-        event.setRetractionId(id);
-        appendMessage(event);
-        hideMessageActions();
+        retractMessage(messageMenu_->property("_psiMamRowKey").toString());
     });
 
     actionsOpacity_ = new QGraphicsOpacityEffect(messageActions_);
@@ -1131,8 +1124,10 @@ void MamChatWidget::mergeMessage(int index, const MessageView &incoming, const Q
                                                                         : incoming.reactionTargetId();
     const QString retractionId = !previous.retractionTargetId().isEmpty() ? previous.retractionTargetId()
                                                                           : incoming.retractionTargetId();
+    const QString roomStanzaId = !previous.roomStanzaId().isEmpty() ? previous.roomStanzaId() : incoming.roomStanzaId();
     if (newer) {
         MessageView updated = incoming;
+        updated.setRoomStanzaId(roomStanzaId);
         updated.setDateTime(previous.dateTime()); // Editing never moves the original row.
         updated.setReactionTargetId(reactionId);
         updated.setRetractionTargetId(retractionId);
@@ -1153,7 +1148,7 @@ void MamChatWidget::mergeMessage(int index, const MessageView &incoming, const Q
         searchPlainTextCache_.remove(row.key);
         replaceRow(index);
     } else if (messageState != previous.messageState() || (edited && !previous.isEdited()) || reactionId != previous.reactionTargetId()
-               || retractionId != previous.retractionTargetId()
+               || retractionId != previous.retractionTargetId() || roomStanzaId != previous.roomStanzaId()
                || (!previous.isSecurityKnown() && incoming.isSecurityKnown())) {
         if (!previous.isSecurityKnown() && incoming.isSecurityKnown())
             row.message.setEncrypted(incoming.isEncrypted(), incoming.encryptionProtocol());
@@ -1161,6 +1156,7 @@ void MamChatWidget::mergeMessage(int index, const MessageView &incoming, const Q
         row.message.setMessageState(messageState);
         row.message.setReactionTargetId(reactionId);
         row.message.setRetractionTargetId(retractionId);
+        row.message.setRoomStanzaId(roomStanzaId);
         searchPlainTextCache_.remove(row.key);
         replaceRow(index);
     }
@@ -1224,6 +1220,8 @@ void MamChatWidget::coalesceRevisionRows()
         const auto    retractTarget  = !merged.message.retractionTargetId().isEmpty()
              ? merged.message.retractionTargetId()
              : candidate.message.retractionTargetId();
+        const QString roomStanzaId = !merged.message.roomStanzaId().isEmpty()
+            ? merged.message.roomStanzaId() : candidate.message.roomStanzaId();
         merged.stanzaIds.unite(candidate.stanzaIds);
         if (candidate.message.revisionTime().isValid()
             && (!merged.message.revisionTime().isValid()
@@ -1231,6 +1229,7 @@ void MamChatWidget::coalesceRevisionRows()
             merged.message = candidate.message;
         if (originalTime.isValid())
             merged.message.setDateTime(originalTime);
+        merged.message.setRoomStanzaId(roomStanzaId);
         merged.message.setReactionTargetId(originalTarget);
         merged.message.setRetractionTargetId(retractTarget);
         merged.message.setEdited();
@@ -1334,7 +1333,9 @@ QString MamChatWidget::retractionTarget(const MessageView &view) const
 
 bool MamChatWidget::isRetracted(const Row &row) const
 {
-    if (row.message.messageState().testFlag(MessageState::Retracted))
+    if (row.message.messageState().testFlag(MessageState::Retracted)
+        || (groupChat_ && !row.message.roomStanzaId().isEmpty()
+            && moderatedRetractions_.contains(row.message.roomStanzaId())))
         return true;
     // Also accept the reaction target: earlier XEP-0424 revisions and some
     // clients address retractions by origin-id.
@@ -1612,7 +1613,7 @@ void MamChatWidget::showMessageActions(QFrame *row)
         return;
     const auto &message    = items_.at(at).message;
     const bool  canReact   = !reactionTarget(message).isEmpty() || canSendLegacyReaction(at);
-    const bool  canRetract = message.isLocal() && !retractionTarget(message).isEmpty();
+    const bool  canRetract = canRetractMessage(items_.at(at));
     if (!canReact && !canRetract)
         return;
     actionHideTimer_->stop();
@@ -1891,6 +1892,7 @@ void MamChatWidget::clearMessages()
     hideMessageActions();
     reactionEvents_.clear();
     retractions_.clear();
+    moderatedRetractions_.clear();
     receipts_.clear();
     security_.clear();
     lastDisplayedRowKey_.clear();
@@ -3650,6 +3652,69 @@ void MamChatWidget::copySelectedMessages()
         QApplication::clipboard()->setText(blocks.join(QStringLiteral("\n\n")));
 }
 
+bool MamChatWidget::canRetractMessage(const Row &row) const
+{
+    if (row.message.type() != MessageView::Message || isRetracted(row))
+        return false;
+    if (row.message.isLocal())
+        return !retractionTarget(row.message).isEmpty();
+    return groupChat_ && moderationAllowed_ && moderationAllowed_() && !row.message.roomStanzaId().isEmpty();
+}
+
+bool MamChatWidget::canRetractSelectedMessages() const
+{
+    for (const auto &row : items_)
+        if (selectedKeys_.contains(row.key) && canRetractMessage(row))
+            return true;
+    return false;
+}
+
+void MamChatWidget::retractMessage(const QString &key)
+{
+    const int at = indexOfKey(key);
+    if (at < 0 || !canRetractMessage(items_.at(at)))
+        return;
+    const auto message = items_.at(at).message;
+    if (!message.isLocal()) {
+        emit moderatedRetractionRequested(message.roomStanzaId());
+        return; // Wait for an authenticated moderation event from the room.
+    }
+    const QString id = retractionTarget(message);
+    emit outgoingMessageRetraction(id);
+    MessageView event(MessageView::MessageRetraction);
+    event.setLocal(true);
+    event.setNick(message.nick());
+    event.setRetractionId(id);
+    appendMessage(event);
+    hideMessageActions();
+}
+
+void MamChatWidget::retractSelectedMessages()
+{
+    QStringList keys;
+    for (const auto &row : items_)
+        if (selectedKeys_.contains(row.key) && canRetractMessage(row))
+            keys.append(row.key);
+    for (const auto &key : std::as_const(keys))
+        retractMessage(key);
+    refreshSelection();
+}
+
+void MamChatWidget::applyModeratedRetraction(const QString &roomStanzaId)
+{
+    if (!groupChat_ || roomStanzaId.isEmpty())
+        return;
+    moderatedRetractions_.insert(roomStanzaId);
+    for (int i = 0; i < items_.size(); ++i) {
+        if (items_.at(i).message.roomStanzaId() != roomStanzaId)
+            continue;
+        searchPlainTextCache_.remove(items_.at(i).key);
+        replaceRow(i);
+    }
+    refreshReplyPreviews(true);
+    refreshSelection();
+}
+
 bool MamChatWidget::canDeleteMessageLocally(const Row &row) const
 {
     return localDeletionEnabled_ && !groupChat_ && row.message.type() == MessageView::Message
@@ -3962,6 +4027,11 @@ QMenu *MamChatWidget::createSelectionContextMenu()
         remove->setEnabled(canDeleteSelectedMessagesLocally());
         connect(remove, &QAction::triggered, this, &MamChatWidget::deleteSelectedMessagesLocally);
     }
+    auto *retract = menu->addAction(tr("Retract messages"));
+    retract->setObjectName(QStringLiteral("mamRetractSelectedMessages"));
+    retract->setToolTip(tr("Only eligible messages will be retracted. Other selected messages are left unchanged."));
+    retract->setEnabled(canRetractSelectedMessages());
+    connect(retract, &QAction::triggered, this, &MamChatWidget::retractSelectedMessages);
     menu->addSeparator();
     auto *cancel = menu->addAction(tr("Clear selection"));
     cancel->setObjectName(QStringLiteral("mamClearMessageSelection"));
@@ -4074,6 +4144,11 @@ QMenu *MamChatWidget::createMessageContextMenu(const QString &key, QWidget *targ
             const auto message = items_.at(at).message;
             emit       deleteMessageLocallyRequested(message.historyId(), message.messageId(), message.isLocal());
         });
+    }
+    if (canRetractMessage(items_.at(at))) {
+        auto *retract = menu->addAction(tr("Retract message"));
+        retract->setObjectName(QStringLiteral("mamRetractContextMessage"));
+        connect(retract, &QAction::triggered, this, [this, key] { retractMessage(key); });
     }
     auto *select = menu->addAction(tr("Select message"));
     select->setObjectName(QStringLiteral("mamSelectMessage"));
@@ -4308,6 +4383,8 @@ void MamChatWidget::refreshSelection()
         remove->setVisible(localDeletionEnabled_ && !groupChat_);
         remove->setEnabled(canDeleteSelectedMessagesLocally());
     }
+    if (auto *retract = selectionToolbar_->findChild<QPushButton *>(QStringLiteral("mamRetractSelected")))
+        retract->setEnabled(canRetractSelectedMessages());
     selectionCountLabel_->setText(tr("%1 selected").arg(selectedKeys_.size()));
     positionSelectionToolbar();
     selectionToolbar_->show();
