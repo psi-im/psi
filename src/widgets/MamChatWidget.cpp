@@ -3706,7 +3706,7 @@ void MamChatWidget::retractSelectedMessages()
 
 void MamChatWidget::applyModeratedRetraction(const QString &roomStanzaId)
 {
-    if (!groupChat_ || roomStanzaId.isEmpty())
+    if (!groupChat_ || roomStanzaId.isEmpty() || moderatedRetractions_.contains(roomStanzaId))
         return;
     moderatedRetractions_.insert(roomStanzaId);
     for (int i = 0; i < items_.size(); ++i) {
