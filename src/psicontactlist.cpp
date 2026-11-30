@@ -498,8 +498,8 @@ void PsiContactList::removeEnabledAccount(PsiAccount *account)
     for (PsiContact *contact : account->contactList())
         accountRemovedContact(contact);
     emit endBulkContactUpdate();
-    disconnect(account, SIGNAL(addedContact(PsiContact *)), this, SLOT(accountAddedContact(PsiContact *)));
-    disconnect(account, SIGNAL(removedContact(PsiContact *)), this, SLOT(accountRemovedContact(PsiContact *)));
+    disconnect(account, &PsiAccount::addedContact, this, &PsiContactList::accountAddedContact);
+    disconnect(account, &PsiAccount::removedContact, this, &PsiContactList::accountRemovedContact);
     enabledAccounts_.removeAll(account);
 }
 
