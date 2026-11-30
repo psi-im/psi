@@ -122,6 +122,7 @@ public:
     void deleteSelectedMessagesLocally();
     void retractSelectedMessages();
     void setModerationPermissionResolver(std::function<bool()> resolver) { moderationAllowed_ = std::move(resolver); }
+    void refreshRetractionActions();
     void applyModeratedRetraction(const QString &roomStanzaId);
     // Copy selection from native message texts or code blocks when the composer
     // owns keyboard focus but has no selection of its own.
