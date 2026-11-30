@@ -40,7 +40,7 @@
 #include "infodlg.h"
 #include "iris/xmpp_forwarding.h"
 #include "iris/xmpp_mammanager.h"
-#include "iris/xmpp_moderation.h"
+#include "iris/xmpp-im/xmpp_moderation.h"
 #include "iris/xmpp_xmlcommon.h"
 #include "languagemanager.h"
 #include "lastactivitytask.h"
@@ -2734,7 +2734,7 @@ void GCMainDlg::loadOlderMamMessages()
                     task->deleteLater();
                     return;
                 }
-                const auto    loaded   = nativeArchivePage(account(), task, room, true, nick());
+                const auto    loaded   = nativeArchivePage(account(), task, room, true, nick(), {}, roomModerationSupported_);
                 const auto   &page     = loaded.messages;
                 const QString oldest   = loaded.uids.value(0);
                 const bool initial = requestedBefore.isEmpty();
@@ -2803,7 +2803,7 @@ void GCMainDlg::loadMamRange(const MamHistorySource::Request &request)
         const bool samePeer   = peer.compare(jid(), false);
         const bool positioned = request.kind != MamHistorySource::Request::Index || task->firstResultIndex() >= 0;
         if (task->success() && samePeer && positioned) {
-            const auto page = nativeArchivePage(account(), task, peer, true, nick());
+            const auto page = nativeArchivePage(account(), task, peer, true, nick(), {}, roomModerationSupported_);
             if (!page.uids.isEmpty()
                 && (request.kind == MamHistorySource::Request::Before
                     || (task->firstResultIndex() >= 0
