@@ -348,15 +348,10 @@ void DisplayProxy::begin(const QString &acc, const Jid &jid, const QDateTime &da
     jid_ = jid;
     anchor_ = date;
     olderOffset_ = newerOffset_ = 0;
+    emptyPagesLeft_ = 4;
     can_backward = date.isValid() || direction == EDB::Backward;
     can_forward = date.isValid() || direction == EDB::Forward;
     viewWid->clearMessages();
-}
-
-void DisplayProxy::displayEarliest(const QString &acc, const Jid &jid)
-{
-    begin(acc, jid, {}, EDB::Forward);
-    request(EDB::Forward);
 }
 
 void DisplayProxy::displayLatest(const QString &acc, const Jid &jid)
@@ -371,8 +366,17 @@ void DisplayProxy::displayFromDate(const QString &acc, const Jid &jid, const QDa
     request(EDB::Forward);
 }
 
-void DisplayProxy::displayNext() { request(EDB::Forward); }
-void DisplayProxy::displayPrevious() { request(EDB::Backward); }
+void DisplayProxy::displayNext()
+{
+    emptyPagesLeft_ = 4;
+    request(EDB::Forward);
+}
+
+void DisplayProxy::displayPrevious()
+{
+    emptyPagesLeft_ = 4;
+    request(EDB::Backward);
+}
 
 void DisplayProxy::request(int direction)
 {
@@ -387,7 +391,8 @@ void DisplayProxy::request(int direction)
     viewWid->setHistoryLoading(true);
     connect(handle, &EDBHandle::finished, this, [this, handle, backwards, direction] {
         const auto rows = handle->result();
-        const bool first = olderOffset_ == 0 && newerOffset_ == 0;
+        const int previousCount = viewWid->messageCount();
+        const bool first = previousCount == 0;
         if (backwards) {
             olderOffset_ += rows.size();
             can_backward = rows.size() == DISPLAY_PAGE_SIZE;
@@ -398,6 +403,22 @@ void DisplayProxy::request(int direction)
         displayResult(rows, direction);
         if (first && !backwards && viewWid->messageCount())
             viewWid->scrollToIndex(0, Mattermost::LongListWidget::Alignment::Top);
+        if (!pendingSearchMatches_ && previousCount == viewWid->messageCount() && emptyPagesLeft_ > 0) {
+            --emptyPagesLeft_;
+            if ((backwards ? can_backward : can_forward) && emptyPagesLeft_ > 0) {
+                handle->deleteLater();
+                request(direction);
+                return;
+            }
+            // A date after the newest event should still show the nearest
+            // available history, just as with an exhausted forward MAM query.
+            if (!backwards && !can_forward && can_backward && first) {
+                emptyPagesLeft_ = 4;
+                handle->deleteLater();
+                request(EDB::Backward);
+                return;
+            }
+        }
         if (pendingSearchMatches_) {
             const int matches = pendingSearchMatches_;
             pendingSearchMatches_ = 0;
@@ -514,7 +535,7 @@ public:
     bool featuresKnown = false;
     QString serverTerm, olderCursor, newerCursor, contextAnchor;
     QString savedTerm;
-    QDateTime serverDate, savedDate;
+    QDateTime serverDate, savedDate, calendarAnchor;
     int emptyPagesLeft = 0;
     bool continueBackwards = true;
     bool olderDone = true, newerDone = true;
@@ -584,7 +605,9 @@ HistoryDlg::HistoryDlg(const Jid &jid, PsiAccount *pa) :
         displayProxy->invalidate();
         cancelServerRequest();
         if (serverMode())
-            beginServerHistory(ui_.searchField->text().trimmed());
+            beginServerHistory(ui_.searchField->text().trimmed(), d->calendarAnchor);
+        else if (d->calendarAnchor.isValid())
+            getDate();
         else
             getLatest();
     });
@@ -608,6 +631,11 @@ HistoryDlg::HistoryDlg(const Jid &jid, PsiAccount *pa) :
         beginServerHistory(d->savedTerm, d->savedDate);
     });
     connect(ui_.calendar, SIGNAL(selectionChanged()), SLOT(getDate()));
+    // A click on the already selected day does not emit selectionChanged.
+    connect(ui_.calendar, &QCalendarWidget::clicked, this, [this](const QDate &date) {
+        if (!d->calendarAnchor.isValid() || d->calendarAnchor.date() != date)
+            getDate();
+    });
     connect(pa, SIGNAL(removedContact(PsiContact *)), SLOT(removedContact(PsiContact *)));
 
     connect(d->psi->edb(), &EDB::localMessagesDeleted, this,
@@ -807,6 +835,7 @@ void HistoryDlg::resetWidgets()
     d->features = {};
     d->olderDone = d->newerDone = true;
     d->serverContext = false;
+    d->calendarAnchor = {};
     ui_.msgLog->clearMessages();
     ui_.searchField->clear();
     ui_.searchResult->setVisible(false);
@@ -885,7 +914,7 @@ void HistoryDlg::findMessages()
         return;
     if (serverMode()) {
         if (d->serverContext || str != d->serverTerm) {
-            beginServerHistory(str, d->serverContext ? d->savedDate : d->serverDate);
+            beginServerHistory(str, d->calendarAnchor);
             return;
         }
         if (!str.isEmpty())
@@ -1333,7 +1362,7 @@ void HistoryDlg::requestServerPage(bool backwards)
             if (first && !backwards && ui_.msgLog->messageCount())
                 ui_.msgLog->scrollToIndex(0, Mattermost::LongListWidget::Alignment::Top);
             if (first && !term.isEmpty())
-                ui_.msgLog->findText(term, true, false, true);
+                ui_.msgLog->findText(term, backwards, false, true);
         }
         task->deleteLater();
         ui_.msgLog->setHistoryLoading(false);
@@ -1390,7 +1419,8 @@ void HistoryDlg::updateServerStatus(const QString &error)
     if (d->unavailable)
         status << tr("Some encrypted messages have no available plaintext and were not searched.");
     if (!(d->disco || d->serverTask) && (!d->olderDone || !d->newerDone))
-        status << tr("Scroll to load more.");
+        status << (!d->emptyPagesLeft ? tr("No new visible messages in this batch. Scroll or continue scanning.")
+                                      : tr("Scroll to load more."));
     else if (error.isEmpty() && !(d->disco || d->serverTask) && !d->serverTerm.isEmpty() && !d->serverContext)
         status << tr("End of this search.");
     ui_.searchResult->setText(status.join(QLatin1Char(' ')));
@@ -1431,6 +1461,7 @@ void HistoryDlg::refresh()
 
 void HistoryDlg::getLatest()
 {
+    d->calendarAnchor = {};
     if (serverMode()) {
         ui_.searchField->clear();
         beginServerHistory({});
@@ -1449,8 +1480,10 @@ void HistoryDlg::getPrevious()
         requestServerPage(true);
         return;
     }
-    if (ui_.busy->isActive())
+    if (ui_.busy->isActive()) {
+        ui_.msgLog->stopHistoryFill();
         return;
+    }
     searchProxy->invalidate();
     ui_.busy->start();
     displayProxy->displayPrevious();
@@ -1463,8 +1496,10 @@ void HistoryDlg::getNext()
         requestServerPage(false);
         return;
     }
-    if (ui_.busy->isActive())
+    if (ui_.busy->isActive()) {
+        ui_.msgLog->stopHistoryFill();
         return;
+    }
     searchProxy->invalidate();
     ui_.busy->start();
     displayProxy->displayNext();
@@ -1477,6 +1512,7 @@ void HistoryDlg::getDate()
 #else
     const QDateTime ts(ui_.calendar->selectedDate(), QTime(0, 0));
 #endif
+    d->calendarAnchor = ts;
     if (serverMode()) {
         beginServerHistory(ui_.searchField->text().trimmed(), ts);
         return;

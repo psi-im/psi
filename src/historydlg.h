@@ -90,7 +90,6 @@ public:
     bool canBackward() const { return can_backward; }
     bool canForward() const { return can_forward; }
 
-    void displayEarliest(const QString &acc_id, const XMPP::Jid &jid);
     void displayLatest(const QString &acc_id, const XMPP::Jid &jid);
     void displayFromDate(const QString &acc_id, const XMPP::Jid &jid, const QDateTime date);
     void displayNext();
@@ -113,6 +112,7 @@ private:
     XMPP::Jid jid_;
     QDateTime anchor_;
     int olderOffset_ = 0, newerOffset_ = 0;
+    int emptyPagesLeft_ = 0;
     bool can_backward = false, can_forward = false;
     bool room_ = false;
     QString ownNick_;
