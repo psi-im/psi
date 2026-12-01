@@ -66,6 +66,10 @@ public:
     QString        reactionTargetId() const { return target_; }
     void           setRetractionTargetId(const QString &id) { retractTarget_ = id; }
     QString        retractionTargetId() const { return retractTarget_; }
+    void setRoomStanzaId(const QString &id) { roomStanzaId_ = id; }
+    QString roomStanzaId() const { return roomStanzaId_; }
+    void setModeratedRetraction(bool value = true) { moderatedRetraction_ = value; }
+    bool isModeratedRetraction() const { return moderatedRetraction_; }
     void           setUserId(const QString &id) { userId_ = id; }
     QString        userId() const { return userId_; }
     void           setReactionsId(const QString &id) { reactionsId_ = id; }
@@ -122,7 +126,7 @@ private:
     QString replyBody_;
     bool hasReplyFallback_ = false;
     QDateTime     revisionTime_;
-    QString       target_, retractTarget_, userId_, reactionsId_;
+    QString       target_, retractTarget_, userId_, reactionsId_, roomStanzaId_;
     QSet<QString> reactions_;
     qint64        historyId_ = 0;
     MessageState::Flags messageState_;
@@ -135,6 +139,7 @@ private:
     QString       userText_;
     QString       nick_;
     QDateTime     when_;
+    bool          moderatedRetraction_ = false;
     bool          local_   = false;
     bool          spooled_ = false;
     bool          edited_  = false;

@@ -2,6 +2,7 @@
 #include "historymessageextras.h"
 #include "iris/xmpp_htmlelement.h"
 #include "iris/xmpp_reference.h"
+#include "iris/xmpp_stanza.h"
 #include "oobmediapolicy.h"
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -357,8 +358,22 @@ QString HistoryMessageExtras::encode(const XMPP::Message &message, const QString
             reactions.append(reaction);
         events.insert("reactions", reactions);
     }
-    if (!message.retraction().isEmpty())
-        events.insert("retract", message.retraction());
+    const auto moderation = message.moderatedRetraction();
+    using ModerationKind = XMPP::Message::ModeratedRetraction::Kind;
+    if (moderation.kind != ModerationKind::None && message.type() == XMPP::Message::Type::Groupchat) {
+        extra.insert("psi:moderation",
+                     QJsonObject { { "kind", moderation.kind == ModerationKind::Action ? "action" : "tombstone" },
+                                   { "by", moderation.by.full() }, { "occupant", moderation.moderatorOccupantId },
+                                   { "reason", moderation.reason }, { "stamp", moderation.stamp } });
+    }
+    if (!message.retraction().isEmpty()) {
+        if (moderation.kind == ModerationKind::Action && message.type() == XMPP::Message::Type::Groupchat
+            && message.from().isBare()) {
+            events.insert("moderate", message.retraction());
+            extra.insert("psi:protocol-only", true);
+        } else
+            events.insert("retract", message.retraction());
+    }
     if (!events.isEmpty())
         extra.insert("psi:events", events);
     if (!message.html().body().isNull())
@@ -402,6 +417,59 @@ void HistoryMessageExtras::restoreFileSharing(const QString &json, XMPP::Message
 void HistoryMessageExtras::restore(const QString &json, XMPP::Message &message)
 {
     const auto extra = QJsonDocument::fromJson(json.toUtf8()).object();
+    const auto moderation = extra.value("psi:moderation").toObject();
+    const auto events = extra.value("psi:events").toObject();
+    const auto envelope = extra.value("psi:message").toObject();
+    const bool action = moderation.value("kind").toString() == QLatin1String("action")
+        && !events.value("moderate").toString().isEmpty();
+    const bool tombstone = moderation.value("kind").toString() == QLatin1String("tombstone")
+        && extra.value("psi:mam-tombstone").toBool();
+    if (message.type() == XMPP::Message::Type::Groupchat && (action || tombstone)) {
+        // Iris exposes a parser, but no moderation metadata setter. Restore
+        // the protocol envelope through that parser instead of duplicating
+        // its validation. Only the previously validated snapshot is used.
+        const XMPP::Jid from(envelope.value("from").toString());
+        if (from.isValid() && !from.isEmpty() && (!action || from.isBare())) {
+            QDomDocument doc;
+            auto root = doc.createElementNS(QStringLiteral("jabber:client"), QStringLiteral("message"));
+            doc.appendChild(root);
+            root.setAttribute("type", "groupchat");
+            root.setAttribute("from", from.full());
+            root.setAttribute("to", envelope.value("to").toString());
+            root.setAttribute("id", envelope.value("id").toString());
+            const auto retractNs = QStringLiteral("urn:xmpp:message-retract:1");
+            auto retract = doc.createElementNS(retractNs, action ? QStringLiteral("retract") : QStringLiteral("retracted"));
+            root.appendChild(retract);
+            if (action)
+                retract.setAttribute("id", events.value("moderate").toString());
+            else
+                retract.setAttribute("stamp", moderation.value("stamp").toString());
+            auto moderated = doc.createElementNS(QStringLiteral("urn:xmpp:message-moderate:1"), QStringLiteral("moderated"));
+            retract.appendChild(moderated);
+            if (!moderation.value("by").toString().isEmpty())
+                moderated.setAttribute("by", moderation.value("by").toString());
+            if (!moderation.value("occupant").toString().isEmpty()) {
+                auto occupant = doc.createElementNS(QStringLiteral("urn:xmpp:occupant-id:0"), QStringLiteral("occupant-id"));
+                occupant.setAttribute("id", moderation.value("occupant").toString());
+                moderated.appendChild(occupant);
+            }
+            if (!moderation.value("reason").toString().isEmpty()) {
+                auto reason = doc.createElementNS(retractNs, QStringLiteral("reason"));
+                reason.appendChild(doc.createTextNode(moderation.value("reason").toString()));
+                retract.appendChild(reason);
+            }
+            XMPP::Message restored;
+            if (restored.fromStanza(XMPP::Stanza::fromXml(root))
+                && restored.moderatedRetraction().kind != XMPP::Message::ModeratedRetraction::Kind::None) {
+                restored.setTimeStamp(message.timeStamp());
+                restored.setSpooled(message.spooled());
+                restored.setLang(message.lang());
+                restored.setBody(message.body());
+                restored.setSubject(message.subject());
+                message = restored;
+            }
+        }
+    }
     if (extra.value("psi:decryption-error").toBool()) {
         message.setDecryptionFailure(extra.value("psi:decryption-not-for-device").toBool()
             ? XMPP::Message::DecryptionFailure::NotForThisDevice : XMPP::Message::DecryptionFailure::Failed);
@@ -416,7 +484,6 @@ void HistoryMessageExtras::restore(const QString &json, XMPP::Message &message)
         message.setWasEncrypted(true);
         message.setEncryptionProtocol(extra.value("psi:encryption-protocol").toString());
     }
-    const auto events = extra.value("psi:events").toObject();
     if (events.contains("receipt")) {
         message.setMessageReceipt(XMPP::ReceiptReceived);
         message.setMessageReceiptId(events.value("receipt").toString());
@@ -452,7 +519,6 @@ void HistoryMessageExtras::restore(const QString &json, XMPP::Message &message)
     if (!fallbacks.isEmpty())
         message.setFallbacks(fallbacks);
 
-    const auto envelope = extra.value(QStringLiteral("psi:message")).toObject();
     if (envelope.value("version").toInt() == 1) {
         message.setId(envelope.value("id").toString());
         message.setReplaceId(envelope.value("replace").toString());

@@ -40,6 +40,7 @@
 #include "infodlg.h"
 #include "iris/xmpp_forwarding.h"
 #include "iris/xmpp_mammanager.h"
+#include "iris/xmpp-im/xmpp_moderation.h"
 #include "iris/xmpp_xmlcommon.h"
 #include "languagemanager.h"
 #include "lastactivitytask.h"
@@ -750,6 +751,27 @@ void GCMainDlg::outgoingReactions(const QString &messageId, const QSet<QString> 
     emit aSend(m);
 }
 
+bool GCMainDlg::canModerateMessages() const
+{
+    const auto self = d->usersModel->selfContact();
+    return roomInfoKnown_ && roomModerationSupported_ && d->state == Private::Connected
+        && account()->isConnected() && self && self->status.mucItem().role() == MUCItem::Moderator;
+}
+
+void GCMainDlg::sendModeratedRetraction(const QString &roomStanzaId)
+{
+    if (!canModerateMessages() || roomStanzaId.isEmpty())
+        return;
+    const Jid room(jid().bare());
+    auto *task = new XMPP::ModeratedRetractionTask(account()->client()->rootTask());
+    task->request(room, { room, roomStanzaId });
+    connect(task, &XMPP::Task::finished, this, [this, task] {
+        if (!task->success())
+            appendSysMsg(tr("Could not retract a message as moderator: %1").arg(task->statusString()), true);
+    });
+    task->go(true);
+}
+
 void GCMainDlg::sendMessageRetraction(const QString &messageId)
 {
     Message m(jid());
@@ -995,6 +1017,7 @@ GCMainDlg::GCMainDlg(PsiAccount *pa, const Jid &j, TabManager *tabManager) :
             });
     nativeTimeline_ = new MamChatWidget(ui_.topFrame);
     nativeTimeline_->setGroupChat(true);
+    nativeTimeline_->setModerationPermissionResolver([this] { return canModerateMessages(); });
     connect(nativeTimeline_, &MamChatWidget::unreadIncomingCountChanged, this,
             [this](int) { emit unreadStateChanged(); });
     connect(nativeTimeline_, &MamChatWidget::unreadTailChanged, this,
@@ -1015,6 +1038,7 @@ GCMainDlg::GCMainDlg(PsiAccount *pa, const Jid &j, TabManager *tabManager) :
     });
     connect(nativeTimeline_, &MamChatWidget::outgoingReactions, this, &GCMainDlg::outgoingReactions);
     connect(nativeTimeline_, &MamChatWidget::outgoingMessageRetraction, this, &GCMainDlg::sendMessageRetraction);
+    connect(nativeTimeline_, &MamChatWidget::moderatedRetractionRequested, this, &GCMainDlg::sendModeratedRetraction);
     connect(nativeTimeline_, &MamChatWidget::editMessageRequested, ui_.mle->chatEdit(), &ChatEdit::startCorrection);
     connect(nativeTimeline_, &MamChatWidget::contactMenuRequested, this, &GCMainDlg::showContactContextMenu);
     connect(nativeTimeline_, &MamChatWidget::replyRequested, ui_.mle, &ChatEditProxy::setReply);
@@ -1583,6 +1607,9 @@ void GCMainDlg::updateMucName()
 void GCMainDlg::invalidateRoomConfiguration()
 {
     roomInfoKnown_ = false;
+    roomModerationSupported_ = false;
+    if (nativeTimeline_)
+        nativeTimeline_->refreshRetractionActions();
     closeRoomEncryptionSession();
     // Only the current disco task can establish room policy.
     const auto previous = roomDiscoTask_;
@@ -1614,10 +1641,12 @@ void GCMainDlg::discoInfoFinished()
 
     if (t->success()) {
         const auto &features = t->item().features();
+        roomModerationSupported_ = features.test("urn:xmpp:message-moderate:1");
         roomMembersOnly_ = features.test("muc_membersonly");
         roomNonAnonymous_ = features.test("muc_nonanonymous");
         roomInfoKnown_ = true;
     }
+    nativeTimeline_->refreshRetractionActions();
     updateEncryptionAction();
 
     const DiscoItem::Identities &i = t->item().identities();
@@ -2379,6 +2408,8 @@ void GCMainDlg::presence(const QString &nick, const Status &s)
         d->usersModel->removeEntry(nick);
     }
 
+    if (isSelf)
+        nativeTimeline_->refreshRetractionActions();
     if (s.caps().isValid()) {
         Jid caps_jid(s.mucItem().jid().isEmpty() || !d->nonAnonymous ? Jid(jid()).withResource(nick)
                                                                      : s.mucItem().jid());
@@ -2485,6 +2516,13 @@ void GCMainDlg::message(const Message &_m, const PsiEvent::Ptr &e)
         return;
     }
 
+    if (dm.moderatedRetraction().kind == Message::ModeratedRetraction::Kind::Action) {
+        if (dm.from().isBare() && dm.from().compare(jid(), false))
+            nativeTimeline_->applyModeratedRetraction(dm.retraction());
+        return;
+    }
+    if (dm.moderatedRetraction().kind == Message::ModeratedRetraction::Kind::Tombstone)
+        return; // Tombstones are authoritative only inside a verified archive result.
     MessageView protocol(MessageView::System);
     if (MessageView::protocolMessage(dm, from == nick(), protocol)) {
         dispatchMessage(protocol);
@@ -2840,6 +2878,7 @@ void GCMainDlg::appendMessage(const Message &m, bool alert)
         mamBeforeId_ = archiveId;
     mv.setReactionTargetId(MessageView::reactionTarget(dm));
     mv.setRetractionTargetId(MessageView::retractionTarget(dm));
+    mv.setRoomStanzaId(dm.stanzaId(Jid(jid().bare())).id);
     mv.setEncrypted(dm.wasEncrypted(), dm.encryptionProtocol());
     mv.setAlert(alert);
     mv.setUserId(dm.from().full()); // theoretically, this can be inferred from the chat dialog properties

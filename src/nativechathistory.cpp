@@ -47,6 +47,14 @@ std::optional<MessageView> nativeLocalHistoryMessage(const EDBItemPtr &entry, Ps
         return {};
     const auto me = event.staticCast<MessageEvent>();
     const auto message = me->message().displayMessage();
+    if (room && message.moderatedRetraction().kind == XMPP::Message::ModeratedRetraction::Kind::Action) {
+        if (!message.from().isBare() || !message.from().compare(peer, false))
+            return {};
+        MessageView event(MessageView::MessageRetraction);
+        event.setRetractionId(message.retraction());
+        event.setModeratedRetraction();
+        return event;
+    }
     MessageView protocol(MessageView::System);
     const bool local = room ? !ownNick.isEmpty() && message.from().resource() == ownNick : me->originLocal();
     if (MessageView::protocolMessage(message, local, protocol))
@@ -61,6 +69,10 @@ std::optional<MessageView> nativeLocalHistoryMessage(const EDBItemPtr &entry, Ps
                                                            : entry->reactionTarget());
     mv.setRetractionTargetId(entry->retractionTarget().isEmpty() ? MessageView::retractionTarget(message)
                                                                : entry->retractionTarget());
+    if (room) {
+        const auto assigned = message.stanzaId(peer.withResource({})).id;
+        mv.setRoomStanzaId(assigned.isEmpty() ? entry->archiveId() : assigned);
+    }
     mv.setEncrypted(message.wasEncrypted(), message.encryptionProtocol());
     mv.setArchiveId(entry->archiveId());
     mv.setMessageId(message.id());
@@ -134,6 +146,19 @@ NativeHistoryPage nativeArchivePage(PsiAccount *account, HistorySync *task, cons
         if (entry.suppressed)
             continue;
         auto archived = task->message(uid);
+        const auto moderation = archived.moderatedRetraction();
+        const bool roomSource = room && archived.from().compare(peer, false)
+            && archived.type() == XMPP::Message::Type::Groupchat;
+        if (moderation.kind == XMPP::Message::ModeratedRetraction::Kind::Action) {
+            if (roomSource && archived.from().isBare()) {
+                MessageView event(MessageView::MessageRetraction);
+                event.setRetractionId(archived.retraction());
+                event.setModeratedRetraction();
+                page.messages.append(qMakePair(uid, event));
+            }
+            ++page.protocolEvents;
+            continue;
+        }
         if (entry.timestamp.isValid())
             archived.setTimeStamp(entry.timestamp);
         QDateTime revisionTime;
@@ -166,21 +191,30 @@ NativeHistoryPage nativeArchivePage(PsiAccount *account, HistorySync *task, cons
             ++page.protocolEvents;
             continue;
         }
-        if (task->protocolOnly(uid)) {
+        const bool tombstone = roomSource
+            && moderation.kind == XMPP::Message::ModeratedRetraction::Kind::Tombstone;
+        if (task->protocolOnly(uid) && !tombstone) {
             ++page.protocolEvents;
             continue;
         }
         if (room && (!archived.from().compare(peer, false) || archived.type() != XMPP::Message::Type::Groupchat))
             continue;
-        auto view = nativeHistoryMessage(account, peer, archived, local, applyPlugins);
+        auto view = tombstone ? MessageView::fromPlainText(QString(), MessageView::Message)
+                              : nativeHistoryMessage(account, peer, archived, local, applyPlugins);
         if (room && archived.from().resource().isEmpty() && view.type() == MessageView::Message)
             view = MessageView::fromPlainText(archived.body(), MessageView::System);
         view.setArchiveId(uid);
         view.setHistoryId(historyId);
+        if (tombstone)
+            messageState |= MessageState::Retracted;
         view.setMessageState(messageState);
         view.setRevisionTime(revisionTime);
         view.setReactionTargetId(reactionTarget);
         view.setRetractionTargetId(retractionTarget);
+        if (room) {
+            const auto assigned = archived.stanzaId(peer.withResource({})).id;
+            view.setRoomStanzaId(assigned.isEmpty() ? uid : assigned);
+        }
         view.setEncrypted(archived.wasEncrypted(), archived.encryptionProtocol());
         view.setMessageId(archived.id());
         view.setReplaceId(archived.replaceId());

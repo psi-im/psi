@@ -15,6 +15,7 @@
 #include "messagefileshares.h"
 #include "widgets/MamArchivePeerPolicy.h"
 #include "widgets/MamHistorySourcePolicy.h"
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 
@@ -141,7 +142,13 @@ bool HistorySync::parseResults(const QList<QDomElement> &results, HistoryArchive
         if (entry.uid.isEmpty() || ids.contains(entry.uid) || !wrapper.fromXml(forwarded, context_.client))
             return false; // Never certify a page with missing/invalid results.
         ids.insert(entry.uid);
-        const auto message = decoded_.contains(entry.uid) ? decoded_.value(entry.uid) : wrapper.message();
+        const auto raw = wrapper.message();
+        // A room may replace an already cached plaintext message with a
+        // tombstone. The authenticated archive envelope is authoritative for
+        // moderation; a cached decrypted payload must not mask that change.
+        const bool rawModeration = key_.room
+            && raw.moderatedRetraction().kind != XMPP::Message::ModeratedRetraction::Kind::None;
+        const auto message = rawModeration || !decoded_.contains(entry.uid) ? raw : decoded_.value(entry.uid);
         if (key_.room) {
             if (message.type() != XMPP::Message::Type::Groupchat || message.from().bare() != key_.peer)
                 return false;
@@ -185,8 +192,23 @@ bool HistorySync::parseResults(const QList<QDomElement> &results, HistoryArchive
         const bool failedProtocolOnly = decryptionFailures_.contains(entry.uid)
             && context_.client->encryptionManager()
             && context_.client->encryptionManager()->isProtocolOnlyStanza(stanza);
-        if (protocolOnly_.contains(entry.uid) || textless || failedProtocolOnly)
+        const bool tombstone = rawModeration
+            && raw.moderatedRetraction().kind == XMPP::Message::ModeratedRetraction::Kind::Tombstone;
+        if (tombstone) {
+            extra.insert("psi:mam-tombstone", true);
+            extra.insert("psi:decoded", true);
+            extra.remove("psi:decryption-error");
+            extra.insert("psi:protocol-only", false);
+        } else if (protocolOnly_.contains(entry.uid) || textless || failedProtocolOnly)
             extra.insert("psi:protocol-only", true);
+        if (key_.room && result.namespaceURI() == QLatin1String("urn:xmpp:mam:2")) {
+            // The authenticated room archive UID is its assigned ID.
+            auto ids = extra.value("psi:ids").toArray();
+            if (message.stanzaId(XMPP::Jid(key_.peer)).id.isEmpty()) {
+                ids.append(QJsonObject { { "by", key_.peer }, { "id", entry.uid } });
+                extra.insert("psi:ids", ids);
+            }
+        }
         entry.extra     = QString::fromUtf8(QJsonDocument(extra).toJson(QJsonDocument::Compact));
         if (suppressionChecks_.value(entry.uid)) {
             entry.suppressed = true;
@@ -209,9 +231,21 @@ bool HistorySync::parseResults(const QList<QDomElement> &results, HistoryArchive
 
 XMPP::Message HistorySync::message(const QString &uid) const
 {
-    for (const auto &entry : page_.entries)
-        if (entry.uid == uid && entry.suppressed)
+    for (const auto &entry : page_.entries) {
+        if (entry.uid != uid)
+            continue;
+        if (entry.suppressed)
             return {};
+        const auto extra = QJsonDocument::fromJson(entry.extra.toUtf8()).object();
+        if (key_.room && extra.contains("psi:moderation")) {
+            XMPP::Forwarding wrapper;
+            const auto element = readResult(entry.xml);
+            if (wrapper.fromXml(element.firstChildElement("forwarded"), context_.client)
+                && wrapper.message().moderatedRetraction().kind != XMPP::Message::ModeratedRetraction::Kind::None)
+                return wrapper.message();
+        }
+        break;
+    }
     if (decoded_.contains(uid))
         return decoded_.value(uid);
     const auto resolved = resolvedMessage(uid);

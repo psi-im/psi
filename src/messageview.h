@@ -181,6 +181,10 @@ public:
     QString   reactionTargetId() const { return _reactionTargetId; }
     void      setRetractionTargetId(const QString &id) { _retractionTargetId = id; }
     QString   retractionTargetId() const { return _retractionTargetId; }
+    void setRoomStanzaId(const QString &id) { roomStanzaId_ = id; }
+    QString roomStanzaId() const { return roomStanzaId_; }
+    void setModeratedRetraction(bool value = true) { moderatedRetraction_ = value; }
+    bool isModeratedRetraction() const { return moderatedRetraction_; }
     inline void                            setUserId(const QString &id) { _userId = id; }
     inline const QString                  &userId() const { return _userId; }
     inline void                            setDateTime(const QDateTime &dt) { _dateTime = dt; }
@@ -204,6 +208,8 @@ public:
     inline const QSet<QString>            &reactions() const { return _reactions; }
 
 private:
+    QString roomStanzaId_;
+    bool moderatedRetraction_ = false;
     Type                     _type;
     Flags                    _flags;
     MessageState::Flags      _messageState;
