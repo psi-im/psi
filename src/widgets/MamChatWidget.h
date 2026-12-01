@@ -53,7 +53,12 @@ public:
     int  prependArchivePage(const QList<QPair<QString, MessageView>> &page);
     void clearMessages();
     // Search loaded model rows, including rows whose QWidget has been evicted.
-    bool findText(const QString &text, bool backward = false, bool caseSensitive = false, bool restart = false);
+    bool findText(const QString &text, bool backward = false, bool caseSensitive = false, bool restart = false,
+                  bool fromEdge = false, bool wrap = true);
+    void setHistoryBrowserMode(bool enabled) { historyBrowserMode_ = enabled; }
+    bool isHistoryBrowserMode() const { return historyBrowserMode_; }
+    std::optional<MessageView> focusedHistoryMessage() const;
+    bool scrollToArchiveMessage(const QString &uid);
     void clearTextSearch();
     int  currentSearchIndex() const;
     void setHistoryLoading(bool loading);
@@ -84,7 +89,14 @@ public:
                        Mattermost::LongListWidget::Alignment alignment
                        = Mattermost::LongListWidget::Alignment::EnsureVisible);
 
-    void           setGroupChat(bool enabled) { groupChat_ = enabled; }
+    void           setGroupChat(bool enabled)
+    {
+        if (groupChat_ != enabled) {
+            groupChat_ = enabled;
+            emit groupChatChanged();
+        }
+    }
+    bool           isGroupChat() const { return groupChat_; }
     // Without a renderer, the theme is laid out from its description alone.
     // A renderer must outlive the rows it builds (see nativechatrenderer.h).
     void           setTheme(const NativeChatTheme &theme);
@@ -135,6 +147,7 @@ public:
     void toggleReaction(const QString &messageId, const QString &emoji);
 
 signals:
+    void groupChatChanged();
     void unreadIncomingCountChanged(int count);
     void unreadTailChanged(bool pending);
     void contactMenuRequested(const QString &nick, const QPoint &globalPosition);
@@ -187,6 +200,7 @@ protected:
 
 private:
     bool localDeletionEnabled_ = false;
+    bool historyBrowserMode_ = false;
     // Theme values, unless a style sheet overrides them.
     void                      applyLogLook();
     QPalette                  logPalette() const;

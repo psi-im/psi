@@ -14,14 +14,14 @@
 #include "pluginmanager.h"
 #endif
 
-MessageView nativeHistoryMessage(PsiAccount *account, const XMPP::Jid &peer, const XMPP::Message &message, bool local)
+MessageView nativeHistoryMessage(PsiAccount *account, const XMPP::Jid &peer, const XMPP::Message &message, bool local, bool applyPlugins)
 {
     const bool subject = message.body().isEmpty() && !message.subject().isNull()
         && !MessageFileShares::hasFileShares(message) && message.html().body().isNull();
     QString body = subject ? message.subject() : message.body();
     auto    html = message.html();
 #ifdef PSI_PLUGINS
-    if (!subject) {
+    if (account && applyPlugins && !subject) {
         auto element = html.body();
         PluginManager::instance()->appendingChatMessage(account, peer.full(), body, element, local);
         if (!element.isNull())
@@ -31,10 +31,47 @@ MessageView nativeHistoryMessage(PsiAccount *account, const XMPP::Jid &peer, con
     auto view = MessageView::fromPlainText(body, subject ? MessageView::Subject : MessageView::Message);
     if (PsiOptions::instance()->getOption("options.html.chat.render").toBool() && !html.body().isNull())
         view.setHtml(html.toString("span"));
-    account->psi()->fileSharingManager()->fillMessageView(view, message, account);
+    if (account)
+        account->psi()->fileSharingManager()->fillMessageView(view, message, account);
     view.setMarkable(message.isMarkable());
     view.setReplyMetadata(message);
     return view;
+}
+
+std::optional<MessageView> nativeLocalHistoryMessage(const EDBItemPtr &entry, PsiAccount *account,
+                                                     const XMPP::Jid &peer, bool room, const QString &ownNick,
+                                                     const std::function<QString(bool)> &nickname, bool applyPlugins)
+{
+    const auto event = entry->event();
+    if (event->type() != PsiEvent::Message)
+        return {};
+    const auto me = event.staticCast<MessageEvent>();
+    const auto message = me->message().displayMessage();
+    MessageView protocol(MessageView::System);
+    const bool local = room ? !ownNick.isEmpty() && message.from().resource() == ownNick : me->originLocal();
+    if (MessageView::protocolMessage(message, local, protocol))
+        return protocol;
+    if (entry->protocolOnly())
+        return {};
+    auto mv = nativeHistoryMessage(account, peer, message, local, applyPlugins);
+    mv.setHistoryId(entry->id().toLongLong());
+    mv.setMessageState(entry->messageFlags());
+    mv.setRevisionTime(entry->revisionTime());
+    mv.setReactionTargetId(entry->reactionTarget().isEmpty() ? MessageView::reactionTarget(message)
+                                                           : entry->reactionTarget());
+    mv.setRetractionTargetId(entry->retractionTarget().isEmpty() ? MessageView::retractionTarget(message)
+                                                               : entry->retractionTarget());
+    mv.setEncrypted(message.wasEncrypted(), message.encryptionProtocol());
+    mv.setArchiveId(entry->archiveId());
+    mv.setMessageId(message.id());
+    mv.setReplaceId(message.replaceId());
+    mv.setUserId(message.from().full());
+    mv.setNick(room ? message.from().resource() : nickname ? nickname(local) : local ? ownNick : peer.full());
+    mv.setLocal(local);
+    mv.setDateTime(message.timeStamp());
+    mv.setSpooled(true);
+    mv.setMarkable(message.isMarkable());
+    return mv;
 }
 
 namespace {
@@ -44,43 +81,9 @@ void applyLocalHistoryPage(MamChatWidget *timeline, PsiAccount *account, const Q
 {
     QList<QPair<QString, MessageView>> page;
     for (const auto &entry : entries) {
-        const auto event = entry->event();
-        if (event->type() != PsiEvent::Message)
-            continue;
-        const auto  me      = event.staticCast<MessageEvent>();
-        const auto  message = me->message().displayMessage();
-        MessageView protocol(MessageView::System);
-        const bool  local = room ? message.from().resource() == ownNick : me->originLocal();
-        if (MessageView::protocolMessage(message, local, protocol)) {
-            timeline->appendMessage(protocol);
-            continue;
-        }
-        if (entry->protocolOnly())
-            continue;
-        auto mv = nativeHistoryMessage(account, XMPP::Jid(peer), message, local);
-        mv.setHistoryId(entry->id().toLongLong());
-        mv.setMessageState(entry->messageFlags());
-        mv.setRevisionTime(entry->revisionTime());
-        mv.setReactionTargetId(MessageView::reactionTarget(message));
-        if (!entry->reactionTarget().isEmpty())
-            mv.setReactionTargetId(entry->reactionTarget());
-        mv.setRetractionTargetId(MessageView::retractionTarget(message));
-        mv.setEncrypted(message.wasEncrypted(), message.encryptionProtocol());
-        if (!entry->retractionTarget().isEmpty())
-            mv.setRetractionTargetId(entry->retractionTarget());
-        mv.setArchiveId(entry->archiveId());
-        mv.setMessageId(message.id());
-        mv.setReplaceId(message.replaceId());
-        mv.setUserId(message.from().full());
-        mv.setNick(room             ? message.from().resource()
-                       : nickname   ? nickname(me->originLocal())
-                       : me->originLocal() ? ownNick
-                                           : peer);
-        mv.setLocal(room ? mv.nick() == ownNick : me->originLocal());
-        mv.setDateTime(message.timeStamp());
-        mv.setSpooled(true);
-        mv.setMarkable(message.isMarkable());
-        page.append(qMakePair(mv.archiveId(), mv));
+        auto mv = nativeLocalHistoryMessage(entry, account, XMPP::Jid(peer), room, ownNick, nickname);
+        if (mv)
+            page.append(qMakePair(mv->archiveId(), *mv));
     }
     timeline->prependArchivePage(page);
 }
@@ -120,7 +123,7 @@ void prependLocalChatHistoryAsync(MamChatWidget *timeline, PsiAccount *account, 
 }
 
 NativeHistoryPage nativeArchivePage(PsiAccount *account, HistorySync *task, const XMPP::Jid &peer, bool room,
-                                    const QString &ownNick, const std::function<QString(bool)> &nickname)
+                                    const QString &ownNick, const std::function<QString(bool)> &nickname, bool applyPlugins)
 {
     NativeHistoryPage page;
     for (const auto &entry : task->entries()) {
@@ -156,7 +159,7 @@ NativeHistoryPage nativeArchivePage(PsiAccount *account, HistorySync *task, cons
                 retractionTarget = resolved.retractionTarget;
         }
         const bool local
-            = room ? archived.from().resource() == ownNick : archived.from().compare(account->jid(), false);
+            = room ? !ownNick.isEmpty() && archived.from().resource() == ownNick : archived.from().compare(account->jid(), false);
         MessageView protocol(MessageView::System);
         if (MessageView::protocolMessage(archived, local, protocol)) {
             page.messages.append(qMakePair(uid, protocol));
@@ -169,7 +172,7 @@ NativeHistoryPage nativeArchivePage(PsiAccount *account, HistorySync *task, cons
         }
         if (room && (!archived.from().compare(peer, false) || archived.type() != XMPP::Message::Type::Groupchat))
             continue;
-        auto view = nativeHistoryMessage(account, peer, archived, local);
+        auto view = nativeHistoryMessage(account, peer, archived, local, applyPlugins);
         if (room && archived.from().resource().isEmpty() && view.type() == MessageView::Message)
             view = MessageView::fromPlainText(archived.body(), MessageView::System);
         view.setArchiveId(uid);

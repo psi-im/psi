@@ -31,6 +31,7 @@ public:
         QDateTime from, to;
         QString fullText;
         XMPP::Features archiveFeatures;
+        bool backwards = true;
     };
     struct CachedMessage {
         XMPP::Message message;

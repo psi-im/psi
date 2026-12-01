@@ -933,7 +933,8 @@ const QString &MamChatWidget::searchablePlainText(const Row &row)
     return it.value();
 }
 
-bool MamChatWidget::findText(const QString &text, bool backward, bool caseSensitive, bool restart)
+bool MamChatWidget::findText(const QString &text, bool backward, bool caseSensitive, bool restart,
+                             bool fromEdge, bool wrap)
 {
     if (text.isEmpty()) {
         clearTextSearch();
@@ -959,12 +960,13 @@ bool MamChatWidget::findText(const QString &text, bool backward, bool caseSensit
     const int count = items_.size();
     const auto visible = knownVisibleRange();
     const int initial  = resume >= 0 ? resume
+        : fromEdge ? (backward ? count - 1 : 0)
         : visible.isValid() ? qBound(0, backward ? visible.last : visible.first, count - 1)
                             : (backward ? count - 1 : 0);
     const auto sensitivity = caseSensitive ? Qt::CaseSensitive : Qt::CaseInsensitive;
 
     // Revisit the starting row after wrapping so a single match can wrap to itself.
-    const int attempts = count + (resume >= 0 ? 1 : 0);
+    const int attempts = wrap ? count + (resume >= 0 ? 1 : 0) : (backward ? initial + 1 : count - initial);
     for (int step = 0; step < attempts; ++step) {
         const int index = (initial + count - (backward ? step % count : 0) + (backward ? 0 : step % count)) % count;
         const QString &plain = searchablePlainText(items_.at(index));
@@ -1024,6 +1026,30 @@ void MamChatWidget::clearTextSearch()
 int MamChatWidget::currentSearchIndex() const
 {
     return indexOfKey(searchKey_);
+}
+
+std::optional<MessageView> MamChatWidget::focusedHistoryMessage() const
+{
+    if (selectedKeys_.size() == 1) {
+        const int index = indexOfKey(*selectedKeys_.cbegin());
+        if (index >= 0)
+            return items_.at(index).message;
+    }
+    const int index = currentSearchIndex();
+    if (index >= 0)
+        return items_.at(index).message;
+    return std::nullopt;
+}
+
+bool MamChatWidget::scrollToArchiveMessage(const QString &uid)
+{
+    for (int i = 0; i < items_.size(); ++i) {
+        if (items_.at(i).message.archiveId() == uid && !uid.isEmpty()) {
+            scrollToIndex(historySource_.logicalIndex(i), Alignment::Center);
+            return true;
+        }
+    }
+    return false;
 }
 
 void MamChatWidget::updateTextSearchHighlight(int index, QWidget *row)
@@ -1440,7 +1466,7 @@ void MamChatWidget::rememberDisplayedIncoming(int index)
 
 QString MamChatWidget::takeVisibleMarkableIncomingId()
 {
-    if (!isVisible() || window()->isMinimized() || groupChat_)
+    if (historyBrowserMode_ || !isVisible() || window()->isMinimized() || groupChat_)
         return {};
     const auto range = knownVisibleRange();
     if (!range.isValid())
@@ -1553,7 +1579,7 @@ bool MamChatWidget::applyProtocolEvent(const MessageView &event)
 
 void MamChatWidget::toggleReaction(const QString &target, const QString &emoji)
 {
-    if (target.isEmpty() || emoji.isEmpty())
+    if (historyBrowserMode_ || target.isEmpty() || emoji.isEmpty())
         return;
     QString wireTarget = target;
     if (target.startsWith(LegacyReactionPrefix)) {
@@ -1595,7 +1621,7 @@ void MamChatWidget::hideMessageActions()
 
 void MamChatWidget::showMessageActions(QFrame *row)
 {
-    if (!row || !selectedKeys_.isEmpty() || mousePressed_ || selectingByDrag_)
+    if (historyBrowserMode_ || !row || !selectedKeys_.isEmpty() || mousePressed_ || selectingByDrag_)
         return;
     // A synthetic row enter / row replacement must not resurrect the hover
     // toolbar while the pointer is in the overlay navigation exclusion zone.
@@ -3578,6 +3604,8 @@ void MamChatWidget::refreshUnreadEdgeBadge()
 
 void MamChatWidget::markUnreadBoundary()
 {
+    if (historyBrowserMode_)
+        return;
     const bool atStart = items_.isEmpty();
     const QString next = atStart ? QString() : items_.last().key;
     if (next == unreadBoundaryKey_ && unreadBoundaryAtStart_ == atStart)
@@ -3967,53 +3995,55 @@ QMenu *MamChatWidget::createMessageContextMenu(const QString &key, QWidget *targ
                 QApplication::clipboard()->setText(copiedMessage(items_.at(at)));
         }
     });
-    auto *quote = menu->addAction(tr("Quote"));
-    quote->setObjectName(QStringLiteral("mamQuoteMessage"));
-    // Group chats without stanza-ids still allow a plain-text quote (no reply
-    // reference); see applyMessageReply().
-    quote->setEnabled((quoteSelection || groupChat_ || !reactionTarget(items_.at(at).message).isEmpty())
-                      && !isRetracted(items_.at(at)));
-    if (!quote->isEnabled())
-        quote->setToolTip(tr("The message has no reply identifier assigned by its sender or room."));
-    connect(quote, &QAction::triggered, this, [this, key, quoteSelection, selectedQuoteText] {
-        const int at = indexOfKey(key);
-        if (at < 0 || isRetracted(items_.at(at)))
-            return;
-        if (quoteSelection) {
-            // XEP-0461 can only reference a whole message, so a fragment is
-            // sent as plain XEP-0393 text without a reply reference.
-            emit quoteTextRequested(selectedQuoteText);
-            return;
-        }
-        const auto &message = items_.at(at).message;
-        emit replyRequested({reactionTarget(message), message.userId(), message.nick(), plainMessage(items_.at(at)),
-                             message.dateTime()});
-    });
-    if (items_.at(at).message.isLocal() && !items_.at(at).message.messageId().isEmpty()
-        && !isRetracted(items_.at(at))) {
-        auto *edit = menu->addAction(tr("Edit message"));
-        edit->setObjectName(QStringLiteral("mamEditMessage"));
-        connect(edit, &QAction::triggered, this, [this, key] {
-            const int index = indexOfKey(key);
-            if (index < 0 || isRetracted(items_.at(index)))
-                return;
-            const auto &message = items_.at(index).message;
-            if (message.isLocal() && !message.messageId().isEmpty())
-                emit editMessageRequested(message.messageId(), plainMessage(items_.at(index)));
-        });
-    }
-    if (localDeletionEnabled_ && !groupChat_
-        && (items_.at(at).message.historyId() > 0 || !items_.at(at).message.messageId().isEmpty())) {
-        auto *remove = menu->addAction(tr("Delete locally"));
-        remove->setObjectName(QStringLiteral("mamDeleteLocally"));
-        remove->setToolTip(tr("Remove this message from this device. Cached files are kept."));
-        connect(remove, &QAction::triggered, this, [this, key] {
+    if (!historyBrowserMode_) {
+        auto *quote = menu->addAction(tr("Quote"));
+        quote->setObjectName(QStringLiteral("mamQuoteMessage"));
+        // Group chats without stanza-ids still allow a plain-text quote (no reply
+        // reference); see applyMessageReply().
+        quote->setEnabled((quoteSelection || groupChat_ || !reactionTarget(items_.at(at).message).isEmpty())
+                          && !isRetracted(items_.at(at)));
+        if (!quote->isEnabled())
+            quote->setToolTip(tr("The message has no reply identifier assigned by its sender or room."));
+        connect(quote, &QAction::triggered, this, [this, key, quoteSelection, selectedQuoteText] {
             const int at = indexOfKey(key);
-            if (at < 0)
+            if (at < 0 || isRetracted(items_.at(at)))
                 return;
-            const auto message = items_.at(at).message;
-            emit       deleteMessageLocallyRequested(message.historyId(), message.messageId(), message.isLocal());
+            if (quoteSelection) {
+                // XEP-0461 can only reference a whole message, so a fragment is
+                // sent as plain XEP-0393 text without a reply reference.
+                emit quoteTextRequested(selectedQuoteText);
+                return;
+            }
+            const auto &message = items_.at(at).message;
+            emit replyRequested({reactionTarget(message), message.userId(), message.nick(), plainMessage(items_.at(at)),
+                                 message.dateTime()});
         });
+        if (items_.at(at).message.isLocal() && !items_.at(at).message.messageId().isEmpty()
+            && !isRetracted(items_.at(at))) {
+            auto *edit = menu->addAction(tr("Edit message"));
+            edit->setObjectName(QStringLiteral("mamEditMessage"));
+            connect(edit, &QAction::triggered, this, [this, key] {
+                const int index = indexOfKey(key);
+                if (index < 0 || isRetracted(items_.at(index)))
+                    return;
+                const auto &message = items_.at(index).message;
+                if (message.isLocal() && !message.messageId().isEmpty())
+                    emit editMessageRequested(message.messageId(), plainMessage(items_.at(index)));
+            });
+        }
+        if (localDeletionEnabled_ && !groupChat_
+            && (items_.at(at).message.historyId() > 0 || !items_.at(at).message.messageId().isEmpty())) {
+            auto *remove = menu->addAction(tr("Delete locally"));
+            remove->setObjectName(QStringLiteral("mamDeleteLocally"));
+            remove->setToolTip(tr("Remove this message from this device. Cached files are kept."));
+            connect(remove, &QAction::triggered, this, [this, key] {
+                const int at = indexOfKey(key);
+                if (at < 0)
+                    return;
+                const auto message = items_.at(at).message;
+                emit       deleteMessageLocallyRequested(message.historyId(), message.messageId(), message.isLocal());
+            });
+        }
     }
     auto *select = menu->addAction(tr("Select message"));
     select->setObjectName(QStringLiteral("mamSelectMessage"));
@@ -4024,16 +4054,18 @@ QMenu *MamChatWidget::createMessageContextMenu(const QString &key, QWidget *targ
         if (at >= 0)
             setMessageSelected(at, selected);
     });
-    auto *forward = menu->addAction(tr("Forward"));
-    forward->setObjectName(QStringLiteral("mamForwardMessage"));
-    forward->setEnabled(!isRetracted(items_.at(at)));
-    connect(forward, &QAction::triggered, this, [this, key] {
-        const int at = indexOfKey(key);
-        if (at >= 0 && !isRetracted(items_.at(at))) {
-            const auto &message = items_.at(at).message;
-            emit forwardMessageRequested(message.messageId(), message.userId(), plainMessage(items_.at(at)));
-        }
-    });
+    if (!historyBrowserMode_) {
+        auto *forward = menu->addAction(tr("Forward"));
+        forward->setObjectName(QStringLiteral("mamForwardMessage"));
+        forward->setEnabled(!isRetracted(items_.at(at)));
+        connect(forward, &QAction::triggered, this, [this, key] {
+            const int at = indexOfKey(key);
+            if (at >= 0 && !isRetracted(items_.at(at))) {
+                const auto &message = items_.at(at).message;
+                emit forwardMessageRequested(message.messageId(), message.userId(), plainMessage(items_.at(at)));
+            }
+        });
+    }
     // A file card may contain labels, a status line, or control buttons. Walk
     // up from the clicked child so right-clicking any part gets the same pair
     // of file actions, without changing the message's ordinary context menu.

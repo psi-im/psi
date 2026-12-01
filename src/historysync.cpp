@@ -454,8 +454,11 @@ void HistorySync::requestPage()
     if (query_.mode == Query::Detached) {
         task_ = new XMPP::MAMTask(context_.client->rootTask());
         task_->setArchiveFeatures(query_.archiveFeatures);
-        task_->getBeforePage(key_.room ? XMPP::Jid() : XMPP::Jid(key_.peer), query_.from, query_.to,
-                             before_, pageSize_, key_.room, query_.fullText);
+        const auto with = key_.room ? XMPP::Jid() : XMPP::Jid(key_.peer);
+        if (query_.backwards)
+            task_->getBeforePage(with, query_.from, query_.to, before_, pageSize_, key_.room, query_.fullText);
+        else
+            task_->getAfterPage(with, query_.from, query_.to, before_, pageSize_, key_.room, query_.fullText);
     } else if (query_.mode == Query::Index)
         task_ = manager.getArchiveAtIndex(key_.room ? XMPP::Jid() : XMPP::Jid(key_.peer), query_.index, pageSize_,
                                           key_.room);

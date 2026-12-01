@@ -342,7 +342,7 @@ if(NOT ONLY_PLUGINS)
         endif()
         set(CMAKE_REQUIRED_LIBRARIES Iris::Iris)
         unset(PSI_IRIS_HAS_DETACHED_MAM_API CACHE)
-        check_cxx_source_compiles("#include <iris/xmpp_mamtask.h>\nint main() { XMPP::MAMTask task(nullptr); task.getBeforePage({}, {}, {}, {}, 1); return task.nextCursor().size(); }"
+        check_cxx_source_compiles("#include <iris/xmpp_mamtask.h>\nint main() { XMPP::MAMTask task(nullptr); task.getBeforePage({}, {}, {}, {}, 1); task.getAfterPage({}, {}, {}, {}, 1); return task.nextCursor().size(); }"
             PSI_IRIS_HAS_DETACHED_MAM_API)
         unset(CMAKE_REQUIRED_LIBRARIES)
         if(NOT PSI_IRIS_HAS_DETACHED_MAM_API)
