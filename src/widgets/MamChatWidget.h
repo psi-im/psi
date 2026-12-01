@@ -64,6 +64,7 @@ public:
     int  currentSearchIndex() const;
     void setHistoryLoading(bool loading);
     void setHistoryExhausted(bool exhausted);
+    void setNewerHistoryExhausted(bool exhausted) { newerHistoryExhausted_ = exhausted; }
     // Continue an explicit pixel demand after a completed source page.
     void maybeContinueInitialHistoryFill();
     void stopHistoryFill();
@@ -159,6 +160,7 @@ signals:
     void editMessageRequested(const QString &messageId, const QString &text);
     void deleteMessageLocallyRequested(qint64 historyId, const QString &clientId, bool local);
     void olderMessagesRequested();
+    void newerMessagesRequested();
     void archiveRangeRequested(const MamHistorySource::Request &request);
     void archiveRangeCancelled();
     void archiveSeekUnavailable(const QString &reason);
@@ -222,6 +224,7 @@ private:
                                                  const NativeChatPartOptions &options) const;
 
     void requestOlderMessages(const char *gesture);
+    void requestNewerMessages();
     void scheduleInitialHistoryFillCheck();
     qint64 estimatedMessagePixels() const;
     qreal estimatedAverageMessageHeight() const;
@@ -351,6 +354,7 @@ private:
     void                    coalesceRevisionRows();
     bool                    historyLoading_   = false;
     bool                    historyExhausted_ = false;
+    bool                    newerHistoryExhausted_ = true;
     bool                    historyRequestPending_ = false;
     quint64                 historyRequestSerial_ = 0;
     bool                    initialFillEligible_ = false;

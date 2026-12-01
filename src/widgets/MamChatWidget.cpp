@@ -498,15 +498,21 @@ MamChatWidget::MamChatWidget(QWidget *parent) : Mattermost::LongListWidget(paren
             || action == QAbstractSlider::SliderPageStepSub
             || action == QAbstractSlider::SliderToMinimum
             || (action == QAbstractSlider::SliderMove && bar->sliderPosition() < bar->value());
-        if (!upward)
+        const bool downward = historyBrowserMode_ && (action == QAbstractSlider::SliderSingleStepAdd
+            || action == QAbstractSlider::SliderPageStepAdd || action == QAbstractSlider::SliderToMaximum
+            || (action == QAbstractSlider::SliderMove && bar->sliderPosition() > bar->value()));
+        if (!upward && !downward)
             return;
         const quint64 serial = historyRequestSerial_;
-        QTimer::singleShot(0, this, [this, bar, serial] {
+        QTimer::singleShot(0, this, [this, bar, serial, upward] {
             if (historyRequestSerial_ != serial)
                 return; // Another handler already consumed this action.
             const auto visible = visibleRange();
-            if (bar->value() == bar->minimum() || (visible.isValid() && visible.first <= 1))
+            if (upward && (bar->value() == bar->minimum() || (visible.isValid() && visible.first <= 1)))
                 requestOlderMessages("scrollbar");
+            else if (!upward && (bar->value() == bar->maximum()
+                                  || (visible.isValid() && visible.last >= itemCount() - 2)))
+                requestNewerMessages();
         });
     });
 
@@ -1754,7 +1760,8 @@ void MamChatWidget::appendMessage(const MessageView &view)
 
 int MamChatWidget::prependArchivePage(const QList<QPair<QString, MessageView>> &page)
 {
-    const bool followTail         = followingInitialTail_ || (isAtEnd() && historyFillTargetPixels_ < 0);
+    const bool followTail = historyBrowserMode_ ? items_.isEmpty() && followingInitialTail_
+        : followingInitialTail_ || (isAtEnd() && historyFillTargetPixels_ < 0);
     int        added              = 0;
     int        floor              = 0;
     bool       containsCorrection = false;
@@ -1826,6 +1833,8 @@ int MamChatWidget::prependArchivePage(const QList<QPair<QString, MessageView>> &
     resolveDisplayedMarkers();
     if (followTail && !page.isEmpty())
         scrollToEnd();
+    if (historyBrowserMode_ && !items_.isEmpty())
+        followingInitialTail_ = false;
     refreshReplyPreviews();
     refreshUnreadEdgeBadge();
     return added;
@@ -1942,6 +1951,7 @@ void MamChatWidget::clearMessages()
     followingInitialTail_ = true;
     historyLoading_       = false;
     historyExhausted_     = false;
+    newerHistoryExhausted_ = true;
     historyRequestPending_ = false;
     ++historyRequestSerial_; // Invalidate deferred gestures from the old conversation.
     initialFillEligible_ = false;
@@ -1997,6 +2007,16 @@ void MamChatWidget::requestOlderMessages(const char *gesture)
         << visible.last << "scroll=" << verticalScrollBar()->value() << "min=" << verticalScrollBar()->minimum()
         << "max=" << verticalScrollBar()->maximum() << "rows=" << messageCount() << "serial=" << historyRequestSerial_;
     emit olderMessagesRequested();
+}
+
+void MamChatWidget::requestNewerMessages()
+{
+    if (!historyBrowserMode_ || newerHistoryExhausted_ || historyLoading_ || historyRequestPending_)
+        return;
+    followingInitialTail_ = false;
+    historyRequestPending_ = true;
+    ++historyRequestSerial_;
+    emit newerMessagesRequested();
 }
 
 qint64 MamChatWidget::estimatedMessagePixels() const
@@ -4303,12 +4323,13 @@ void MamChatWidget::wheelEvent(QWheelEvent *event)
     const int delta = event->pixelDelta().y() != 0 ? event->pixelDelta().y()
                                                     : event->angleDelta().y();
     Mattermost::LongListWidget::wheelEvent(event);
-    if (delta <= 0)
-        return;
     const auto visible = visibleRange();
-    if (verticalScrollBar()->value() == verticalScrollBar()->minimum()
-        || (visible.isValid() && visible.first <= 1))
+    if (delta > 0 && (verticalScrollBar()->value() == verticalScrollBar()->minimum()
+        || (visible.isValid() && visible.first <= 1)))
         requestOlderMessages("wheel");
+    else if (delta < 0 && historyBrowserMode_ && (verticalScrollBar()->value() == verticalScrollBar()->maximum()
+             || (visible.isValid() && visible.last >= itemCount() - 2)))
+        requestNewerMessages();
 }
 
 void MamChatWidget::resizeEvent(QResizeEvent *event)
@@ -4423,26 +4444,30 @@ bool MamChatWidget::eventFilter(QObject *target, QEvent *event)
         // A scrollbar at zero cannot emit valueChanged; Qt may even omit
         // actionTriggered for an outward user action that clamps to zero.
         // Observe actual input, do not intercept it or react to geometry.
-        bool upward = false;
+        bool upward = false, downward = false;
         if (event->type() == QEvent::Wheel) {
             auto *wheel = static_cast<QWheelEvent *>(event);
-            upward = (wheel->pixelDelta().y() != 0 ? wheel->pixelDelta().y()
-                                                    : wheel->angleDelta().y()) > 0;
+            const int delta = wheel->pixelDelta().y() != 0 ? wheel->pixelDelta().y() : wheel->angleDelta().y();
+            upward = delta > 0;
+            downward = delta < 0;
         } else if (event->type() == QEvent::KeyPress) {
             const int key = static_cast<QKeyEvent *>(event)->key();
             upward = key == Qt::Key_Up || key == Qt::Key_PageUp || key == Qt::Key_Home;
+            downward = key == Qt::Key_Down || key == Qt::Key_PageDown || key == Qt::Key_End;
         }
-        if (upward) {
+        if (upward || (downward && historyBrowserMode_)) {
             const quint64 serial = historyRequestSerial_;
             const auto visible = visibleRange();
-            // Capture the boundary at the moment of user input. Deferred
-            // showEvent/layout updates may move the scrollbar before we handle
-            // the gesture, but must not erase that initial user demand.
-            const bool atOldest = verticalScrollBar()->value() == verticalScrollBar()->minimum()
-                || (visible.isValid() && visible.first <= 1);
-            QTimer::singleShot(0, this, [this, serial, atOldest] {
-                if (historyRequestSerial_ == serial && atOldest)
+            const bool atEdge = upward
+                ? verticalScrollBar()->value() == verticalScrollBar()->minimum() || (visible.isValid() && visible.first <= 1)
+                : verticalScrollBar()->value() == verticalScrollBar()->maximum() || (visible.isValid() && visible.last >= itemCount() - 2);
+            QTimer::singleShot(0, this, [this, serial, atEdge, upward] {
+                if (historyRequestSerial_ != serial || !atEdge)
+                    return;
+                if (upward)
                     requestOlderMessages("scrollbar-input");
+                else
+                    requestNewerMessages();
             });
         }
     }

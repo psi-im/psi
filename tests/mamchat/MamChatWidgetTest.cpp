@@ -7080,6 +7080,44 @@ private slots:
         QCOMPARE(requests.count(), 2);
     }
 
+    void detachedHistoryRequestsBothEdgesOnlyOnUserDemand()
+    {
+        MamChatWidget live, history;
+        history.setHistoryBrowserMode(true);
+        QSignalSpy newer(&history, &MamChatWidget::newerMessagesRequested);
+        QSignalSpy older(&history, &MamChatWidget::olderMessagesRequested);
+        QSignalSpy liveNewer(&live, &MamChatWidget::newerMessagesRequested);
+        history.setNewerHistoryExhausted(false);
+        live.setNewerHistoryExhausted(false);
+        auto wheel = [](MamChatWidget &view, int delta) {
+            QWheelEvent event(QPointF(5, 5), QPointF(view.viewport()->mapToGlobal(QPoint(5, 5))),
+                              QPoint(), QPoint(0, delta), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+            QApplication::sendEvent(view.viewport(), &event);
+        };
+        history.resize(400, 200);
+        history.show();
+        live.show();
+        QCoreApplication::processEvents();
+        QCOMPARE(newer.count(), 0);
+        wheel(live, -120);
+        QCOMPARE(liveNewer.count(), 0);
+        wheel(history, -120);
+        QCOMPARE(newer.count(), 1);
+        wheel(history, -120);
+        QCOMPARE(newer.count(), 1);
+        history.setHistoryLoading(true);
+        wheel(history, 120);
+        QCOMPARE(older.count(), 0);
+        history.setHistoryLoading(false);
+        wheel(history, 120);
+        QCOMPARE(older.count(), 1);
+        history.setHistoryLoading(true);
+        history.setHistoryLoading(false);
+        history.setNewerHistoryExhausted(true);
+        wheel(history, -120);
+        QCOMPARE(newer.count(), 1);
+    }
+
     void detachedHistoryViewDoesNotChangeLiveTimeline()
     {
         MamChatWidget chat, history;

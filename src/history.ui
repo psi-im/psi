@@ -220,22 +220,9 @@
           <enum>QLayout::SetDefaultConstraint</enum>
          </property>
          <item>
-          <widget class="QPushButton" name="buttonFirst">
-           <property name="focusPolicy">
-            <enum>Qt::NoFocus</enum>
-           </property>
+          <widget class="QPushButton" name="buttonBackToResults">
            <property name="text">
-            <string>&amp;First</string>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QPushButton" name="buttonPrevious">
-           <property name="focusPolicy">
-            <enum>Qt::NoFocus</enum>
-           </property>
-           <property name="text">
-            <string>&amp;Previous</string>
+            <string>Back to results</string>
            </property>
            <property name="autoDefault">
             <bool>false</bool>
@@ -243,41 +230,12 @@
           </widget>
          </item>
          <item>
-          <spacer name="horizontalSpacer_2">
-           <property name="orientation">
-            <enum>Qt::Horizontal</enum>
-           </property>
-           <property name="sizeType">
-            <enum>QSizePolicy::Expanding</enum>
-           </property>
-           <property name="sizeHint" stdset="0">
-            <size>
-             <width>13</width>
-             <height>13</height>
-            </size>
-           </property>
-          </spacer>
-         </item>
-         <item>
-          <widget class="QPushButton" name="buttonNext">
-           <property name="focusPolicy">
-            <enum>Qt::NoFocus</enum>
-           </property>
+          <widget class="QPushButton" name="buttonContinue">
            <property name="text">
-            <string>&amp;Next</string>
+            <string>Continue scanning</string>
            </property>
            <property name="autoDefault">
             <bool>false</bool>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QPushButton" name="buttonLast">
-           <property name="focusPolicy">
-            <enum>Qt::NoFocus</enum>
-           </property>
-           <property name="text">
-            <string>&amp;Last</string>
            </property>
           </widget>
          </item>
@@ -345,10 +303,6 @@
  <tabstops>
   <tabstop>contactList</tabstop>
   <tabstop>calendar</tabstop>
-  <tabstop>buttonFirst</tabstop>
-  <tabstop>buttonPrevious</tabstop>
-  <tabstop>buttonNext</tabstop>
-  <tabstop>buttonLast</tabstop>
   <tabstop>accountsBox</tabstop>
   <tabstop>msgLog</tabstop>
  </tabstops>

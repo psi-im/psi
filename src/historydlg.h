@@ -133,7 +133,6 @@ public:
 private slots:
     void openSelectedContact();
     void getLatest();
-    void getEarliest();
     void getPrevious();
     void getNext();
     void getDate();
@@ -178,7 +177,7 @@ private:
     bool                     serverMode() const;
     bool                     canUseServer() const;
     void                     cancelServerRequest();
-    void                     beginServerHistory(const QString &term, const QDateTime &to = {}, bool backwards = true);
+    void                     beginServerHistory(const QString &term, const QDateTime &date = {});
     void                     requestServerPage(bool backwards);
     void                     updateServerStatus(const QString &error = {});
     void                     showServerContext(const MessageView &message);
