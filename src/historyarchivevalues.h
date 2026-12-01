@@ -64,6 +64,9 @@ struct Page {
     bool                found    = false;
     bool                complete = false;
     bool                stable   = false;
+    // Filtered/date-bounded result sets may share canonical message records,
+    // but their neighbours, indexes and counts are not archive coverage.
+    bool                detached = false;
 };
 
 }

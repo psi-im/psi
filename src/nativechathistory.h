@@ -2,6 +2,9 @@
 #pragma once
 #include <QString>
 #include <functional>
+#include <optional>
+#include "eventdb.h"
+#include "messageview.h"
 class MamChatWidget;
 class PsiAccount;
 class MessageView;
@@ -11,7 +14,14 @@ class Jid;
 }
 
 // The same content/extension projection is used for EDB and MAM replay.
-MessageView nativeHistoryMessage(PsiAccount *, const XMPP::Jid &peer, const XMPP::Message &, bool local);
+MessageView nativeHistoryMessage(PsiAccount *, const XMPP::Jid &peer, const XMPP::Message &, bool local,
+                                 bool applyPlugins = true);
+
+// One canonical EDB projection, shared by live and detached history views.
+std::optional<MessageView> nativeLocalHistoryMessage(const EDBItemPtr &, PsiAccount *, const XMPP::Jid &peer,
+                                                     bool room, const QString &ownNick,
+                                                     const std::function<QString(bool)> &nickname = {},
+                                                     bool applyPlugins = true);
 
 // Presentation adapter for the existing EDB, with a separate local keyset
 // cursor. Local-only originals remain reachable after MAM reaches its start.
@@ -23,7 +33,6 @@ void prependLocalChatHistoryAsync(MamChatWidget *, PsiAccount *, const QString &
                                   const std::function<QString(bool)> &nickname = {},
                                   const std::function<bool()> &stillCurrent = {});
 
-#include "messageview.h"
 #include <QStringList>
 class HistorySync;
 struct NativeHistoryPage {
@@ -33,4 +42,5 @@ struct NativeHistoryPage {
 };
 // Canonical replay projection shared by cursor pages and random-seek islands.
 NativeHistoryPage nativeArchivePage(PsiAccount *, HistorySync *, const XMPP::Jid &peer, bool room,
-                                    const QString &ownNick, const std::function<QString(bool)> &nickname = {});
+                                    const QString &ownNick, const std::function<QString(bool)> &nickname = {},
+                                    bool applyPlugins = true);

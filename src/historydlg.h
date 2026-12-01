@@ -64,8 +64,8 @@ private:
     void       handlePadding(const EDBResult &r);
 
 private:
-    int                general_pos;
-    int                total_found;
+    int                general_pos = 0;
+    int                total_found = 0;
     bool               active;
     int                direction;
     QString            s_string;
@@ -83,17 +83,13 @@ class DisplayProxy : public QObject {
     Q_OBJECT
 
 public:
-    DisplayProxy(PsiCon *p, PsiTextView *v);
-
-    void setEmoticonsFlag(bool f) { emoticons = f; }
-    void setFormattingFlag(bool f) { formatting = f; }
-    void setSentColor(const QString &c) { sentColor = c; }
-    void setReceivedColor(const QString &c) { receivedColor = c; }
+    DisplayProxy(PsiCon *p, MamChatWidget *v);
+    void setRoom(bool room, const QString &ownNick);
+    void invalidate();
 
     bool canBackward() const { return can_backward; }
     bool canForward() const { return can_forward; }
 
-    void displayEarliest(const QString &acc_id, const XMPP::Jid &jid);
     void displayLatest(const QString &acc_id, const XMPP::Jid &jid);
     void displayFromDate(const QString &acc_id, const XMPP::Jid &jid, const QDateTime date);
     void displayNext();
@@ -101,46 +97,30 @@ public:
     bool moveSearchCursor(int dir, int n);
     void displayWithSearchCursor(const QString &acc_id, const XMPP::Jid &jid, QDateTime start, int dir,
                                  const QString &s_str, int num);
-    bool isMessage(const QTextCursor &cursor) const;
-
-private slots:
-    void handleResult();
 
 signals:
     void updated();
     void searchCursorMoved();
 
 private:
-    EDBHandle *getEDBHandle();
-    void       resetSearch();
-    void       updateQueryParams(int dir, int increase, QDateTime date = QDateTime());
-    void       displayResult(const EDBResult &r, int dir);
-    QString    getNick(PsiAccount *pa, const XMPP::Jid &jid) const;
+    void begin(const QString &acc, const XMPP::Jid &jid, const QDateTime &date, int direction);
+    void request(int direction);
+    void displayResult(const EDBResult &r, int direction);
+    QString getNick(PsiAccount *pa, const XMPP::Jid &jid) const;
 
-private:
-    QString   acc_;
+    QString acc_;
     XMPP::Jid jid_;
-    struct {
-        int       direction;
-        int       offset;
-        QDateTime date;
-    } queryParams;
-    struct {
-        int     searchPos;
-        int     cursorPos;
-        int     searchDir;
-        QString searchString;
-    } searchParams;
-    enum RequestType { ReqNone, ReqDate, ReqEarliest, ReqLatest, ReqNext, ReqPrevious };
-    RequestType  reqType;
-    PsiCon      *psi;
-    PsiTextView *viewWid;
-    bool         formatting;
-    bool         emoticons;
-    bool         can_backward;
-    bool         can_forward;
-    QString      sentColor;
-    QString      receivedColor;
+    QDateTime anchor_;
+    int olderOffset_ = 0, newerOffset_ = 0;
+    int emptyPagesLeft_ = 0;
+    bool can_backward = false, can_forward = false;
+    bool room_ = false;
+    QString ownNick_;
+    QString searchString_;
+    int pendingSearchMatches_ = 0;
+    bool restartSearch_ = true;
+    PsiCon *psi;
+    MamChatWidget *viewWid;
 };
 
 class HistoryDlg : public AdvancedWidget<QDialog> {
@@ -153,7 +133,6 @@ public:
 private slots:
     void openSelectedContact();
     void getLatest();
-    void getEarliest();
     void getPrevious();
     void getNext();
     void getDate();
@@ -167,8 +146,6 @@ private slots:
     void openChat();
     void doMenu();
     void removedContact(PsiContact *);
-    void optionUpdated(const QString &option);
-    void autoCopy();
     void viewUpdated();
     void showFoundResult(int rows);
     void updateSearchHint();
@@ -180,7 +157,6 @@ protected:
 private:
     void                     setFilterModeEnabled(bool enable);
     void                     setButtons();
-    void                     setLooks(QWidget *w);
     QFont                    fontForOption(const QString &option);
     void                     resetWidgets();
     void                     listAccounts();
@@ -197,6 +173,14 @@ private:
     QString                  getCurrentAccountId() const;
     HistoryContactListModel *contactListModel();
     void                     setShortcuts();
+    void                     configureScope();
+    bool                     serverMode() const;
+    bool                     canUseServer() const;
+    void                     cancelServerRequest();
+    void                     beginServerHistory(const QString &term, const QDateTime &date = {});
+    void                     requestServerPage(bool backwards);
+    void                     updateServerStatus(const QString &error = {});
+    void                     showServerContext(const MessageView &message);
 
     class Private;
     Private                 *d;

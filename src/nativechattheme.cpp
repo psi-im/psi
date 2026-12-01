@@ -91,36 +91,41 @@ void configureNativeChat(MamChatWidget *view, PsiAccount *account, bool groupCha
     });
     // A separate instance of Psi's picker avoids also inserting the chosen
     // reaction into the composer's shared emoticon popup.
-    auto *picker = new IconSelectPopup(view);
-    picker->setIconset(account->psi()->iconSelectPopup()->iconset());
-    picker->setEmojiSortingEnabled(true);
-    QObject::connect(view, &MamChatWidget::emojiChooserRequested, picker,
-                     [picker](const QString &target, const QPoint &where) {
-                         picker->setProperty("messageTarget", target);
-                         picker->popup(where);
-                     });
-    QObject::connect(picker, &IconSelectPopup::textSelected, view, [view, picker](const QString &emoji) {
-        if (EmojiRegistry::instance().isEmoji(emoji))
-            view->toggleReaction(picker->property("messageTarget").toString(), emoji);
-    });
-    const QString option
-        = groupChat ? QStringLiteral("options.ui.muc.native-theme") : QStringLiteral("options.ui.chat.native-theme");
-    auto apply = [view, option] {
+    if (!view->isHistoryBrowserMode()) {
+        auto *picker = new IconSelectPopup(view);
+        picker->setIconset(account->psi()->iconSelectPopup()->iconset());
+        picker->setEmojiSortingEnabled(true);
+        QObject::connect(view, &MamChatWidget::emojiChooserRequested, picker,
+                         [picker](const QString &target, const QPoint &where) {
+                             picker->setProperty("messageTarget", target);
+                             picker->popup(where);
+                         });
+        QObject::connect(picker, &IconSelectPopup::textSelected, view, [view, picker](const QString &emoji) {
+            if (EmojiRegistry::instance().isEmoji(emoji))
+                view->toggleReaction(picker->property("messageTarget").toString(), emoji);
+        });
+    }
+    auto themeOption = [view, groupChat] {
+        const bool room = view->isHistoryBrowserMode() ? view->isGroupChat() : groupChat;
+        return room ? QStringLiteral("options.ui.muc.native-theme") : QStringLiteral("options.ui.chat.native-theme");
+    };
+    auto apply = [view, themeOption] {
         const auto *themes = NativeChatThemes::instance();
-        const auto  theme  = themes->theme(PsiOptions::instance()->getOption(option).toString());
+        const auto theme = themes->theme(PsiOptions::instance()->getOption(themeOption()).toString());
         view->setTheme(theme);
     };
     apply();
+    QObject::connect(view, &MamChatWidget::groupChatChanged, view, apply);
+    QObject::connect(PsiOptions::instance(), &PsiOptions::optionChanged, view, [apply, themeOption](const QString &name) {
+        if (name == themeOption())
+            apply();
+    });
     auto applyFont = [view] {
         QFont font;
         font.fromString(PsiOptions::instance()->getOption(QStringLiteral("options.ui.look.font.chat")).toString());
         view->setFont(font);
     };
     applyFont();
-    QObject::connect(PsiOptions::instance(), &PsiOptions::optionChanged, view, [apply, option](const QString &name) {
-        if (name == option)
-            apply();
-    });
     QObject::connect(PsiOptions::instance(), &PsiOptions::optionChanged, view, [applyFont](const QString &name) {
         if (name == QLatin1String("options.ui.look.font.chat"))
             applyFont();

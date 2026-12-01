@@ -152,6 +152,52 @@ private slots:
         QVERIFY(!readSnapshot(db, key).observedAt.isValid());
         QCOMPARE(scalar("SELECT count(*) FROM events").toInt(), 2);
     }
+    void detachedSearchStoresPayloadsWithoutChangingArchiveCoverage()
+    {
+        QVERIFY(migrate(db));
+        auto timeline = page({ "one", "two", "three" }, true);
+        QVERIFY(storePage(db, key, "", 3, timeline));
+        const auto time = QDateTime::currentDateTimeUtc();
+        QVERIFY(storeSnapshot(db, key, { 99, "three", time, true }));
+
+        auto search = page({ "one", "three", "new-match" }, true);
+        search.detached = true;
+        // Even if the response supplies these values they describe the
+        // filtered result set, not the unfiltered archive.
+        search.resultCount = 3;
+        search.firstIndex = 0;
+        search.requestIndex = 0;
+        search.snapshot = { 3, "new-match", time.addSecs(1), true };
+        QVERIFY(storePage(db, key, "two", 3, search));
+        QCOMPARE(search.entries[0].eventId, timeline.entries[0].eventId);
+        QCOMPARE(search.entries[1].eventId, timeline.entries[2].eventId);
+        QVERIFY(search.entries[2].eventId > 0);
+        QCOMPARE(scalar("SELECT previous_uid FROM archive_items WHERE uid='two'").toString(), QString("one"));
+        QCOMPARE(scalar("SELECT next_uid FROM archive_items WHERE uid='one'").toString(), QString("two"));
+        QCOMPARE(scalar("SELECT previous_uid FROM archive_items WHERE uid='three'").toString(), QString("two"));
+        QVERIFY(scalar("SELECT previous_uid FROM archive_items WHERE uid='new-match'").isNull());
+        QVERIFY(scalar("SELECT next_uid FROM archive_items WHERE uid='new-match'").isNull());
+        QCOMPARE(scalar("SELECT history_state FROM events WHERE id="
+                        + QString::number(search.entries[2].eventId)).toInt(), int(Archived));
+        QCOMPARE(readSnapshot(db, key).resultCount, 99);
+        QCOMPARE(scalar("SELECT count(*) FROM archive_pages").toInt(), 1);
+        QCOMPARE(scalar("SELECT count(*) FROM archive_index_pages").toInt(), 0);
+        const auto cached = readPage(db, key, "", 3);
+        QVERIFY(cached.found && cached.complete);
+        QCOMPARE(cached.entries.size(), 3);
+        QCOMPARE(cached.entries[1].uid, QString("two"));
+
+        // An empty search is not a proof of an empty conversation.
+        auto empty = page({}, true);
+        empty.detached = true;
+        QVERIFY(storePage(db, key, "", 3, empty));
+        QCOMPARE(readPage(db, key, "", 3).entries.size(), 3);
+        // A later ordinary MAM request can reuse the canonical payload.
+        auto normal = page({ "new-match" });
+        QVERIFY(storePage(db, key, "", 1, normal));
+        QCOMPARE(normal.entries[0].eventId, search.entries[2].eventId);
+        QCOMPARE(scalar("SELECT count(*) FROM events").toInt(), 4);
+    }
     void migrationFromSparseSchemaKeepsBodiesAndCoverage()
     {
         QVERIFY(migrate(db));

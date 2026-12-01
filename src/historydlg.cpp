@@ -19,6 +19,16 @@
 
 #include "historydlg.h"
 
+#include "avatars.h"
+#include "bookmarkmanager.h"
+#include "historysync.h"
+#include "iris/xmpp_client.h"
+#include "iris/xmpp_discoinfotask.h"
+#include "iris/xmpp_serverinfomanager.h"
+#include "nativechathistory.h"
+#include "nativechattheme.h"
+#include "widgets/MamChatWidget.h"
+
 #include "coloropt.h"
 #include "common.h"
 #include "filesharingmanager.h"
@@ -40,7 +50,9 @@
 #include <QMessageBox>
 #include <QProgressDialog>
 #include <QScrollBar>
-#include <QTextBlock>
+#include <QSignalBlocker>
+#include <QPointer>
+#include <QTimer>
 #if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
 #include <QTimeZone>
 typedef QTimeZone TimeZomeEnum;
@@ -127,7 +139,7 @@ SearchProxy::SearchProxy(PsiCon *p, DisplayProxy *d) : QObject(nullptr), active(
 
 void SearchProxy::find(const QString &str, const QString &acc_id, const Jid &jid, int dir)
 {
-    if (!active || str != s_string || acc_id != acc_ || jid != jid_) {
+    if (!active || total_found == 0 || str != s_string || acc_id != acc_ || jid != jid_) {
         active    = true;
         s_string  = str;
         acc_      = acc_id;
@@ -247,8 +259,12 @@ void SearchProxy::handleFoundData(const EDBResult &r)
     for (int i = 0; i < cnt; ++i) {
         EDBItemPtr        item = r.value(i);
         PsiEvent::Ptr     e(item->event());
+        if (e->type() != PsiEvent::Message || isProtocolRecord(item))
+            continue;
         MessageEvent::Ptr me = e.staticCast<MessageEvent>();
         int               m  = me->message().body().count(s_string, Qt::CaseInsensitive);
+        if (!m)
+            continue;
         Position          pos;
         pos.date = me->timeStamp();
         auto t   = pos.date.toSecsSinceEpoch();
@@ -259,10 +275,14 @@ void SearchProxy::handleFoundData(const EDBResult &r)
             list.append(pos);
         } else
             list[idx].num += m;
-        if ((direction == EDB::Forward) ? (i == 0) : (i == cnt - 1))
-            position.date = pos.date;
         total_found += m;
     }
+    if (!total_found) {
+        reset();
+        return;
+    }
+    position = direction == EDB::Forward ? list.first() : list.last();
+    position.num = 1;
     position.num = invertSearchPosition(position, direction);
     general_pos  = (direction == EDB::Forward) ? 1 : total_found;
 
@@ -297,336 +317,231 @@ void SearchProxy::handlePadding(const EDBResult &r)
     dp->displayWithSearchCursor(acc_, jid_, s_date, direction, s_string, s_pos);
 }
 
-DisplayProxy::DisplayProxy(PsiCon *p, PsiTextView *v) : QObject(nullptr)
+DisplayProxy::DisplayProxy(PsiCon *p, MamChatWidget *v) : QObject(nullptr), psi(p), viewWid(v) { }
+
+void DisplayProxy::setRoom(bool room, const QString &ownNick)
 {
-    psi                    = p;
-    viewWid                = v;
-    reqType                = ReqNone;
-    can_backward           = false;
-    can_forward            = false;
-    searchParams.searchPos = 0;
-    searchParams.cursorPos = -1;
+    room_ = room;
+    ownNick_ = ownNick;
 }
 
-void DisplayProxy::displayEarliest(const QString &acc_id, const Jid &jid)
+void DisplayProxy::invalidate()
 {
-    acc_ = acc_id;
-    jid_ = jid;
-    resetSearch();
-    updateQueryParams(EDB::Forward, 0);
-    reqType = ReqEarliest;
-    getEDBHandle()->get(acc_id, jid, QDateTime(), EDB::Forward, 0, DISPLAY_PAGE_SIZE);
+    for (auto *handle : findChildren<EDBHandle *>()) {
+        handle->disconnect(this);
+        handle->deleteLater();
+    }
+    can_backward = can_forward = false;
+    viewWid->setHistoryExhausted(true);
+    viewWid->setNewerHistoryExhausted(true);
+    searchString_.clear();
+    pendingSearchMatches_ = 0;
+    restartSearch_ = true;
+    viewWid->setHistoryLoading(false);
+    viewWid->stopHistoryFill();
 }
 
-void DisplayProxy::displayLatest(const QString &acc_id, const Jid &jid)
+void DisplayProxy::begin(const QString &acc, const Jid &jid, const QDateTime &date, int direction)
 {
-    acc_ = acc_id;
+    invalidate();
+    acc_ = acc;
     jid_ = jid;
-    resetSearch();
-    updateQueryParams(EDB::Backward, 0);
-    reqType = ReqLatest;
-    getEDBHandle()->get(acc_id, jid, QDateTime(), EDB::Backward, 0, DISPLAY_PAGE_SIZE);
+    anchor_ = date;
+    olderOffset_ = newerOffset_ = 0;
+    emptyPagesLeft_ = 4;
+    can_backward = date.isValid() || direction == EDB::Backward;
+    can_forward = date.isValid() || direction == EDB::Forward;
+    viewWid->clearMessages();
 }
 
-void DisplayProxy::displayFromDate(const QString &acc_id, const Jid &jid, const QDateTime date)
+void DisplayProxy::displayLatest(const QString &acc, const Jid &jid)
 {
-    acc_ = acc_id;
-    jid_ = jid;
-    resetSearch();
-    updateQueryParams(EDB::Forward, 0, date);
-    reqType = ReqDate;
-    getEDBHandle()->get(acc_id, jid, date, EDB::Forward, 0, DISPLAY_PAGE_SIZE);
+    begin(acc, jid, {}, EDB::Backward);
+    request(EDB::Backward);
+}
+
+void DisplayProxy::displayFromDate(const QString &acc, const Jid &jid, const QDateTime date)
+{
+    begin(acc, jid, date, EDB::Forward);
+    request(EDB::Forward);
 }
 
 void DisplayProxy::displayNext()
 {
-    resetSearch();
-    updateQueryParams(EDB::Forward, DISPLAY_PAGE_SIZE);
-    reqType = ReqNext;
-    getEDBHandle()->get(acc_, jid_, queryParams.date, queryParams.direction, queryParams.offset, DISPLAY_PAGE_SIZE);
+    emptyPagesLeft_ = 4;
+    request(EDB::Forward);
 }
 
 void DisplayProxy::displayPrevious()
 {
-    resetSearch();
-    updateQueryParams(EDB::Backward, DISPLAY_PAGE_SIZE);
-    reqType = ReqPrevious;
-    getEDBHandle()->get(acc_, jid_, queryParams.date, queryParams.direction, queryParams.offset, DISPLAY_PAGE_SIZE);
+    emptyPagesLeft_ = 4;
+    request(EDB::Backward);
+}
+
+void DisplayProxy::request(int direction)
+{
+    const bool backwards = direction == EDB::Backward;
+    if (!(backwards ? can_backward : can_forward)) {
+        viewWid->stopHistoryFill();
+        emit updated();
+        return;
+    }
+    auto *handle = new EDBHandle(psi->edb());
+    handle->setParent(this);
+    viewWid->setHistoryLoading(true);
+    connect(handle, &EDBHandle::finished, this, [this, handle, backwards, direction] {
+        const auto rows = handle->result();
+        const int previousCount = viewWid->messageCount();
+        const bool first = previousCount == 0;
+        if (backwards) {
+            olderOffset_ += rows.size();
+            can_backward = rows.size() == DISPLAY_PAGE_SIZE;
+        } else {
+            newerOffset_ += rows.size();
+            can_forward = rows.size() == DISPLAY_PAGE_SIZE;
+        }
+        displayResult(rows, direction);
+        if (first && !backwards && viewWid->messageCount())
+            viewWid->scrollToIndex(0, Mattermost::LongListWidget::Alignment::Top);
+        if (!pendingSearchMatches_ && previousCount == viewWid->messageCount() && emptyPagesLeft_ > 0) {
+            --emptyPagesLeft_;
+            if ((backwards ? can_backward : can_forward) && emptyPagesLeft_ > 0) {
+                handle->deleteLater();
+                request(direction);
+                return;
+            }
+            // A date after the newest event should still show the nearest
+            // available history, just as with an exhausted forward MAM query.
+            if (!backwards && !can_forward && can_backward && first) {
+                emptyPagesLeft_ = 4;
+                handle->deleteLater();
+                request(EDB::Backward);
+                return;
+            }
+        }
+        if (pendingSearchMatches_) {
+            const int matches = pendingSearchMatches_;
+            pendingSearchMatches_ = 0;
+            moveSearchCursor(direction, matches);
+        }
+        viewWid->setHistoryLoading(false);
+        viewWid->setHistoryExhausted(!can_backward);
+        viewWid->setNewerHistoryExhausted(!can_forward);
+        viewWid->stopHistoryFill();
+        handle->deleteLater();
+        emit updated();
+    });
+    handle->get(acc_, jid_, anchor_, direction, backwards ? olderOffset_ : newerOffset_, DISPLAY_PAGE_SIZE);
 }
 
 bool DisplayProxy::moveSearchCursor(int dir, int n)
 {
-    if (n == 0 || searchParams.searchPos == 0 || searchParams.searchString.isEmpty())
+    if (n <= 0 || searchString_.isEmpty())
         return false;
-
-    // setting the start cursor position
-    QTextCursor t_cursor    = viewWid->textCursor();
-    bool        shiftCursor = false;
-    if (searchParams.cursorPos == -1) {
-        if (dir == EDB::Forward)
-            t_cursor.movePosition(QTextCursor::Start);
-        else
-            t_cursor.movePosition(QTextCursor::End);
-    } else {
-        t_cursor.setPosition(searchParams.cursorPos);
-        if (dir == EDB::Forward)
-            shiftCursor = true;
+    for (int i = 0; i < n; ++i) {
+        const bool restart = restartSearch_;
+        restartSearch_ = false;
+        if (!viewWid->findText(searchString_, dir == EDB::Backward, false, restart, true, false))
+            return false;
     }
-    viewWid->setTextCursor(t_cursor);
-
-    // settings of the text search options
-    QTextDocument::FindFlags find_opt;
-    if (dir == EDB::Backward)
-        find_opt |= QTextDocument::FindBackward;
-
-    // moving the text cursor
-    bool res = true;
-    do {
-        if (shiftCursor) {
-            t_cursor = viewWid->textCursor();
-            t_cursor.movePosition(QTextCursor::Right);
-            viewWid->setTextCursor(t_cursor);
-        } else if (dir == EDB::Forward)
-            shiftCursor = true;
-
-        if (!(res = viewWid->find(searchParams.searchString, find_opt)))
-            break;
-        if (isMessage(viewWid->textCursor()))
-            --n;
-    } while (n != 0);
-
-    t_cursor = viewWid->textCursor();
-    t_cursor.setPosition(t_cursor.selectionStart());
-    // save the text cursor position
-    searchParams.cursorPos = t_cursor.position();
-
-    if (res)
-        emit searchCursorMoved();
-    return res;
+    emit searchCursorMoved();
+    return true;
 }
 
-void DisplayProxy::displayWithSearchCursor(const QString &acc_id, const Jid &jid, QDateTime start, int dir,
-                                           const QString &s_str, int num)
+void DisplayProxy::displayWithSearchCursor(const QString &acc, const Jid &jid, QDateTime start, int dir,
+                                           const QString &text, int num)
 {
-    acc_ = acc_id;
-    jid_ = jid;
-
-    searchParams.searchDir    = dir;
-    searchParams.searchPos    = num;
-    searchParams.cursorPos    = -1;
-    searchParams.searchString = s_str;
-
-    QDateTime ts = start;
-    if (dir == EDB::Backward && !ts.isNull())
-        ts = ts.addSecs(1);
-    updateQueryParams(dir, 0, ts);
-
-    reqType = ReqDate;
-    getEDBHandle()->get(acc_id, jid, queryParams.date, queryParams.direction, 0, DISPLAY_PAGE_SIZE);
+    if (dir == EDB::Backward && start.isValid())
+        start = start.addSecs(1);
+    begin(acc, jid, start, dir);
+    searchString_ = text;
+    pendingSearchMatches_ = num;
+    request(dir);
 }
 
-bool DisplayProxy::isMessage(const QTextCursor &cursor) const
+void DisplayProxy::displayResult(const EDBResult &rows, int dir)
 {
-    int pos = cursor.positionInBlock();
-    if (pos > 22) { // the timestamp length
-        auto text = cursor.block().text();
-        if (QStringView { text }.left(pos - 1).indexOf(QLatin1String { "> " }) != -1) // skip nickname
-            return true;
-    }
-    return false;
-}
-
-void DisplayProxy::handleResult()
-{
-    EDBHandle *h = qobject_cast<EDBHandle *>(sender());
-    if (!h)
-        return;
-
-    const EDBResult r = h->result();
-    can_backward      = true;
-    can_forward       = true;
-    if (r.count() < DISPLAY_PAGE_SIZE) {
-        switch (reqType) {
-        case ReqEarliest:
-        case ReqNext:
-            can_forward = false;
-            break;
-        case ReqLatest:
-        case ReqPrevious:
-            can_backward = false;
-            break;
-        case ReqDate:
-            if (searchParams.searchPos == 0)
-                can_forward = false;
-            else {
-                if (searchParams.searchDir == EDB::Forward)
-                    can_forward = false;
-                else
-                    can_backward = false;
-            }
-            break;
-        default:
-            break;
-        }
-        if (r.count() == 0) {
-            emit updated();
-            delete h;
+    QList<QPair<QString, MessageView>> page;
+    auto project = [&](const EDBItemPtr &item) {
+        const auto event = item->event();
+        if (event->type() != PsiEvent::Message)
             return;
+        const auto me = event.staticCast<MessageEvent>();
+        const auto message = me->message();
+        auto *pa = event->account();
+        if (!pa && !acc_.isEmpty())
+            pa = psi->contactList()->getAccount(acc_);
+        const bool aggregate = jid_.isEmpty();
+        const bool room = aggregate ? message.type() == Message::Type::Groupchat : room_;
+        const Jid peer = aggregate ? (me->originLocal() ? message.to() : message.from()).withResource({}) : jid_;
+        auto view = nativeLocalHistoryMessage(item, pa, peer, room, room ? ownNick_ : pa ? pa->nick() : QString(),
+                                              [this, pa, peer](bool local) {
+                                                  return local ? (pa ? pa->nick() : tr("deleted")) : getNick(pa, peer);
+                                              }, false);
+        if (!view)
+            return;
+        if (aggregate) {
+            // IDs and protocol events are scoped to a conversation, not the
+            // mixed local result set. Use the global durable EDB row ID only.
+            if (view->type() != MessageView::Message && view->type() != MessageView::Subject)
+                return;
+            view->setArchiveId({});
+            view->setMessageId({});
+            view->setReplaceId({});
+            view->setReactionTargetId({});
+            view->setRetractionTargetId({});
+            view->setReply({});
+            const QString accountName = pa ? pa->name() : tr("deleted");
+            view->setNick(QStringLiteral("%1 [%2 / %3]").arg(view->nick(), peer.full(), accountName));
+            view->setUserId(accountName + QLatin1Char('|') + peer.full() + QLatin1Char('|') + view->userId());
         }
-    }
-    if (queryParams.offset == 0 && queryParams.date.isNull()) {
-        if (queryParams.direction == EDB::Forward)
-            can_backward = false;
-        else
-            can_forward = false;
-    }
-    switch (reqType) {
-    case ReqDate:
-        displayResult(r, queryParams.direction);
-        moveSearchCursor(searchParams.searchDir, searchParams.searchPos);
-        break;
-    case ReqEarliest:
-        can_backward = false;
-        displayResult(r, queryParams.direction);
-        break;
-    case ReqLatest:
-        can_forward = false;
-        PSI_FALLSTHROUGH; // falls through
-    case ReqNext:
-    case ReqPrevious:
-        displayResult(r, queryParams.direction);
-        break;
-    default:
-        break;
-    }
-    delete h;
-}
-
-EDBHandle *DisplayProxy::getEDBHandle()
-{
-    EDBHandle *h = new EDBHandle(psi->edb());
-    h->setParent(this);
-    connect(h, SIGNAL(finished()), this, SLOT(handleResult()));
-    return h;
-}
-
-void DisplayProxy::resetSearch()
-{
-    searchParams.searchPos    = 0;
-    searchParams.cursorPos    = -1;
-    searchParams.searchString = "";
-}
-
-void DisplayProxy::updateQueryParams(int dir, int increase, QDateTime date)
-{
-    if (increase == 0) {
-        queryParams.direction = dir;
-        queryParams.offset    = 0;
-        queryParams.date      = date;
-    } else if (queryParams.offset != 0 || dir == queryParams.direction || !queryParams.date.isNull()) {
-        if (dir == queryParams.direction)
-            queryParams.offset += increase;
-        else {
-            if (queryParams.offset == 0)
-                queryParams.direction = dir;
-            else {
-                Q_ASSERT(queryParams.offset >= increase);
-                queryParams.offset -= increase;
-            }
-        }
-    }
-}
-
-void DisplayProxy::displayResult(const EDBResult &r, int dir)
-{
-    viewWid->clear();
-    int i, d;
+        view->setMarkable(false);
+        const QString key = view->archiveId().isEmpty()
+            ? QStringLiteral("local:") + item->id() : view->archiveId();
+        page.append(qMakePair(key, *view));
+    };
     if (dir == EDB::Forward) {
-        i = 0;
-        d = 1;
+        for (const auto &item : rows)
+            project(item);
     } else {
-        i = r.count() - 1;
-        d = -1;
+        for (auto it = rows.crbegin(); it != rows.crend(); ++it)
+            project(*it);
     }
-
-    PsiAccount *acc = nullptr;
-    if ((psi->edb()->features() & EDB::SeparateAccounts) == 0) {
-        acc = psi->contactList()->getAccount(acc_);
-        Q_ASSERT(acc);
-    }
-
-    bool fAllContacts = jid_.isEmpty();
-    while (i >= 0 && i < r.count()) {
-        EDBItemPtr    item = r.value(i);
-        PsiEvent::Ptr e(item->event());
-        if (isProtocolRecord(item)) {
-            i += d;
-            continue;
-        }
-        if (e->type() == PsiEvent::Message) {
-            PsiAccount       *pa   = (acc) ? acc : e->account();
-            QString           from = getNick(e->account(), e->from());
-            MessageEvent::Ptr me   = e.staticCast<MessageEvent>();
-            if (me->message().type() == Message::Type::Groupchat)
-                from = me->message().from().resource();
-            QString           msg  = me->message().body();
-            msg                    = TextUtil::linkify(TextUtil::plain2rich(msg));
-
-            if (emoticons)
-                msg = TextUtil::emoticonify(msg);
-            if (formatting)
-                msg = TextUtil::legacyFormat(msg);
-
-            const auto displayMessage = me->message().displayMessage();
-            const auto attached       = MessageFileShares::forDisplay(displayMessage);
-            if (pa && (!attached.files.isEmpty() || !attached.links.isEmpty())) {
-                auto view = MessageView::fromPlainText(displayMessage.body(), MessageView::Message);
-                pa->psi()->fileSharingManager()->fillMessageView(view, displayMessage, pa);
-                msg = view.text();
-            }
-            if (me->originLocal()) {
-                if (!me->message().to().isEmpty())
-                    from = getNick(pa, me->message().to());
-                QString nick = (pa) ? TextUtil::plain2rich(pa->nick()) : tr("deleted");
-                msg = "<span style='color:" + sentColor + "'>" + me->timeStamp().toString("[dd.MM.yyyy hh:mm:ss]")
-                    + " &lt;" + nick + ((fAllContacts) ? QString(" -> %1").arg(TextUtil::plain2rich(from)) : QString())
-                    + "&gt; " + msg + "</span>";
-            } else
-                msg = "<span style='color:" + receivedColor + "'>" + me->timeStamp().toString("[dd.MM.yyyy hh:mm:ss]")
-                    + " &lt;" + TextUtil::plain2rich(from) + "&gt; " + msg + "</span>";
-
-            viewWid->appendText(msg);
-        }
-        i += d;
-    }
-    viewWid->verticalScrollBar()->setValue(viewWid->verticalScrollBar()->maximum());
-    emit updated();
+    viewWid->prependArchivePage(page);
 }
 
 QString DisplayProxy::getNick(PsiAccount *pa, const Jid &jid) const
 {
-    QString from;
     if (pa) {
-        UserListItem *u = pa->findFirstRelevant(jid);
+        auto *u = pa->findFirstRelevant(jid);
         if (u && !u->name().trimmed().isEmpty())
-            from = u->name().trimmed();
+            return u->name().trimmed();
     }
-    if (from.isEmpty()) {
-        from = jid.resource().trimmed(); // for offline conferences
-        if (from.isEmpty())
-            from = jid.node();
-    }
-    return from;
+    return jid.resource().isEmpty() ? jid.bare() : jid.resource();
 }
 
 class HistoryDlg::Private {
 public:
-    Jid         jid;
-    PsiAccount *pa;
-    PsiCon     *psi;
-#ifndef Q_OS_LINUX
-    bool autoCopyText;
-#endif
+    Jid jid;
+    QPointer<PsiAccount> pa;
+    PsiCon *psi = nullptr;
+    QString accountId;
+    bool room = false;
+    QString ownNick;
+    QMetaObject::Connection disconnectConnection, accountDestroyedConnection;
+    QPointer<XMPP::DiscoInfoTask> disco;
+    QPointer<HistorySync> serverTask;
+    XMPP::Features features;
+    bool featuresKnown = false;
+    QString serverTerm, olderCursor, newerCursor, contextAnchor;
+    QString savedTerm;
+    QDateTime serverDate, savedDate, calendarAnchor;
+    int emptyPagesLeft = 0;
+    bool continueBackwards = true;
+    bool olderDone = true, newerDone = true;
+    bool serverContext = false;
+    bool unavailable = false;
+    QSet<QString> visitedOlder, visitedNewer;
 };
 
 HistoryDlg::HistoryDlg(const Jid &jid, PsiAccount *pa) :
@@ -639,9 +554,22 @@ HistoryDlg::HistoryDlg(const Jid &jid, PsiAccount *pa) :
     d->psi = pa->psi();
     d->jid = jid;
     d->pa  = pa;
+    d->accountId = pa->id();
     pa->dialogRegister(this, d->jid);
 
-    ui_.msgLog->setMediaOpener(pa->fileSharingDeviceOpener());
+    ui_.msgLog->setHistoryBrowserMode(true);
+    configureNativeChat(ui_.msgLog, pa, false);
+    ui_.archiveMode->addItem(tr("Local history"));
+    ui_.archiveMode->addItem(tr("Server archive"));
+    ui_.archiveMode->addItem(tr("Scan server archive"));
+    ui_.archiveMode->setToolTip(tr("Server archive uses advertised full-text search when available. "
+                                  "Scan reads bounded MAM pages and matches readable messages locally."));
+    ui_.searchResult->setTextFormat(Qt::PlainText);
+    ui_.searchResult->setWordWrap(true);
+    ui_.buttonCancel->hide();
+    ui_.buttonContinue->hide();
+    ui_.buttonBackToResults->hide();
+    ui_.progressBar->hide();
     displayProxy = new DisplayProxy(pa->psi(), ui_.msgLog);
     searchProxy  = new SearchProxy(pa->psi(), displayProxy);
     connect(displayProxy, SIGNAL(updated()), this, SLOT(viewUpdated()));
@@ -666,34 +594,48 @@ HistoryDlg::HistoryDlg(const Jid &jid, PsiAccount *pa) :
     ui_.tbFindForward->setIcon(IconsetFactory::icon("psi/arrowDown").icon());
 
     ui_.msgLog->setFont(fontForOption("options.ui.look.font.chat"));
-    setLooks(ui_.msgLog);
     ui_.contactList->setFont(fontForOption("options.ui.look.font.contactlist"));
 
     ui_.calendar->setFirstDayOfWeek(QLocale().firstDayOfWeek());
 
     connect(ui_.searchField, SIGNAL(returnPressed()), SLOT(findMessages()));
-    connect(ui_.searchField, SIGNAL(textChanged(const QString)), SLOT(highlightBlocks()));
-    connect(ui_.buttonPrevious, SIGNAL(released()), SLOT(getPrevious()));
-    connect(ui_.buttonNext, SIGNAL(released()), SLOT(getNext()));
+    connect(ui_.searchField, &QLineEdit::textChanged, this, &HistoryDlg::highlightBlocks);
+    connect(ui_.archiveMode, qOverload<int>(&QComboBox::currentIndexChanged), this, [this] {
+        searchProxy->invalidate();
+        displayProxy->invalidate();
+        cancelServerRequest();
+        if (serverMode())
+            beginServerHistory(ui_.searchField->text().trimmed(), d->calendarAnchor);
+        else if (d->calendarAnchor.isValid())
+            getDate();
+        else
+            getLatest();
+    });
+    connect(ui_.buttonCancel, &QPushButton::clicked, this, [this] {
+        cancelServerRequest();
+        d->olderDone = d->newerDone = true;
+        updateServerStatus(tr("Request cancelled"));
+    });
+    connect(ui_.msgLog, &MamChatWidget::olderMessagesRequested, this, &HistoryDlg::getPrevious);
+    connect(ui_.msgLog, &MamChatWidget::historyContextRequested, this, &HistoryDlg::showServerContext);
+    connect(ui_.msgLog, &MamChatWidget::newerMessagesRequested, this, &HistoryDlg::getNext);
+    connect(ui_.buttonContinue, &QPushButton::clicked, this, [this] {
+        d->emptyPagesLeft = 4;
+        requestServerPage(d->continueBackwards);
+    });
     connect(ui_.buttonRefresh, SIGNAL(released()), SLOT(refresh()));
     connect(ui_.contactList, SIGNAL(clicked(QModelIndex)), SLOT(openSelectedContact()));
     connect(ui_.tbFindBackward, SIGNAL(clicked()), SLOT(findMessages()));
     connect(ui_.tbFindForward, SIGNAL(clicked()), SLOT(findMessages()));
-    connect(ui_.buttonLast, SIGNAL(released()), SLOT(getLatest()));
-    connect(ui_.buttonFirst, SIGNAL(released()), SLOT(getEarliest()));
+    connect(ui_.buttonBackToResults, &QPushButton::clicked, this, [this] {
+        beginServerHistory(d->savedTerm, d->savedDate);
+    });
     connect(ui_.calendar, SIGNAL(selectionChanged()), SLOT(getDate()));
-    connect(ui_.calendar, SIGNAL(activated(QDate)), SLOT(getDate()));
-#ifndef Q_OS_LINUX // linux has this feature built-in
-    optionUpdated("options.ui.automatically-copy-selected-text");
-    connect(ui_.msgLog, SIGNAL(selectionChanged()), SLOT(autoCopy()));
-    connect(ui_.msgLog, SIGNAL(cursorPositionChanged()), SLOT(autoCopy()));
-#endif
-    optionUpdated("options.ui.look.colors.messages.sent");
-    optionUpdated("options.ui.look.colors.messages.received");
-    optionUpdated("options.ui.emoticons.use-emoticons");
-    optionUpdated("options.ui.chat.legacy-formatting");
-    connect(PsiOptions::instance(), SIGNAL(optionChanged(QString)), SLOT(optionUpdated(QString)));
-
+    // A click on the already selected day does not emit selectionChanged.
+    connect(ui_.calendar, &QCalendarWidget::clicked, this, [this](const QDate &date) {
+        if (!d->calendarAnchor.isValid() || d->calendarAnchor.date() != date)
+            getDate();
+    });
     connect(pa, SIGNAL(removedContact(PsiContact *)), SLOT(removedContact(PsiContact *)));
 
     connect(d->psi->edb(), &EDB::localMessagesDeleted, this,
@@ -702,9 +644,15 @@ HistoryDlg::HistoryDlg(const Jid &jid, PsiAccount *pa) :
                     || (!d->jid.isEmpty() && d->jid.bare() != peer))
                     return;
                 searchProxy->invalidate();
-                ui_.msgLog->clear();
+                displayProxy->invalidate();
+                cancelServerRequest();
+                ui_.msgLog->clearMessages();
                 ui_.searchResult->clear();
-                refresh();
+                if (serverMode()) {
+                    d->olderDone = d->newerDone = true;
+                    updateServerStatus(tr("Local history changed. Refresh to search again."));
+                } else
+                    refresh();
             });
 
     listAccounts();
@@ -720,8 +668,21 @@ HistoryDlg::HistoryDlg(const Jid &jid, PsiAccount *pa) :
         _contactListModel->displayAllContacts((f & EDB::AllContacts) != 0);
     }
     _contactListModel->updateContacts(pa->psi(), getCurrentAccountId());
-    selectContact(d->pa->id(), d->jid);
-    openSelectedContact();
+    if (selectContact(d->pa->id(), d->jid))
+        openSelectedContact();
+    else {
+        if (jid.isEmpty())
+            selectDefaultContact();
+        if (ui_.contactList->currentIndex().isValid())
+            openSelectedContact();
+        else {
+            d->room = pa->groupchats().contains(jid.bare())
+                || (pa->bookmarkManager() && pa->bookmarkManager()->isBookmarked(jid));
+            setWindowTitle(jid.full());
+            configureScope();
+            getLatest();
+        }
+    }
     connect(proxy, SIGNAL(layoutChanged()), ui_.contactList, SLOT(expandAll()));
 
     ui_.contactFilterEdit->setVisible(false);
@@ -734,9 +695,11 @@ HistoryDlg::HistoryDlg(const Jid &jid, PsiAccount *pa) :
 
 HistoryDlg::~HistoryDlg()
 {
-    delete d;
+    cancelServerRequest();
     delete searchProxy;
     delete displayProxy;
+    ui_.msgLog->setAvatarResolver({});
+    delete d;
 }
 
 bool HistoryDlg::eventFilter(QObject *obj, QEvent *e)
@@ -798,8 +761,11 @@ QFont HistoryDlg::fontForOption(const QString &option)
 void HistoryDlg::changeAccount(const QString /*accountName*/)
 {
     resetWidgets();
-    d->jid       = QString();
-    QString paId = ui_.accountsBox->itemData(ui_.accountsBox->currentIndex()).toString();
+    d->jid = Jid();
+    d->room = false;
+    const QString paId = ui_.accountsBox->itemData(ui_.accountsBox->currentIndex()).toString();
+    d->accountId = paId;
+    d->pa = paId.isEmpty() ? nullptr : d->psi->contactList()->getAccount(paId);
     contactListModel()->updateContacts(d->psi, paId);
     selectDefaultContact();
     openSelectedContact();
@@ -852,6 +818,8 @@ void HistoryDlg::saveFocus() { lastFocus = ui_.contactList->hasFocus() ? ui_.con
 
 void HistoryDlg::restoreFocus()
 {
+    if (!isActiveWindow())
+        return;
     if (lastFocus)
         lastFocus->setFocus();
     else
@@ -860,7 +828,15 @@ void HistoryDlg::restoreFocus()
 
 void HistoryDlg::resetWidgets()
 {
-    ui_.msgLog->clear();
+    searchProxy->invalidate();
+    displayProxy->invalidate();
+    cancelServerRequest();
+    d->featuresKnown = false;
+    d->features = {};
+    d->olderDone = d->newerDone = true;
+    d->serverContext = false;
+    d->calendarAnchor = {};
+    ui_.msgLog->clearMessages();
     ui_.searchField->clear();
     ui_.searchResult->setVisible(false);
     ui_.searchResult->clear();
@@ -892,22 +868,28 @@ void HistoryDlg::openSelectedContact()
             resetWidgets();
             QString sTitle;
             if (id != "*all") {
-                d->pa           = d->psi->contactList()->getAccount(id.section('|', 0, 0));
-                d->jid          = XMPP::Jid(id.section('|', 1));
+                d->accountId = id.section('|', 0, 0);
+                d->pa = d->psi->contactList()->getAccount(d->accountId);
+                d->jid = XMPP::Jid(id.section('|', 1));
+                d->room = index.parent().data(HistoryContactListModel::ItemIdRole).toString()
+                    == QLatin1String("group-chats");
                 UserListItem *u = currentUserListItem();
                 if (u)
                     sTitle = u->name() + " (" + u->jid().full() + ")";
                 else
                     sTitle = d->jid.full();
             } else {
-                d->pa        = nullptr;
-                d->jid       = Jid();
+                d->pa = nullptr;
+                d->jid = Jid();
+                d->room = false;
                 QString paId = ui_.accountsBox->itemData(ui_.accountsBox->currentIndex()).toString();
+                d->accountId = paId;
                 if (!paId.isEmpty())
                     d->pa = d->psi->contactList()->getAccount(paId);
                 sTitle = tr("All contacts");
             }
             setWindowTitle(sTitle);
+            configureScope();
             getLatest();
         }
         ui_.contactList->scrollTo(index);
@@ -916,43 +898,32 @@ void HistoryDlg::openSelectedContact()
 
 void HistoryDlg::highlightBlocks()
 {
-    const QString text   = ui_.searchField->text();
-    QTextCursor   cur    = ui_.msgLog->textCursor();
-    QTextCursor   old    = cur;
-    int           sc_pos = 0;
-    if (ui_.msgLog->verticalScrollBar())
-        sc_pos = ui_.msgLog->verticalScrollBar()->value();
-    cur.clearSelection();
-    cur.movePosition(QTextCursor::Start);
-    ui_.msgLog->setTextCursor(cur);
-
-    QList<QTextEdit::ExtraSelection> extras;
-    QTextEdit::ExtraSelection        highlight;
-    highlight.format.setBackground(Qt::yellow);
-    highlight.cursor = ui_.msgLog->textCursor();
-
-    bool found = ui_.msgLog->find(text);
-    while (found) {
-        highlight.cursor = ui_.msgLog->textCursor();
-        if (displayProxy->isMessage(highlight.cursor))
-            extras << highlight;
-        found = ui_.msgLog->find(text);
+    ui_.msgLog->clearTextSearch();
+    if (!serverMode()) {
+        searchProxy->invalidate();
+        ui_.searchResult->clear();
+        ui_.searchResult->hide();
     }
-
-    ui_.msgLog->setExtraSelections(extras);
-    ui_.msgLog->setTextCursor(old);
-    if (ui_.msgLog->verticalScrollBar())
-        ui_.msgLog->verticalScrollBar()->setValue(sc_pos);
 }
 
 void HistoryDlg::findMessages()
 {
-    const QString str = ui_.searchField->text();
+    const QString str = ui_.searchField->text().trimmed();
+    const bool backwards = sender() == ui_.tbFindBackward;
+    if (!serverMode() && ui_.busy->isActive())
+        return;
+    if (serverMode()) {
+        if (d->serverContext || str != d->serverTerm) {
+            beginServerHistory(str, d->calendarAnchor);
+            return;
+        }
+        if (!str.isEmpty())
+            ui_.msgLog->findText(str, backwards);
+        return;
+    }
     if (str.isEmpty())
         return;
-
-    int dir = (sender() != ui_.tbFindBackward) ? EDB::Forward : EDB::Backward;
-    searchProxy->find(str, getCurrentAccountId(), d->jid, dir);
+    searchProxy->find(str, getCurrentAccountId(), d->jid, backwards ? EDB::Backward : EDB::Forward);
 }
 
 void HistoryDlg::removeHistory()
@@ -976,7 +947,7 @@ void HistoryDlg::removeHistory()
 
 void HistoryDlg::openChat()
 {
-    if (d->pa && !d->jid.isEmpty())
+    if (d->pa && !d->jid.isEmpty() && !d->room)
         d->pa->actionOpenChat2(d->jid);
 }
 
@@ -1124,7 +1095,7 @@ void HistoryDlg::doMenu()
     if (!d->pa || d->jid.isEmpty()) {
         chat->setEnabled(false);
         del->setEnabled(false);
-    } else if (!d->jid.resource().isEmpty()) // Private messages in conferences
+    } else if (d->room || !d->jid.resource().isEmpty()) // Do not join a room implicitly
         chat->setEnabled(false);
     int features = d->psi->edb()->features();
     if ((!d->pa && !(features & EDB::AllAccounts)) || (d->jid.isEmpty() && !(features & EDB::AllContacts)))
@@ -1144,24 +1115,345 @@ void HistoryDlg::edbFinished()
 
 void HistoryDlg::setButtons()
 {
-    bool can_backward = displayProxy->canBackward();
-    bool can_forward  = displayProxy->canForward();
-    ui_.buttonPrevious->setEnabled(can_backward);
-    ui_.buttonNext->setEnabled(can_forward);
-    ui_.buttonFirst->setEnabled(can_backward);
-    ui_.buttonLast->setEnabled(can_forward);
+    const bool remote = serverMode();
+    const bool busy = d->serverTask || d->disco;
+    ui_.buttonBackToResults->setVisible(remote && d->serverContext);
+    ui_.buttonBackToResults->setEnabled(!busy);
+    ui_.buttonCancel->setVisible(remote && busy);
+    ui_.buttonContinue->setVisible(remote && !busy && !d->emptyPagesLeft
+        && !(d->continueBackwards ? d->olderDone : d->newerDone));
+    ui_.msgLog->setHistoryContextEnabled(remote && !d->serverContext && !d->serverTerm.isEmpty());
 }
 
-void HistoryDlg::setLooks(QWidget *w)
+bool HistoryDlg::serverMode() const { return ui_.archiveMode->currentIndex() != 0; }
+
+bool HistoryDlg::canUseServer() const
 {
-    QPalette pal = w->palette();
-    pal.setColor(QPalette::Inactive, QPalette::HighlightedText, pal.color(QPalette::Active, QPalette::HighlightedText));
-    pal.setColor(QPalette::Inactive, QPalette::Highlight, pal.color(QPalette::Active, QPalette::Highlight));
-    w->setPalette(pal);
+    return d->pa && !d->jid.isEmpty() && d->jid.resource().isEmpty() && !d->pa->isServerless();
+}
+
+void HistoryDlg::configureScope()
+{
+    QObject::disconnect(d->disconnectConnection);
+    QObject::disconnect(d->accountDestroyedConnection);
+    d->featuresKnown = false;
+    d->features = {};
+    d->ownNick.clear();
+    if (d->pa) {
+        if (d->room) {
+            d->ownNick = d->pa->client()->groupChatNick(d->jid.domain(), d->jid.node());
+            if (d->ownNick.isEmpty() && d->pa->bookmarkManager()) {
+                for (const auto &bookmark : d->pa->bookmarkManager()->conferences())
+                    if (bookmark.jid().bare() == d->jid.bare()) {
+                        d->ownNick = bookmark.nick();
+                        break;
+                    }
+            }
+        } else
+            d->ownNick = d->pa->nick();
+        d->disconnectConnection = connect(d->pa.data(), &PsiAccount::disconnected, this, [this] {
+            cancelServerRequest();
+            d->featuresKnown = false;
+            if (serverMode())
+                updateServerStatus(tr("Account is offline. Local history is still available."));
+        });
+        d->accountDestroyedConnection = connect(d->pa.data(), &QObject::destroyed, this, [this] {
+            cancelServerRequest();
+            d->pa.clear();
+            ui_.msgLog->clearMessages();
+            ui_.msgLog->setMediaOpener(nullptr);
+            if (serverMode()) {
+                const QSignalBlocker blocker(ui_.archiveMode);
+                ui_.archiveMode->setCurrentIndex(0);
+            }
+            ui_.archiveMode->setEnabled(false);
+            getLatest();
+        });
+    }
+    displayProxy->setRoom(d->room, d->ownNick);
+    ui_.msgLog->setGroupChat(d->room);
+    ui_.msgLog->setMediaOpener(d->pa ? d->pa->fileSharingDeviceOpener() : nullptr);
+    ui_.msgLog->setAvatarResolver([this](const MessageView &message) -> QPixmap {
+        if (!d->pa || d->jid.isEmpty())
+            return {};
+        auto *avatars = d->pa->avatarFactory();
+        if (d->room)
+            return avatars->getMucAvatar(d->jid.withResource(message.nick()));
+        if (message.isLocal())
+            return avatars->getAvatar(d->pa->jid().withResource({}));
+        return d->jid.resource().isEmpty() ? avatars->getAvatar(d->jid) : avatars->getMucAvatar(d->jid);
+    });
+    if (!canUseServer()) {
+        const QSignalBlocker blocker(ui_.archiveMode);
+        ui_.archiveMode->setCurrentIndex(0);
+    }
+    ui_.archiveMode->setEnabled(canUseServer());
+}
+
+void HistoryDlg::cancelServerRequest()
+{
+    if (d->disco) {
+        auto *task = d->disco.data();
+        d->disco.clear();
+        task->disconnect(this);
+        task->safeDelete();
+    }
+    if (d->serverTask) {
+        auto *task = d->serverTask.data();
+        d->serverTask.clear();
+        task->safeDelete();
+    }
+    d->emptyPagesLeft = 0;
+    ui_.msgLog->setHistoryLoading(false);
+    ui_.msgLog->setHistoryExhausted(true);
+    ui_.msgLog->setNewerHistoryExhausted(true);
+    ui_.msgLog->stopHistoryFill();
+    ui_.busy->stop();
+    ui_.buttonCancel->hide();
+}
+
+void HistoryDlg::beginServerHistory(const QString &term, const QDateTime &date)
+{
+    searchProxy->invalidate();
+    displayProxy->invalidate();
+    cancelServerRequest();
+    ui_.msgLog->clearMessages();
+    d->serverTerm = term;
+    d->serverDate = date;
+    const bool backwards = !date.isValid();
+    d->olderCursor.clear();
+    d->newerCursor.clear();
+    d->visitedOlder.clear();
+    d->visitedNewer.clear();
+    d->olderDone = false;
+    d->newerDone = backwards;
+    d->emptyPagesLeft = 4;
+    d->serverContext = false;
+    d->contextAnchor.clear();
+    d->unavailable = false;
+    requestServerPage(backwards);
+}
+
+void HistoryDlg::requestServerPage(bool backwards)
+{
+    if (!serverMode() || d->serverTask || d->disco) {
+        ui_.msgLog->stopHistoryFill();
+        return;
+    }
+    if (!canUseServer() || !d->pa->isConnected()) {
+        ui_.msgLog->stopHistoryFill();
+        updateServerStatus(tr("Server archive is unavailable while offline or for this selection."));
+        return;
+    }
+    if (backwards ? d->olderDone : d->newerDone) {
+        ui_.msgLog->stopHistoryFill();
+        return;
+    }
+    ui_.msgLog->setHistoryLoading(true);
+    ui_.busy->start();
+    if (!d->featuresKnown) {
+        // Account disco is already performed by Iris at login. Rooms need
+        // their own disco result, never the service domain's capabilities.
+        auto *info = d->pa->client()->serverInfoManager();
+        if (!d->room && info->accountDiscovery() == XMPP::ServerInfoManager::AccountDiscovery::Succeeded) {
+            d->features = info->accountFeatures();
+            d->featuresKnown = true;
+        } else {
+            auto *task = new XMPP::DiscoInfoTask(d->pa->client()->rootTask());
+            d->disco = task;
+            task->setAllowCache(true);
+            task->get(d->room ? Jid(d->jid.bare()) : Jid(d->pa->jid().bare()));
+            connect(task, &XMPP::Task::finished, this, [this, task, backwards] {
+                if (d->disco != task)
+                    return;
+                d->disco.clear();
+                if (task->success()) {
+                    d->features = task->item().features();
+                    d->featuresKnown = true;
+                }
+                const QString error = task->success() ? QString() : task->statusString();
+                task->deleteLater();
+                if (!d->featuresKnown) {
+                    cancelServerRequest();
+                    updateServerStatus(tr("Could not discover archive capabilities: %1").arg(error));
+                    return;
+                }
+                requestServerPage(backwards);
+            });
+            updateServerStatus();
+            task->go();
+            return;
+        }
+    }
+    if (!d->features.test(QStringLiteral("urn:xmpp:mam:2"))) {
+        cancelServerRequest();
+        updateServerStatus(tr("This archive does not advertise MAM."));
+        return;
+    }
+    HistorySync::Query query;
+    query.mode = HistorySync::Query::Detached;
+    query.backwards = backwards;
+    query.cursor = backwards ? d->olderCursor : d->newerCursor;
+    // Split at local midnight, with independent RSM cursors on both sides.
+    // The one millisecond gap between inclusive bounds prevents duplication.
+    if (d->serverDate.isValid() && !d->serverContext) {
+        if (backwards)
+            query.to = d->serverDate.addMSecs(-1);
+        else
+            query.from = d->serverDate;
+    }
+    query.archiveFeatures = d->features;
+    if (!d->serverContext && ui_.archiveMode->currentIndex() == 1
+        && d->features.test(QStringLiteral("urn:xmpp:fulltext:0")))
+        query.fullText = d->serverTerm;
+    const QString requestedCursor = query.cursor;
+    const bool fulltext = !query.fullText.isEmpty();
+    const QString term = d->serverContext ? QString() : d->serverTerm;
+    auto *task = new HistorySync(d->pa.data(), query, d->jid.bare(), d->room, this);
+    d->serverTask = task;
+    connect(task, &HistorySync::finished, this, [this, task, backwards, requestedCursor, fulltext, term] {
+        if (d->serverTask != task)
+            return;
+        d->serverTask.clear();
+        const bool ok = task->success();
+        QString error = ok ? QString() : task->statusString();
+        int added = 0;
+        if (ok && d->pa) {
+            auto &cursor = backwards ? d->olderCursor : d->newerCursor;
+            auto &visited = backwards ? d->visitedOlder : d->visitedNewer;
+            auto &done = backwards ? d->olderDone : d->newerDone;
+            const QString next = task->nextCursor();
+            if (!requestedCursor.isEmpty())
+                visited.insert(requestedCursor);
+            if (!task->isComplete() && (next.isEmpty() || visited.contains(next))) {
+                error = tr("Archive pagination did not advance");
+                done = true;
+            } else {
+                cursor = next;
+                done = task->isComplete();
+            }
+            d->unavailable |= task->hasUnavailablePlaintext();
+            const auto page = nativeArchivePage(d->pa.data(), task, d->jid, d->room, d->ownNick,
+                                                [this](bool local) {
+                                                    auto *u = currentUserListItem();
+                                                    return local ? d->ownNick : u ? u->name() : d->jid.bare();
+                                                }, false);
+            QList<QPair<QString, MessageView>> filtered;
+            for (auto entry : page.messages) {
+                if (!term.isEmpty()) {
+                    if (entry.second.type() != MessageView::Message
+                        && entry.second.type() != MessageView::Subject)
+                        continue;
+                    const auto resolved = task->resolvedMessage(entry.first);
+                    const auto message = resolved.found ? resolved.message : task->message(entry.first);
+                    if (entry.second.messageState().testFlag(MessageState::Retracted)
+                        || entry.second.messageState().testFlag(MessageState::LocalDeleted)
+                        || message.decryptionFailure() != Message::DecryptionFailure::None)
+                        continue;
+                    if (!fulltext && !message.body().contains(term, Qt::CaseInsensitive)
+                        && !message.subject().contains(term, Qt::CaseInsensitive))
+                        continue;
+                }
+                entry.second.setMarkable(false);
+                filtered.append(entry);
+            }
+            const bool first = ui_.msgLog->messageCount() == 0;
+            added = ui_.msgLog->prependArchivePage(filtered);
+            if (first && !backwards && ui_.msgLog->messageCount())
+                ui_.msgLog->scrollToIndex(0, Mattermost::LongListWidget::Alignment::Top);
+            if (first && !term.isEmpty())
+                ui_.msgLog->findText(term, backwards, false, true);
+        }
+        task->deleteLater();
+        ui_.msgLog->setHistoryLoading(false);
+        ui_.msgLog->setHistoryExhausted(d->olderDone);
+        ui_.msgLog->setNewerHistoryExhausted(d->newerDone);
+        ui_.msgLog->stopHistoryFill();
+        ui_.busy->stop();
+        // A gesture may traverse a bounded number of empty/protocol-only
+        // pages. Never silently scan an entire remote archive.
+        if (error.isEmpty() && !added && d->emptyPagesLeft > 0) {
+            --d->emptyPagesLeft;
+            if (!(backwards ? d->olderDone : d->newerDone) && d->emptyPagesLeft > 0) {
+                requestServerPage(backwards);
+                return;
+            }
+            if (!backwards && d->newerDone && !d->olderDone && !ui_.msgLog->messageCount()) {
+                d->emptyPagesLeft = 4;
+                requestServerPage(true);
+                return;
+            }
+        }
+        d->continueBackwards = backwards;
+        if (added || (backwards ? d->olderDone : d->newerDone))
+            d->emptyPagesLeft = 4;
+        else
+            d->emptyPagesLeft = 0;
+        updateServerStatus(error);
+    });
+    updateServerStatus();
+    task->go();
+}
+
+void HistoryDlg::updateServerStatus(const QString &error)
+{
+    QStringList status;
+    if (!error.isEmpty())
+        status << error;
+    else if (d->disco || d->serverTask)
+        status << tr("Loading server archive…");
+    else if (d->serverContext)
+        status << tr("Message context");
+    else if (!d->serverTerm.isEmpty())
+        status << tr("%1 results loaded").arg(ui_.msgLog->messageCount());
+    else
+        status << tr("%1 messages loaded").arg(ui_.msgLog->messageCount());
+    if (d->serverDate.isValid() && !d->serverContext)
+        status << tr("Around %1.").arg(QLocale().toString(d->serverDate.toLocalTime().date(), QLocale::ShortFormat));
+    if (!d->serverTerm.isEmpty() && !d->serverContext && d->featuresKnown) {
+        const bool fulltext = ui_.archiveMode->currentIndex() == 1
+            && d->features.test(QStringLiteral("urn:xmpp:fulltext:0"));
+        status << (fulltext ? tr("Server full-text search cannot search encrypted message bodies.")
+                            : tr("Matching readable messages locally, one bounded archive page at a time."));
+    }
+    if (d->unavailable)
+        status << tr("Some encrypted messages have no available plaintext and were not searched.");
+    if (!(d->disco || d->serverTask) && (!d->olderDone || !d->newerDone))
+        status << (!d->emptyPagesLeft ? tr("No new visible messages in this batch. Scroll or continue scanning.")
+                                      : tr("Scroll to load more."));
+    else if (error.isEmpty() && !(d->disco || d->serverTask) && !d->serverTerm.isEmpty() && !d->serverContext)
+        status << tr("End of this search.");
+    ui_.searchResult->setText(status.join(QLatin1Char(' ')));
+    ui_.searchResult->show();
+    setButtons();
+}
+
+void HistoryDlg::showServerContext(const MessageView &message)
+{
+    if (!serverMode() || d->serverContext || d->serverTerm.isEmpty() || message.archiveId().isEmpty())
+        return;
+    // The context-menu signal may refer to a row owned by this widget.
+    const auto anchor = message;
+    cancelServerRequest();
+    d->savedTerm = d->serverTerm;
+    d->savedDate = d->serverDate;
+    d->serverContext = true;
+    d->contextAnchor = anchor.archiveId();
+    d->olderCursor = d->newerCursor = d->contextAnchor;
+    d->olderDone = d->newerDone = false;
+    d->visitedOlder.clear();
+    d->visitedNewer.clear();
+    d->serverDate = {};
+    d->emptyPagesLeft = 4;
+    ui_.msgLog->clearMessages();
+    ui_.msgLog->prependArchivePage({ qMakePair(anchor.archiveId(), anchor) });
+    ui_.msgLog->scrollToArchiveMessage(anchor.archiveId());
+    requestServerPage(true);
 }
 
 void HistoryDlg::refresh()
 {
+    const QSignalBlocker blocker(ui_.calendar);
     ui_.calendar->setSelectedDate(QDate::currentDate());
     ui_.searchField->clear();
     getLatest();
@@ -1169,35 +1461,63 @@ void HistoryDlg::refresh()
 
 void HistoryDlg::getLatest()
 {
+    d->calendarAnchor = {};
+    if (serverMode()) {
+        ui_.searchField->clear();
+        beginServerHistory({});
+        return;
+    }
+    ui_.searchField->clear();
+    searchProxy->invalidate();
     startRequest();
     displayProxy->displayLatest(getCurrentAccountId(), d->jid);
 }
 
-void HistoryDlg::getEarliest()
-{
-    startRequest();
-    displayProxy->displayEarliest(getCurrentAccountId(), d->jid);
-}
-
 void HistoryDlg::getPrevious()
 {
-    startRequest();
+    if (serverMode()) {
+        d->emptyPagesLeft = 4;
+        requestServerPage(true);
+        return;
+    }
+    if (ui_.busy->isActive()) {
+        ui_.msgLog->stopHistoryFill();
+        return;
+    }
+    searchProxy->invalidate();
+    ui_.busy->start();
     displayProxy->displayPrevious();
 }
 
 void HistoryDlg::getNext()
 {
-    startRequest();
+    if (serverMode()) {
+        d->emptyPagesLeft = 4;
+        requestServerPage(false);
+        return;
+    }
+    if (ui_.busy->isActive()) {
+        ui_.msgLog->stopHistoryFill();
+        return;
+    }
+    searchProxy->invalidate();
+    ui_.busy->start();
     displayProxy->displayNext();
 }
 
 void HistoryDlg::getDate()
 {
 #if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
-    QDateTime ts = ui_.calendar->selectedDate().startOfDay(TimeZomeEnum::UTC);
+    const QDateTime ts = ui_.calendar->selectedDate().startOfDay();
 #else
-    QDateTime ts(ui_.calendar->selectedDate(), { 0, 0 }, TimeZomeEnum::UTC);
+    const QDateTime ts(ui_.calendar->selectedDate(), QTime(0, 0));
 #endif
+    d->calendarAnchor = ts;
+    if (serverMode()) {
+        beginServerHistory(ui_.searchField->text().trimmed(), ts);
+        return;
+    }
+    searchProxy->invalidate();
     startRequest();
     displayProxy->displayFromDate(getCurrentAccountId(), d->jid, ts);
 }
@@ -1217,37 +1537,13 @@ void HistoryDlg::removedContact(PsiContact *pc)
         resetWidgets();
 }
 
-void HistoryDlg::optionUpdated(const QString &option)
-{
-#ifndef Q_OS_LINUX
-    if (option == "options.ui.automatically-copy-selected-text") {
-        d->autoCopyText = PsiOptions::instance()->getOption(option).toBool();
-    } else
-#endif
-        if (option == "options.ui.look.colors.messages.sent")
-        displayProxy->setSentColor(PsiOptions::instance()->getOption(option).toString());
-    else if (option == "options.ui.look.colors.messages.received")
-        displayProxy->setReceivedColor(PsiOptions::instance()->getOption(option).toString());
-    else if (option == "options.ui.emoticons.use-emoticons")
-        displayProxy->setEmoticonsFlag(PsiOptions::instance()->getOption(option).toBool());
-    else if (option == "options.ui.chat.legacy-formatting")
-        displayProxy->setFormattingFlag(PsiOptions::instance()->getOption(option).toBool());
-}
-
-void HistoryDlg::autoCopy()
-{
-#ifndef Q_OS_LINUX
-    if (d->autoCopyText) {
-        ui_.msgLog->copy();
-    }
-#endif
-}
-
 void HistoryDlg::viewUpdated()
 {
-    highlightBlocks();
     setButtons();
-    stopRequest();
+    if (!isEnabled())
+        stopRequest();
+    else
+        ui_.busy->stop();
 }
 
 void HistoryDlg::showFoundResult(int rows)
@@ -1283,7 +1579,6 @@ void HistoryDlg::startRequest()
     }
     saveFocus();
     setEnabled(false);
-    qApp->processEvents();
 }
 
 void HistoryDlg::stopRequest()
@@ -1314,9 +1609,7 @@ EDBHandle *HistoryDlg::getEDBHandle()
 
 QString HistoryDlg::getCurrentAccountId() const
 {
-    if (d->pa)
-        return d->pa->id();
-    return QString();
+    return d->accountId;
 }
 
 HistoryContactListModel *HistoryDlg::contactListModel() { return _contactListModel; }

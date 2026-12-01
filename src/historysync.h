@@ -3,6 +3,7 @@
 
 #include "historyarchive.h"
 #include "iris/xmpp_message.h"
+#include "iris/xmpp_features.h"
 #include <QDomElement>
 #include <QHash>
 #include <QObject>
@@ -23,9 +24,14 @@ class HistorySync final : public QObject {
     Q_OBJECT
 public:
     struct Query {
-        enum Mode { Before, After, Index } mode = Before;
+        enum Mode { Before, After, Index, Detached } mode = Before;
         QString cursor;
         int     index = -1, limit = 40, snapshotCount = -1;
+        // Detached queries never certify ordinary archive coverage.
+        QDateTime from, to;
+        QString fullText;
+        XMPP::Features archiveFeatures;
+        bool backwards = true;
     };
     struct CachedMessage {
         XMPP::Message message;
@@ -84,6 +90,8 @@ public:
     bool               isComplete() const { return page_.complete; }
     bool               isStable() const { return page_.stable; }
     bool               fromCache() const { return cached_; }
+    QString            nextCursor() const { return nextCursor_; }
+    bool               hasUnavailablePlaintext() const { return !decryptionFailures_.isEmpty(); }
     QString            statusString() const { return error_; }
     QList<QDomElement> archive() const;
     const QList<HistoryArchive::Entry> &entries() const { return page_.entries; }
@@ -128,7 +136,7 @@ private:
     Query                         query_;
     int                           resultCount_ = -1, firstResultIndex_ = -1;
     HistoryArchive::Key           key_;
-    QString                       before_, error_;
+    QString                       before_, error_, nextCursor_;
     QString                       after_;
     QSet<QString>                 visitedAfter_;
     HistoryArchive::Page          tail_;
