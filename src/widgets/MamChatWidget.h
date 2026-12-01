@@ -119,6 +119,11 @@ public:
     void selectMessageRange(int first, int last);
     void setMessageSelected(int index, bool selected);
     void copySelectedMessages();
+    void deleteSelectedMessagesLocally();
+    void retractSelectedMessages();
+    void setModerationPermissionResolver(std::function<bool()> resolver) { moderationAllowed_ = std::move(resolver); }
+    void refreshRetractionActions();
+    void applyModeratedRetraction(const QString &roomStanzaId);
     // Copy selection from native message texts or code blocks when the composer
     // owns keyboard focus but has no selection of its own.
     bool copyCurrentTextSelection();
@@ -152,6 +157,7 @@ signals:
     void avatarClicked(const QString &nick, bool local);
     void outgoingReactions(const QString &messageId, const QSet<QString> &reactions);
     void outgoingMessageRetraction(const QString &messageId);
+    void moderatedRetractionRequested(const QString &roomStanzaId);
     void emojiChooserRequested(const QString &messageId, const QPoint &globalPosition);
 
 public:
@@ -272,6 +278,14 @@ private:
     const QString &searchablePlainText(const Row &);
     QString copiedMessage(const Row &) const;
     QMenu *createMessageContextMenu(const QString &key, QWidget *target, const QPoint &globalPosition);
+    QMenu *createSelectionContextMenu();
+    bool canDeleteMessageLocally(const Row &row) const;
+    bool canDeleteSelectedMessagesLocally() const;
+    bool canRetractMessage(const Row &row) const;
+    bool canRetractSelectedMessages() const;
+    void retractMessage(const QString &key);
+    std::function<bool()> moderationAllowed_;
+    QSet<QString> moderatedRetractions_;
     int  replyTargetIndex(const ChatReply &) const;
     bool resolveReply(const ChatReply &, QString &author, QString &html, QDateTime &when) const;
     void navigateToReply(const ChatReply &);

@@ -668,6 +668,10 @@ void PsiTextView::setVideoTransferHandler(
 void PsiTextView::contextMenuEvent(QContextMenuEvent *e)
 {
     QMenu *menu = createStandardContextMenu(e->pos());
+    if (!menu) {
+        e->ignore();
+        return;
+    }
     menu->exec(e->globalPos());
     e->accept();
     delete menu;
