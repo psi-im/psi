@@ -1244,138 +1244,136 @@ bool storePage(QSqlDatabase db, const Key &key, const QString &before, int limit
         for (const auto eventId : std::as_const(stateEvents))
             if (!eventStored(eventId))
                 return fail();
-    // Search-result adjacency is not adjacency in the unfiltered archive.
-    if (!page.detached) {
+    // Detached search results share payloads, never unfiltered coverage.
+    if (!page.detached && page.checkpoint) {
+        // Failed/unstable queries cannot leave an older reusable checkpoint behind.
+        q.prepare("DELETE FROM archive_pages WHERE " + scope + " AND before_uid=:before AND page_size=:limit");
+        bindKey(q, key);
+        q.bindValue(":before", nonNull(before));
+        q.bindValue(":limit", limit);
+        if (!q.exec())
+            return fail();
+    }
+    // The supplied cursor is the neighbour immediately after this result
+    // page. Link it back as well, so new page offsets can follow the chain.
+    if (!page.detached && !before.isEmpty() && (!page.entries.isEmpty() || page.complete)) {
+        const QString previous
+            = reusable ? (page.entries.isEmpty() ? QStringLiteral("") : page.entries.last().uid) : QString();
+        q.prepare("UPDATE archive_items SET previous_uid=:previous WHERE " + scope + " AND uid=:uid");
+        bindKey(q, key);
+        q.bindValue(":uid", before);
+        q.bindValue(":previous", previous);
+        if (!q.exec())
+            return fail();
+        q.prepare("UPDATE events SET history_state=(history_state & ~4) | :flag WHERE id IN "
+                  "(SELECT event_id FROM archive_items WHERE "
+                  + scope + " AND uid=:uid)");
+        bindKey(q, key);
+        q.bindValue(":uid", before);
+        q.bindValue(":flag", reusable ? LinkedPrevious : 0);
+        if (!q.exec())
+            return fail();
+    }
+    if (!page.detached && reusable) {
+        if (!page.previous.isEmpty() && !page.entries.isEmpty()) {
+            q.prepare("UPDATE archive_items SET next_uid=:next WHERE " + scope + " AND uid=:uid AND stable=1");
+            bindKey(q, key);
+            q.bindValue(":uid", page.previous);
+            q.bindValue(":next", page.entries.first().uid);
+            if (!q.exec())
+                return fail();
+        }
+        for (int i = 0; i < page.entries.size(); ++i) {
+            const auto   &entry    = page.entries.at(i);
+            const QString previous = i > 0 ? page.entries.at(i - 1).uid : page.previous;
+            const QString next     = i + 1 < page.entries.size() ? page.entries.at(i + 1).uid : before;
+            // NULL denotes an unknown neighbour. Empty string is a proven
+            // archive start; there is deliberately no permanent "live end".
+            q.prepare("UPDATE archive_items SET previous_uid=COALESCE(:previous,previous_uid), "
+                      "next_uid=COALESCE(:next,next_uid) WHERE "
+                      + scope + " AND uid=:uid");
+            bindKey(q, key);
+            q.bindValue(":uid", entry.uid);
+            q.bindValue(":previous", i > 0 || page.complete || !page.previous.isEmpty() ? nonNull(previous) : previous);
+            q.bindValue(":next", next);
+            if (!q.exec())
+                return fail();
+            const int flags = (i > 0 || page.complete || !page.previous.isEmpty() ? LinkedPrevious : 0)
+                | (!next.isEmpty() ? LinkedNext : 0);
+            q.prepare("UPDATE events SET history_state=history_state | :flags WHERE id=:id");
+            q.bindValue(":flags", flags);
+            q.bindValue(":id", entry.eventId);
+            if (!q.exec())
+                return fail();
+        }
         if (page.checkpoint) {
-            // Failed/unstable queries cannot leave an older reusable checkpoint behind.
-            q.prepare("DELETE FROM archive_pages WHERE " + scope + " AND before_uid=:before AND page_size=:limit");
+            // Record even short non-final pages: their exact request is complete,
+            // although it must not be combined into a larger assumed full page.
+            q.prepare("INSERT INTO "
+                      "archive_pages(account,archive,peer,before_uid,page_size,item_count,complete,stable,result_count,"
+                      "first_index) "
+                      "VALUES(:account,:archive,:peer,:before,:limit,:count,:complete,1,:rsm_count,:first_index)");
             bindKey(q, key);
             q.bindValue(":before", nonNull(before));
             q.bindValue(":limit", limit);
+            q.bindValue(":count", page.entries.size());
+            q.bindValue(":complete", page.complete);
+            q.bindValue(":rsm_count", page.resultCount >= 0 ? QVariant(page.resultCount) : QVariant());
+            q.bindValue(":first_index", page.firstIndex >= 0 ? QVariant(page.firstIndex) : QVariant());
             if (!q.exec())
                 return fail();
-        }
-        // The supplied cursor is the neighbour immediately after this result
-        // page. Link it back as well, so new page offsets can follow the chain.
-        if (!before.isEmpty() && (!page.entries.isEmpty() || page.complete)) {
-            const QString previous
-                = reusable ? (page.entries.isEmpty() ? QStringLiteral("") : page.entries.last().uid) : QString();
-            q.prepare("UPDATE archive_items SET previous_uid=:previous WHERE " + scope + " AND uid=:uid");
-            bindKey(q, key);
-            q.bindValue(":uid", before);
-            q.bindValue(":previous", previous);
-            if (!q.exec())
-                return fail();
-            q.prepare("UPDATE events SET history_state=(history_state & ~4) | :flag WHERE id IN "
-                      "(SELECT event_id FROM archive_items WHERE "
-                      + scope + " AND uid=:uid)");
-            bindKey(q, key);
-            q.bindValue(":uid", before);
-            q.bindValue(":flag", reusable ? LinkedPrevious : 0);
-            if (!q.exec())
-                return fail();
-        }
-        if (reusable) {
-            if (!page.previous.isEmpty() && !page.entries.isEmpty()) {
-                q.prepare("UPDATE archive_items SET next_uid=:next WHERE " + scope + " AND uid=:uid AND stable=1");
-                bindKey(q, key);
-                q.bindValue(":uid", page.previous);
-                q.bindValue(":next", page.entries.first().uid);
-                if (!q.exec())
-                    return fail();
-            }
+            const auto pageId = q.lastInsertId();
             for (int i = 0; i < page.entries.size(); ++i) {
-                const auto   &entry    = page.entries.at(i);
-                const QString previous = i > 0 ? page.entries.at(i - 1).uid : page.previous;
-                const QString next     = i + 1 < page.entries.size() ? page.entries.at(i + 1).uid : before;
-                // NULL denotes an unknown neighbour. Empty string is a proven
-                // archive start; there is deliberately no permanent "live end".
-                q.prepare("UPDATE archive_items SET previous_uid=COALESCE(:previous,previous_uid), "
-                          "next_uid=COALESCE(:next,next_uid) WHERE "
-                          + scope + " AND uid=:uid");
-                bindKey(q, key);
-                q.bindValue(":uid", entry.uid);
-                q.bindValue(":previous", i > 0 || page.complete || !page.previous.isEmpty() ? nonNull(previous) : previous);
-                q.bindValue(":next", next);
+                q.prepare("INSERT INTO archive_page_items(page_id,position,event_id,uid) "
+                          "VALUES(:page,:position,:event,:uid)");
+                q.bindValue(":page", pageId);
+                q.bindValue(":position", i);
+                q.bindValue(":event", page.entries.at(i).eventId);
+                q.bindValue(":uid", page.entries.at(i).uid);
                 if (!q.exec())
                     return fail();
-                const int flags = (i > 0 || page.complete || !page.previous.isEmpty() ? LinkedPrevious : 0)
-                    | (!next.isEmpty() ? LinkedNext : 0);
-                q.prepare("UPDATE events SET history_state=history_state | :flags WHERE id=:id");
-                q.bindValue(":flags", flags);
-                q.bindValue(":id", entry.eventId);
-                if (!q.exec())
-                    return fail();
-            }
-            if (page.checkpoint) {
-                // Record even short non-final pages: their exact request is complete,
-                // although it must not be combined into a larger assumed full page.
-                q.prepare("INSERT INTO "
-                          "archive_pages(account,archive,peer,before_uid,page_size,item_count,complete,stable,result_count,"
-                          "first_index) "
-                          "VALUES(:account,:archive,:peer,:before,:limit,:count,:complete,1,:rsm_count,:first_index)");
-                bindKey(q, key);
-                q.bindValue(":before", nonNull(before));
-                q.bindValue(":limit", limit);
-                q.bindValue(":count", page.entries.size());
-                q.bindValue(":complete", page.complete);
-                q.bindValue(":rsm_count", page.resultCount >= 0 ? QVariant(page.resultCount) : QVariant());
-                q.bindValue(":first_index", page.firstIndex >= 0 ? QVariant(page.firstIndex) : QVariant());
-                if (!q.exec())
-                    return fail();
-                const auto pageId = q.lastInsertId();
-                for (int i = 0; i < page.entries.size(); ++i) {
-                    q.prepare("INSERT INTO archive_page_items(page_id,position,event_id,uid) "
-                              "VALUES(:page,:position,:event,:uid)");
-                    q.bindValue(":page", pageId);
-                    q.bindValue(":position", i);
-                    q.bindValue(":event", page.entries.at(i).eventId);
-                    q.bindValue(":uid", page.entries.at(i).uid);
-                    if (!q.exec())
-                        return fail();
-                }
             }
         }
-        if (page.requestIndex >= 0 && page.resultCount >= 0 && page.firstIndex >= 0) {
-            // Ordinal checkpoints belong to a count snapshot and must never share
-            // the before-UID/tail key space. Payloads and internal links are shared.
-            q.prepare("DELETE FROM archive_index_pages WHERE " + scope
-                      + " AND (result_count<>:snapshot OR (request_index=:position AND page_size=:limit))");
+    }
+    if (!page.detached && page.requestIndex >= 0 && page.resultCount >= 0 && page.firstIndex >= 0) {
+        // Ordinal checkpoints belong to a count snapshot and must never share
+        // the before-UID/tail key space. Payloads and internal links are shared.
+        q.prepare("DELETE FROM archive_index_pages WHERE " + scope
+                  + " AND (result_count<>:snapshot OR (request_index=:position AND page_size=:limit))");
+        bindKey(q, key);
+        q.bindValue(":snapshot", page.resultCount);
+        q.bindValue(":position", page.requestIndex);
+        q.bindValue(":limit", limit);
+        if (!q.exec())
+            return fail();
+        if (reusable) {
+            q.prepare("INSERT INTO archive_index_pages(account,archive,peer,request_index,page_size,item_count,"
+                      "result_count,first_index,complete) VALUES(:account,:archive,:peer,:position,:limit,:count,"
+                      ":snapshot,:first,:complete)");
             bindKey(q, key);
-            q.bindValue(":snapshot", page.resultCount);
             q.bindValue(":position", page.requestIndex);
             q.bindValue(":limit", limit);
+            q.bindValue(":count", page.entries.size());
+            q.bindValue(":snapshot", page.resultCount);
+            q.bindValue(":first", page.firstIndex);
+            q.bindValue(":complete", page.queryComplete);
             if (!q.exec())
                 return fail();
-            if (reusable) {
-                q.prepare("INSERT INTO archive_index_pages(account,archive,peer,request_index,page_size,item_count,"
-                          "result_count,first_index,complete) VALUES(:account,:archive,:peer,:position,:limit,:count,"
-                          ":snapshot,:first,:complete)");
-                bindKey(q, key);
-                q.bindValue(":position", page.requestIndex);
-                q.bindValue(":limit", limit);
-                q.bindValue(":count", page.entries.size());
-                q.bindValue(":snapshot", page.resultCount);
-                q.bindValue(":first", page.firstIndex);
-                q.bindValue(":complete", page.queryComplete);
+            const auto pageId = q.lastInsertId();
+            for (int i = 0; i < page.entries.size(); ++i) {
+                q.prepare("INSERT INTO archive_index_page_items(page_id,position,event_id,uid) "
+                          "VALUES(:page,:at,:event,:uid)");
+                q.bindValue(":page", pageId);
+                q.bindValue(":at", i);
+                q.bindValue(":event", page.entries.at(i).eventId);
+                q.bindValue(":uid", page.entries.at(i).uid);
                 if (!q.exec())
                     return fail();
-                const auto pageId = q.lastInsertId();
-                for (int i = 0; i < page.entries.size(); ++i) {
-                    q.prepare("INSERT INTO archive_index_page_items(page_id,position,event_id,uid) "
-                              "VALUES(:page,:at,:event,:uid)");
-                    q.bindValue(":page", pageId);
-                    q.bindValue(":at", i);
-                    q.bindValue(":event", page.entries.at(i).eventId);
-                    q.bindValue(":uid", page.entries.at(i).uid);
-                    if (!q.exec())
-                        return fail();
-                }
             }
         }
-        if (page.snapshot.observedAt.isValid() && !storeSnapshot(db, key, page.snapshot))
-            return fail();
     }
+    if (!page.detached && page.snapshot.observedAt.isValid() && !storeSnapshot(db, key, page.snapshot))
+        return fail();
     if (!db.commit())
         return fail();
     if (elapsed.elapsed() > 1000)
