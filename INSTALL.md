@@ -11,7 +11,7 @@ See "Packages and installers" section in [README.md](README.md) or [README.html]
 * ccache (optional)
 * cmake >= 3.10.0
 * Qt >= 5.9.0 && Qt < 6.0
-* QCA (from [upstream](https://api.kde.org/qca/html/) or from our [fork](https://github.com/psi-im/qca))
+* [QCA3 (Qt Cryptographic Architecture 3)](https://psi-im.github.io/qca/) — see [source and releases](https://github.com/psi-im/qca); QCA 2 is a separate ABI. Select the QCA version required by the Iris and plugin builds.
 * QtKeychain (optional)
 * OpenSSL (required)
 * zlib (required)
