@@ -312,6 +312,46 @@ public:
 class HistorySyncTest final : public QObject {
     Q_OBJECT
 private slots:
+    void detachedSearchDoesNotCertifyTimelineOrConsumeEncryptedKeys()
+    {
+        Fixture f;
+        f.seed();
+        const auto original = HistoryArchive::readPage(f.db, f.key, {}, 40);
+        QVERIFY(original.found && original.complete);
+        auto *cipher = new ArchiveCipher;
+        QVERIFY(f.client.encryptionManager()->registerMethod(cipher));
+        HistorySync::Query query;
+        query.mode = HistorySync::Query::Detached;
+        query.fullText = QStringLiteral("needle");
+        query.archiveFeatures.addFeature(QStringLiteral("urn:xmpp:fulltext:0"));
+        query.limit = 2;
+        HistorySync search(f.context(), query, f.key.peer, false);
+        QSignalSpy finished(&search, &HistorySync::finished);
+        search.go();
+        QTRY_VERIFY(!f.wire.sent.isEmpty());
+        const auto iq = f.wire.sent.last();
+        const auto fields = iq.elementsByTagName(QStringLiteral("field"));
+        bool hasText = false;
+        for (int i = 0; i < fields.size(); ++i)
+            hasText |= fields.at(i).toElement().attribute("var") == QStringLiteral("{urn:xmpp:fulltext:0}fulltext");
+        QVERIFY(hasText);
+        QVERIFY(f.reply(iq, { f.result("match", 1, "<body>needle</body>"),
+                              f.result("encrypted-match", 2, "<encrypted xmlns='test:archive'/>") }, false));
+        QTRY_COMPARE(finished.size(), 1);
+        QVERIFY(search.success());
+        QCOMPARE(search.nextCursor(), QString("match"));
+        QVERIFY(search.hasUnavailablePlaintext());
+        QCOMPARE(cipher->decryptions, 0);
+        const auto cached = HistoryArchive::readPage(f.db, f.key, {}, 40);
+        QVERIFY(cached.found && cached.complete);
+        QCOMPARE(cached.entries.size(), original.entries.size());
+        QCOMPARE(cached.entries.first().uid, QString("seed"));
+        QSqlQuery count(f.db);
+        QVERIFY(count.exec("SELECT count(*) FROM archive_items WHERE uid='encrypted-match'"));
+        QVERIFY(count.next());
+        QCOMPARE(count.value(0).toInt(), 0);
+    }
+
     void fullySuppressedOfflinePageRetainsArchivePositions()
     {
         Fixture f;

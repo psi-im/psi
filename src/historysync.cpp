@@ -61,7 +61,7 @@ HistorySync::HistorySync(Context context, const QString &peer, bool room, const 
 
 HistorySync::HistorySync(Context context, Query query, const QString &peer, bool room, QObject *parent) :
     QObject(parent), context_(std::move(context)), query_(query),
-    before_(query.mode == Query::Before ? query.cursor : QString()),
+    before_(query.mode == Query::Before || query.mode == Query::Detached ? query.cursor : QString()),
     after_(query.mode == Query::After ? query.cursor : QString()), pageSize_(qBound(1, query.limit, PageSize))
 {
     key_ = { context_.accountId, room ? peer : context_.owner.bare(), peer, room };
@@ -183,6 +183,7 @@ bool HistorySync::parseResults(const QList<QDomElement> &results, HistoryArchive
             && stanza.firstChildElement("html").isNull() && !MessageFileShares::hasFileShares(message)
             && message.body().isEmpty();
         const bool failedProtocolOnly = decryptionFailures_.contains(entry.uid)
+            && context_.client->encryptionManager()
             && context_.client->encryptionManager()->isProtocolOnlyStanza(stanza);
         if (protocolOnly_.contains(entry.uid) || textless || failedProtocolOnly)
             extra.insert("psi:protocol-only", true);
@@ -199,6 +200,8 @@ bool HistorySync::parseResults(const QList<QDomElement> &results, HistoryArchive
         entry.direction = !key_.room && message.from().bare() == context_.owner.bare() ? 1 : 2;
         entry.storable  = !((message.processingHints() | wrapper.message().processingHints())
                            & (XMPP::Message::NoStore | XMPP::Message::NoPermanentStore));
+        if (query_.mode == Query::Detached && decryptionFailures_.contains(entry.uid))
+            entry.storable = false;
         page.entries.append(entry);
     }
     return true;
@@ -254,6 +257,14 @@ void HistorySync::go()
     QTimer::singleShot(0, this, [this] {
         if (cancelled_)
             return;
+        if (query_.mode == Query::Detached) {
+            if (!context_.connected()) {
+                finishError(tr("Server archive is unavailable while offline"));
+                return;
+            }
+            requestPage();
+            return;
+        }
         if (context_.logging() && context_.readAsync) {
             Query query = query_;
             query.limit = pageSize_;
@@ -440,7 +451,12 @@ void HistorySync::requestPage()
                                 << "after=" << after_ << "limit=" << pageSize_;
     const bool       forward = !after_.isEmpty();
     XMPP::MAMManager manager(context_.client, pageSize_, pageSize_, false, !forward);
-    if (query_.mode == Query::Index)
+    if (query_.mode == Query::Detached) {
+        task_ = new XMPP::MAMTask(context_.client->rootTask());
+        task_->setArchiveFeatures(query_.archiveFeatures);
+        task_->getBeforePage(key_.room ? XMPP::Jid() : XMPP::Jid(key_.peer), query_.from, query_.to,
+                             before_, pageSize_, key_.room, query_.fullText);
+    } else if (query_.mode == Query::Index)
         task_ = manager.getArchiveAtIndex(key_.room ? XMPP::Jid() : XMPP::Jid(key_.peer), query_.index, pageSize_,
                                           key_.room);
     else
@@ -477,6 +493,8 @@ void HistorySync::requestPage()
             finishError(tr("Archive response omitted the requested index"));
             return;
         }
+        if (query_.mode == Query::Detached)
+            nextCursor_ = task->nextCursor();
         results_ = task->archive();
         if (!results_.isEmpty())
             documents_.append(results_.constFirst().ownerDocument());
@@ -624,6 +642,16 @@ void HistorySync::decodeNext()
                     protocolOnly_.insert(uid);
                 continue;
             }
+        }
+        if (query_.mode == Query::Detached) {
+            // The independently cancellable browser must never be the first
+            // consumer of an encrypted receive key. Until the shared resident
+            // history store owns decoding, show only already cached plaintext.
+            XMPP::Forwarding wrapper;
+            wrapper.fromXml(forwarded, context_.client);
+            decoded_.insert(uid, failedArchiveMessage(wrapper.message(), XMPP::Message::DecryptionFailure::Failed));
+            decryptionFailures_.insert(uid);
+            continue;
         }
         if (!supported || duplicateReplays_.contains(uid)) {
             // A second lookup after a receive-key replay may still miss (for
@@ -847,6 +875,31 @@ void HistorySync::acceptDecodedPage(HistoryArchive::Page received)
         }
         const bool ok = !context_.logging() || context_.merge(key_, before_, pageSize_, received);
         repaired(std::move(received), ok);
+        return;
+    }
+    if (query_.mode == Query::Detached) {
+        received.detached = true;
+        received.checkpoint = false;
+        received.snapshot = {};
+        page_ = std::move(received);
+        if (context_.logging() && context_.mergeAsync) {
+            context_.mergeAsync(key_, {}, pageSize_, page_, this, [this](HistoryArchive::Page page, bool ok) {
+                if (cancelled_)
+                    return;
+                if (!ok) {
+                    finishError(tr("Could not persist archive search results"));
+                    return;
+                }
+                page_ = std::move(page);
+                finishResolvedPage();
+            });
+            return;
+        }
+        if (context_.logging() && !context_.merge(key_, {}, pageSize_, page_)) {
+            finishError(tr("Could not persist archive search results"));
+            return;
+        }
+        finishResolvedPage();
         return;
     }
     const bool latest = (query_.mode == Query::Before && before_.isEmpty() && after_.isEmpty())
