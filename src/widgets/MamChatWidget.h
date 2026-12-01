@@ -148,6 +148,7 @@ public:
 
 signals:
     void groupChatChanged();
+    void historyContextRequested(const MessageView &message);
     void unreadIncomingCountChanged(int count);
     void unreadTailChanged(bool pending);
     void contactMenuRequested(const QString &nick, const QPoint &globalPosition);

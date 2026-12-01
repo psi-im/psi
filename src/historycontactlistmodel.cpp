@@ -20,6 +20,8 @@
 #include "historycontactlistmodel.h"
 
 #include "eventdb.h"
+#include "bookmarkmanager.h"
+#include <QSet>
 #include "jidutil.h"
 #include "psiaccount.h"
 #include "psicontact.h"
@@ -166,9 +168,9 @@ void HistoryContactListModel::loadContacts(PsiCon *psi, const QString &acc_id)
                     groups[g] = groupItem;
                 }
             }
-            if (!groupItem)
-                groupItem = generalGroup;
         }
+        if (!groupItem)
+            groupItem = generalGroup;
         QString tooltipStr = makeContactToolTip(psi, acc_id, contact->jid(), true);
         if (groupItem)
             groupItem->appendChild(new TreeItem(RosterContact, contact->name(), tooltipStr, cId));
@@ -204,17 +206,33 @@ void HistoryContactListModel::loadContacts(PsiCon *psi, const QString &acc_id)
         notInList->appendChild(new TreeItem(NotInRosterContact, ci.jid.bare(), tooltipStr, cId));
         c_list[cId] = true;
     }
-    // Public MUC archive cache is distinct from occupant private messages.
-    const auto rooms = psi->edb()->contacts(acc_id, EDB::GroupChat);
-    if (!rooms.isEmpty()) {
-        auto *roomGroup = new TreeItem(Group, tr("Group chats"), "group-chats", 11);
-        rootItem->appendChild(roomGroup);
-        for (const auto &room : rooms) {
-            const QString cId = room.accId + "|" + room.jid.bare();
-            roomGroup->appendChild(new TreeItem(NotInRosterContact, room.jid.bare(),
-                                                makeContactToolTip(psi, acc_id, room.jid, true), cId));
+    // Include bookmarked/joined rooms even when no messages were logged.
+    // History browsing must not join the room merely to list it.
+    TreeItem *roomGroup = nullptr;
+    QSet<QString> roomIds;
+    const auto addRoom = [&](const QString &account, const XMPP::Jid &jid, const QString &name) {
+        const QString id = account + QLatin1Char('|') + jid.bare();
+        if (jid.isEmpty() || roomIds.contains(id))
+            return;
+        roomIds.insert(id);
+        if (!roomGroup) {
+            roomGroup = new TreeItem(Group, tr("Group chats"), "group-chats", 11);
+            rootItem->appendChild(roomGroup);
         }
+        roomGroup->appendChild(new TreeItem(NotInRosterContact, name.isEmpty() ? jid.bare() : name,
+                                           makeContactToolTip(psi, account, jid, true), id));
+    };
+    for (auto *account : psi->contactList()->accounts()) {
+        if (!acc_id.isEmpty() && account->id() != acc_id)
+            continue;
+        if (account->bookmarkManager())
+            for (const auto &bookmark : account->bookmarkManager()->conferences())
+                addRoom(account->id(), bookmark.jid(), bookmark.name());
+        for (const auto &room : account->groupchats())
+            addRoom(account->id(), XMPP::Jid(room), {});
     }
+    for (const auto &room : psi->edb()->contacts(acc_id, EDB::GroupChat))
+        addRoom(room.accId, room.jid, {});
     // Private messages
     if (dispPrivateContacts) {
         const auto &cis = psi->edb()->contacts(acc_id, EDB::GroupChatContact);

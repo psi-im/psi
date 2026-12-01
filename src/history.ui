@@ -151,6 +151,9 @@
      <item>
       <layout class="QVBoxLayout" name="verticalLayout_3">
        <item>
+        <widget class="QComboBox" name="archiveMode"/>
+       </item>
+       <item>
         <layout class="QHBoxLayout" name="horizontalLayout_5">
          <item>
           <widget class="QLabel" name="label">
@@ -193,7 +196,7 @@
         </layout>
        </item>
        <item>
-        <widget class="PsiTextView" name="msgLog">
+        <widget class="MamChatWidget" name="msgLog">
          <property name="sizePolicy">
           <sizepolicy hsizetype="MinimumExpanding" vsizetype="MinimumExpanding">
            <horstretch>0</horstretch>
@@ -207,10 +210,7 @@
           </size>
          </property>
          <property name="focusPolicy">
-          <enum>Qt::ClickFocus</enum>
-         </property>
-         <property name="readOnly">
-          <bool>true</bool>
+          <enum>Qt::StrongFocus</enum>
          </property>
         </widget>
        </item>
@@ -293,6 +293,16 @@
       <widget class="BusyWidget" name="busy" native="true"/>
      </item>
      <item>
+      <widget class="QPushButton" name="buttonCancel">
+       <property name="text">
+        <string>Cancel request</string>
+       </property>
+       <property name="autoDefault">
+        <bool>false</bool>
+       </property>
+      </widget>
+     </item>
+     <item>
       <spacer name="horizontalSpacer">
        <property name="orientation">
         <enum>Qt::Horizontal</enum>
@@ -321,9 +331,9 @@
  </widget>
  <customwidgets>
   <customwidget>
-   <class>PsiTextView</class>
-   <extends>QTextEdit</extends>
-   <header>psitextview.h</header>
+   <class>MamChatWidget</class>
+   <extends>QAbstractScrollArea</extends>
+   <header>widgets/MamChatWidget.h</header>
   </customwidget>
   <customwidget>
    <class>BusyWidget</class>

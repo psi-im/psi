@@ -4054,6 +4054,14 @@ QMenu *MamChatWidget::createMessageContextMenu(const QString &key, QWidget *targ
         if (at >= 0)
             setMessageSelected(at, selected);
     });
+    if (historyBrowserMode_ && !items_.at(at).message.archiveId().isEmpty()) {
+        auto *context = menu->addAction(tr("Show surrounding messages"));
+        connect(context, &QAction::triggered, this, [this, key] {
+            const int at = indexOfKey(key);
+            if (at >= 0)
+                emit historyContextRequested(items_.at(at).message);
+        });
+    }
     if (!historyBrowserMode_) {
         auto *forward = menu->addAction(tr("Forward"));
         forward->setObjectName(QStringLiteral("mamForwardMessage"));
