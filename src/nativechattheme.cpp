@@ -126,10 +126,6 @@ void configureNativeChat(MamChatWidget *view, PsiAccount *account, bool groupCha
         view->setFont(font);
     };
     applyFont();
-    QObject::connect(PsiOptions::instance(), &PsiOptions::optionChanged, view, [apply, option](const QString &name) {
-        if (name == option)
-            apply();
-    });
     QObject::connect(PsiOptions::instance(), &PsiOptions::optionChanged, view, [applyFont](const QString &name) {
         if (name == QLatin1String("options.ui.look.font.chat"))
             applyFont();

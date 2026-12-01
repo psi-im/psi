@@ -19,7 +19,7 @@
 
 #include "historydlg.h"
 
-#include "avatarfactory.h"
+#include "avatars.h"
 #include "bookmarkmanager.h"
 #include "historysync.h"
 #include "iris/xmpp_client.h"
@@ -778,6 +778,8 @@ void HistoryDlg::saveFocus() { lastFocus = ui_.contactList->hasFocus() ? ui_.con
 
 void HistoryDlg::restoreFocus()
 {
+    if (!isActiveWindow())
+        return;
     if (lastFocus)
         lastFocus->setFocus();
     else
@@ -1082,6 +1084,7 @@ void HistoryDlg::setButtons()
     ui_.buttonNext->setEnabled(remote ? !busy && ((!d->serverTerm.isEmpty() && !d->serverContext)
                                                      || !d->newerDone) : displayProxy->canForward());
     ui_.buttonCancel->setVisible(remote && busy);
+    ui_.msgLog->setHistoryContextEnabled(remote && !d->serverContext && !d->serverTerm.isEmpty());
 }
 
 bool HistoryDlg::serverMode() const { return ui_.archiveMode->currentIndex() != 0; }
@@ -1293,7 +1296,9 @@ void HistoryDlg::requestServerPage(bool backwards)
                         continue;
                     const auto resolved = task->resolvedMessage(entry.first);
                     const auto message = resolved.found ? resolved.message : task->message(entry.first);
-                    if (message.decryptionFailure() != Message::DecryptionFailure::None)
+                    if (entry.second.messageState().testFlag(MessageState::Retracted)
+                        || entry.second.messageState().testFlag(MessageState::LocalDeleted)
+                        || message.decryptionFailure() != Message::DecryptionFailure::None)
                         continue;
                     if (!fulltext && !message.body().contains(term, Qt::CaseInsensitive)
                         && !message.subject().contains(term, Qt::CaseInsensitive))
@@ -1339,6 +1344,8 @@ void HistoryDlg::updateServerStatus(const QString &error)
         status << tr("%1 results loaded").arg(ui_.msgLog->messageCount());
     else
         status << tr("%1 messages loaded").arg(ui_.msgLog->messageCount());
+    if (d->serverTo.isValid() && !d->serverContext)
+        status << tr("Through %1.").arg(QLocale().toString(d->serverTo.toLocalTime().date(), QLocale::ShortFormat));
     if (!d->serverTerm.isEmpty() && !d->serverContext && d->featuresKnown) {
         const bool fulltext = ui_.archiveMode->currentIndex() == 1
             && d->features.test(QStringLiteral("urn:xmpp:fulltext:0"));
@@ -1349,6 +1356,9 @@ void HistoryDlg::updateServerStatus(const QString &error)
         status << tr("Some encrypted messages have no available plaintext and were not searched.");
     if (!(d->disco || d->serverTask) && !d->olderDone)
         status << tr("Load older to continue.");
+    else if (error.isEmpty() && !(d->disco || d->serverTask) && !d->serverTerm.isEmpty()
+             && !d->serverContext && d->olderDone)
+        status << tr("End of this search.");
     ui_.searchResult->setText(status.join(QLatin1Char(' ')));
     ui_.searchResult->show();
     setButtons();
@@ -1358,11 +1368,13 @@ void HistoryDlg::showServerContext(const MessageView &message)
 {
     if (!serverMode() || d->serverContext || d->serverTerm.isEmpty() || message.archiveId().isEmpty())
         return;
+    // The context-menu signal may refer to a row owned by this widget.
+    const auto anchor = message;
     cancelServerRequest();
     d->savedTerm = d->serverTerm;
     d->savedTo = d->serverTo;
     d->serverContext = true;
-    d->contextAnchor = message.archiveId();
+    d->contextAnchor = anchor.archiveId();
     d->olderCursor = d->newerCursor = d->contextAnchor;
     d->olderDone = d->newerDone = false;
     d->visitedOlder.clear();
@@ -1370,7 +1382,7 @@ void HistoryDlg::showServerContext(const MessageView &message)
     d->serverTo = {};
     d->contextNeedsNewer = true;
     ui_.msgLog->clearMessages();
-    ui_.msgLog->prependArchivePage({ qMakePair(message.archiveId(), message) });
+    ui_.msgLog->prependArchivePage({ qMakePair(anchor.archiveId(), anchor) });
     requestServerPage(true);
 }
 
@@ -1389,6 +1401,7 @@ void HistoryDlg::getLatest()
         beginServerHistory({});
         return;
     }
+    ui_.searchField->clear();
     searchProxy->invalidate();
     startRequest();
     displayProxy->displayLatest(getCurrentAccountId(), d->jid);

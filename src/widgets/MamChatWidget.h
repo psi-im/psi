@@ -57,6 +57,7 @@ public:
                   bool fromEdge = false, bool wrap = true);
     void setHistoryBrowserMode(bool enabled) { historyBrowserMode_ = enabled; }
     bool isHistoryBrowserMode() const { return historyBrowserMode_; }
+    void setHistoryContextEnabled(bool enabled) { historyContextEnabled_ = enabled; }
     std::optional<MessageView> focusedHistoryMessage() const;
     bool scrollToArchiveMessage(const QString &uid);
     void clearTextSearch();
@@ -202,6 +203,7 @@ protected:
 private:
     bool localDeletionEnabled_ = false;
     bool historyBrowserMode_ = false;
+    bool historyContextEnabled_ = false;
     // Theme values, unless a style sheet overrides them.
     void                      applyLogLook();
     QPalette                  logPalette() const;

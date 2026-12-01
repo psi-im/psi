@@ -4054,7 +4054,7 @@ QMenu *MamChatWidget::createMessageContextMenu(const QString &key, QWidget *targ
         if (at >= 0)
             setMessageSelected(at, selected);
     });
-    if (historyBrowserMode_ && !items_.at(at).message.archiveId().isEmpty()) {
+    if (historyBrowserMode_ && historyContextEnabled_ && !items_.at(at).message.archiveId().isEmpty()) {
         auto *context = menu->addAction(tr("Show surrounding messages"));
         connect(context, &QAction::triggered, this, [this, key] {
             const int at = indexOfKey(key);

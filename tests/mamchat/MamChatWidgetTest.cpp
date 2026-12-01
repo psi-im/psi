@@ -7080,6 +7080,44 @@ private slots:
         QCOMPARE(requests.count(), 2);
     }
 
+    void detachedHistoryViewDoesNotChangeLiveTimeline()
+    {
+        MamChatWidget chat, history;
+        history.setHistoryBrowserMode(true);
+        auto first = message(QStringLiteral("one"), QStringLiteral("first needle"), 1);
+        first.setArchiveId(QStringLiteral("archive-one"));
+        first.setMarkable(true);
+        auto second = message(QStringLiteral("two"), QStringLiteral("second needle"), 2);
+        second.setArchiveId(QStringLiteral("archive-two"));
+        second.setMarkable(true);
+        chat.prependArchivePage({ { first.archiveId(), first }, { second.archiveId(), second } });
+        history.prependArchivePage({ { first.archiveId(), first }, { second.archiveId(), second } });
+        chat.markUnreadBoundary();
+        QSignalSpy reactions(&history, &MamChatWidget::outgoingReactions);
+        history.toggleReaction(QStringLiteral("one"), QStringLiteral("reaction"));
+        QCOMPARE(reactions.size(), 0);
+        history.markUnreadBoundary();
+        QCOMPARE(history.unreadIncomingCount(), 0);
+        QVERIFY(!history.hasUnreadTail());
+        QVERIFY(history.takeVisibleMarkableIncomingId().isEmpty());
+
+        QVERIFY(chat.findText(QStringLiteral("second"), false, false, true));
+        QVERIFY(history.findText(QStringLiteral("needle"), false, false, true, true, false));
+        QCOMPARE(history.currentSearchIndex(), 0);
+        QVERIFY(history.findText(QStringLiteral("needle"), false, false, false, true, false));
+        QCOMPARE(history.currentSearchIndex(), 1);
+        QVERIFY(!history.findText(QStringLiteral("needle"), false, false, false, true, false));
+        QVERIFY(history.focusedHistoryMessage().has_value());
+        QCOMPARE(history.focusedHistoryMessage()->archiveId(), QStringLiteral("archive-two"));
+        history.setMessageSelected(0, true);
+        QCOMPARE(history.focusedHistoryMessage()->archiveId(), QStringLiteral("archive-one"));
+        QVERIFY(history.scrollToArchiveMessage(QStringLiteral("archive-one")));
+        history.clearMessages();
+        QCOMPARE(chat.messageCount(), 2);
+        QCOMPARE(chat.currentSearchIndex(), 1);
+        QCOMPARE(chat.selectedMessageCount(), 0);
+    }
+
     void nativeSearchNavigatesLoadedModelRows()
     {
         MamChatWidget list;
