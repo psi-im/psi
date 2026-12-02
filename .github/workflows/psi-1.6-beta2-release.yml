@@ -96,6 +96,7 @@ jobs:
           verify_tag psi-im/jdns "$jdns_tag" "$jdns_sha"
           verify_tag psi-im/psimedia "$media_tag" "$media_sha"
           verify_tag frankosterfeld/qtkeychain "$(jq -r .qtkeychain.tag dependencies.lock.json)" "$(jq -r .qtkeychain.commit dependencies.lock.json)"
+          gh release view "$(jq -r .qtkeychain.tag dependencies.lock.json)" --repo frankosterfeld/qtkeychain --json isDraft | jq -e '.isDraft == false' >/dev/null
           release_asset psi-im/qca "$qca_tag" qca3-qt6-windows-x64.zip
           release_asset psi-im/iris "$iris_tag" iris-qt6-windows-x64.zip
           release_asset psi-im/jdns "$jdns_tag" "jdns-${jdns_tag#v}-windows-msvc-x64-qt6.zip"

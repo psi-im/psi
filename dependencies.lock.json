@@ -4,8 +4,8 @@
   },
   "psimedia": {
     "repository": "psi-im/psimedia",
-    "commit": "3368f22642e374975f3c9e02c309ee8c2b53ee37",
-    "release_tag": "v1.2.1"
+    "commit": "4055d4a01a0619c792400a9a23bca863605b4908",
+    "release_tag": "v1.2.2"
   },
   "qtkeychain": {
     "tag": "0.17.0",
@@ -13,16 +13,16 @@
   },
   "windows_sdks": {
     "msvc_qt6": {
-      "tag": "windows-sdk-msvc-qt6-v8",
+      "tag": "windows-sdk-msvc-qt6-v9",
       "archive": "psi-windows-sdk-msvc-qt6.zip"
     },
     "msys2_qt5": {
-      "tag": "windows-sdk-msys2-qt5-v7",
+      "tag": "windows-sdk-msys2-qt5-v8",
       "archive": "psi-windows-sdk-msys2-qt5.zip"
     }
   },
   "plugins": {
-    "release_tag": "1.6"
+    "release_tag": "1.7"
   },
   "qt": {
     "windows_msvc_qt6": "6.12.0"
