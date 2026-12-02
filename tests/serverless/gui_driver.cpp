@@ -171,6 +171,7 @@ public:
         }
         stage = 6;
     }
+    bool prosody() const { return qEnvironmentVariableIsSet("PSI_UI_OTR_PROSODY"); }
     void step()
     {
         if (elapsed.elapsed() > (qEnvironmentVariableIsSet("PSI_UI_DELETE_TEST") ? 55000 : 40000)) {
@@ -194,6 +195,12 @@ public:
                     if (!checkOtrSettings(widget))
                         return;
                     checkedOtrSettings = true;
+                }
+                if (prosody()) {
+                    QMetaObject::invokeMethod(options, "doApply", Qt::DirectConnection);
+                    options->hide();
+                    stage = 3;
+                    return;
                 }
                 for (auto *list : widget->findChildren<QListWidget *>())
                     for (int row = 0; row < list->count(); ++row)
@@ -236,24 +243,26 @@ public:
             QMetaObject::invokeMethod(options, "doApply", Qt::QueuedConnection);
             stage = 3;
         } else if (stage == 3) {
-            auto *status = options->findChild<QLabel *>("serverlessStatus");
-            if (!status || status->text() != "Online on the local network")
-                return;
-            bool roster = false;
-            for (auto *widget : QApplication::topLevelWidgets())
-                if (widget->inherits("MainWin"))
-                    for (auto *view : widget->findChildren<QTreeView *>())
-                        if (view->model() && contains(view->model(), {}, "Local network"))
-                            roster = true;
-            if (!roster) {
-                fail("Serverless account missing from roster model");
-                return;
-            }
-            options->grab().save(qEnvironmentVariable("PSI_UI_SCREENSHOT"));
-            qInfo("UI-PROBE ONLINE: settings applied and account visible in roster");
-            if (!qEnvironmentVariableIsSet("PSI_UI_CHAT_TEST")) {
-                disable();
-                return;
+            if (!prosody()) {
+                auto *status = options->findChild<QLabel *>("serverlessStatus");
+                if (!status || status->text() != "Online on the local network")
+                    return;
+                bool roster = false;
+                for (auto *widget : QApplication::topLevelWidgets())
+                    if (widget->inherits("MainWin"))
+                        for (auto *view : widget->findChildren<QTreeView *>())
+                            if (view->model() && contains(view->model(), {}, "Local network"))
+                                roster = true;
+                if (!roster) {
+                    fail("Serverless account missing from roster model");
+                    return;
+                }
+                options->grab().save(qEnvironmentVariable("PSI_UI_SCREENSHOT"));
+                qInfo("UI-PROBE ONLINE: settings applied and account visible in roster");
+                if (!qEnvironmentVariableIsSet("PSI_UI_CHAT_TEST")) {
+                    disable();
+                    return;
+                }
             }
             for (auto *widget : QApplication::topLevelWidgets()) {
                 if (!widget->inherits("MainWin"))
@@ -264,7 +273,8 @@ public:
                     const auto peer = findPeer(view->model());
                     if (!peer.isValid())
                         continue;
-                    options->hide();
+                    if (options)
+                        options->hide();
                     view->expandAll();
                     view->setCurrentIndex(peer);
                     view->scrollTo(peer);
@@ -348,7 +358,17 @@ public:
                 }
                 if (!incoming || rendered.contains("OTR reply accepted")) {
                     qInfo("UI-PROBE OTR MESSAGES: encrypted reply rendered as authenticated literal text");
-                    disable();
+                    if (prosody()) {
+                        timer.stop();
+                        qInfo("UI-PROBE PASS: Prosody OTR round trip");
+                        if (options)
+                            options->close();
+                        for (auto *widget : QApplication::topLevelWidgets())
+                            if (widget->inherits("MainWin"))
+                                QMetaObject::invokeMethod(widget, "closeProgram", Qt::QueuedConnection);
+                    } else {
+                        disable();
+                    }
                 }
                 return;
             }
