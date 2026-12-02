@@ -1,6 +1,8 @@
 name: OTR Prosody runtime
 
 on:
+  push:
+    branches: ['test/run-otr-prosody-1177']
   workflow_dispatch:
     inputs:
       plugins_ref:
@@ -30,7 +32,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: psi-im/plugins
-          ref: ${{ inputs.plugins_ref }}
+          ref: ${{ inputs.plugins_ref || '4e3ce4fffa47eee0148fa15202cd551ba7e6cb1b' }}
           path: otr-plugins
       - name: Restore compiler cache
         uses: actions/cache@v4
