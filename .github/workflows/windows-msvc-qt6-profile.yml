@@ -192,6 +192,12 @@ jobs:
           if (-not (Test-Path sdk\SDK-MANIFEST.txt)) {
             throw 'SDK manifest missing'
           }
+          if (${{ inputs.package && 'true' || 'false' }}) {
+            $sdkManifest = Get-Content sdk\SDK-MANIFEST.txt
+            if ($sdkManifest -notcontains "QCA commit: $env:QCA_COMMIT") {
+              throw 'SDK QCA commit disagrees with the pinned Iris dependency lock'
+            }
+          }
           if (-not (Test-Path sdk\lib\cmake\Qt6Keychain\Qt6KeychainConfig.cmake)) {
             throw 'Qt6Keychain package missing from SDK'
           }

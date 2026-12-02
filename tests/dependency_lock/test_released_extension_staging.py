@@ -97,14 +97,19 @@ class ReleasedExtensionsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "qca_tag mismatch"):
             self.stage()
 
-    def test_accepts_moved_source_shas_for_same_release_tag(self):
-        # Git release tags can move; artifact hashes still secure the payload.
+    def test_accepts_moved_plugin_source_shas_for_same_release_tag(self):
+        # Plugin source tags may move, but the cryptographic ABI must match.
         self.manifest["plugins_commit"] = "e" * 40
         self.manifest["psi_api_commit"] = "f" * 40
-        self.manifest["qca_commit"] = "1" * 40
         self.write_manifest()
         self.stage()
         self.assertTrue((self.psi_stage / "plugins" / "official-00.dll").is_file())
+
+    def test_refuses_qca_commit_mismatch(self):
+        self.manifest["qca_commit"] = "1" * 40
+        self.write_manifest()
+        with self.assertRaisesRegex(ValueError, "qca_commit mismatch"):
+            self.stage()
 
     def test_refuses_wrong_qt(self):
         self.manifest["qt"] = "6.11.0"

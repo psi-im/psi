@@ -18,6 +18,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: psi-1.6-b2-release
@@ -51,6 +52,58 @@ jobs:
             exit 1
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - name: Require successful master CI and published dependencies
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?branch=master&head_sha=$GITHUB_SHA&per_page=100")"
+          for workflow in ubuntu.yml fedora.yml macos-arm64.yml windows-msvc-qt6.yml windows-msys2-qt5.yml dependency-lock.yml; do
+            status="$(jq -r --arg path ".github/workflows/$workflow" '
+              [.workflow_runs[] | select(.path == $path)] | max_by(.id) |
+              if . == null then "missing" elif .status != "completed" then .status else .conclusion end
+            ' <<< "$runs")"
+            [[ "$status" == success ]] || { echo "::error::$workflow: $status"; exit 1; }
+          done
+          git submodule update --init --depth 1 iris
+          iris_tag="$(python3 .github/scripts/resolve-dependencies.py --require-iris --resolve-iris-release | sed -n 's/^IRIS_RELEASE_TAG=//p')"
+          [[ -n "$iris_tag" ]] || { echo "::error::Pinned Iris commit has no release tag"; exit 1; }
+          release_asset() {
+            local repo="$1" tag="$2" asset="$3"
+            gh release view "$tag" --repo "$repo" --json isDraft,assets |
+              jq -e --arg asset "$asset" '.isDraft == false and any(.assets[]; .name == $asset and .size > 0)' >/dev/null ||
+              { echo "::error::Missing published asset $repo $tag $asset"; exit 1; }
+          }
+          verify_tag() {
+            local repo="$1" tag="$2" expected="$3" actual
+            actual="$(git ls-remote "https://github.com/$repo.git" "refs/tags/$tag" "refs/tags/$tag^{}" | tail -n1 | cut -f1)"
+            [[ "$actual" == "$expected" ]] || { echo "::error::$repo $tag: $actual != $expected"; exit 1; }
+          }
+          qca_tag="$(jq -r .qca.tag iris/dependencies.lock.json)"
+          qca_sha="$(jq -r .qca.commit iris/dependencies.lock.json)"
+          jdns_tag="$(jq -r .jdns.tag iris/dependencies.lock.json)"
+          jdns_sha="$(jq -r .jdns.commit iris/dependencies.lock.json)"
+          media_tag="$(jq -r .psimedia.release_tag dependencies.lock.json)"
+          media_sha="$(jq -r .psimedia.commit dependencies.lock.json)"
+          plugins_tag="$(jq -r .plugins.release_tag dependencies.lock.json)"
+          verify_tag psi-im/qca "$qca_tag" "$qca_sha"
+          verify_tag psi-im/jdns "$jdns_tag" "$jdns_sha"
+          verify_tag psi-im/psimedia "$media_tag" "$media_sha"
+          verify_tag frankosterfeld/qtkeychain "$(jq -r .qtkeychain.tag dependencies.lock.json)" "$(jq -r .qtkeychain.commit dependencies.lock.json)"
+          release_asset psi-im/qca "$qca_tag" qca3-qt6-windows-x64.zip
+          release_asset psi-im/iris "$iris_tag" iris-qt6-windows-x64.zip
+          release_asset psi-im/jdns "$jdns_tag" "jdns-${jdns_tag#v}-windows-msvc-x64-qt6.zip"
+          release_asset psi-im/psimedia "$media_tag" psimedia-windows-msvc-modern.zip
+          release_asset psi-im/plugins "$plugins_tag" "psi-plugins-$plugins_tag-qt612-windows-x64.zip"
+          for key in msvc_qt6 msys2_qt5; do
+            release_asset "$GITHUB_REPOSITORY" "$(jq -r --arg key "$key" '.windows_sdks[$key].tag' dependencies.lock.json)" "$(jq -r --arg key "$key" '.windows_sdks[$key].archive' dependencies.lock.json)"
+          done
 
   package:
     name: Package and smoke-test Psi 1.6 beta 2 BASIC
