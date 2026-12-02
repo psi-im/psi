@@ -1321,11 +1321,6 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
         for (auto *occupant : std::as_const(d->gcbank))
             occupant->closeEncryptionSessions();
     });
-    connect(d->encryptionController, &PsiEncryptionController::methodsChanged, this, [this]() {
-        updateFeatures();
-        if (isConnected())
-            setStatusActual(status());
-    });
     connect(d->encryptionController, &PsiEncryptionController::selectedMethodChanged, this,
             [this](const XMPP::Jid &, const QString &) {
                 d->acc.encryptionMethods = d->encryptionController->selectedMethods();
@@ -1411,10 +1406,6 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
             d->encryptionController->setUpOmemo();
     });
 #endif
-    connect(d->client->encryptionManager(), &EncryptionManager::featuresChanged, this, [this]() {
-        if (isAvailable())
-            updateFeatures();
-    });
 
     d->client->setNetworkAccessManager(d->psi->networkAccessManager());
 
@@ -1983,11 +1974,8 @@ void PsiAccount::updateFeatures()
         features << QLatin1String("urn:xmpp:styling:0");
     features << QLatin1String("urn:xmpp:reply:0");
 
-    // TODO reset hash
+    // Iris owns capability hashing and re-announcement.
     d->client->setFeatures(Features(features));
-    if (presenceSent) {
-        setStatusDirect(d->loginStatus, d->loginWithPriority);
-    }
 }
 
 void PsiAccount::autoLogin()
@@ -6209,10 +6197,15 @@ void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationTy
     }
 
     if (doPopup && !d->noPopup(activationType)) {
-        Resource      r;
-        UserListItem *u = findFirstRelevant(j);
-        if (u && u->priority() != u->userResourceList().end()) {
-            r = *(u->priority());
+        // The roster JID is for grouping events, not the sender of this event.
+        const Jid popupJid = e->from().isEmpty() ? j : e->from();
+        Resource r;
+        UserListItem *u = findFirstRelevant(popupJid);
+        if (u) {
+            const auto resource = popupJid.resource().isEmpty() ? u->priority()
+                                                                : u->userResourceList().find(popupJid.resource());
+            if (resource != u->userResourceList().end())
+                r = *resource;
         }
 
         if ((popupType == PopupManager::AlertChat
@@ -6230,7 +6223,7 @@ void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationTy
 #ifdef PSI_PLUGINS
             if (e->type() != PsiEvent::Plugin) {
 #endif
-                psi()->popupManager()->doPopup(this, popupType, j, r, u, e, false);
+                psi()->popupManager()->doPopup(this, popupType, popupJid, r, u, e, false);
 #ifdef PSI_PLUGINS
             } else {
                 psi()->popupManager()->doPopup(this, j, IconsetFactory::iconPtr("psi/headline"), tr("Headline"),
@@ -7206,10 +7199,6 @@ void PsiAccount::optionsUpdate()
     }
 
     updateFeatures();
-
-    if (isConnected()) {
-        setStatusActual(d->loginStatus);
-    }
 }
 
 void PsiAccount::setRCEnabled(bool b)

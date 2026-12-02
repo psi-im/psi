@@ -143,6 +143,7 @@ private:
     Ui::ChatDlg ui_;
     MamChatWidget *nativeTimeline_ = nullptr;
     bool              roomOccupantChat_ = false;
+    bool              updatingJidWidget_ = false;
     bool              isRoomOccupantChat() const;
     QPointer<HistorySync> mamTask_;
     QString mamBeforeId_;
