@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import time
 import sys
+import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "qa/integration/mam-live"))
 from muc_runtime import FixtureClient, profile
@@ -35,27 +36,48 @@ def wait_presence(client, kind):
             raise RuntimeError("Roster fixture stream closed")
         client.buffer += data
 
+def roster_subscription(client, jid):
+    # A roster GET marks the resource as interested in roster updates.
+    # Verify the server's persisted state rather than relying on delivery
+    # of a subscription acknowledgement to this particular resource.
+    client.send("<iq type='get' id='roster-check'><query xmlns='jabber:iq:roster'/></iq>")
+    roster = ET.fromstring(client.iq("roster-check"))
+    for item in roster.findall(".//{jabber:iq:roster}item"):
+        if item.get("jid") == jid:
+            return item.get("subscription", "none")
+    return "none"
+
+def wait_subscription(client, jid, expected):
+    deadline = time.monotonic() + 10
+    while True:
+        actual = roster_subscription(client, jid)
+        if actual == expected:
+            return
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f"Roster {jid}: expected {expected}, got {actual}")
+        time.sleep(.05)
+
 def seed_roster(port):
     alice = FixtureClient(port)
     bob = None
     try:
         bob = FixtureClient(port, "user02", "ci-pass-02", "otr-fixture")
+        roster_subscription(alice, "user02@localhost")
+        roster_subscription(bob, "user01@localhost")
         alice.send("<iq type='set' id='otr-roster'><query xmlns='jabber:iq:roster'>"
                    "<item jid='user02@localhost' name='UI Test Peer'/></query></iq>")
         alice.iq("otr-roster")
         alice.send("<presence to='user02@localhost' type='subscribe'/>")
         wait_presence(bob, "subscribe")
         bob.send("<presence to='user01@localhost' type='subscribed'/>")
-        wait_presence(alice, "subscribed")
+        wait_subscription(bob, "user01@localhost", "from")
+        wait_subscription(alice, "user02@localhost", "to")
         bob.send("<presence to='user01@localhost' type='subscribe'/>")
         wait_presence(alice, "subscribe")
         alice.send("<presence to='user02@localhost' type='subscribed'/>")
-        wait_presence(bob, "subscribed")
-        for client in (alice, bob):
-            client.send("<iq type='get' id='roster-check'><query xmlns='jabber:iq:roster'/></iq>")
-            roster = client.iq("roster-check")
-            if not re.search(rb"subscription=['\"]both['\"]", roster):
-                raise RuntimeError(f"Roster subscription not established: {roster!r}")
+        wait_subscription(alice, "user02@localhost", "both")
+        wait_subscription(bob, "user01@localhost", "both")
+        print("OTR_PROSODY_ROSTER_READY", flush=True)
     finally:
         if bob:
             bob.close()
