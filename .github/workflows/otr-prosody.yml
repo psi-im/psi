@@ -96,7 +96,10 @@ jobs:
         run: |
           set -euo pipefail
           plugin="$(find build -name 'libotrplugin.so' -print -quit)"
-          test -n "$plugin"
+          test -f "$plugin"
+          test -x build/psi/psi
+          test -x build/psi/otr_prosody_peer
+          test -f build/tests/serverless/styles/libserverless_ui_probe.so
           failed=0
           for mode in qca libotr; do
             for direction in outgoing incoming; do
@@ -109,7 +112,7 @@ jobs:
               flags=()
               if [[ "$direction" == incoming ]]; then flags+=(--incoming); fi
               python3 tests/serverless/otr_prosody.py --psi build/psi/psi \
-                --peer build/tests/serverless/otr_prosody_peer --probe build/tests/serverless \
+                --peer build/psi/otr_prosody_peer --probe build/tests/serverless \
                 --plugin "$plugin" --output "$RUNNER_TEMP/otr-prosody" --mode "$mode" "${flags[@]}" || failed=1
               docker logs otr-prosody
               docker rm -f otr-prosody
