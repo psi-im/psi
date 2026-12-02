@@ -1,0 +1,44 @@
+name: Launch Psi beta 2 dependency SDK builds
+on:
+  push:
+    branches: [release-launch/windows-sdk-b2]
+permissions:
+  contents: read
+  actions: write
+jobs:
+  qt5:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE: release-sdk/1.6_b2
+      SOURCE_SHA: b5c35c3dbf3df94d17d730a50d2cbcf691baf332
+    steps:
+      - name: Dispatch existing Qt5 SDK build
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$SOURCE" --jq '.object.sha')" = "$SOURCE_SHA"
+          gh workflow run windows-sdk-msys2-qt5.yml --repo "$GITHUB_REPOSITORY" --ref "$SOURCE" -f sdk_tag=windows-sdk-msys2-qt5-v8
+  qt6:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE: release-sdk/1.6_b2
+      SOURCE_SHA: b5c35c3dbf3df94d17d730a50d2cbcf691baf332
+    steps:
+      - name: Dispatch existing Qt6 SDK build after official QCA publication
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 110); do
+            if gh release view v3.4.0 --repo psi-im/qca --json isDraft,assets 2>/dev/null |
+               jq -e '.isDraft == false and any(.assets[]; .name == "qca3-qt6-windows-x64.zip" and .size > 0)' >/dev/null; then
+              test "$(gh api "repos/psi-im/qca/git/ref/tags/v3.4.0" --jq '.object.sha')" = "44e878dc92df5fdf91a01ea3c674cddf235df373"
+              test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$SOURCE" --jq '.object.sha')" = "$SOURCE_SHA"
+              gh workflow run windows-sdk-msvc-qt6.yml --repo "$GITHUB_REPOSITORY" --ref "$SOURCE" -f sdk_tag=windows-sdk-msvc-qt6-v9
+              exit 0
+            fi
+            echo "QCA 3.4.0 release asset is not published yet ($attempt/110)"
+            sleep 60
+          done
+          echo "::error::QCA 3.4.0 was not published"
+          exit 1
