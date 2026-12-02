@@ -93,8 +93,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          plugin="$(find build/tests/serverless -name 'libotrplugin.so' -print -quit)"
+          plugin="$(find build -name 'libotrplugin.so' -print -quit)"
           test -n "$plugin"
+          failed=0
           for mode in qca libotr; do
             for direction in outgoing incoming; do
               docker run -d --name otr-prosody -p 127.0.0.1:55323:5222 \
@@ -107,12 +108,13 @@ jobs:
               if [[ "$direction" == incoming ]]; then flags+=(--incoming); fi
               python3 tests/serverless/otr_prosody.py --psi build/psi/psi \
                 --peer build/tests/serverless/otr_prosody_peer --probe build/tests/serverless \
-                --plugin "$plugin" --output "$RUNNER_TEMP/otr-prosody" --mode "$mode" "${flags[@]}"
+                --plugin "$plugin" --output "$RUNNER_TEMP/otr-prosody" --mode "$mode" "${flags[@]}" || failed=1
               docker logs otr-prosody
               docker rm -f otr-prosody
               trap - EXIT
             done
           done
+          exit "$failed"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

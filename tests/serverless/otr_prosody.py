@@ -2,6 +2,7 @@
 """Manual live test: real Psi plugin, two accounts on loopback Prosody."""
 import argparse
 import os
+import re
 from pathlib import Path
 import signal
 import subprocess
@@ -22,19 +23,49 @@ def stop(process):
         os.killpg(process.pid, signal.SIGKILL)
         process.wait(timeout=5)
 
+def wait_presence(client, kind):
+    pattern = re.compile(rb"<presence\b[^>]*\btype=['\"]" + kind.encode() + rb"['\"][^>]*>")
+    while True:
+        match = pattern.search(client.buffer)
+        if match:
+            client.buffer = client.buffer[match.end():]
+            return
+        data = client.socket.recv(65536)
+        if not data:
+            raise RuntimeError("Roster fixture stream closed")
+        client.buffer += data
+
+def seed_roster(port):
+    alice = FixtureClient(port)
+    bob = None
+    try:
+        bob = FixtureClient(port, "user02", "ci-pass-02", "otr-fixture")
+        alice.send("<iq type='set' id='otr-roster'><query xmlns='jabber:iq:roster'>"
+                   "<item jid='user02@localhost' name='UI Test Peer'/></query></iq>")
+        alice.iq("otr-roster")
+        alice.send("<presence to='user02@localhost' type='subscribe'/>")
+        wait_presence(bob, "subscribe")
+        bob.send("<presence to='user01@localhost' type='subscribed'/>")
+        wait_presence(alice, "subscribed")
+        bob.send("<presence to='user01@localhost' type='subscribe'/>")
+        wait_presence(alice, "subscribe")
+        alice.send("<presence to='user02@localhost' type='subscribed'/>")
+        wait_presence(bob, "subscribed")
+        for client in (alice, bob):
+            client.send("<iq type='get' id='roster-check'><query xmlns='jabber:iq:roster'/></iq>")
+            roster = client.iq("roster-check")
+            if not re.search(rb"subscription=['\"]both['\"]", roster):
+                raise RuntimeError(f"Roster subscription not established: {roster!r}")
+    finally:
+        if bob:
+            bob.close()
+        alice.close()
+
 def run(args, mode, incoming):
     name = f"{mode}-{'incoming' if incoming else 'outgoing'}"
     logs = args.output / name
     logs.mkdir(parents=True, exist_ok=False)
-    # A real roster IQ; the peer need not be subscribed because the UI shows
-    # offline contacts. No server-side synthetic stanza or mock account.
-    seed = FixtureClient(args.port)
-    try:
-        seed.send("<iq type='set' id='otr-roster'><query xmlns='jabber:iq:roster'>"
-                  "<item jid='user02@localhost' name='UI Test Peer'/></query></iq>")
-        seed.iq("otr-roster")
-    finally:
-        seed.close()
+    seed_roster(args.port)
     with tempfile.TemporaryDirectory(prefix="psi-otr-prosody-") as temporary:
         base = Path(temporary)
         profile(base, args.port, "default")

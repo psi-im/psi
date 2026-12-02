@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <QCoreApplication>
+#include <QCryptographicHash>
+#include <iris/xmpp_features.h>
 #include <QTimer>
 #include <QtCrypto>
 #include <iris/xmpp.h>
@@ -65,6 +67,7 @@ int main(int argc, char **argv)
             return;
         }
         client.start(jid.domain(), jid.node(), QStringLiteral("ci-pass-02"), jid.resource());
+        client.setCaps(XMPP::CapsSpec(QStringLiteral("https://psi-im.org/otr-test"), QCryptographicHash::Sha1));
         if (client.isSessionRequired()) {
             auto *task = new XMPP::JT_Session(client.rootTask());
             QObject::connect(task, &XMPP::Task::finished, &app, [&, task] {

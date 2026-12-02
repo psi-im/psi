@@ -8,10 +8,14 @@
 #include <iris/xmpp_message.h>
 #include <memory>
 extern "C" {
-#include <libotr/proto.h>
-#include <libotr/message.h>
+#include <libotr/auth.h>
+#include <libotr/context.h>
 #include <libotr/privkey.h>
+#include <libotr/proto.h>
+#include <libotr/tlv.h>
 #include <libotr/instag.h>
+#include <libotr/message.h>
+#include <libotr/userstate.h>
 }
 
 namespace {
@@ -41,6 +45,13 @@ public:
             static_cast<Peer *>(data)->send(body);
         };
         ops.gone_secure = [](void *data, ConnContext *) { static_cast<Peer *>(data)->secure = true; };
+        ops.handle_msg_event = [](void *data, OtrlMessageEvent event, ConnContext *, const char *, gcry_error_t error) {
+            if (event == OTRL_MSGEVENT_RCVDMSG_UNREADABLE || event == OTRL_MSGEVENT_RCVDMSG_MALFORMED
+                || event == OTRL_MSGEVENT_RCVDMSG_NOT_IN_PRIVATE) {
+                qCritical("LIBOTR-PEER: message event=%d error=%d", int(event), int(error));
+                static_cast<Peer *>(data)->fail("libotr rejected an OTR message");
+            }
+        };
     }
     ~Peer() { if (state) otrl_userstate_free(state); }
 

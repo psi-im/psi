@@ -19,7 +19,7 @@ from xml.sax.saxutils import escape
 
 
 class FixtureClient:
-    def __init__(self, port):
+    def __init__(self, port, user="user01", password="ci-pass-01", resource="mam-fixture"):
         for attempt in range(50):
             try:
                 self.socket = socket.create_connection(("127.0.0.1", port), timeout=10)
@@ -32,7 +32,7 @@ class FixtureClient:
         self.send("<stream:stream to='localhost' xmlns='jabber:client' "
                   "xmlns:stream='http://etherx.jabber.org/streams' version='1.0'>")
         self.until(b"</stream:features>")
-        auth = base64.b64encode(b"\0user01\0ci-pass-01").decode()
+        auth = base64.b64encode(f"\0{user}\0{password}".encode()).decode()
         self.send(f"<auth xmlns='urn:ietf:params:xml:ns:xmpp-sasl' mechanism='PLAIN'>{auth}</auth>")
         self.until(b"<success")
         self.buffer = b""
@@ -40,7 +40,7 @@ class FixtureClient:
                   "xmlns:stream='http://etherx.jabber.org/streams' version='1.0'>")
         self.until(b"</stream:features>")
         self.send("<iq type='set' id='bind'><bind xmlns='urn:ietf:params:xml:ns:xmpp-bind'>"
-                  "<resource>mam-fixture</resource></bind></iq>")
+                  f"<resource>{escape(resource)}</resource></bind></iq>")
         self.iq("bind")
         self.send("<presence/>")
 
