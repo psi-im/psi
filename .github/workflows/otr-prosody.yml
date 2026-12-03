@@ -1,12 +1,16 @@
 name: OTR Prosody runtime
 
 on:
+  # Temporary branch-only trigger to verify the companion Plugins PR.
+  push:
+    branches: [fix/otr-prosody-roster]
+    paths: ['.github/workflows/otr-prosody.yml', 'tests/serverless/**']
   workflow_dispatch:
     inputs:
       plugins_ref:
         description: 'Plugins commit or branch to test'
         required: true
-        default: '6e5df24a5409cd4dbd4e7a602b6c2edbf658bbea'
+        default: '463c8cacc73bc625dfb58d1a830fb825cd7c4c3d'
         type: string
 
 permissions:
@@ -30,7 +34,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: psi-im/plugins
-          ref: ${{ inputs.plugins_ref }}
+          ref: ${{ inputs.plugins_ref || '463c8cacc73bc625dfb58d1a830fb825cd7c4c3d' }}
           path: otr-plugins
       - name: Restore compiler cache
         uses: actions/cache@v4
