@@ -7,6 +7,7 @@
 #include <QMenu>
 #include <QPushButton>
 #include <QFrame>
+#include <QFile>
 #include <QGenericPlugin>
 #include <QRegularExpression>
 #include <QScrollBar>
@@ -71,6 +72,53 @@ private:
         qInfo() << "MAM_PROBE_REPLY_SENT";
     }
 
+    QWidget focusSink_;
+    QString mdsCommand_, mdsReport_;
+    void displayedSync(QAbstractScrollArea *area)
+    {
+        QFile control(qEnvironmentVariable("MDS_PROBE_CONTROL"));
+        if (!control.open(QIODevice::ReadOnly))
+            return;
+        const QString command = QString::fromUtf8(control.readAll()).trimmed();
+        if (command != mdsCommand_) {
+            if (command == QStringLiteral("active")) {
+                area->window()->activateWindow();
+                QApplication::setActiveWindow(area->window());
+                focusSink_.hide();
+            } else if (command == QStringLiteral("inactive")) {
+                focusSink_.show();
+                focusSink_.activateWindow();
+                QApplication::setActiveWindow(&focusSink_);
+            } else {
+                return;
+            }
+            mdsCommand_ = command;
+        }
+        const bool active = area->window()->isActiveWindow();
+        if (active != (command == QStringLiteral("active")))
+            return;
+        int last = 0, boundary = 0;
+        for (auto *row : area->viewport()->findChildren<QFrame *>("mamMessageRow")) {
+            const auto *body = row->findChild<QTextEdit *>("mamBody");
+            if (!body)
+                continue;
+            const auto match = QRegularExpression(QStringLiteral("^MDS message (\\d+)$")).match(body->toPlainText());
+            if (!match.hasMatch())
+                continue;
+            const int number = match.captured(1).toInt();
+            last = qMax(last, number);
+            if (row->property("_psiMamUnreadBoundary").toBool())
+                boundary = number;
+        }
+        const QString report = QStringLiteral("MDS_PROBE mode=%1 last=%2 unread=%3 boundary=%4")
+            .arg(command).arg(last).arg(area->property("mattermostOverlayBottomBadgeText").toString().toInt())
+            .arg(boundary);
+        if (report != mdsReport_) {
+            mdsReport_ = report;
+            qInfo().noquote() << report;
+        }
+    }
+
     void tick()
     {
         if (phase_ == 2)
@@ -83,6 +131,10 @@ private:
             }
         if (!area)
             return;
+        if (qEnvironmentVariable("MAM_RUNTIME_PROBE_MODE") == QStringLiteral("displayed-sync")) {
+            displayedSync(area);
+            return;
+        }
         int        measured = 0, visiblePixels = 0, materialized = 0, middle = -1;
         bool       fallback = false;
         const auto viewport = area->viewport();

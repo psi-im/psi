@@ -58,3 +58,7 @@ message, checks the selectable/read-only composer preview, types and sends an
 answer through the actual editor, then requires the server echo to render the
 reference alongside the answer without duplicating its compatibility fallback.
 Both cold and cached openings are exercised. No index adapter is required.
+
+### XEP-0490 MUC synchronization
+
+`mds_runtime.py` uses the same real Psi and offscreen probe, two accounts and two resources of the reader account. It checks publication of the room-issued stanza ID, partial and complete remote reads while inactive, and stale/unknown cursor rejection. Start the stock MUC Prosody fixture, register `user01` / `ci-pass-01` and `user02` / `ci-pass-02`, then run `python3 mds_runtime.py --psi /path/to/psi --probe /path/to/probe-build --output mds-runtime`. The output directory must not exist. No XEP-0333 markable marker or server-assist module is required.

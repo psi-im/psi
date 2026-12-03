@@ -525,6 +525,7 @@ public:
     QHash<QString, QDateTime> mdsTimes;
     QString mdsOwner;
     QSet<QString> mdsPublishing;
+    QHash<QString, int> mdsResolving;
 
     // Bookmarks
     BookmarkManager *bookmarkManager = nullptr;
@@ -2159,6 +2160,7 @@ void PsiAccount::login()
         d->mdsTimes.clear();
     }
     d->mdsPublishing.clear();
+    d->mdsResolving.clear();
 
 #ifdef PSI_PLUGINS
     PluginManager::instance()->startLogin(this);
@@ -4062,6 +4064,8 @@ void PsiAccount::rememberDisplayedSync(const Jid &chat, bool room, const QString
     // conversation resolve them against its history; never compare ID strings.
     if (ids.size() > 64)
         ids.removeFirst();
+    const auto key = displayedSyncKey(chat, room);
+    ++d->mdsResolving[key];
     emit displayedSyncChanged(chat, room);
     // An unopened conversation may already have the exact anchor in its
     // persistent archive. Resolve it off the GUI thread rather than guessing
@@ -4070,13 +4074,18 @@ void PsiAccount::rememberDisplayedSync(const Jid &chat, bool room, const QString
                                        room, room ? EDB::GroupChat : chat.isBare() ? EDB::Contact : EDB::GroupChatContact };
     const auto generation = d->connectionGeneration;
     edb()->requestArchivedEvent(archive, stanzaId, {}, this,
-        [this, chat, room, stanzaId, generation](EDBItemPtr entry, bool success) {
-            if (generation != d->connectionGeneration || !success || !entry || entry->protocolOnly()
-                || !entry->event() || entry->event()->type() != PsiEvent::Message
-                || entry->archiveId() != stanzaId)
+        [this, chat, room, stanzaId, generation, key](EDBItemPtr entry, bool success) {
+            if (generation != d->connectionGeneration)
                 return;
-            const auto message = entry->event().staticCast<MessageEvent>()->message().displayMessage();
-            noteDisplayedSyncPosition(chat, room, stanzaId, message.timeStamp());
+            if (success && entry && !entry->protocolOnly() && entry->event()
+                && entry->event()->type() == PsiEvent::Message && entry->archiveId() == stanzaId) {
+                const auto message = entry->event().staticCast<MessageEvent>()->message().displayMessage();
+                noteDisplayedSyncPosition(chat, room, stanzaId, message.timeStamp());
+            }
+            if (--d->mdsResolving[key] == 0) {
+                d->mdsResolving.remove(key);
+                emit displayedSyncChanged(chat, room);
+            }
         });
     // Live deliveries may not have an archive_items association yet.
     const Jid issuer(room ? chat.bare() : jid().bare());
@@ -4109,6 +4118,9 @@ void PsiAccount::noteDisplayedSyncPosition(const Jid &chat, bool room, const QSt
     known = time;
 
     const Jid issuer(room ? chat.bare() : jid().bare());
+    const bool logged = d->acc.opt_log && (!room || (mucHistoryLoggingEnabled(chat) && (edb()->features() & EDB::ArchiveCache)))
+        && (chat.isBare() || (PsiOptions::instance()->getOption("options.history.store-muc-private").toBool()
+                             && (edb()->features() & EDB::PrivateContacts)));
     bool changed = false;
     for (const auto &queued : d->eventQueue->eventsFor(chat, !chat.isBare())) {
         const auto &event = queued.second;
@@ -4121,7 +4133,8 @@ void PsiAccount::noteDisplayedSyncPosition(const Jid &chat, bool room, const QSt
             || (!room && chat.isBare() && (message.hasMUCUser() || findGCContact(message.from())))
             || !message.invite().isEmpty() || !message.mucInvites().isEmpty() || !message.rosterExchangeItems().isEmpty()
             || (message.body().isEmpty() && !MessageFileShares::hasFileShares(message))
-            || (!d->acc.opt_log && !me->sentToChatWindow()))
+            || (!logged && !me->sentToChatWindow())
+            || message.stanzaId(issuer).id.isEmpty())
             continue;
         // Do not discard an unanchored delivery, or another event with an
         // equal timestamp whose relative archive order is not established.
@@ -4161,7 +4174,7 @@ void PsiAccount::publishDisplayedSync(const Jid &chat, bool room, const QString 
         || time < displayedSyncTime(chat, room))
         return;
     const auto key = displayedSyncKey(chat, room);
-    if (d->mdsPublishing.contains(key) || d->mdsStates.value(key).contains(stanzaId))
+    if (d->mdsPublishing.contains(key) || d->mdsResolving.contains(key) || d->mdsStates.value(key).contains(stanzaId))
         return;
     QDomDocument doc;
     const auto payload = MessageDisplayedSync::payload(doc, { room ? chat : Jid(jid().bare()), stanzaId });

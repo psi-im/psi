@@ -4,6 +4,8 @@ name: MAM native chat integration
 # Expensive integration suites are opt-in; ordinary CI runs five platform builds.
 on:
   workflow_dispatch:
+  push:
+    branches: [feature/xep-0490-displayed-sync]
 
 permissions:
   contents: read
@@ -67,6 +69,28 @@ jobs:
           cmake -S . -B build-mam-chat -DBUILD_TESTING=ON
           cmake --build build-mam-chat --target account_message_receipt_test account_vcard_request_merge_test account_vcard_disk_cache_test history_sync_test history_archive_test filesharing_sims_history_test filesharing_publications_test filesharing_bob_cache_test filesharing_file_cache_test filesharing_message_file_shares_test filesharing_hash_job_test chat_reply_test --parallel 4
           ctest --test-dir build-mam-chat --output-on-failure -R '^(account_message_receipt|account_vcard_request_merge|account_vcard_disk_cache|history_sync|history_archive|filesharing_sims_history|filesharing_publications|filesharing_bob_cache|filesharing_file_cache|filesharing_message_file_shares|filesharing_hash_job|chat_reply)$'
+      - name: XEP-0490 real MUC synchronization
+        run: |
+          cmake -S qa/integration/mam-live/probe -B build-mds-probe -G Ninja -DQT_DEFAULT_MAJOR_VERSION=5
+          cmake --build build-mds-probe
+          docker run -d --name mds-prosody -p 127.0.0.1:55323:5222 \
+            -v "$PWD/qa/integration/mam-live/muc-prosody.cfg.lua:/etc/prosody/prosody.cfg.lua:ro" prosodyim/prosody:13.0
+          trap 'docker logs mds-prosody; docker rm -f mds-prosody' EXIT
+          for user in user01 user02; do
+            for attempt in $(seq 1 30); do
+              if docker exec mds-prosody prosodyctl register "$user" localhost "ci-pass-${user#user}"; then break; fi
+              sleep 1
+            done
+          done
+          python3 qa/integration/mam-live/mds_runtime.py --psi build-mam-chat/psi/psi \
+            --probe build-mds-probe --output mds-runtime
+      - name: MDS runtime log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mds-runtime-log
+          path: mds-runtime/psi.log
+          if-no-files-found: ignore
       - name: Compiler cache statistics
         if: always()
         run: ccache --show-stats
