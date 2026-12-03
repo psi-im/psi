@@ -28,7 +28,7 @@ public:
 
     bool ready() const;
     QStringList ids(const XMPP::Jid &chat, bool room) const;
-    QDateTime time(const XMPP::Jid &chat, bool room) const;
+    QDateTime knownTime(const XMPP::Jid &chat, bool room) const;
     void notePosition(const XMPP::Jid &chat, bool room, const QString &stanzaId, const QDateTime &time);
     void publish(const XMPP::Jid &chat, bool room, const QString &stanzaId, const QDateTime &time);
 

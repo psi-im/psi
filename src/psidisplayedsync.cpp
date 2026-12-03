@@ -151,7 +151,7 @@ void PsiDisplayedSync::remember(const Jid &chat, bool room, const QString &stanz
     }
 }
 
-QDateTime PsiDisplayedSync::time(const Jid &chat, bool room) const
+QDateTime PsiDisplayedSync::knownTime(const Jid &chat, bool room) const
 {
     return times_.value(conversationKey(chat, room));
 }
@@ -166,7 +166,8 @@ void PsiDisplayedSync::notePosition(const Jid &chat, bool room, const QString &s
     known = time;
 
     const Jid issuer(room ? chat.bare() : account_.jid().bare());
-    const bool logged = account_.userAccount().opt_log && (!room || (account_.mucHistoryLoggingEnabled(chat) && (account_.edb()->features() & EDB::ArchiveCache)))
+    const bool logged = account_.userAccount().opt_log
+        && (!room || (account_.mucHistoryLoggingEnabled(chat) && (account_.edb()->features() & EDB::ArchiveCache)))
         && (chat.isBare() || (PsiOptions::instance()->getOption("options.history.store-muc-private").toBool()
                              && (account_.edb()->features() & EDB::PrivateContacts)));
     bool changed = false;
@@ -216,7 +217,7 @@ void PsiDisplayedSync::publish(const Jid &chat, bool room, const QString &stanza
 {
     if (!ready() || !chat.isValid() || chat.isEmpty() || (room && !chat.isBare())
         || stanzaId.isEmpty() || !time.isValid()
-        || time < time(chat, room))
+        || time < knownTime(chat, room))
         return;
     const auto key = conversationKey(chat, room);
     if (publishing_.contains(key) || resolving_.contains(key) || states_.value(key).contains(stanzaId))

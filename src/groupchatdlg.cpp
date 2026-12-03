@@ -2697,7 +2697,7 @@ void GCMainDlg::updateDisplayedSync()
     }
     if (isActiveTab() && mamArchiveReady_ && account()->displayedSync()->ready()
         && (!mamBeforeId_.isEmpty() || mamExhausted_)) {
-        const auto position = nativeTimeline_->visibleDisplayedSyncPosition(account()->displayedSync()->time(room, true));
+        const auto position = nativeTimeline_->visibleDisplayedSyncPosition(account()->displayedSync()->knownTime(room, true));
         account()->displayedSync()->publish(room, true, position.first, position.second);
     }
 }

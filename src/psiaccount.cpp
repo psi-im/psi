@@ -108,6 +108,7 @@
 #include "iris/xmpp_captcha.h"
 #include "iris/xmpp_carbons.h"
 #include "iris/xmpp_encryption.h"
+#include "iris/xmpp_pubsub.h"
 #include "iris/xmpp_stanza.h"
 #include "iris/xmpp_forwarding.h"
 #include "iris/xmpp_serverinfomanager.h"

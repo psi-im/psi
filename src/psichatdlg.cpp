@@ -1215,7 +1215,7 @@ void PsiChatDlg::updateDisplayedState()
     if (!account()->isConnected() || !isActiveTab() || !window()->isActiveWindow() || window()->isMinimized())
         return;
     if (account()->displayedSync()->ready() && (!mamBeforeId_.isEmpty() || mamExhausted_)) {
-        const auto position = nativeTimeline_->visibleDisplayedSyncPosition(account()->displayedSync()->time(syncChat, false));
+        const auto position = nativeTimeline_->visibleDisplayedSyncPosition(account()->displayedSync()->knownTime(syncChat, false));
         account()->displayedSync()->publish(syncChat, false, position.first, position.second);
     }
 
