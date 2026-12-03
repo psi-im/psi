@@ -921,10 +921,24 @@ private slots:
         const auto page = HistoryArchive::readPage(f.db, f.key, "", 40);
         QVERIFY(page.found);
         QCOMPARE(page.entries.size(), 2);
-        const auto first = QJsonDocument::fromJson(page.entries.first().extra.toUtf8()).object();
-        QVERIFY(first.value("psi:protocol-only").toBool());
-        QVERIFY(first.value("psi:decryption-error").toBool());
-        QVERIFY(!first.value("psi:decoded").toBool());
+        QCOMPARE(page.entries.first().uid, QString("key-only"));
+        QCOMPARE(page.entries.last().uid, QString("user-content"));
+        // readPage returns archive topology, not the stored plaintext projection.
+        // Verify the flags on the persisted event instead of the empty Entry::extra.
+        QSqlQuery q(f.db);
+        QVERIFY(q.prepare("SELECT extra_data FROM events WHERE id=:id"));
+        for (const auto &entry : page.entries) {
+            QVERIFY(entry.eventId > 0);
+            q.bindValue(":id", entry.eventId);
+            QVERIFY(q.exec());
+            QVERIFY(q.next());
+            const auto extra = QJsonDocument::fromJson(q.value(0).toString().toUtf8()).object();
+            QVERIFY(extra.contains("psi:decoded"));
+            QCOMPARE(extra.value("psi:protocol-only").toBool(), entry.uid == QStringLiteral("key-only"));
+            QVERIFY(extra.value("psi:decryption-error").toBool());
+            QVERIFY(!extra.value("psi:decoded").toBool());
+            q.finish();
+        }
     }
 
     void undecodedCiphertextKeepsCoverageAndCanBeRetriedOffline()
