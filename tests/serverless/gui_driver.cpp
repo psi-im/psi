@@ -40,8 +40,21 @@ public:
         QObject::connect(&timer, &QTimer::timeout, this, [this] { step(); });
         timer.start(50);
     }
+    QString otrRenderedMessages() const
+    {
+        QStringList messages;
+        if (chat) {
+            for (auto *text : chat->findChildren<QTextEdit *>()) {
+                if (text->isReadOnly() && text->inherits("ChatMessageText"))
+                    messages.append(text->toPlainText());
+            }
+        }
+        return messages.join(QLatin1Char('\n'));
+    }
     void fail(const char *why)
     {
+        if (stage == 5 && qEnvironmentVariableIsSet("PSI_UI_OTR_TEST"))
+            qCritical().noquote() << "UI-PROBE OTR RENDERED:" << otrRenderedMessages();
         if (stage == 7) {
             auto *status = options ? options->findChild<QLabel *>("serverlessStatus") : nullptr;
             auto *enabled = options ? options->findChild<QCheckBox *>("serverlessEnabled") : nullptr;
@@ -328,18 +341,21 @@ public:
             }
             if (qEnvironmentVariableIsSet("PSI_UI_OTR_TEST")) {
                 const bool incoming = qEnvironmentVariableIsSet("PSI_UI_OTR_INCOMING_TEST");
-                QStringList messages;
-                for (auto *text : chat->findChildren<QTextEdit *>()) {
-                    if (text->isReadOnly() && text->inherits("ChatMessageText"))
-                        messages.append(text->toPlainText());
-                }
-                const auto rendered = messages.join(QLatin1Char('\n'));
+                const auto rendered = otrRenderedMessages();
                 if (rendered.contains("Unverified OTR subject") || rendered.contains("?OTR:")) {
                     fail("Unauthenticated OTR content appeared in the chat");
                     return;
                 }
                 if (!rendered.contains("OTR response <b>literal</b>"))
                     return;
+                if (qEnvironmentVariableIsSet("PSI_UI_OTR_LEGACY_TEST")) {
+                    if (rendered.contains("<b>legacy formatted</b>")) {
+                        fail("Legacy OTR HTML was rendered as literal markup");
+                        return;
+                    }
+                    if (!rendered.contains("legacy formatted"))
+                        return;
+                }
                 if (incoming && !sentOtrReply) {
                     auto *menu = encryptionMenu(chat);
                     if (!menu || !hasEncryptionSelection(menu, QStringLiteral("otr"))) {

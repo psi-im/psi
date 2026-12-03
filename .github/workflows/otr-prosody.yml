@@ -6,7 +6,7 @@ on:
       plugins_ref:
         description: 'Plugins commit or branch to test'
         required: true
-        default: '4e3ce4fffa47eee0148fa15202cd551ba7e6cb1b'
+        default: '6e5df24a5409cd4dbd4e7a602b6c2edbf658bbea'
         type: string
 
 permissions:
@@ -14,11 +14,11 @@ permissions:
 
 concurrency:
   group: otr-prosody-${{ github.run_id }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+  cancel-in-progress: false
 
 jobs:
   build:
-    name: Qt6 / real Psi OTR and libotr
+    name: Qt6 / bundled QCA / real Psi OTR and libotr
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     env:
@@ -43,7 +43,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            ccache cmake ninja-build g++ pkg-config dbus \
+            ccache cmake ninja-build g++ pkg-config dbus gdb \
             qt6-base-dev qt6-multimedia-dev qt6-svg-dev libqt6sql6-sqlite \
             gstreamer1.0-plugins-good gstreamer1.0-libav \
             libhttp-parser-dev libhunspell-dev libminizip-dev libomemo-c-dev \
@@ -54,33 +54,26 @@ jobs:
           git submodule update --init --depth 1 \
             3rdparty/http-parser 3rdparty/qhttp 3rdparty/qite 3rdparty/qsourcehighlite
           git submodule update --init --depth 1 iris
-      - name: Install locked QCA3 Qt6
+      - name: Validate dependency locks
         uses: ./.github/actions/load-dependencies
         with:
           require-iris: 'true'
-          qca-asset: qca3-deb-ubuntu-24.04.zip
-          qca-install-mode: apt
       - name: Configure compiler cache
         run: |
           ccache --max-size=1G
           ccache --zero-stats
-      - name: Select Iris release SDK or pinned submodule
-        env:
-          IRIS_INSTALL_PREFIX: ${{ runner.temp }}/iris-sdk
-          IRIS_C_COMPILER: gcc
-          IRIS_CXX_COMPILER: g++
-          IRIS_QT_MAJOR: '6'
-        run: bash .github/scripts/select-linux-iris.sh
-      - name: Configure and build Psi
+      # Reproduce the reported configuration: Iris builds its locked QCA
+      # statically from source, rather than consuming the shared QCA SDK.
+      - name: Configure and build Psi with bundled QCA
         run: |
+          echo "Testing bundled QCA $QCA_TAG ($QCA_COMMIT) from Iris dependency lock"
           cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_PREFIX_PATH="$IRIS_PREFIX" \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DUSE_QT6=ON -DQT_DEFAULT_MAJOR_VERSION=6 \
-            -DBUNDLED_IRIS="$IRIS_BUNDLED" \
-            -DIRIS_BUNDLED_QCA=OFF -DIRIS_SYSTEM_QCA=3 \
+            -DBUNDLED_IRIS=ON \
+            -DIRIS_BUNDLED_QCA=ON -DIRIS_SYSTEM_QCA=3 \
             -DIRIS_BUNDLED_USRSCTP=OFF -DIRIS_BUNDLED_OMEMO_C=OFF \
             -DENABLE_AVATAR_CACHE_BENCHMARK=ON \
             -DENABLE_PLUGINS=OFF -DBUILD_PSIMEDIA=OFF \
@@ -89,12 +82,37 @@ jobs:
             -DPSI_ENABLE_OTR_PROSODY_TEST=ON \
             -DPSI_TEST_OTR_SOURCE="$GITHUB_WORKSPACE/otr-plugins/generic/otrplugin"
           cmake --build build --target psi otr_prosody_peer serverless_ui_probe --parallel 4
+      - name: Verify bundled QCA linkage
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fx 'BUNDLED_IRIS:BOOL=ON' build/CMakeCache.txt
+          grep -Fx 'IRIS_BUNDLED_QCA:BOOL=ON' build/CMakeCache.txt
+          for archive in libqca3-qt6.a libqca-ossl.a libqca-ossl-provider.a; do
+            test -n "$(find build/_deps/qca/install -name "$archive" -type f -print -quit)"
+          done
+          plugin="$(find build -name 'libotrplugin.so' -print -quit)"
+          test -f "$plugin"
+          echo "Plugin dynamic exports:"
+          nm -D --defined-only "$plugin" | c++filt | head -n 40 || true
+          for binary in build/psi/psi build/psi/otr_prosody_peer "$plugin"; do
+            echo "Checking $binary"
+            dependencies="$(ldd "$binary")"
+            printf '%s\n' "$dependencies"
+            if grep -E 'libqca|not found' <<< "$dependencies"; then
+              echo "::error::Unexpected shared QCA or unresolved dependency in $binary"
+              exit 1
+            fi
+          done
       - name: Run isolated Prosody cases
         shell: bash
         run: |
           set -euo pipefail
           plugin="$(find build -name 'libotrplugin.so' -print -quit)"
-          test -n "$plugin"
+          test -f "$plugin"
+          test -x build/psi/psi
+          test -x build/psi/otr_prosody_peer
+          test -f build/tests/serverless/styles/libserverless_ui_probe.so
           failed=0
           for mode in qca libotr; do
             for direction in outgoing incoming; do
@@ -107,8 +125,8 @@ jobs:
               flags=()
               if [[ "$direction" == incoming ]]; then flags+=(--incoming); fi
               python3 tests/serverless/otr_prosody.py --psi build/psi/psi \
-                --peer build/tests/serverless/otr_prosody_peer --probe build/tests/serverless \
-                --plugin "$plugin" --output "$RUNNER_TEMP/otr-prosody" --mode "$mode" "${flags[@]}" || failed=1
+                --peer build/psi/otr_prosody_peer --probe build/tests/serverless \
+                --plugin "$plugin" --output "$RUNNER_TEMP/otr-prosody" --mode "$mode" --gdb "${flags[@]}" || failed=1
               docker logs otr-prosody
               docker rm -f otr-prosody
               trap - EXIT
