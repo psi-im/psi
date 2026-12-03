@@ -57,6 +57,7 @@
 #include "nativechattheme.h"
 #include "pgputil.h"
 #include "psiaccount.h"
+#include "psidisplayedsync.h"
 #include "psiencryptioncontroller.h"
 #include "widgets/MamArchivePeerPolicy.h"
 #include "widgets/MamChatWidget.h"
@@ -704,11 +705,11 @@ void PsiChatDlg::initUi()
     delete ui_.log; // The .ui placeholder is not part of the native timeline.
     configureNativeChat(nativeTimeline_, account(), false);
     roomOccupantChat_ = isRoomOccupantChat();
-    connect(account(), &PsiAccount::displayedSyncChanged, this, [this](const Jid &chat, bool room) {
+    connect(account()->displayedSync(), &PsiDisplayedSync::stateChanged, this, [this](const Jid &chat, bool room) {
         if (!room && chat.full() == (roomOccupantChat_ ? jid().full() : jid().bare()))
             updateDisplayedState();
     }, Qt::QueuedConnection);
-    connect(account(), &PsiAccount::displayedSyncReadyChanged, this, &PsiChatDlg::updateDisplayedState,
+    connect(account()->displayedSync(), &PsiDisplayedSync::readyChanged, this, &PsiChatDlg::updateDisplayedState,
             Qt::QueuedConnection);
     ChatMediaViewerSource::install(nativeTimeline_, account(),
                                    { account()->id(), account()->jid().bare(),
@@ -1206,16 +1207,16 @@ void PsiChatDlg::updateDisplayedState()
     if (!nativeTimeline_)
         return;
     const Jid syncChat(roomOccupantChat_ ? jid().full() : jid().bare());
-    if (nativeTimeline_->applyDisplayedSync(account()->displayedSyncIds(syncChat, false))) {
+    if (nativeTimeline_->applyDisplayedSync(account()->displayedSync()->ids(syncChat, false))) {
         const auto position = nativeTimeline_->displayedSyncPosition();
-        account()->noteDisplayedSyncPosition(syncChat, false, position.first, position.second);
+        account()->displayedSync()->notePosition(syncChat, false, position.first, position.second);
         applyDisplayedSyncUnreadCount(nativeTimeline_->unreadIncomingCount());
     }
     if (!account()->isConnected() || !isActiveTab() || !window()->isActiveWindow() || window()->isMinimized())
         return;
-    if (account()->displayedSyncReady() && (!mamBeforeId_.isEmpty() || mamExhausted_)) {
-        const auto position = nativeTimeline_->visibleDisplayedSyncPosition(account()->displayedSyncTime(syncChat, false));
-        account()->publishDisplayedSync(syncChat, false, position.first, position.second);
+    if (account()->displayedSync()->ready() && (!mamBeforeId_.isEmpty() || mamExhausted_)) {
+        const auto position = nativeTimeline_->visibleDisplayedSyncPosition(account()->displayedSync()->time(syncChat, false));
+        account()->displayedSync()->publish(syncChat, false, position.first, position.second);
     }
 
     using Manager = XMPP::EncryptionManager;

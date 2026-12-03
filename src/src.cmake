@@ -228,6 +228,7 @@ list(APPEND HEADERS
     accountconnectionguard.h
     accountincomingmessage.h
     psiaccount.h
+    psidisplayedsync.h
     psiactionlist.h
     psiactions.h
     psiapplication.h
@@ -518,6 +519,7 @@ list(APPEND SOURCES
     proxy.cpp
     psi_profiles.cpp
     psiaccount.cpp
+    psidisplayedsync.cpp
     serverless.cpp
     psiactionlist.cpp
     psiapplication.cpp

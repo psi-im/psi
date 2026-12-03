@@ -67,6 +67,7 @@
 #include "iris/xmpp_vcard4.h"
 #include "popupmanager.h"
 #include "psiaccount.h"
+#include "psidisplayedsync.h"
 #include "psiencryptioncontroller.h"
 #include "iris/xmpp_encryption.h"
 #include "psiactionlist.h"
@@ -1017,11 +1018,11 @@ GCMainDlg::GCMainDlg(PsiAccount *pa, const Jid &j, TabManager *tabManager) :
             });
     nativeTimeline_ = new MamChatWidget(ui_.topFrame);
     nativeTimeline_->setGroupChat(true);
-    connect(account(), &PsiAccount::displayedSyncChanged, this, [this](const Jid &chat, bool room) {
+    connect(account()->displayedSync(), &PsiDisplayedSync::stateChanged, this, [this](const Jid &chat, bool room) {
         if (room && chat.bare() == jid().bare())
             updateDisplayedSync();
     }, Qt::QueuedConnection);
-    connect(account(), &PsiAccount::displayedSyncReadyChanged, this, &GCMainDlg::updateDisplayedSync,
+    connect(account()->displayedSync(), &PsiDisplayedSync::readyChanged, this, &GCMainDlg::updateDisplayedSync,
             Qt::QueuedConnection);
     connect(nativeTimeline_, &Mattermost::LongListWidget::visibleRangeChanged, this,
             [this](int, int) { QTimer::singleShot(0, this, &GCMainDlg::updateDisplayedSync); });
@@ -2680,9 +2681,9 @@ void GCMainDlg::updateDisplayedSync()
     if (!nativeTimeline_)
         return;
     const Jid room(jid().bare());
-    if (nativeTimeline_->applyDisplayedSync(account()->displayedSyncIds(room, true))) {
+    if (nativeTimeline_->applyDisplayedSync(account()->displayedSync()->ids(room, true))) {
         const auto position = nativeTimeline_->displayedSyncPosition();
-        account()->noteDisplayedSyncPosition(room, true, position.first, position.second);
+        account()->displayedSync()->notePosition(room, true, position.first, position.second);
         d->pending = qMin(d->pending, nativeTimeline_->unreadIncomingCount());
         d->hPending = qMin(d->hPending, nativeTimeline_->unreadIncomingAlertCount());
         if (auto *u = account()->find(room)) {
@@ -2694,10 +2695,10 @@ void GCMainDlg::updateDisplayedSync()
         invalidateTab();
         emit unreadStateChanged();
     }
-    if (isActiveTab() && mamArchiveReady_ && account()->displayedSyncReady()
+    if (isActiveTab() && mamArchiveReady_ && account()->displayedSync()->ready()
         && (!mamBeforeId_.isEmpty() || mamExhausted_)) {
-        const auto position = nativeTimeline_->visibleDisplayedSyncPosition(account()->displayedSyncTime(room, true));
-        account()->publishDisplayedSync(room, true, position.first, position.second);
+        const auto position = nativeTimeline_->visibleDisplayedSyncPosition(account()->displayedSync()->time(room, true));
+        account()->displayedSync()->publish(room, true, position.first, position.second);
     }
 }
 

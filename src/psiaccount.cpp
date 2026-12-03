@@ -95,6 +95,7 @@
 #include "psicon.h"
 #include "psicontact.h"
 #include "psicontactlist.h"
+#include "psidisplayedsync.h"
 #include "psiencryptioncontroller.h"
 #include "psievent.h"
 #include "psiiconset.h"
@@ -107,8 +108,6 @@
 #include "iris/xmpp_captcha.h"
 #include "iris/xmpp_carbons.h"
 #include "iris/xmpp_encryption.h"
-#include "iris/xmpp_mds.h"
-#include "iris/xmpp_pubsub.h"
 #include "iris/xmpp_stanza.h"
 #include "iris/xmpp_forwarding.h"
 #include "iris/xmpp_serverinfomanager.h"
@@ -518,14 +517,7 @@ public:
 
     // PubSub
     PEPManager *pepManager = nullptr;
-    quint64 mdsGeneration = 0;
-    bool mdsFetching = false;
-    bool mdsReady = false;
-    QHash<QString, QStringList> mdsStates;
-    QHash<QString, QDateTime> mdsTimes;
-    QString mdsOwner;
-    QSet<QString> mdsPublishing;
-    QHash<QString, int> mdsResolving;
+    PsiDisplayedSync *displayedSync = nullptr;
 
     // Bookmarks
     BookmarkManager *bookmarkManager = nullptr;
@@ -1424,16 +1416,12 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
     connect(d->pepManager, &PEPManager::itemPublished, this, &PsiAccount::itemPublished);
     connect(d->pepManager, &PEPManager::itemRetracted, this, &PsiAccount::itemRetracted);
     d->pepAvailable = false;
-    connect(d->client->serverInfoManager(), &ServerInfoManager::accountDiscoveryFinished,
-            this, &PsiAccount::startDisplayedSync);
-    connect(d->client->pubSubManager(), &PubSubManager::eventReceived, this,
-            [this](const Jid &sender, const PubSubEvent &event) {
-                if (!loggedIn() || isDisconnecting || d->mdsGeneration != d->connectionGeneration
-                    || !MessageDisplayedSync::isOwnNotification(sender, jid(), event))
-                    return;
-                for (const auto &item : event.items())
-                    receiveDisplayedSyncItem(item);
-            });
+    d->displayedSync = new PsiDisplayedSync(*this);
+    connect(d->displayedSync, &PsiDisplayedSync::unreadQueueChanged, this, [this](const Jid &chat) {
+        for (auto *contact : findRelevant(chat))
+            cpUpdate(*contact);
+        updateReadNext(chat);
+    });
 
 #ifdef WHITEBOARDING
     // Whiteboards are Jingle SXE sessions (XEP-0284)
@@ -1597,6 +1585,7 @@ PsiAccount::~PsiAccount()
 #endif
     delete d->bookmarkManager;
     cleanupStream();
+    delete d->displayedSync;
     delete d->client;
     delete d->httpAuthManager;
     delete d->eventQueue;
@@ -1624,6 +1613,7 @@ void PsiAccount::cleanupStream()
     // Invalidate queued stream signals and pending credential lookups before
     // deleting anything: teardown may itself emit signals.
     ++d->connectionGeneration;
+    d->displayedSync->endSession();
     d->reconnectDelayTimer_->stop();
     d->reconnectTimeoutTimer_->stop();
     d->reconnectScheduledAt_ = QDateTime();
@@ -1734,6 +1724,8 @@ UserList *PsiAccount::userList() const { return &d->userList; }
 Client *PsiAccount::client() const { return d->client; }
 
 PsiEncryptionController *PsiAccount::encryptionController() const { return d->encryptionController; }
+
+PsiDisplayedSync *PsiAccount::displayedSync() const { return d->displayedSync; }
 
 EncryptedSession *PsiAccount::encryptionSession(const QString &methodId, const Jid &peer, bool groupchat)
 {
@@ -1994,7 +1986,7 @@ void PsiAccount::updateFeatures()
         features << QLatin1String("urn:xmpp:styling:0");
     features << QLatin1String("urn:xmpp:reply:0");
     if (!isServerless())
-        features << MessageDisplayedSync::node() + QStringLiteral("+notify");
+        features << PsiDisplayedSync::notificationFeature();
 
     // Iris owns capability hashing and re-announcement.
     d->client->setFeatures(Features(features));
@@ -2152,15 +2144,7 @@ void PsiAccount::login()
     d->reconnectScheduledAt_ = QDateTime();
     doReconnect              = false;
     const auto generation    = ++d->connectionGeneration;
-    d->mdsGeneration = generation;
-    d->mdsFetching = d->mdsReady = false;
-    if (d->mdsOwner != d->nextJid.bare()) {
-        d->mdsOwner = d->nextJid.bare();
-        d->mdsStates.clear();
-        d->mdsTimes.clear();
-    }
-    d->mdsPublishing.clear();
-    d->mdsResolving.clear();
+    d->displayedSync->beginSession(d->nextJid);
 
 #ifdef PSI_PLUGINS
     PluginManager::instance()->startLogin(this);
@@ -2924,7 +2908,6 @@ void PsiAccount::setClientVersionInfoMap(const QVariantMap &info)
 void PsiAccount::serverFeaturesChanged()
 {
     setPEPAvailable(d->client->serverInfoManager()->hasPEP());
-    startDisplayedSync();
 
     if (isDisconnecting || !isConnected()) {
         return;
@@ -4003,200 +3986,7 @@ bool PsiAccount::noPopup() const { return d->noPopup(UserAction); }
 void PsiAccount::sentInitialPresence()
 {
     QTimer::singleShot(15000, this, SLOT(enableNotifyOnline()));
-    startDisplayedSync();
-}
-
-namespace {
-QString displayedSyncKey(const Jid &chat, bool room)
-{
-    return chat.full() + QLatin1Char('\n') + (room ? QLatin1Char('1') : QLatin1Char('0'));
-}
-}
-
-bool PsiAccount::displayedSyncReady() const
-{
-    return !isServerless() && loggedIn() && isConnected() && !isDisconnecting
-        && d->mdsGeneration == d->connectionGeneration && d->mdsReady;
-}
-
-void PsiAccount::startDisplayedSync()
-{
-    const auto *info = serverInfoManager();
-    if (isServerless() || !loggedIn() || !isConnected() || isDisconnecting
-        || d->mdsGeneration != d->connectionGeneration || d->mdsReady || d->mdsFetching
-        || info->accountDiscovery() != ServerInfoManager::AccountDiscovery::Succeeded
-        || !info->hasPEP()
-        || !info->accountFeatures().test("http://jabber.org/protocol/pubsub#publish-options"))
-        return;
-
-    d->mdsFetching = true;
-    const auto generation = d->connectionGeneration;
-    auto *task = client()->pubSubManager()->items(Jid(), MessageDisplayedSync::node());
-    connect(task, &Task::finished, this, [this, task, generation] {
-        if (generation != d->connectionGeneration || !isConnected() || isDisconnecting)
-            return;
-        d->mdsFetching = false;
-        // A nonexistent node is the normal first-use case. Do not publish on
-        // a transport or authorization failure: catch-up must finish first.
-        if (!task->success() && task->error().condition != Stanza::Error::ErrorCond::ItemNotFound)
-            return;
-        if (task->success())
-            for (const auto &item : task->items())
-                receiveDisplayedSyncItem(item);
-        d->mdsReady = true;
-        emit displayedSyncReadyChanged();
-    });
-    task->go(true);
-}
-
-QStringList PsiAccount::displayedSyncIds(const Jid &chat, bool room) const
-{
-    return d->mdsStates.value(displayedSyncKey(chat, room));
-}
-
-void PsiAccount::rememberDisplayedSync(const Jid &chat, bool room, const QString &stanzaId)
-{
-    auto &ids = d->mdsStates[displayedSyncKey(chat, room)];
-    if (ids.contains(stanzaId))
-        return;
-    ids.append(stanzaId);
-    // Notifications carry opaque IDs, not an ordering. Let the corresponding
-    // conversation resolve them against its history; never compare ID strings.
-    if (ids.size() > 64)
-        ids.removeFirst();
-    const auto key = displayedSyncKey(chat, room);
-    ++d->mdsResolving[key];
-    emit displayedSyncChanged(chat, room);
-    // An unopened conversation may already have the exact anchor in its
-    // persistent archive. Resolve it off the GUI thread rather than guessing
-    // a position from the opaque ID or clearing the entire unread queue.
-    const HistoryArchive::Key archive { id(), room ? chat.bare() : jid().bare(), chat.full(),
-                                       room, room ? EDB::GroupChat : chat.isBare() ? EDB::Contact : EDB::GroupChatContact };
-    const auto generation = d->connectionGeneration;
-    edb()->requestArchivedEvent(archive, stanzaId, {}, this,
-        [this, chat, room, stanzaId, generation, key](EDBItemPtr entry, bool success) {
-            if (generation != d->connectionGeneration)
-                return;
-            if (success && entry && !entry->protocolOnly() && entry->event()
-                && entry->event()->type() == PsiEvent::Message && entry->archiveId() == stanzaId) {
-                const auto message = entry->event().staticCast<MessageEvent>()->message().displayMessage();
-                noteDisplayedSyncPosition(chat, room, stanzaId, message.timeStamp());
-            }
-            if (--d->mdsResolving[key] == 0) {
-                d->mdsResolving.remove(key);
-                emit displayedSyncChanged(chat, room);
-            }
-        });
-    // Live deliveries may not have an archive_items association yet.
-    const Jid issuer(room ? chat.bare() : jid().bare());
-    for (const auto &queued : d->eventQueue->eventsFor(chat, !chat.isBare())) {
-        const auto &event = queued.second;
-        if (!event || event->type() != PsiEvent::Message)
-            continue;
-        const auto message = event.staticCast<MessageEvent>()->message().displayMessage();
-        if ((message.type() == Message::Type::Groupchat) == room
-            && (room || !chat.isBare() || (!message.hasMUCUser() && !findGCContact(message.from())))
-            && message.stanzaId(issuer).id == stanzaId) {
-            noteDisplayedSyncPosition(chat, room, stanzaId, message.timeStamp());
-            break;
-        }
-    }
-}
-
-QDateTime PsiAccount::displayedSyncTime(const Jid &chat, bool room) const
-{
-    return d->mdsTimes.value(displayedSyncKey(chat, room));
-}
-
-void PsiAccount::noteDisplayedSyncPosition(const Jid &chat, bool room, const QString &stanzaId, const QDateTime &time)
-{
-    if (!time.isValid() || stanzaId.isEmpty())
-        return;
-    auto &known = d->mdsTimes[displayedSyncKey(chat, room)];
-    if (known.isValid() && time < known)
-        return;
-    known = time;
-
-    const Jid issuer(room ? chat.bare() : jid().bare());
-    const bool logged = d->acc.opt_log && (!room || (mucHistoryLoggingEnabled(chat) && (edb()->features() & EDB::ArchiveCache)))
-        && (chat.isBare() || (PsiOptions::instance()->getOption("options.history.store-muc-private").toBool()
-                             && (edb()->features() & EDB::PrivateContacts)));
-    bool changed = false;
-    for (const auto &queued : d->eventQueue->eventsFor(chat, !chat.isBare())) {
-        const auto &event = queued.second;
-        if (!event || event->type() != PsiEvent::Message || event->originLocal())
-            continue;
-        const auto me = event.staticCast<MessageEvent>();
-        const auto message = me->message().displayMessage();
-        if ((message.type() == Message::Type::Groupchat) != room
-            || (!room && message.type() != Message::Type::Chat && message.type() != Message::Type::Normal)
-            || (!room && chat.isBare() && (message.hasMUCUser() || findGCContact(message.from())))
-            || !message.invite().isEmpty() || !message.mucInvites().isEmpty() || !message.rosterExchangeItems().isEmpty()
-            || (message.body().isEmpty() && !MessageFileShares::hasFileShares(message))
-            || (!logged && !me->sentToChatWindow())
-            || message.stanzaId(issuer).id.isEmpty())
-            continue;
-        // Do not discard an unanchored delivery, or another event with an
-        // equal timestamp whose relative archive order is not established.
-        if (message.stanzaId(issuer).id == stanzaId
-            || (message.timeStamp().isValid() && message.timeStamp() < time)) {
-            d->eventQueue->dequeue(event);
-            changed = true;
-        }
-    }
-    if (changed) {
-        for (auto *contact : findRelevant(chat))
-            cpUpdate(*contact);
-        updateReadNext(chat);
-    }
-}
-
-void PsiAccount::receiveDisplayedSyncItem(const PubSubItem &item)
-{
-    MessageDisplayedSync::State state;
-    const Jid account(jid().bare());
-    const Jid chat(item.id());
-    bool room = false;
-    if (!MessageDisplayedSync::parseItem(item, account, &state)) {
-        // A room may not have been joined yet. Retain its candidate separately
-        // from direct-chat state; only a MUC timeline can consume it.
-        if (!chat.isBare() || !MessageDisplayedSync::parseItem(item, chat, &state))
-            return;
-        room = true;
-    }
-    rememberDisplayedSync(state.chat, room, state.stanzaId.id);
-}
-
-void PsiAccount::publishDisplayedSync(const Jid &chat, bool room, const QString &stanzaId, const QDateTime &time)
-{
-    if (!displayedSyncReady() || !chat.isValid() || chat.isEmpty() || (room && !chat.isBare())
-        || stanzaId.isEmpty() || !time.isValid()
-        || time < displayedSyncTime(chat, room))
-        return;
-    const auto key = displayedSyncKey(chat, room);
-    if (d->mdsPublishing.contains(key) || d->mdsResolving.contains(key) || d->mdsStates.value(key).contains(stanzaId))
-        return;
-    QDomDocument doc;
-    const auto payload = MessageDisplayedSync::payload(doc, { room ? chat : Jid(jid().bare()), stanzaId });
-    if (payload.isNull())
-        return;
-    d->mdsPublishing.insert(key);
-    const auto generation = d->connectionGeneration;
-    auto *task = client()->pubSubManager()->publish(Jid(), MessageDisplayedSync::node(),
-        PubSubItem(chat.full(), payload), MessageDisplayedSync::publishOptions());
-    connect(task, &Task::finished, this, [this, task, key, chat, room, stanzaId, time, generation] {
-        if (generation != d->connectionGeneration)
-            return;
-        d->mdsPublishing.remove(key);
-        if (task->success() && displayedSyncReady()) {
-            noteDisplayedSyncPosition(chat, room, stanzaId, time);
-            const bool alreadyKnown = d->mdsStates.value(key).contains(stanzaId);
-            rememberDisplayedSync(chat, room, stanzaId);
-            if (alreadyKnown)
-                emit displayedSyncChanged(chat, room);
-        }
-    });
-    task->go(true);
+    d->displayedSync->start();
 }
 
 void PsiAccount::capsChanged(const Jid &j)

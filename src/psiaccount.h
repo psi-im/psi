@@ -61,6 +61,7 @@ class PsiCon;
 class PsiContact;
 class PsiContactList;
 class PsiHttpAuthRequest;
+class PsiDisplayedSync;
 class PsiEncryptionController;
 class PsiIcon;
 class QHostAddress;
@@ -140,11 +141,7 @@ public:
     XMPP::EncryptedSession  *encryptionSession(const QString &methodId, const Jid &peer, bool groupchat = false);
     virtual ContactProfile  *contactProfile() const;
     EventQueue              *eventQueue() const;
-    bool displayedSyncReady() const;
-    QStringList displayedSyncIds(const Jid &chat, bool room) const;
-    QDateTime displayedSyncTime(const Jid &chat, bool room) const;
-    void noteDisplayedSyncPosition(const Jid &chat, bool room, const QString &stanzaId, const QDateTime &time);
-    void publishDisplayedSync(const Jid &chat, bool room, const QString &stanzaId, const QDateTime &time);
+    PsiDisplayedSync         *displayedSync() const;
     void                     forgetLocallyDeletedEvents(const QString &peer, const QStringList &incomingIds,
                                                         const QStringList &outgoingIds);
     EDB                     *edb() const;
@@ -345,8 +342,6 @@ public:
 
 signals:
     void accountDestroyed();
-    void displayedSyncChanged(const Jid &chat, bool room);
-    void displayedSyncReadyChanged();
 #ifdef GROUPCHAT
     void mucUnreadChanged();
 #endif
@@ -594,9 +589,6 @@ private:
     void verifyStatus(const Jid &j, const Status &s);
     bool passwordPrompt();
     void sentInitialPresence();
-    void startDisplayedSync();
-    void receiveDisplayedSyncItem(const PubSubItem &item);
-    void rememberDisplayedSync(const Jid &chat, bool room, const QString &stanzaId);
     void requestAvatarsForAllContacts();
 
     void      processChatsHelper(const Jid &jid, bool removeEvents);
