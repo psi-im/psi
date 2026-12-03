@@ -967,8 +967,8 @@ void ChatDlg::appendMessage(const Message &m, bool local, qint64 historyId, cons
     mv.setArchiveId(archiveId);
     mv.setLocal(local);
     mv.setNick(whoNick(local));
-    mv.setUserId(local ? account()->jid().full()
-                       : jid().full()); // theoretically, this can be inferred from the chat dialog properties
+    // The selected reply endpoint is not necessarily the message sender.
+    mv.setUserId(dm.from().isEmpty() && local ? account()->jid().full() : dm.from().full());
     mv.setDateTime(dm.timeStamp());
     mv.setSpooled(historyState);
     mv.setAwaitingReceipt(local && dm.messageReceipt() == ReceiptRequest);

@@ -240,10 +240,8 @@ void PluginManager::updateFeatures()
 {
     for (int acc_id = 0; accountIds_.isValidRange(acc_id); ++acc_id) {
         PsiAccount *pa = accountIds_.account(acc_id);
-        pa->updateFeatures();
-        if (pa->isConnected()) {
-            pa->setStatusActual(pa->status());
-        }
+        if (pa)
+            pa->updateFeatures();
     }
 }
 

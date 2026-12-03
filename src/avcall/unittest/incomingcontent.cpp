@@ -167,6 +167,15 @@ int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     QCA::Initializer qca;
+    if (qEnvironmentVariableIsSet("PSI_TEST_REQUIRE_DTLS")) {
+#ifdef Q_OS_WIN
+        check(QCA::isSupported("dtls-srtp", QStringLiteral("qca-wincrypto")),
+              "Required native QCA DTLS-SRTP provider not available");
+#else
+        check(QCA::isSupported("dtls"), "Required QCA DTLS provider not available");
+#endif
+        check(!XMPP::Dtls::supportedSRTPProfiles().isEmpty(), "Required DTLS-SRTP profiles not available");
+    }
     for (const auto role : { J::Origin::Initiator, J::Origin::Responder }) {
         outgoingContentNames(role);
         incomingContent(role, AvCallPolicy::peerRole(role), "video", false);

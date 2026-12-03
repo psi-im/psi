@@ -108,6 +108,13 @@ cmake --build "$build_dir" --parallel 4
 if [[ "$build_testing" == ON ]]; then
     test_path="$sdk_dir/bin:/mingw64/bin:$PATH"
     echo "CTest runtime PATH: $sdk_dir/bin;/mingw64/bin"
+    # Relocatable QCA no longer searches the SDK's original install prefix.
+    # Tests execute outside the deployed application tree.
+    export QCA_PLUGIN_PATH="$(cygpath -w "$sdk_dir/lib/qca3-qt5")"
+    export PSI_TEST_REQUIRE_DTLS=1
+    test -f "$sdk_dir/lib/qca3-qt5/crypto/libqca-wincrypto.dll"
+    echo "CTest QCA_PLUGIN_PATH: $QCA_PLUGIN_PATH"
+
 
     for test_exe in \
         "$build_dir"/src/avcall/unittest/*.exe \

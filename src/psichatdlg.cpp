@@ -99,6 +99,7 @@
 #include <QPixmap>
 #include <QResizeEvent>
 #include <QScrollBar>
+#include <QScopedValueRollback>
 #include <QSplitter>
 #include <QTimer>
 #include <QToolBar>
@@ -1323,8 +1324,10 @@ void PsiChatDlg::sendMessage(const QString &body)
 
 void PsiChatDlg::updateJidWidget(const QList<UserListItem *> &ul, int status, bool fromPresence)
 {
-    static bool internal_change = false;
-    if (!internal_change) {
+    if (updatingJidWidget_ || ul.isEmpty())
+        return;
+    const QScopedValueRollback<bool> guard(updatingJidWidget_, true);
+    {
         // Filling jid's combobox
         const UserListItem *u = ul.first();
         if (!u)
@@ -1381,11 +1384,10 @@ void PsiChatDlg::updateJidWidget(const QList<UserListItem *> &ul, int status, bo
                 new_index = 0;
                 if (autoSelectContact_) {
                     new_auto_jid = jid().bare();
-                } else {
-                    if (!jid().resource().isEmpty()) {
-                        setJidComboItem(curr_index, makeContactName(name, jid()), jid(), iconStr);
-                        new_index = curr_index++;
-                    }
+                } else if (!jid().resource().isEmpty()) {
+                    // Preserve the explicitly selected resource across temporary disconnects.
+                    setJidComboItem(curr_index, makeContactName(name, jid()), jid(), iconStr);
+                    new_index = curr_index++;
                 }
             }
             // Сlean combobox's tail
@@ -1394,7 +1396,6 @@ void PsiChatDlg::updateJidWidget(const QList<UserListItem *> &ul, int status, bo
 
             ui_.le_jid->setCurrentIndex(new_index);
             if (new_auto_jid != jid()) {
-                internal_change = true;
                 setJid(new_auto_jid);
                 if (old_jid != new_auto_jid) {
                     if (autoSelectContact_ && (status != XMPP::Status::Offline || !new_auto_jid.resource().isEmpty())) {
@@ -1429,7 +1430,6 @@ void PsiChatDlg::updateJidWidget(const QList<UserListItem *> &ul, int status, bo
         }
         jidCombo->setToolTip(jidCombo->currentText());
     }
-    internal_change = false;
 }
 
 void PsiChatDlg::actActiveContacts()
