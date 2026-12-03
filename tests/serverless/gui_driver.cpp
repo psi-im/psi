@@ -311,7 +311,17 @@ public:
                         fail("New chat is missing its initial encryption menu selection");
                         return;
                     }
-                    if (!incoming) {
+                    if (incoming) {
+                        // Persist plaintext, just as the incoming plaintext
+                        // downgrade does. An authenticated reply must restore
+                        // encryption even when an empty preference exists.
+                        for (auto *action : menu->actions()) {
+                            if (action->isCheckable() && action->data().toString().isEmpty()) {
+                                action->trigger();
+                                break;
+                            }
+                        }
+                    } else {
                         for (auto *action : menu->actions()) {
                             if (action->data().toString() == "otr" && action->isEnabled()) {
                                 action->trigger();
