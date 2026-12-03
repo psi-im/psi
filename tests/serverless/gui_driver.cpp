@@ -33,6 +33,7 @@ public:
     bool              sentOtrReply = false;
     QString           lastRestartUiStatus;
     qint64            deletionStarted = -1;
+    qint64            restartOnlineSince = -1;
     QPointer<QWidget> options, chat;
     explicit Driver(QObject *parent) : QObject(parent)
     {
@@ -470,8 +471,19 @@ public:
                 lastRestartUiStatus = value;
                 qInfo("UI-PROBE RESTART: UI status=%s", qPrintable(value));
             }
-            if (value != "Online on the local network")
+            if (value != "Online on the local network") {
+                if (restartOnlineSince >= 0)
+                    fail("Serverless went offline after successful restart");
                 return;
+            }
+            // Cross at least one five-second idle poll. A manual enable must
+            // not leave an Offline lastManualStatus for auto-away to restore.
+            if (qEnvironmentVariableIsSet("PSI_UI_DELETE_TEST")) {
+                if (restartOnlineSince < 0)
+                    restartOnlineSince = elapsed.elapsed();
+                if (elapsed.elapsed() - restartOnlineSince < 5500)
+                    return;
+            }
             qInfo("UI-PROBE RESTART: a quick disable/enable waits for shutdown and reconnects");
             disable();
         } else if (stage == 6) {
