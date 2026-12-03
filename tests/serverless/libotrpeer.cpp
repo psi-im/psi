@@ -22,6 +22,8 @@ namespace {
 constexpr const char *Account = "user02@localhost";
 constexpr const char *Remote = "user01@localhost";
 constexpr const char *Protocol = "xmpp";
+// Legacy OTR transports authenticated HTML, not XEP-0364 literal text.
+constexpr const char *Response = "OTR response &lt;b&gt;literal&lt;/b&gt; <b>legacy formatted</b>";
 
 class Peer {
 public:
@@ -124,7 +126,7 @@ public:
         if (incoming && secure && !firstReply) {
             firstReply = true;
             qInfo("PEER-OTR-AUTHENTICATED: libotr initiated the session");
-            reply("OTR response <b>literal</b>");
+            reply(Response);
         }
         if (internal)
             return;
@@ -141,7 +143,7 @@ public:
             return;
         }
         if (++received == count) {
-            reply(incoming ? "OTR reply accepted" : "OTR response <b>literal</b>");
+            reply(incoming ? "OTR reply accepted" : Response);
             qInfo("PEER-OTR-MESSAGE-OK");
         }
     }

@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import time
 import sys
+import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "qa/integration/mam-live"))
 from muc_runtime import FixtureClient, profile
@@ -35,27 +36,48 @@ def wait_presence(client, kind):
             raise RuntimeError("Roster fixture stream closed")
         client.buffer += data
 
+def roster_subscription(client, jid):
+    # A roster GET marks the resource as interested in roster updates.
+    # Verify the server's persisted state rather than relying on delivery
+    # of a subscription acknowledgement to this particular resource.
+    client.send("<iq type='get' id='roster-check'><query xmlns='jabber:iq:roster'/></iq>")
+    roster = ET.fromstring(client.iq("roster-check"))
+    for item in roster.findall(".//{jabber:iq:roster}item"):
+        if item.get("jid") == jid:
+            return item.get("subscription", "none")
+    return "none"
+
+def wait_subscription(client, jid, expected):
+    deadline = time.monotonic() + 10
+    while True:
+        actual = roster_subscription(client, jid)
+        if actual == expected:
+            return
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f"Roster {jid}: expected {expected}, got {actual}")
+        time.sleep(.05)
+
 def seed_roster(port):
     alice = FixtureClient(port)
     bob = None
     try:
         bob = FixtureClient(port, "user02", "ci-pass-02", "otr-fixture")
+        roster_subscription(alice, "user02@localhost")
+        roster_subscription(bob, "user01@localhost")
         alice.send("<iq type='set' id='otr-roster'><query xmlns='jabber:iq:roster'>"
                    "<item jid='user02@localhost' name='UI Test Peer'/></query></iq>")
         alice.iq("otr-roster")
         alice.send("<presence to='user02@localhost' type='subscribe'/>")
         wait_presence(bob, "subscribe")
         bob.send("<presence to='user01@localhost' type='subscribed'/>")
-        wait_presence(alice, "subscribed")
+        wait_subscription(bob, "user01@localhost", "from")
+        wait_subscription(alice, "user02@localhost", "to")
         bob.send("<presence to='user01@localhost' type='subscribe'/>")
         wait_presence(alice, "subscribe")
         alice.send("<presence to='user02@localhost' type='subscribed'/>")
-        wait_presence(bob, "subscribed")
-        for client in (alice, bob):
-            client.send("<iq type='get' id='roster-check'><query xmlns='jabber:iq:roster'/></iq>")
-            roster = client.iq("roster-check")
-            if not re.search(rb"subscription=['\"]both['\"]", roster):
-                raise RuntimeError(f"Roster subscription not established: {roster!r}")
+        wait_subscription(alice, "user02@localhost", "both")
+        wait_subscription(bob, "user01@localhost", "both")
+        print("OTR_PROSODY_ROSTER_READY", flush=True)
     finally:
         if bob:
             bob.close()
@@ -83,6 +105,9 @@ def run(args, mode, incoming):
                    QT_STYLE_OVERRIDE="serverless-ui-probe", QT_PLUGIN_PATH=str(args.probe.resolve()),
                    LANG="C.UTF-8", PSI_UI_OTR_TEST="1", PSI_UI_OTR_PROSODY="1",
                    PSI_UI_CHAT_TEST="1", PSI_UI_PEER_NAME="UI Test Peer")
+        env.pop("PSI_UI_OTR_LEGACY_TEST", None)
+        if mode == "libotr":
+            env["PSI_UI_OTR_LEGACY_TEST"] = "1"
         env.pop("PSI_UI_OTR_INCOMING_TEST", None)
         if incoming:
             env["PSI_UI_OTR_INCOMING_TEST"] = "1"
@@ -97,7 +122,15 @@ def run(args, mode, incoming):
                         raise RuntimeError("Peer did not authenticate")
                     time.sleep(.05)
             with (logs / "psi.log").open("w") as output:
-                psi = subprocess.Popen(["dbus-run-session", "--", str(args.psi.resolve()), "--profile=default"],
+                command = [str(args.psi.resolve()), "--profile=default"]
+                if args.gdb:
+                    command = ["gdb", "--batch", "--return-child-result",
+                               "-ex", "set pagination off",
+                               "-ex", "set debuginfod enabled off",
+                               "-ex", "set disable-randomization off",
+                               "-ex", "run", "-ex", "thread apply all bt",
+                               "--args", *command]
+                psi = subprocess.Popen(["dbus-run-session", "--", *command],
                                        env=env, stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
                 if psi.wait(timeout=60):
                     raise RuntimeError("Psi exited unsuccessfully")
@@ -124,6 +157,7 @@ def main():
     parser.add_argument("--port", type=int, default=55323)
     parser.add_argument("--mode", choices=("qca", "libotr"), required=True)
     parser.add_argument("--incoming", action="store_true")
+    parser.add_argument("--gdb", action="store_true", help="Capture backtraces if Psi crashes")
     args = parser.parse_args()
     run(args, args.mode, args.incoming)
 
