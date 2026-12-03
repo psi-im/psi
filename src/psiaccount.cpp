@@ -3546,7 +3546,7 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
             && _m.rosterExchangeItems().isEmpty())
             toggleSecurity(dj, _m.wasEncrypted());
 
-        // A live direct message can establish the initial outgoing method.
+        // A live direct message can establish or restore the outgoing method.
         // Base the choice on the successful decryption result.
         if (d->encryptionController && !selfMessage && dj.bare() != jid().bare() && !groupchats().contains(dj.bare())
             && _m.invite().isEmpty() && _m.mucInvites().isEmpty() && _m.rosterExchangeItems().isEmpty()) {

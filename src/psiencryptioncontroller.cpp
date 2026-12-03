@@ -1092,10 +1092,12 @@ bool PsiEncryptionController::setSelectedMethod(const XMPP::Jid &jid, const QStr
 void PsiEncryptionController::adoptIncomingMethod(const XMPP::Jid &peer, const QString &methodId,
                                                   XMPP::EncryptionMethod::Capabilities required)
 {
-    // Only authenticated live messages may establish an initial preference.
+    // Only authenticated live messages can reach this path. A plaintext
+    // direct chat may resume encryption even if plaintext was selected before.
+    // Preserve explicit room preferences and an already selected direct method.
     using Method = XMPP::EncryptionMethod;
-    if (selectedMethods_.contains(peer.bare())
-        || (!required.testFlag(Method::Groupchat) && !selectedMethod(peer).isEmpty()))
+    if (required.testFlag(Method::Groupchat) ? selectedMethods_.contains(peer.bare())
+                                            : !selectedMethod(peer).isEmpty())
         return;
     auto *method = client_->encryptionManager()->method(methodId);
     if (method && (method->capabilities() & required) == required)

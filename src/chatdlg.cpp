@@ -696,7 +696,7 @@ void ChatDlg::doSend()
         return;
     }
 
-    if (warnSend_) {
+    if (warnSend_ && encryptionMethodId().isEmpty()) {
         warnSend_ = false;
         int n     = QMessageBox::information(this, tr("Warning"),
                                              tr("<p>Encryption was recently disabled by the remote contact.  "
@@ -918,11 +918,9 @@ void ChatDlg::appendMessage(const Message &m, bool local, qint64 historyId, cons
         }
         dispatchMessage(MessageView::fromHtml(msg, MessageView::System));
         if (!local) {
-            if (!encEnabled) {
-                // enable warning
-                warnSend_ = true;
+            warnSend_ = !encEnabled;
+            if (warnSend_)
                 QTimer::singleShot(3000, this, [this]() { warnSend_ = false; });
-            }
         }
     }
 
