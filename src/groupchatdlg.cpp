@@ -1017,6 +1017,14 @@ GCMainDlg::GCMainDlg(PsiAccount *pa, const Jid &j, TabManager *tabManager) :
             });
     nativeTimeline_ = new MamChatWidget(ui_.topFrame);
     nativeTimeline_->setGroupChat(true);
+    connect(account(), &PsiAccount::displayedSyncChanged, this, [this](const Jid &chat, bool room) {
+        if (room && chat.bare() == jid().bare())
+            updateDisplayedSync();
+    }, Qt::QueuedConnection);
+    connect(account(), &PsiAccount::displayedSyncReadyChanged, this, &GCMainDlg::updateDisplayedSync,
+            Qt::QueuedConnection);
+    connect(nativeTimeline_, &Mattermost::LongListWidget::visibleRangeChanged, this,
+            [this](int, int) { QTimer::singleShot(0, this, &GCMainDlg::updateDisplayedSync); });
     nativeTimeline_->setModerationPermissionResolver([this] { return canModerateMessages(); });
     connect(nativeTimeline_, &MamChatWidget::unreadIncomingCountChanged, this,
             [this](int) { emit unreadStateChanged(); });
@@ -1496,6 +1504,7 @@ void GCMainDlg::activated()
     // scrollbar or change its visible row range. Re-evaluate read progress
     // once the window is active and its viewport has settled.
     QTimer::singleShot(0, nativeTimeline_, &MamChatWidget::refreshVisibleUnreadState);
+    QTimer::singleShot(0, this, &GCMainDlg::updateDisplayedSync);
 
     if (d->pending > 0) {
         d->pending      = 0;
@@ -2657,10 +2666,36 @@ void GCMainDlg::dispatchMessage(const MessageView &mv)
     if (d->trackBar && !mv.isLocal() && !mv.isSpooled() && mv.reactionsId().isEmpty())
         d->doTrackBar();
 
-    if (nativeTimeline_)
+    if (nativeTimeline_) {
         nativeTimeline_->appendMessage(mv);
+        if (mv.type() == MessageView::Message)
+            QTimer::singleShot(0, this, &GCMainDlg::updateDisplayedSync);
+    }
     if (mv.isAlert())
         doAlert();
+}
+
+void GCMainDlg::updateDisplayedSync()
+{
+    if (!nativeTimeline_)
+        return;
+    const Jid room(jid().bare());
+    if (nativeTimeline_->applyDisplayedSync(account()->displayedSyncIds(room, true))) {
+        const int count = nativeTimeline_->unreadIncomingCount();
+        d->pending = qMin(d->pending, count);
+        d->hPending = qMin(d->hPending, d->pending);
+        if (auto *u = account()->find(room)) {
+            u->setPending(d->pending, d->hPending);
+            account()->updateEntry(*u);
+        }
+        if (d->pending == 0)
+            doFlash(false);
+        invalidateTab();
+        emit unreadStateChanged();
+    }
+    if (isActiveTab() && mamArchiveReady_ && account()->displayedSyncReady()
+        && (!mamBeforeId_.isEmpty() || mamExhausted_))
+        account()->publishDisplayedSync(room, true, nativeTimeline_->visibleDisplayedSyncId());
 }
 
 void GCMainDlg::loadOlderMamMessages()
@@ -2709,6 +2744,7 @@ void GCMainDlg::loadOlderMamMessages()
                 nativeTimeline_->setHistoryExhausted(localExhausted_);
                 if (mamExhausted_ && !localExhausted_)
                     nativeTimeline_->maybeContinueInitialHistoryFill();
+                updateDisplayedSync();
                 return;
             }
             const auto room = jid().withResource({});
@@ -2771,6 +2807,7 @@ void GCMainDlg::loadOlderMamMessages()
                     << "localExhausted=" << localExhausted_;
                 nativeTimeline_->maybeContinueInitialHistoryFill();
                 task->deleteLater();
+                updateDisplayedSync();
             });
             task->go();
         },
@@ -2874,6 +2911,7 @@ void GCMainDlg::appendMessage(const Message &m, bool alert)
     // that identity across the join-history/live/EDB/MAM delivery paths.
     const auto archiveId = dm.stanzaId(jid().withResource({})).id;
     mv.setArchiveId(archiveId);
+    mv.setDisplayedSyncId(archiveId);
     if (dm.spooled() && !archiveId.isEmpty() && mamBeforeId_.isEmpty() && !mamTask_)
         mamBeforeId_ = archiveId;
     mv.setReactionTargetId(MessageView::reactionTarget(dm));

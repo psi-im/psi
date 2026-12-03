@@ -963,6 +963,7 @@ void ChatDlg::appendMessage(const Message &m, bool local, qint64 historyId, cons
     mv.setHistoryId(historyId);
     mv.setMessageState(messageState);
     mv.setArchiveId(archiveId);
+    mv.setDisplayedSyncId(dm.stanzaId(Jid(account()->jid().bare())).id);
     mv.setLocal(local);
     mv.setNick(whoNick(local));
     // The selected reply endpoint is not necessarily the message sender.
@@ -1272,3 +1273,13 @@ TabbableWidget::State ChatDlg::state() const
 }
 
 int ChatDlg::unreadMessageCount() const { return pending_; }
+
+void ChatDlg::applyDisplayedSyncUnreadCount(int count)
+{
+    if (count >= pending_)
+        return;
+    pending_ = count;
+    if (pending_ == 0)
+        doFlash(false);
+    invalidateTab();
+}

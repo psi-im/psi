@@ -1157,9 +1157,11 @@ void MamChatWidget::mergeMessage(int index, const MessageView &incoming, const Q
     const QString retractionId = !previous.retractionTargetId().isEmpty() ? previous.retractionTargetId()
                                                                           : incoming.retractionTargetId();
     const QString roomStanzaId = !previous.roomStanzaId().isEmpty() ? previous.roomStanzaId() : incoming.roomStanzaId();
+    const QString mdsId = !previous.displayedSyncId().isEmpty() ? previous.displayedSyncId() : incoming.displayedSyncId();
     if (newer) {
         MessageView updated = incoming;
         updated.setRoomStanzaId(roomStanzaId);
+        updated.setDisplayedSyncId(mdsId);
         updated.setDateTime(previous.dateTime()); // Editing never moves the original row.
         updated.setReactionTargetId(reactionId);
         updated.setRetractionTargetId(retractionId);
@@ -1181,6 +1183,7 @@ void MamChatWidget::mergeMessage(int index, const MessageView &incoming, const Q
         replaceRow(index);
     } else if (messageState != previous.messageState() || (edited && !previous.isEdited()) || reactionId != previous.reactionTargetId()
                || retractionId != previous.retractionTargetId() || roomStanzaId != previous.roomStanzaId()
+               || mdsId != previous.displayedSyncId()
                || (!previous.isSecurityKnown() && incoming.isSecurityKnown())) {
         if (!previous.isSecurityKnown() && incoming.isSecurityKnown())
             row.message.setEncrypted(incoming.isEncrypted(), incoming.encryptionProtocol());
@@ -1189,6 +1192,7 @@ void MamChatWidget::mergeMessage(int index, const MessageView &incoming, const Q
         row.message.setReactionTargetId(reactionId);
         row.message.setRetractionTargetId(retractionId);
         row.message.setRoomStanzaId(roomStanzaId);
+        row.message.setDisplayedSyncId(mdsId);
         searchPlainTextCache_.remove(row.key);
         replaceRow(index);
     }
@@ -1254,6 +1258,8 @@ void MamChatWidget::coalesceRevisionRows()
              : candidate.message.retractionTargetId();
         const QString roomStanzaId = !merged.message.roomStanzaId().isEmpty()
             ? merged.message.roomStanzaId() : candidate.message.roomStanzaId();
+        const QString mdsId = !merged.message.displayedSyncId().isEmpty()
+            ? merged.message.displayedSyncId() : candidate.message.displayedSyncId();
         merged.stanzaIds.unite(candidate.stanzaIds);
         if (candidate.message.revisionTime().isValid()
             && (!merged.message.revisionTime().isValid()
@@ -1262,6 +1268,7 @@ void MamChatWidget::coalesceRevisionRows()
         if (originalTime.isValid())
             merged.message.setDateTime(originalTime);
         merged.message.setRoomStanzaId(roomStanzaId);
+        merged.message.setDisplayedSyncId(mdsId);
         merged.message.setReactionTargetId(originalTarget);
         merged.message.setRetractionTargetId(retractTarget);
         merged.message.setEdited();
@@ -1284,6 +1291,8 @@ void MamChatWidget::coalesceRevisionRows()
             unreadBoundaryKey_ = survivingKey;
         if (unreadReadProgressKey_ == removedKey)
             unreadReadProgressKey_ = survivingKey;
+        if (displayedSyncKey_ == removedKey)
+            displayedSyncKey_ = survivingKey;
 
         // These indices are all before i; removing i never invalidates them.
         for (const QString &id : merged.stanzaIds)
@@ -1508,6 +1517,64 @@ QString MamChatWidget::takeVisibleMarkableIncomingId()
             rememberDisplayedIncoming(i);
             return message.messageId();
         }
+    }
+    return {};
+}
+
+bool MamChatWidget::applyDisplayedSync(const QStringList &ids)
+{
+    if (historyBrowserMode_ || ids.isEmpty())
+        return false;
+    const int previous = indexOfKey(displayedSyncKey_);
+    int target = -1;
+    for (int i = items_.size() - 1; i > previous; --i) {
+        const auto &message = items_.at(i).message;
+        if (message.type() != MessageView::Message || message.displayedSyncId().isEmpty()
+            || !ids.contains(message.displayedSyncId()))
+            continue;
+        if (previous < 0 && displayedSyncTime_.isValid() && message.dateTime() <= displayedSyncTime_)
+            continue;
+        target = i;
+        break;
+    }
+    if (target < 0)
+        return false;
+    displayedSyncKey_ = items_.at(target).key;
+    displayedSyncTime_ = items_.at(target).message.dateTime();
+    const int boundary = indexOfKey(unreadBoundaryKey_);
+    if (target > boundary) {
+        unreadBoundaryAtStart_ = false;
+        unreadBoundaryKey_ = displayedSyncKey_;
+        if (boundary >= 0 && rowWidget(boundary))
+            replaceRow(boundary);
+        if (rowWidget(target))
+            replaceRow(target);
+    }
+    if (target > indexOfKey(unreadReadProgressKey_))
+        unreadReadProgressKey_ = displayedSyncKey_;
+    unreadTailPending_ = false;
+    refreshUnreadEdgeBadge();
+    return true;
+}
+
+QString MamChatWidget::visibleDisplayedSyncId() const
+{
+    if (historyBrowserMode_ || !isVisible() || !window()->isActiveWindow() || window()->isMinimized()
+        || historyLoading_)
+        return {};
+    const auto range = knownVisibleRange();
+    if (!range.isValid())
+        return {};
+    const int previous = indexOfKey(displayedSyncKey_);
+    for (int i = range.last; i >= range.first && i > previous; --i) {
+        const auto &message = items_.at(i).message;
+        if (message.type() != MessageView::Message || message.isLocal() || message.displayedSyncId().isEmpty()
+            || (previous < 0 && displayedSyncTime_.isValid() && message.dateTime() <= displayedSyncTime_))
+            continue;
+        const auto *row = rowWidget(i);
+        if (row && row->isVisibleTo(viewport())
+            && QRect(row->mapTo(viewport(), QPoint()), row->size()).intersects(viewport()->rect()))
+            return message.displayedSyncId();
     }
     return {};
 }
@@ -1940,6 +2007,8 @@ void MamChatWidget::clearMessages()
     unreadReadProgressKey_.clear();
     unreadIncomingSuffix_.clear();
     unreadCountsDirty_ = true;
+    displayedSyncKey_.clear();
+    displayedSyncTime_ = {};
     lastMarkedIncomingRowKey_.clear();
     lastMarkedIncomingTime_      = {};
     lastMarkedIncomingHistoryId_ = 0;

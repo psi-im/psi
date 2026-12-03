@@ -71,6 +71,7 @@ class GCMainDlg : public TabbableWidget {
     quint64 localHistoryGeneration_ = 0;
     bool mamExhausted_ = false;
     bool mamArchiveReady_ = false;
+    void updateDisplayedSync();
 public:
     GCMainDlg(PsiAccount *, const Jid &, TabManager *tabManager);
     ~GCMainDlg();

@@ -127,6 +127,8 @@ public:
     // Most recent actually visible incoming message requesting a read marker.
     QString takeVisibleMarkableIncomingId();
     void    restoreDisplayedIncoming(const QString &id, const QDateTime &time = {}, qint64 historyId = 0);
+    bool applyDisplayedSync(const QStringList &ids);
+    QString visibleDisplayedSyncId() const;
 
     // Whole-message selection uses logical model keys, not materialized QWidget pointers.
     int  selectedMessageCount() const { return selectedKeys_.size(); }
@@ -277,6 +279,8 @@ private:
     int                                           unreadIncomingCount_ = 0;
     bool                                          unreadTailPending_ = false;
     void                                          refreshUnreadEdgeBadge();
+    QString                                       displayedSyncKey_;
+    QDateTime                                     displayedSyncTime_;
     QString                                       lastMarkedIncomingRowKey_;
     QDateTime                                     lastMarkedIncomingTime_;
     qint64                                        lastMarkedIncomingHistoryId_ = 0;

@@ -107,6 +107,8 @@
 #include "iris/xmpp_captcha.h"
 #include "iris/xmpp_carbons.h"
 #include "iris/xmpp_encryption.h"
+#include "iris/xmpp_mds.h"
+#include "iris/xmpp_pubsub.h"
 #include "iris/xmpp_stanza.h"
 #include "iris/xmpp_forwarding.h"
 #include "iris/xmpp_serverinfomanager.h"
@@ -516,6 +518,11 @@ public:
 
     // PubSub
     PEPManager *pepManager = nullptr;
+    quint64 mdsGeneration = 0;
+    bool mdsFetching = false;
+    bool mdsReady = false;
+    QHash<QString, QStringList> mdsStates;
+    QSet<QString> mdsPublishing;
 
     // Bookmarks
     BookmarkManager *bookmarkManager = nullptr;
@@ -1414,6 +1421,16 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
     connect(d->pepManager, &PEPManager::itemPublished, this, &PsiAccount::itemPublished);
     connect(d->pepManager, &PEPManager::itemRetracted, this, &PsiAccount::itemRetracted);
     d->pepAvailable = false;
+    connect(d->client->serverInfoManager(), &ServerInfoManager::accountDiscoveryFinished,
+            this, &PsiAccount::startDisplayedSync);
+    connect(d->client->pubSubManager(), &PubSubManager::eventReceived, this,
+            [this](const Jid &sender, const PubSubEvent &event) {
+                if (!loggedIn() || isDisconnecting || d->mdsGeneration != d->connectionGeneration
+                    || !MessageDisplayedSync::isOwnNotification(sender, jid(), event))
+                    return;
+                for (const auto &item : event.items())
+                    receiveDisplayedSyncItem(item);
+            });
 
 #ifdef WHITEBOARDING
     // Whiteboards are Jingle SXE sessions (XEP-0284)
@@ -1973,6 +1990,8 @@ void PsiAccount::updateFeatures()
     if (PsiOptions::instance()->getOption("options.ui.chat.legacy-formatting").toBool())
         features << QLatin1String("urn:xmpp:styling:0");
     features << QLatin1String("urn:xmpp:reply:0");
+    if (!isServerless())
+        features << MessageDisplayedSync::node() + QStringLiteral("+notify");
 
     // Iris owns capability hashing and re-announcement.
     d->client->setFeatures(Features(features));
@@ -2130,6 +2149,10 @@ void PsiAccount::login()
     d->reconnectScheduledAt_ = QDateTime();
     doReconnect              = false;
     const auto generation    = ++d->connectionGeneration;
+    d->mdsGeneration = generation;
+    d->mdsFetching = d->mdsReady = false;
+    d->mdsStates.clear();
+    d->mdsPublishing.clear();
 
 #ifdef PSI_PLUGINS
     PluginManager::instance()->startLogin(this);
@@ -3968,7 +3991,113 @@ void PsiAccount::setStatusActual(const Status &_s)
 
 bool PsiAccount::noPopup() const { return d->noPopup(UserAction); }
 
-void PsiAccount::sentInitialPresence() { QTimer::singleShot(15000, this, SLOT(enableNotifyOnline())); }
+void PsiAccount::sentInitialPresence()
+{
+    QTimer::singleShot(15000, this, SLOT(enableNotifyOnline()));
+    startDisplayedSync();
+}
+
+namespace {
+QString displayedSyncKey(const Jid &chat, bool room)
+{
+    return chat.full() + QLatin1Char('\n') + (room ? QLatin1Char('1') : QLatin1Char('0'));
+}
+}
+
+bool PsiAccount::displayedSyncReady() const
+{
+    return !isServerless() && loggedIn() && isConnected() && !isDisconnecting
+        && d->mdsGeneration == d->connectionGeneration && d->mdsReady;
+}
+
+void PsiAccount::startDisplayedSync()
+{
+    const auto *info = serverInfoManager();
+    if (isServerless() || !loggedIn() || !isConnected() || isDisconnecting
+        || d->mdsGeneration != d->connectionGeneration || d->mdsReady || d->mdsFetching
+        || info->accountDiscovery() != ServerInfoManager::AccountDiscovery::Succeeded
+        || !info->hasPEP()
+        || !info->accountFeatures().test("http://jabber.org/protocol/pubsub#publish-options"))
+        return;
+
+    d->mdsFetching = true;
+    const auto generation = d->connectionGeneration;
+    auto *task = client()->pubSubManager()->items(Jid(), MessageDisplayedSync::node());
+    connect(task, &Task::finished, this, [this, task, generation] {
+        if (generation != d->connectionGeneration || !isConnected() || isDisconnecting)
+            return;
+        d->mdsFetching = false;
+        // A nonexistent node is the normal first-use case. Do not publish on
+        // a transport or authorization failure: catch-up must finish first.
+        if (!task->success() && task->error().condition != Stanza::Error::ErrorCond::ItemNotFound)
+            return;
+        if (task->success())
+            for (const auto &item : task->items())
+                receiveDisplayedSyncItem(item);
+        d->mdsReady = true;
+        emit displayedSyncReadyChanged();
+    });
+    task->go(true);
+}
+
+QStringList PsiAccount::displayedSyncIds(const Jid &chat, bool room) const
+{
+    return d->mdsStates.value(displayedSyncKey(chat, room));
+}
+
+void PsiAccount::rememberDisplayedSync(const Jid &chat, bool room, const QString &stanzaId)
+{
+    auto &ids = d->mdsStates[displayedSyncKey(chat, room)];
+    if (ids.contains(stanzaId))
+        return;
+    ids.append(stanzaId);
+    // Notifications carry opaque IDs, not an ordering. Let the corresponding
+    // conversation resolve them against its history; never compare ID strings.
+    if (ids.size() > 64)
+        ids.removeFirst();
+    emit displayedSyncChanged(chat, room);
+}
+
+void PsiAccount::receiveDisplayedSyncItem(const PubSubItem &item)
+{
+    MessageDisplayedSync::State state;
+    const Jid account(jid().bare());
+    const Jid chat(item.id());
+    bool room = false;
+    if (!MessageDisplayedSync::parseItem(item, account, &state)) {
+        // A room may not have been joined yet. Retain its candidate separately
+        // from direct-chat state; only a MUC timeline can consume it.
+        if (!chat.isBare() || !MessageDisplayedSync::parseItem(item, chat, &state))
+            return;
+        room = true;
+    }
+    rememberDisplayedSync(state.chat, room, state.stanzaId.id);
+}
+
+void PsiAccount::publishDisplayedSync(const Jid &chat, bool room, const QString &stanzaId)
+{
+    if (!displayedSyncReady() || !chat.isValid() || chat.isEmpty() || (room && !chat.isBare()))
+        return;
+    const auto key = displayedSyncKey(chat, room);
+    if (d->mdsPublishing.contains(key) || d->mdsStates.value(key).contains(stanzaId))
+        return;
+    QDomDocument doc;
+    const auto payload = MessageDisplayedSync::payload(doc, { room ? chat : Jid(jid().bare()), stanzaId });
+    if (payload.isNull())
+        return;
+    d->mdsPublishing.insert(key);
+    const auto generation = d->connectionGeneration;
+    auto *task = client()->pubSubManager()->publish(Jid(), MessageDisplayedSync::node(),
+        PubSubItem(chat.full(), payload), MessageDisplayedSync::publishOptions());
+    connect(task, &Task::finished, this, [this, task, key, chat, room, stanzaId, generation] {
+        if (generation != d->connectionGeneration)
+            return;
+        d->mdsPublishing.remove(key);
+        if (task->success() && displayedSyncReady())
+            rememberDisplayedSync(chat, room, stanzaId);
+    });
+    task->go(true);
+}
 
 void PsiAccount::capsChanged(const Jid &j)
 {

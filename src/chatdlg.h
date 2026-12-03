@@ -96,6 +96,7 @@ public:
                                                             const QString &protocol);
     virtual XMPP::EncryptedSession *encryptionSession() const;
     virtual QString                 encryptionMethodId() const;
+    void applyDisplayedSyncUnreadCount(int count);
 
 signals:
     void localHistoryPreloadFinished();

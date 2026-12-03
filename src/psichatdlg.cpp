@@ -257,7 +257,7 @@ bool PsiChatDlg::displayNativeMessage(const MessageView &mv)
     if (!nativeTimeline_)
         return false;
     nativeTimeline_->appendMessage(mv);
-    if (mv.type() == MessageView::Message && !mv.isLocal() && mv.isMarkable())
+    if (mv.type() == MessageView::Message)
         QTimer::singleShot(0, this, [this] { sendDisplayedMarkerForVisibleMessage(); });
     return true;
 }
@@ -704,6 +704,12 @@ void PsiChatDlg::initUi()
     delete ui_.log; // The .ui placeholder is not part of the native timeline.
     configureNativeChat(nativeTimeline_, account(), false);
     roomOccupantChat_ = isRoomOccupantChat();
+    connect(account(), &PsiAccount::displayedSyncChanged, this, [this](const Jid &chat, bool room) {
+        if (!room && chat.full() == (roomOccupantChat_ ? jid().full() : jid().bare()))
+            sendDisplayedMarkerForVisibleMessage();
+    }, Qt::QueuedConnection);
+    connect(account(), &PsiAccount::displayedSyncReadyChanged, this, &PsiChatDlg::sendDisplayedMarkerForVisibleMessage,
+            Qt::QueuedConnection);
     ChatMediaViewerSource::install(nativeTimeline_, account(),
                                    { account()->id(), account()->jid().bare(),
                                      roomOccupantChat_ ? jid().full() : jid().bare(), false,
@@ -1197,10 +1203,18 @@ void PsiChatDlg::activated()
 
 void PsiChatDlg::sendDisplayedMarkerForVisibleMessage()
 {
+    if (!nativeTimeline_)
+        return;
+    const Jid syncChat(roomOccupantChat_ ? jid().full() : jid().bare());
+    if (nativeTimeline_->applyDisplayedSync(account()->displayedSyncIds(syncChat, false)))
+        applyDisplayedSyncUnreadCount(nativeTimeline_->unreadIncomingCount());
+    if (!account()->isConnected() || !isActiveTab() || !window()->isActiveWindow() || window()->isMinimized())
+        return;
+    if (account()->displayedSyncReady() && (!mamBeforeId_.isEmpty() || mamExhausted_))
+        account()->publishDisplayedSync(syncChat, false, nativeTimeline_->visibleDisplayedSyncId());
+
     using Manager = XMPP::EncryptionManager;
-    if (!nativeTimeline_ || !account()->isConnected() || !isActiveTab() || !window()->isActiveWindow()
-        || window()->isMinimized()
-        || account()->client()->encryptionManager()->notificationPolicy(encryptionMethodId(),
+    if (account()->client()->encryptionManager()->notificationPolicy(encryptionMethodId(),
                                                                         Manager::Notification::DisplayedMarker)
             == Manager::NotificationPolicy::Suppress
         || !PsiOptions::instance()->getOption("options.ui.notifications.send-receipts").toBool())
