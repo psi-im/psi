@@ -4,6 +4,8 @@ name: MAM native chat integration
 # Expensive integration suites are opt-in; ordinary CI runs five platform builds.
 on:
   workflow_dispatch:
+  push:
+    branches: [ci/xep-0490-qt6-runtime]
 
 permissions:
   contents: read
