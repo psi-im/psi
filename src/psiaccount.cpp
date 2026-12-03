@@ -95,6 +95,7 @@
 #include "psicon.h"
 #include "psicontact.h"
 #include "psicontactlist.h"
+#include "psidisplayedsync.h"
 #include "psiencryptioncontroller.h"
 #include "psievent.h"
 #include "psiiconset.h"
@@ -107,6 +108,7 @@
 #include "iris/xmpp_captcha.h"
 #include "iris/xmpp_carbons.h"
 #include "iris/xmpp_encryption.h"
+#include "iris/xmpp_pubsub.h"
 #include "iris/xmpp_stanza.h"
 #include "iris/xmpp_forwarding.h"
 #include "iris/xmpp_serverinfomanager.h"
@@ -516,6 +518,7 @@ public:
 
     // PubSub
     PEPManager *pepManager = nullptr;
+    PsiDisplayedSync *displayedSync = nullptr;
 
     // Bookmarks
     BookmarkManager *bookmarkManager = nullptr;
@@ -1414,6 +1417,12 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
     connect(d->pepManager, &PEPManager::itemPublished, this, &PsiAccount::itemPublished);
     connect(d->pepManager, &PEPManager::itemRetracted, this, &PsiAccount::itemRetracted);
     d->pepAvailable = false;
+    d->displayedSync = new PsiDisplayedSync(*this);
+    connect(d->displayedSync, &PsiDisplayedSync::unreadQueueChanged, this, [this](const Jid &chat) {
+        for (auto *contact : findRelevant(chat))
+            cpUpdate(*contact);
+        updateReadNext(chat);
+    });
 
 #ifdef WHITEBOARDING
     // Whiteboards are Jingle SXE sessions (XEP-0284)
@@ -1577,6 +1586,7 @@ PsiAccount::~PsiAccount()
 #endif
     delete d->bookmarkManager;
     cleanupStream();
+    delete d->displayedSync;
     delete d->client;
     delete d->httpAuthManager;
     delete d->eventQueue;
@@ -1604,6 +1614,7 @@ void PsiAccount::cleanupStream()
     // Invalidate queued stream signals and pending credential lookups before
     // deleting anything: teardown may itself emit signals.
     ++d->connectionGeneration;
+    d->displayedSync->endSession();
     d->reconnectDelayTimer_->stop();
     d->reconnectTimeoutTimer_->stop();
     d->reconnectScheduledAt_ = QDateTime();
@@ -1714,6 +1725,8 @@ UserList *PsiAccount::userList() const { return &d->userList; }
 Client *PsiAccount::client() const { return d->client; }
 
 PsiEncryptionController *PsiAccount::encryptionController() const { return d->encryptionController; }
+
+PsiDisplayedSync *PsiAccount::displayedSync() const { return d->displayedSync; }
 
 EncryptedSession *PsiAccount::encryptionSession(const QString &methodId, const Jid &peer, bool groupchat)
 {
@@ -1973,6 +1986,8 @@ void PsiAccount::updateFeatures()
     if (PsiOptions::instance()->getOption("options.ui.chat.legacy-formatting").toBool())
         features << QLatin1String("urn:xmpp:styling:0");
     features << QLatin1String("urn:xmpp:reply:0");
+    if (!isServerless())
+        features << PsiDisplayedSync::notificationFeature();
 
     // Iris owns capability hashing and re-announcement.
     d->client->setFeatures(Features(features));
@@ -2130,6 +2145,7 @@ void PsiAccount::login()
     d->reconnectScheduledAt_ = QDateTime();
     doReconnect              = false;
     const auto generation    = ++d->connectionGeneration;
+    d->displayedSync->beginSession(d->nextJid);
 
 #ifdef PSI_PLUGINS
     PluginManager::instance()->startLogin(this);
@@ -3968,7 +3984,11 @@ void PsiAccount::setStatusActual(const Status &_s)
 
 bool PsiAccount::noPopup() const { return d->noPopup(UserAction); }
 
-void PsiAccount::sentInitialPresence() { QTimer::singleShot(15000, this, SLOT(enableNotifyOnline())); }
+void PsiAccount::sentInitialPresence()
+{
+    QTimer::singleShot(15000, this, SLOT(enableNotifyOnline()));
+    d->displayedSync->start();
+}
 
 void PsiAccount::capsChanged(const Jid &j)
 {

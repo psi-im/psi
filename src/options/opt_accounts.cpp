@@ -210,6 +210,6 @@ void OptionsTabServerless::applyOptions()
         connect(current, &PsiAccount::updatedActivity, this, &OptionsTabServerless::updateStatus);
     }
     if (enableNow)
-        current->setStatus(XMPP::Status::Online);
+        current->setStatus(XMPP::Status::Online, false, true);
     updateStatus();
 }

@@ -75,7 +75,7 @@ private:
     void setEncryptionMethod(const QString &methodId, bool persist);
     void loadOlderMamMessages();
     void loadMamRange(const MamHistorySource::Request &);
-    void sendDisplayedMarkerForVisibleMessage();
+    void updateDisplayedState();
     bool displayNativeMessage(const MessageView &mv) override;
     bool scrollNativeHistory(bool down) override;
     void clearNativeHistory() override;

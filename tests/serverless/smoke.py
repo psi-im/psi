@@ -37,6 +37,13 @@ with tempfile.TemporaryDirectory(prefix="psi-serverless-ui-") as temporary:
         (profile / "options.xml").write_text('''<options xmlns="http://psi-im.org/options" version="1.6">
 <plugins><auto-load><otr type="bool">true</otr></auto-load></plugins>
 </options>''')
+    if os.environ.get("PSI_UI_DELETE_TEST") and not otr_plugin:
+        # Exercise the real idle timer with no idle-driven status transition
+        # due during this short scenario.
+        (profile / "options.xml").write_text('''<options xmlns="http://psi-im.org/options" version="1.6">
+<status><auto-away><use-away type="bool">true</use-away><away-after type="int">60</away-after>
+<use-offline type="bool">false</use-offline><use-not-availible type="bool">false</use-not-availible>
+</auto-away></status></options>''')
     (base / "psirc").write_text("[General]\nlast_profile=default\nauto_open=true\nlast_lang=en\n")
 
     # The catalog of an older Psi. The fixture account shared one file, and merely received another.

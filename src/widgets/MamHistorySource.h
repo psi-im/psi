@@ -23,6 +23,7 @@ public:
         QString       key;
         MessageView   message;
         QSet<QString> stanzaIds;
+        QSet<QString> displayedSyncIds;
     };
     struct Window {
         int  first = -1, last = -1;

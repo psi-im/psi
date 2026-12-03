@@ -78,6 +78,8 @@ public:
     QSet<QString>  reactions() const { return reactions_; }
     const QString &archiveId() const { return archiveId_; }
     void           setArchiveId(const QString &id) { archiveId_ = id; }
+    void setDisplayedSyncId(const QString &id) { displayedSyncId_ = id; }
+    const QString &displayedSyncId() const { return displayedSyncId_; }
     const QString &replaceId() const { return replaceId_; }
     void           setReplaceId(const QString &id)
     {
@@ -132,7 +134,7 @@ private:
     MessageState::Flags messageState_;
     Type          type_;
     QString       id_;
-    QString       archiveId_;
+    QString       archiveId_, displayedSyncId_;
     QString       replaceId_;
     QString       retractionId_;
     QString       body_;

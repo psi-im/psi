@@ -61,6 +61,7 @@ class PsiCon;
 class PsiContact;
 class PsiContactList;
 class PsiHttpAuthRequest;
+class PsiDisplayedSync;
 class PsiEncryptionController;
 class PsiIcon;
 class QHostAddress;
@@ -140,6 +141,7 @@ public:
     XMPP::EncryptedSession  *encryptionSession(const QString &methodId, const Jid &peer, bool groupchat = false);
     virtual ContactProfile  *contactProfile() const;
     EventQueue              *eventQueue() const;
+    PsiDisplayedSync         *displayedSync() const;
     void                     forgetLocallyDeletedEvents(const QString &peer, const QStringList &incomingIds,
                                                         const QStringList &outgoingIds);
     EDB                     *edb() const;

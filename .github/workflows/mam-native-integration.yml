@@ -15,8 +15,12 @@ concurrency:
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
-  basic-qt5:
+  basic-qt6:
+    name: Ubuntu 24.04 / Qt6 / real Psi MUC
     runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
     steps:
       - uses: actions/checkout@v4
         with:
@@ -26,47 +30,74 @@ jobs:
           git submodule update --init --depth 1 3rdparty/http-parser 3rdparty/qhttp 3rdparty/qite 3rdparty/qsourcehighlite
       - name: Initialize pinned Iris
         run: |
-          git submodule update --init iris
-          git -C iris submodule update --init --depth 1
+          git submodule update --init --depth 1 iris
           git -C iris rev-parse HEAD
-      - name: Install Qt5 and Psi dependencies
+      - name: Install Qt6 and build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            ccache cmake ninja-build g++ pkg-config zlib1g-dev \
-            qtbase5-dev libqt5svg5-dev libqt5x11extras5-dev qtmultimedia5-dev \
-            libqca-qt5-2-dev libqca-qt5-2-plugins libotr5-dev libhttp-parser-dev \
-            libminizip-dev libsm-dev libssl-dev libusrsctp-dev \
-            libsrtp2-dev libtidy-dev libxss-dev libqt5sql5-sqlite
+            ccache cmake ninja-build g++ pkg-config dbus \
+            qt6-base-dev qt6-multimedia-dev qt6-svg-dev libqt6sql6-sqlite \
+            gstreamer1.0-plugins-good gstreamer1.0-libav \
+            libhttp-parser-dev libhunspell-dev libminizip-dev libomemo-c-dev \
+            libotr5-dev libprotobuf-c-dev libsm-dev libssl-dev \
+            libsrtp2-dev libtidy-dev libusrsctp-dev libxss-dev zlib1g-dev
+      - name: Install locked QCA3 Qt6
+        uses: ./.github/actions/load-dependencies
+        with:
+          require-iris: 'true'
+          qca-asset: qca3-deb-ubuntu-24.04.zip
+          qca-install-mode: apt
       - name: Restore compiler cache
         uses: actions/cache@v4
         with:
-          path: ~/.cache/ccache
-          key: psi-mam-basic-qt5-${{ runner.os }}-${{ github.head_ref || github.ref_name }}-${{ github.sha }}
+          path: .ccache
+          key: psi-mam-basic-qt6-${{ github.sha }}
           restore-keys: |
-            psi-mam-basic-qt5-${{ runner.os }}-${{ github.head_ref || github.ref_name }}-
-            psi-mam-basic-qt5-${{ runner.os }}-
+            psi-mam-basic-qt6-
+            psi-ubuntu2404-qt6-gcc-
       - name: Configure compiler cache
         run: |
-          ccache --max-size=600M
+          ccache --max-size=1G
           ccache --zero-stats
       - name: Configure basic chat with bundled Iris
         run: |
           cmake -S . -B build-mam-chat -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DUSE_QT6=ON -DQT_DEFAULT_MAJOR_VERSION=6 \
             -DBUNDLED_IRIS=ON -DBUNDLED_IRIS_ALL=OFF \
-            -DIRIS_SYSTEM_QCA=2 -DIRIS_ENABLE_OMEMO=OFF \
-            -DENABLE_OMEMO=OFF -DENABLE_PLUGINS=OFF \
-            -DUSE_KEYCHAIN=OFF -DUSE_HUNSPELL=OFF -DUSE_SPARKLE=OFF \
-            -DBUILD_TESTING=OFF
+            -DIRIS_BUNDLED_QCA=OFF -DIRIS_SYSTEM_QCA=3 \
+            -DIRIS_BUNDLED_USRSCTP=OFF -DIRIS_BUNDLED_OMEMO_C=OFF \
+            -DENABLE_PLUGINS=OFF -DBUILD_PSIMEDIA=OFF \
+            -DUSE_KEYCHAIN=OFF -DUSE_HUNSPELL=ON \
+            -DPSI_DATADIR="$GITHUB_WORKSPACE" -DBUILD_TESTING=ON
       - name: Build Psi basic with MAM widget timeline
-        run: cmake --build build-mam-chat --parallel 4
+        run: cmake --build build-mam-chat --target psi --parallel 4
       - name: Build and run account plaintext/encryption regression
+        env:
+          QT_QPA_PLATFORM: offscreen
         run: |
-          cmake -S . -B build-mam-chat -DBUILD_TESTING=ON
           cmake --build build-mam-chat --target account_message_receipt_test account_vcard_request_merge_test account_vcard_disk_cache_test history_sync_test history_archive_test filesharing_sims_history_test filesharing_publications_test filesharing_bob_cache_test filesharing_file_cache_test filesharing_message_file_shares_test filesharing_hash_job_test chat_reply_test --parallel 4
           ctest --test-dir build-mam-chat --output-on-failure -R '^(account_message_receipt|account_vcard_request_merge|account_vcard_disk_cache|history_sync|history_archive|filesharing_sims_history|filesharing_publications|filesharing_bob_cache|filesharing_file_cache|filesharing_message_file_shares|filesharing_hash_job|chat_reply)$'
+      - name: XEP-0490 real MUC synchronization
+        run: |
+          cmake -S qa/integration/mam-live/probe -B build-mds-probe -G Ninja -DQT_DEFAULT_MAJOR_VERSION=6
+          cmake --build build-mds-probe
+          docker run -d --name mds-prosody -p 127.0.0.1:55323:5222 \
+            -v "$PWD/qa/integration/mam-live/muc-prosody.cfg.lua:/etc/prosody/prosody.cfg.lua:ro" prosodyim/prosody:13.0
+          trap 'docker logs mds-prosody || true; docker rm -f mds-prosody || true' EXIT
+          docker exec mds-prosody prosodyctl register user01 localhost ci-pass-01
+          docker exec mds-prosody prosodyctl register user02 localhost ci-pass-02
+          python3 qa/integration/mam-live/mds_runtime.py --psi build-mam-chat/psi/psi \
+            --probe build-mds-probe --output mds-runtime
+      - name: MDS runtime log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mds-runtime-log
+          path: mds-runtime/psi.log
+          if-no-files-found: ignore
       - name: Compiler cache statistics
         if: always()
         run: ccache --show-stats

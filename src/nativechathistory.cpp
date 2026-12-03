@@ -34,6 +34,10 @@ MessageView nativeHistoryMessage(PsiAccount *account, const XMPP::Jid &peer, con
     if (account)
         account->psi()->fileSharingManager()->fillMessageView(view, message, account);
     view.setMarkable(message.isMarkable());
+    if (account) {
+        const XMPP::Jid issuer(message.type() == XMPP::Message::Type::Groupchat ? peer.bare() : account->jid().bare());
+        view.setDisplayedSyncId(message.stanzaId(issuer).id);
+    }
     view.setReplyMetadata(message);
     return view;
 }
@@ -75,6 +79,8 @@ std::optional<MessageView> nativeLocalHistoryMessage(const EDBItemPtr &entry, Ps
     }
     mv.setEncrypted(message.wasEncrypted(), message.encryptionProtocol());
     mv.setArchiveId(entry->archiveId());
+    if (mv.displayedSyncId().isEmpty())
+        mv.setDisplayedSyncId(entry->archiveId());
     mv.setMessageId(message.id());
     mv.setReplaceId(message.replaceId());
     mv.setUserId(message.from().full());
@@ -204,6 +210,8 @@ NativeHistoryPage nativeArchivePage(PsiAccount *account, HistorySync *task, cons
         if (room && archived.from().resource().isEmpty() && view.type() == MessageView::Message)
             view = MessageView::fromPlainText(archived.body(), MessageView::System);
         view.setArchiveId(uid);
+        if (view.displayedSyncId().isEmpty())
+            view.setDisplayedSyncId(uid);
         view.setHistoryId(historyId);
         if (tombstone)
             messageState |= MessageState::Retracted;
