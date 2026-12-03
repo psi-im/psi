@@ -244,7 +244,9 @@ jobs:
             echo 'Build environment: MSYS2 MINGW64 / Qt5'
             echo 'Compile baseline: _WIN32_WINNT=0x0601, WINVER=0x0601; native QCA requires Windows 10 or later'
             echo "QCA source: psi-im/qca $QCA_TAG"
+            echo "QCA commit: $QCA_COMMIT"
             echo "QtKeychain source: frankosterfeld/qtkeychain $QTKEYCHAIN_TAG (Qt5)"
+            echo "QtKeychain commit: $QTKEYCHAIN_COMMIT"
             echo 'SDK contents: QCA3 Qt5 and Qt5Keychain development/runtime files not provided by current MSYS2 MINGW64 packages'
             echo
             echo 'Required MSYS2 packages used by Psi/Iris and future plugin builds:'

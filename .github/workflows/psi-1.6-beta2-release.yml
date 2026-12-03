@@ -1,0 +1,193 @@
+name: Psi 1.6 beta 2 Windows BASIC release
+
+# A release branch is created from the reviewed master commit after the normal
+# CI passes. The branch creation starts a tagged Windows build; tag/release
+# publication is gated on the NSIS installation and installed-app smoke test.
+on:
+  create:
+  push:
+    branches:
+      - release/1.6_b2
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: Exact beta version (currently 1.6_b2)
+        required: true
+        default: 1.6_b2
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: psi-1.6-b2-release
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    name: Validate Psi beta release source
+    if: >-
+      ((github.event_name == 'create' && github.event.ref_type == 'branch' && github.event.ref == 'release/1.6_b2') || (github.event_name == 'push' && github.ref == 'refs/heads/release/1.6_b2')) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master')
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.verify.outputs.version }}
+    steps:
+      - name: Verify release tag and source commit
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.release_version || '1.6_b2' }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" == "1.6_b2" ]] || { echo "::error::Unexpected version: $VERSION"; exit 1; }
+          master_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq '.object.sha')"
+          [[ "$GITHUB_SHA" == "$master_sha" ]] || {
+            echo "::error::Release source must exactly match reviewed master: $GITHUB_SHA != $master_sha"
+            exit 1
+          }
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$VERSION" >/dev/null 2>&1; then
+            echo "::error::Release tag $VERSION already exists"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - name: Require successful master CI and published dependencies
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?branch=master&head_sha=$GITHUB_SHA&per_page=100")"
+          for workflow in ubuntu.yml fedora.yml macos-arm64.yml windows-msvc-qt6.yml windows-msys2-qt5.yml dependency-lock.yml; do
+            status="$(jq -r --arg path ".github/workflows/$workflow" '
+              [.workflow_runs[] | select(.path == $path)] | max_by(.id) |
+              if . == null then "missing" elif .status != "completed" then .status else .conclusion end
+            ' <<< "$runs")"
+            [[ "$status" == success ]] || { echo "::error::$workflow: $status"; exit 1; }
+          done
+          git submodule update --init --depth 1 iris
+          iris_tag="$(python3 .github/scripts/resolve-dependencies.py --require-iris --resolve-iris-release | sed -n 's/^IRIS_RELEASE_TAG=//p')"
+          [[ -n "$iris_tag" ]] || { echo "::error::Pinned Iris commit has no release tag"; exit 1; }
+          release_asset() {
+            local repo="$1" tag="$2" asset="$3"
+            gh release view "$tag" --repo "$repo" --json isDraft,assets |
+              jq -e --arg asset "$asset" '.isDraft == false and any(.assets[]; .name == $asset and .size > 0)' >/dev/null ||
+              { echo "::error::Missing published asset $repo $tag $asset"; exit 1; }
+          }
+          verify_tag() {
+            local repo="$1" tag="$2" expected="$3" actual
+            actual="$(git ls-remote "https://github.com/$repo.git" "refs/tags/$tag" "refs/tags/$tag^{}" | tail -n1 | cut -f1)"
+            [[ "$actual" == "$expected" ]] || { echo "::error::$repo $tag: $actual != $expected"; exit 1; }
+          }
+          qca_tag="$(jq -r .qca.tag iris/dependencies.lock.json)"
+          qca_sha="$(jq -r .qca.commit iris/dependencies.lock.json)"
+          jdns_tag="$(jq -r .jdns.tag iris/dependencies.lock.json)"
+          jdns_sha="$(jq -r .jdns.commit iris/dependencies.lock.json)"
+          media_tag="$(jq -r .psimedia.release_tag dependencies.lock.json)"
+          media_sha="$(jq -r .psimedia.commit dependencies.lock.json)"
+          plugins_tag="$(jq -r .plugins.release_tag dependencies.lock.json)"
+          verify_tag psi-im/qca "$qca_tag" "$qca_sha"
+          verify_tag psi-im/jdns "$jdns_tag" "$jdns_sha"
+          verify_tag psi-im/psimedia "$media_tag" "$media_sha"
+          verify_tag frankosterfeld/qtkeychain "$(jq -r .qtkeychain.tag dependencies.lock.json)" "$(jq -r .qtkeychain.commit dependencies.lock.json)"
+          gh release view "$(jq -r .qtkeychain.tag dependencies.lock.json)" --repo frankosterfeld/qtkeychain --json isDraft | jq -e '.isDraft == false' >/dev/null
+          release_asset psi-im/qca "$qca_tag" qca3-qt6-windows-x64.zip
+          release_asset psi-im/iris "$iris_tag" iris-qt6-windows-x64.zip
+          release_asset psi-im/jdns "$jdns_tag" "jdns-${jdns_tag#v}-windows-msvc-x64-qt6.zip"
+          release_asset psi-im/psimedia "$media_tag" psimedia-windows-msvc-modern.zip
+          release_asset psi-im/plugins "$plugins_tag" "psi-plugins-$plugins_tag-qt612-windows-x64.zip"
+          for key in msvc_qt6 msys2_qt5; do
+            release_asset "$GITHUB_REPOSITORY" "$(jq -r --arg key "$key" '.windows_sdks[$key].tag' dependencies.lock.json)" "$(jq -r --arg key "$key" '.windows_sdks[$key].archive' dependencies.lock.json)"
+          done
+
+  package:
+    name: Package and smoke-test Psi 1.6 beta 2 BASIC
+    needs: gate
+    uses: ./.github/workflows/windows-msvc-qt6-packaging.yml
+    with:
+      release_version: ${{ needs.gate.outputs.version }}
+    permissions:
+      contents: read
+
+  publish:
+    name: Publish Psi 1.6 beta 2 prerelease
+    needs:
+      - gate
+      - package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download verified Windows BASIC packages
+        uses: actions/download-artifact@v4
+        with:
+          name: psi-windows-msvc-qt612-BASIC-x64
+          path: release
+
+      - name: Verify artifact identity and checksums
+        env:
+          VERSION: ${{ needs.gate.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd release
+          test -s "psi-$VERSION-win10-x64-basic.zip"
+          test -s "psi-$VERSION-win10-x64-basic-setup.exe"
+          python3 - <<'PY'
+          import glob
+          import zipfile
+          import os
+
+          version = os.environ["VERSION"]
+          archive = f"psi-{version}-win10-x64-basic.zip"
+          with zipfile.ZipFile(archive) as z:
+              names = {name.removeprefix("./"): name for name in z.namelist()}
+              required = ("BUILD-INFO.txt", "psi.exe", "Qt6Core.dll",
+                          "PLUGINS-MANIFEST.json", "PSIMEDIA-SOURCE.json",
+                          "gstreamer-runtime.txt")
+              missing = [n for n in required if n not in names]
+              if missing:
+                  raise SystemExit(f"Required release payload missing: {missing}")
+              info = z.read(names["BUILD-INFO.txt"]).decode("utf-8-sig")
+              if f"Psi version: {version}" not in info or "Chat rendering: BASIC" not in info:
+                  raise SystemExit(f"Incorrect beta source or chat backend: {info}")
+              if "Qt6WebEngineCore.dll" in names:
+                  raise SystemExit("BASIC installer unexpectedly bundles Qt WebEngine")
+          PY
+          sha256sum "psi-$VERSION-win10-x64-basic.zip" "psi-$VERSION-win10-x64-basic-setup.exe" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish prerelease and attach ZIP, NSIS, hashes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.gate.outputs.version }}
+        run: |
+          set -euo pipefail
+          if gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release already exists: $VERSION"
+            exit 1
+          fi
+          cat > release-notes.md <<'EOF'
+          Psi 1.6 beta 2 — Windows 10/11 x64 preview
+
+          - Built with MSVC 2022, Qt 6.12 and the BASIC native chat renderer (no Qt WebEngine).
+          - Includes separately released Plugins and PsiMedia with GStreamer; source provenance is recorded in the package manifests.
+          - Installs via NSIS or runs from the portable ZIP.
+          - Automated verification silently installs the NSIS package and starts the installed psi.exe; manual interoperability testing is recommended.
+          - Beta / testing release. Windows 7 / Qt5 remains a separate compatibility build.
+
+          Download the setup EXE for normal installation or ZIP for portable use.
+          See SHA256SUMS.txt to verify downloads.
+          EOF
+          gh release create "$VERSION" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Psi $VERSION — Windows x64 Qt 6.12 BASIC" \
+            --prerelease \
+            --notes-file release-notes.md \
+            release/*.zip release/*-setup.exe release/SHA256SUMS.txt

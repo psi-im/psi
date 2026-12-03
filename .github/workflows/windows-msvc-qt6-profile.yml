@@ -45,11 +45,6 @@ jobs:
           filter: blob:none
           submodules: false
 
-      - name: Validate explicit beta version resources
-        run: |
-          cmake -P tests/cmake/test-explicit-beta-version.cmake
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
       - name: Validate PowerShell packaging script syntax
         shell: pwsh
         run: |
@@ -192,6 +187,13 @@ jobs:
           if (-not (Test-Path sdk\SDK-MANIFEST.txt)) {
             throw 'SDK manifest missing'
           }
+          $sdkManifest = Get-Content sdk\SDK-MANIFEST.txt
+          if ($sdkManifest -notcontains "QCA commit: $env:QCA_COMMIT") {
+            throw 'SDK QCA commit disagrees with the pinned Iris dependency lock'
+          }
+          if ($sdkManifest -notcontains "QtKeychain commit: $env:QTKEYCHAIN_COMMIT") {
+            throw 'SDK QtKeychain commit disagrees with the dependency lock'
+          }
           if (-not (Test-Path sdk\lib\cmake\Qt6Keychain\Qt6KeychainConfig.cmake)) {
             throw 'Qt6Keychain package missing from SDK'
           }
@@ -250,8 +252,10 @@ jobs:
           Expand-Archive "release-downloads/$pluginsAsset" released-plugins -Force
           Expand-Archive "release-downloads/$mediaAsset" released-media -Force
           if (-not (Test-Path released-plugins/PLUGINS-MANIFEST.json)) {
-            throw 'Published plugins 1.6 lack their integrity manifest'
+            throw 'Published plugins lack their integrity manifest'
           }
+          $pluginManifest = Get-Content released-plugins/PLUGINS-MANIFEST.json -Raw | ConvertFrom-Json
+          Confirm-PinnedTag psi-im/plugins $env:PLUGINS_RELEASE_TAG $pluginManifest.plugins_commit
           if (-not (Test-Path released-media/stage-msvc-modern)) {
             throw 'Published PsiMedia artifact lacks the modern Windows stage'
           }

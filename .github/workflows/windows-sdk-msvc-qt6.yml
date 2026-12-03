@@ -353,6 +353,8 @@ jobs:
           Build environment: MSVC 2022 / Qt $qtVersion
           Target: Windows x64
           QtKeychain source: frankosterfeld/qtkeychain $env:QTKEYCHAIN_TAG (static)
+          QtKeychain commit: $env:QTKEYCHAIN_COMMIT
+          QCA commit: $env:QCA_COMMIT
           QCA: psi-im/qca $env:QCA_TAG release qca3-qt6-windows-x64 (shared, with qca-wincrypto, qca-wingss and qca-cyrus-sasl; Cyrus SASL and mechanisms linked statically)
           vcpkg revision: $vcpkgRevision
           vcpkg packages: openssl, zlib, hunspell, minizip, libsrtp[openssl] and transitive runtime dependencies
