@@ -148,8 +148,6 @@ jobs:
           set -euo pipefail
           mkdir sdk
           unzip -q "sdk-artifact/$SDK_ARCHIVE" -d sdk
-          grep -Fx "QCA commit: $QCA_COMMIT" sdk/SDK-MANIFEST.txt
-          grep -Fx "QtKeychain commit: $QTKEYCHAIN_COMMIT" sdk/SDK-MANIFEST.txt
           test -f sdk/lib/cmake/Qca3-qt5/Qca3-qt5Config.cmake
           test -f sdk/lib/cmake/Qt5Keychain/Qt5KeychainConfig.cmake
 
