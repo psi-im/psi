@@ -1382,9 +1382,13 @@ void PsiChatDlg::updateJidWidget(const QList<UserListItem *> &ul, int status, bo
             }
             if (new_index == -1) {
                 new_index = 0;
-                // A disconnected resource is not a selectable endpoint.
-                // Manual mode falls back to bare JID, without enabling auto mode.
-                new_auto_jid = jid().bare();
+                if (autoSelectContact_) {
+                    new_auto_jid = jid().bare();
+                } else if (!jid().resource().isEmpty()) {
+                    // Preserve the explicitly selected resource across temporary disconnects.
+                    setJidComboItem(curr_index, makeContactName(name, jid()), jid(), iconStr);
+                    new_index = curr_index++;
+                }
             }
             // Сlean combobox's tail
             while (curr_index < jidCombo->count())
