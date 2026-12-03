@@ -112,7 +112,7 @@ if [[ "$build_testing" == ON ]]; then
     # Tests execute outside the deployed application tree.
     export QCA_PLUGIN_PATH="$(cygpath -w "$sdk_dir/lib/qca3-qt5")"
     export PSI_TEST_REQUIRE_DTLS=1
-    test -f "$sdk_dir/lib/qca3-qt5/crypto/qca-wincrypto.dll"
+    test -f "$sdk_dir/lib/qca3-qt5/crypto/libqca-wincrypto.dll"
     echo "CTest QCA_PLUGIN_PATH: $QCA_PLUGIN_PATH"
 
 
