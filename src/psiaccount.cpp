@@ -522,6 +522,8 @@ public:
     bool mdsFetching = false;
     bool mdsReady = false;
     QHash<QString, QStringList> mdsStates;
+    QHash<QString, QDateTime> mdsTimes;
+    QString mdsOwner;
     QSet<QString> mdsPublishing;
 
     // Bookmarks
@@ -2151,7 +2153,11 @@ void PsiAccount::login()
     const auto generation    = ++d->connectionGeneration;
     d->mdsGeneration = generation;
     d->mdsFetching = d->mdsReady = false;
-    d->mdsStates.clear();
+    if (d->mdsOwner != d->nextJid.bare()) {
+        d->mdsOwner = d->nextJid.bare();
+        d->mdsStates.clear();
+        d->mdsTimes.clear();
+    }
     d->mdsPublishing.clear();
 
 #ifdef PSI_PLUGINS
@@ -2916,6 +2922,7 @@ void PsiAccount::setClientVersionInfoMap(const QVariantMap &info)
 void PsiAccount::serverFeaturesChanged()
 {
     setPEPAvailable(d->client->serverInfoManager()->hasPEP());
+    startDisplayedSync();
 
     if (isDisconnecting || !isConnected()) {
         return;
@@ -4056,6 +4063,79 @@ void PsiAccount::rememberDisplayedSync(const Jid &chat, bool room, const QString
     if (ids.size() > 64)
         ids.removeFirst();
     emit displayedSyncChanged(chat, room);
+    // An unopened conversation may already have the exact anchor in its
+    // persistent archive. Resolve it off the GUI thread rather than guessing
+    // a position from the opaque ID or clearing the entire unread queue.
+    const HistoryArchive::Key archive { id(), room ? chat.bare() : jid().bare(), chat.full(),
+                                       room, room ? EDB::GroupChat : chat.isBare() ? EDB::Contact : EDB::GroupChatContact };
+    const auto generation = d->connectionGeneration;
+    edb()->requestArchivedEvent(archive, stanzaId, {}, this,
+        [this, chat, room, stanzaId, generation](EDBItemPtr entry, bool success) {
+            if (generation != d->connectionGeneration || !success || !entry || entry->protocolOnly()
+                || !entry->event() || entry->event()->type() != PsiEvent::Message
+                || entry->archiveId() != stanzaId)
+                return;
+            const auto message = entry->event().staticCast<MessageEvent>()->message().displayMessage();
+            noteDisplayedSyncPosition(chat, room, stanzaId, message.timeStamp());
+        });
+    // Live deliveries may not have an archive_items association yet.
+    const Jid issuer(room ? chat.bare() : jid().bare());
+    for (const auto &queued : d->eventQueue->eventsFor(chat, !chat.isBare())) {
+        const auto &event = queued.second;
+        if (!event || event->type() != PsiEvent::Message)
+            continue;
+        const auto message = event.staticCast<MessageEvent>()->message().displayMessage();
+        if ((message.type() == Message::Type::Groupchat) == room
+            && (room || !chat.isBare() || (!message.hasMUCUser() && !findGCContact(message.from())))
+            && message.stanzaId(issuer).id == stanzaId) {
+            noteDisplayedSyncPosition(chat, room, stanzaId, message.timeStamp());
+            break;
+        }
+    }
+}
+
+QDateTime PsiAccount::displayedSyncTime(const Jid &chat, bool room) const
+{
+    return d->mdsTimes.value(displayedSyncKey(chat, room));
+}
+
+void PsiAccount::noteDisplayedSyncPosition(const Jid &chat, bool room, const QString &stanzaId, const QDateTime &time)
+{
+    if (!time.isValid() || stanzaId.isEmpty())
+        return;
+    auto &known = d->mdsTimes[displayedSyncKey(chat, room)];
+    if (known.isValid() && time < known)
+        return;
+    known = time;
+
+    const Jid issuer(room ? chat.bare() : jid().bare());
+    bool changed = false;
+    for (const auto &queued : d->eventQueue->eventsFor(chat, !chat.isBare())) {
+        const auto &event = queued.second;
+        if (!event || event->type() != PsiEvent::Message || event->originLocal())
+            continue;
+        const auto me = event.staticCast<MessageEvent>();
+        const auto message = me->message().displayMessage();
+        if ((message.type() == Message::Type::Groupchat) != room
+            || (!room && message.type() != Message::Type::Chat && message.type() != Message::Type::Normal)
+            || (!room && chat.isBare() && (message.hasMUCUser() || findGCContact(message.from())))
+            || !message.invite().isEmpty() || !message.mucInvites().isEmpty() || !message.rosterExchangeItems().isEmpty()
+            || (message.body().isEmpty() && !MessageFileShares::hasFileShares(message))
+            || (!d->acc.opt_log && !me->sentToChatWindow()))
+            continue;
+        // Do not discard an unanchored delivery, or another event with an
+        // equal timestamp whose relative archive order is not established.
+        if (message.stanzaId(issuer).id == stanzaId
+            || (message.timeStamp().isValid() && message.timeStamp() < time)) {
+            d->eventQueue->dequeue(event);
+            changed = true;
+        }
+    }
+    if (changed) {
+        for (auto *contact : findRelevant(chat))
+            cpUpdate(*contact);
+        updateReadNext(chat);
+    }
 }
 
 void PsiAccount::receiveDisplayedSyncItem(const PubSubItem &item)
@@ -4074,9 +4154,11 @@ void PsiAccount::receiveDisplayedSyncItem(const PubSubItem &item)
     rememberDisplayedSync(state.chat, room, state.stanzaId.id);
 }
 
-void PsiAccount::publishDisplayedSync(const Jid &chat, bool room, const QString &stanzaId)
+void PsiAccount::publishDisplayedSync(const Jid &chat, bool room, const QString &stanzaId, const QDateTime &time)
 {
-    if (!displayedSyncReady() || !chat.isValid() || chat.isEmpty() || (room && !chat.isBare()))
+    if (!displayedSyncReady() || !chat.isValid() || chat.isEmpty() || (room && !chat.isBare())
+        || stanzaId.isEmpty() || !time.isValid()
+        || time < displayedSyncTime(chat, room))
         return;
     const auto key = displayedSyncKey(chat, room);
     if (d->mdsPublishing.contains(key) || d->mdsStates.value(key).contains(stanzaId))
@@ -4089,12 +4171,17 @@ void PsiAccount::publishDisplayedSync(const Jid &chat, bool room, const QString 
     const auto generation = d->connectionGeneration;
     auto *task = client()->pubSubManager()->publish(Jid(), MessageDisplayedSync::node(),
         PubSubItem(chat.full(), payload), MessageDisplayedSync::publishOptions());
-    connect(task, &Task::finished, this, [this, task, key, chat, room, stanzaId, generation] {
+    connect(task, &Task::finished, this, [this, task, key, chat, room, stanzaId, time, generation] {
         if (generation != d->connectionGeneration)
             return;
         d->mdsPublishing.remove(key);
-        if (task->success() && displayedSyncReady())
+        if (task->success() && displayedSyncReady()) {
+            noteDisplayedSyncPosition(chat, room, stanzaId, time);
+            const bool alreadyKnown = d->mdsStates.value(key).contains(stanzaId);
             rememberDisplayedSync(chat, room, stanzaId);
+            if (alreadyKnown)
+                emit displayedSyncChanged(chat, room);
+        }
     });
     task->go(true);
 }

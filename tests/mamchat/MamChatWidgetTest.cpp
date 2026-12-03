@@ -7487,6 +7487,7 @@ private slots:
         chat.markUnreadBoundary();
         auto first = message("sender-1", "first", 1);
         first.setDisplayedSyncId("room-1");
+        first.setAlert();
         auto second = message("sender-2", "second", 2);
         second.setDisplayedSyncId("room-2");
         auto own = message("sender-3", "own", 3, true);
@@ -7495,10 +7496,12 @@ private slots:
         chat.appendMessage(second);
         chat.appendMessage(own);
         QCOMPARE(chat.unreadIncomingCount(), 2);
+        QCOMPARE(chat.unreadIncomingAlertCount(), 1);
         QVERIFY(!chat.applyDisplayedSync({"sender-1", "unknown"}));
         QCOMPARE(chat.unreadIncomingCount(), 2);
         QVERIFY(chat.applyDisplayedSync({"room-1"}));
         QCOMPARE(chat.unreadIncomingCount(), 1);
+        QCOMPARE(chat.unreadIncomingAlertCount(), 0);
         QVERIFY(!chat.applyDisplayedSync({"room-1"}));
         QCOMPARE(chat.unreadIncomingCount(), 1);
         QVERIFY(chat.applyDisplayedSync({"room-3"}));

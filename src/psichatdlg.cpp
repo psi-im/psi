@@ -258,7 +258,7 @@ bool PsiChatDlg::displayNativeMessage(const MessageView &mv)
         return false;
     nativeTimeline_->appendMessage(mv);
     if (mv.type() == MessageView::Message)
-        QTimer::singleShot(0, this, [this] { sendDisplayedMarkerForVisibleMessage(); });
+        QTimer::singleShot(0, this, [this] { updateDisplayedState(); });
     return true;
 }
 
@@ -327,7 +327,7 @@ void PsiChatDlg::loadOlderMamMessages()
             if (localOnly || (mamExhausted_ && !(mamRefreshTail_ && account()->isConnected()))) {
                 nativeTimeline_->setHistoryLoading(false);
                 nativeTimeline_->setHistoryExhausted(localExhausted_);
-                sendDisplayedMarkerForVisibleMessage();
+                updateDisplayedState();
                 return;
             }
             const bool    refreshTail     = mamRefreshTail_ && account()->isConnected();
@@ -363,7 +363,7 @@ void PsiChatDlg::loadOlderMamMessages()
                         nativeTimeline_->setHistoryExhausted(localExhausted_);
                         if (initialPage && nativeTimeline_->messageCount() == 0 && !localHistoryPopulated())
                             preloadHistory(true);
-                        sendDisplayedMarkerForVisibleMessage();
+                        updateDisplayedState();
                     }
                     return;
                 }
@@ -401,7 +401,7 @@ void PsiChatDlg::loadOlderMamMessages()
                 nativeTimeline_->setHistoryLoading(false);
                 nativeTimeline_->maybeContinueInitialHistoryFill();
                 task->deleteLater();
-                sendDisplayedMarkerForVisibleMessage();
+                updateDisplayedState();
             });
             task->go();
         },
@@ -706,9 +706,9 @@ void PsiChatDlg::initUi()
     roomOccupantChat_ = isRoomOccupantChat();
     connect(account(), &PsiAccount::displayedSyncChanged, this, [this](const Jid &chat, bool room) {
         if (!room && chat.full() == (roomOccupantChat_ ? jid().full() : jid().bare()))
-            sendDisplayedMarkerForVisibleMessage();
+            updateDisplayedState();
     }, Qt::QueuedConnection);
-    connect(account(), &PsiAccount::displayedSyncReadyChanged, this, &PsiChatDlg::sendDisplayedMarkerForVisibleMessage,
+    connect(account(), &PsiAccount::displayedSyncReadyChanged, this, &PsiChatDlg::updateDisplayedState,
             Qt::QueuedConnection);
     ChatMediaViewerSource::install(nativeTimeline_, account(),
                                    { account()->id(), account()->jid().bare(),
@@ -758,7 +758,7 @@ void PsiChatDlg::initUi()
                 account()->psi()->invokeForwardMessage(id, sender.isEmpty() ? jid() : XMPP::Jid(sender), text);
             });
     connect(nativeTimeline_, &Mattermost::LongListWidget::visibleRangeChanged, this,
-            [this](int, int) { QTimer::singleShot(0, this, [this] { sendDisplayedMarkerForVisibleMessage(); }); });
+            [this](int, int) { QTimer::singleShot(0, this, [this] { updateDisplayedState(); }); });
     connect(nativeTimeline_, &MamChatWidget::avatarClicked, this,
             [this](const QString &, bool local) { account()->actionInfo(local ? account()->jid() : jid()); });
     connect(nativeTimeline_, &MamChatWidget::olderMessagesRequested, this, &PsiChatDlg::loadOlderMamMessages,
@@ -1198,20 +1198,25 @@ void PsiChatDlg::activated()
     ChatDlg::activated();
 
     updateCountVisibility();
-    QTimer::singleShot(0, this, [this] { sendDisplayedMarkerForVisibleMessage(); });
+    QTimer::singleShot(0, this, [this] { updateDisplayedState(); });
 }
 
-void PsiChatDlg::sendDisplayedMarkerForVisibleMessage()
+void PsiChatDlg::updateDisplayedState()
 {
     if (!nativeTimeline_)
         return;
     const Jid syncChat(roomOccupantChat_ ? jid().full() : jid().bare());
-    if (nativeTimeline_->applyDisplayedSync(account()->displayedSyncIds(syncChat, false)))
+    if (nativeTimeline_->applyDisplayedSync(account()->displayedSyncIds(syncChat, false))) {
+        const auto position = nativeTimeline_->displayedSyncPosition();
+        account()->noteDisplayedSyncPosition(syncChat, false, position.first, position.second);
         applyDisplayedSyncUnreadCount(nativeTimeline_->unreadIncomingCount());
+    }
     if (!account()->isConnected() || !isActiveTab() || !window()->isActiveWindow() || window()->isMinimized())
         return;
-    if (account()->displayedSyncReady() && (!mamBeforeId_.isEmpty() || mamExhausted_))
-        account()->publishDisplayedSync(syncChat, false, nativeTimeline_->visibleDisplayedSyncId());
+    if (account()->displayedSyncReady() && (!mamBeforeId_.isEmpty() || mamExhausted_)) {
+        const auto position = nativeTimeline_->visibleDisplayedSyncPosition(account()->displayedSyncTime(syncChat, false));
+        account()->publishDisplayedSync(syncChat, false, position.first, position.second);
+    }
 
     using Manager = XMPP::EncryptionManager;
     if (account()->client()->encryptionManager()->notificationPolicy(encryptionMethodId(),
@@ -1243,7 +1248,7 @@ void PsiChatDlg::sendDisplayedMarkerForVisibleMessage()
                     }
                     nativeTimeline_->restoreDisplayedIncoming(cursor.messageId, cursor.time, cursor.eventId);
                     displayedCursorRestored_ = true;
-                    QTimer::singleShot(0, this, &PsiChatDlg::sendDisplayedMarkerForVisibleMessage);
+                    QTimer::singleShot(0, this, &PsiChatDlg::updateDisplayedState);
                 });
         }
         return; // Never send a marker before the saved read cursor is restored.

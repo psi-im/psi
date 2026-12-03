@@ -2681,9 +2681,10 @@ void GCMainDlg::updateDisplayedSync()
         return;
     const Jid room(jid().bare());
     if (nativeTimeline_->applyDisplayedSync(account()->displayedSyncIds(room, true))) {
-        const int count = nativeTimeline_->unreadIncomingCount();
-        d->pending = qMin(d->pending, count);
-        d->hPending = qMin(d->hPending, d->pending);
+        const auto position = nativeTimeline_->displayedSyncPosition();
+        account()->noteDisplayedSyncPosition(room, true, position.first, position.second);
+        d->pending = qMin(d->pending, nativeTimeline_->unreadIncomingCount());
+        d->hPending = qMin(d->hPending, nativeTimeline_->unreadIncomingAlertCount());
         if (auto *u = account()->find(room)) {
             u->setPending(d->pending, d->hPending);
             account()->updateEntry(*u);
@@ -2694,8 +2695,10 @@ void GCMainDlg::updateDisplayedSync()
         emit unreadStateChanged();
     }
     if (isActiveTab() && mamArchiveReady_ && account()->displayedSyncReady()
-        && (!mamBeforeId_.isEmpty() || mamExhausted_))
-        account()->publishDisplayedSync(room, true, nativeTimeline_->visibleDisplayedSyncId());
+        && (!mamBeforeId_.isEmpty() || mamExhausted_)) {
+        const auto position = nativeTimeline_->visibleDisplayedSyncPosition(account()->displayedSyncTime(room, true));
+        account()->publishDisplayedSync(room, true, position.first, position.second);
+    }
 }
 
 void GCMainDlg::loadOlderMamMessages()

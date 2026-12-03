@@ -142,7 +142,9 @@ public:
     EventQueue              *eventQueue() const;
     bool displayedSyncReady() const;
     QStringList displayedSyncIds(const Jid &chat, bool room) const;
-    void publishDisplayedSync(const Jid &chat, bool room, const QString &stanzaId);
+    QDateTime displayedSyncTime(const Jid &chat, bool room) const;
+    void noteDisplayedSyncPosition(const Jid &chat, bool room, const QString &stanzaId, const QDateTime &time);
+    void publishDisplayedSync(const Jid &chat, bool room, const QString &stanzaId, const QDateTime &time);
     void                     forgetLocallyDeletedEvents(const QString &peer, const QStringList &incomingIds,
                                                         const QStringList &outgoingIds);
     EDB                     *edb() const;

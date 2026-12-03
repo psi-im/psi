@@ -1158,6 +1158,8 @@ void MamChatWidget::mergeMessage(int index, const MessageView &incoming, const Q
                                                                           : incoming.retractionTargetId();
     const QString roomStanzaId = !previous.roomStanzaId().isEmpty() ? previous.roomStanzaId() : incoming.roomStanzaId();
     const QString mdsId = !previous.displayedSyncId().isEmpty() ? previous.displayedSyncId() : incoming.displayedSyncId();
+    if (!incoming.displayedSyncId().isEmpty())
+        row.displayedSyncIds.insert(incoming.displayedSyncId());
     if (newer) {
         MessageView updated = incoming;
         updated.setRoomStanzaId(roomStanzaId);
@@ -1261,6 +1263,7 @@ void MamChatWidget::coalesceRevisionRows()
         const QString mdsId = !merged.message.displayedSyncId().isEmpty()
             ? merged.message.displayedSyncId() : candidate.message.displayedSyncId();
         merged.stanzaIds.unite(candidate.stanzaIds);
+        merged.displayedSyncIds.unite(candidate.displayedSyncIds);
         if (candidate.message.revisionTime().isValid()
             && (!merged.message.revisionTime().isValid()
                 || candidate.message.revisionTime() > merged.message.revisionTime()))
@@ -1529,8 +1532,10 @@ bool MamChatWidget::applyDisplayedSync(const QStringList &ids)
     int target = -1;
     for (int i = items_.size() - 1; i > previous; --i) {
         const auto &message = items_.at(i).message;
-        if (message.type() != MessageView::Message || message.displayedSyncId().isEmpty()
-            || !ids.contains(message.displayedSyncId()))
+        if (message.type() != MessageView::Message
+            || !std::any_of(ids.cbegin(), ids.cend(), [this, i](const QString &id) {
+                return items_.at(i).displayedSyncIds.contains(id);
+            }))
             continue;
         if (previous < 0 && displayedSyncTime_.isValid() && message.dateTime() <= displayedSyncTime_)
             continue;
@@ -1552,12 +1557,32 @@ bool MamChatWidget::applyDisplayedSync(const QStringList &ids)
     }
     if (target > indexOfKey(unreadReadProgressKey_))
         unreadReadProgressKey_ = displayedSyncKey_;
-    unreadTailPending_ = false;
-    refreshUnreadEdgeBadge();
+    refreshUnreadEdgeBadge(true);
     return true;
 }
 
-QString MamChatWidget::visibleDisplayedSyncId() const
+QPair<QString, QDateTime> MamChatWidget::displayedSyncPosition() const
+{
+    const int at = indexOfKey(displayedSyncKey_);
+    if (at < 0)
+        return {};
+    const auto &message = items_.at(at).message;
+    return { message.displayedSyncId(), message.dateTime() };
+}
+
+int MamChatWidget::unreadIncomingAlertCount() const
+{
+    const int from = qMax(indexOfKey(unreadBoundaryKey_), indexOfKey(unreadReadProgressKey_)) + 1;
+    int count = 0;
+    for (int i = from; i < items_.size(); ++i) {
+        const auto &message = items_.at(i).message;
+        if (message.type() == MessageView::Message && !message.isLocal() && message.isAlert())
+            ++count;
+    }
+    return count;
+}
+
+QPair<QString, QDateTime> MamChatWidget::visibleDisplayedSyncPosition(const QDateTime &knownTime) const
 {
     if (historyBrowserMode_ || !isVisible() || !window()->isActiveWindow() || window()->isMinimized()
         || historyLoading_)
@@ -1569,12 +1594,14 @@ QString MamChatWidget::visibleDisplayedSyncId() const
     for (int i = range.last; i >= range.first && i > previous; --i) {
         const auto &message = items_.at(i).message;
         if (message.type() != MessageView::Message || message.isLocal() || message.displayedSyncId().isEmpty()
-            || (previous < 0 && displayedSyncTime_.isValid() && message.dateTime() <= displayedSyncTime_))
+            || (previous < 0 && displayedSyncTime_.isValid() && message.dateTime() <= displayedSyncTime_)
+            || (knownTime.isValid() && (message.dateTime() < knownTime
+                || (previous < 0 && message.dateTime() == knownTime))))
             continue;
         const auto *row = rowWidget(i);
         if (row && row->isVisibleTo(viewport())
             && QRect(row->mapTo(viewport(), QPoint()), row->size()).intersects(viewport()->rect()))
-            return message.displayedSyncId();
+            return { message.displayedSyncId(), message.dateTime() };
     }
     return {};
 }
@@ -1817,7 +1844,9 @@ void MamChatWidget::appendMessage(const MessageView &view)
         && !followTail && unreadIncomingCount_ == 0)
         markUnreadBoundary();
     keys_.insert(key);
-    Row row { key, view, {} };
+    Row row { key, view, {}, {} };
+    if (!view.displayedSyncId().isEmpty())
+        row.displayedSyncIds.insert(view.displayedSyncId());
     if (!view.messageId().isEmpty())
         row.stanzaIds.insert(view.messageId());
     if (!view.replaceId().isEmpty())
@@ -1892,7 +1921,9 @@ int MamChatWidget::prependArchivePage(const QList<QPair<QString, MessageView>> &
         while (at < items_.size() && items_.at(at).message.dateTime() < incoming.dateTime())
             ++at;
         keys_.insert(key);
-        Row row { key, incoming, {} };
+        Row row { key, incoming, {}, {} };
+        if (!incoming.displayedSyncId().isEmpty())
+            row.displayedSyncIds.insert(incoming.displayedSyncId());
         if (!incoming.messageId().isEmpty())
             row.stanzaIds.insert(incoming.messageId());
         if (!incoming.replaceId().isEmpty())
@@ -3653,7 +3684,7 @@ void MamChatWidget::refreshVisibleUnreadState()
     refreshUnreadEdgeBadge();
 }
 
-void MamChatWidget::refreshUnreadEdgeBadge()
+void MamChatWidget::refreshUnreadEdgeBadge(bool synchronized)
 {
     // This is a presentation count based on Psi's existing unread boundary,
     // not a new network read marker. A window that is not active must not
@@ -3692,7 +3723,7 @@ void MamChatWidget::refreshUnreadEdgeBadge()
     // A partially visible final message is not equivalent to having read
     // the room to the end. Preserve the tray dot until the actual bottom.
     const bool atActiveEnd = isVisible() && window()->isActiveWindow() && isAtEnd();
-    const bool pendingTail = !items_.isEmpty() && !atActiveEnd && (count > 0 || unreadTailPending_);
+    const bool pendingTail = !items_.isEmpty() && !atActiveEnd && (count > 0 || (!synchronized && unreadTailPending_));
     if (pendingTail != unreadTailPending_) {
         unreadTailPending_ = pendingTail;
         emit unreadTailChanged(pendingTail);
