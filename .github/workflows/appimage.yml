@@ -107,7 +107,7 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            ccache ninja-build g++ pkg-config dbus curl unzip patchelf file \
+            ccache ninja-build g++ pkg-config dbus curl unzip patchelf file xvfb xauth libxcb-cursor0 \
             qt6-base-dev qt6-base-dev-tools qt6-multimedia-dev qt6-svg-dev \
             qt6-tools-dev qt6-l10n-tools qt6-wayland libqt6sql6-sqlite \
             libhttp-parser-dev libhunspell-dev libminizip-dev libomemo-c-dev \
@@ -243,7 +243,7 @@ jobs:
           mkdir home
           env HOME="$PWD/home" XDG_CONFIG_HOME="$PWD/home/config" \
             XDG_DATA_HOME="$PWD/home/data" XDG_CACHE_HOME="$PWD/home/cache" \
-            QT_QPA_PLATFORM=offscreen timeout 30s ./squashfs-root/AppRun --version 2>&1 | tee version.txt
+            QT_QPA_PLATFORM=xcb xvfb-run -a timeout 30s ./squashfs-root/AppRun --version 2>&1 | tee version.txt
           grep -F "$VERSION" version.txt
           cd "$GITHUB_WORKSPACE/release-assets"
           sha256sum "psi-$VERSION-linux-x86_64.AppImage" > "psi-$VERSION-linux-x86_64.AppImage.sha256"
@@ -284,9 +284,8 @@ jobs:
             sha=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$sha" --jq .object.sha)
           fi
           test "$sha" = "$TAG_SHA"
-          gh release view "$VERSION" -R "$GITHUB_REPOSITORY" --json isDraft,assets \
-            > "$RUNNER_TEMP/release.json"
-          jq -e '.isDraft == false' "$RUNNER_TEMP/release.json"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$VERSION" > "$RUNNER_TEMP/release.json"
+          jq -e '.draft == false' "$RUNNER_TEMP/release.json"
           cd release-assets
           sha256sum --check "psi-$VERSION-linux-x86_64.AppImage.sha256"
           for asset in *; do
