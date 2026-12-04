@@ -134,6 +134,7 @@ public:
     static bool    isAudioSupported();
     static bool    isVideoSupported();
     static QString unsupportedReason();
+    static QString capabilityDiagnosticText();
 
     void setSelfAddress(const QHostAddress &addr);
     void setStunBindService(const QString &host, int port);

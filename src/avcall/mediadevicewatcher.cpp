@@ -17,9 +17,11 @@
 #include "mediadevicewatcher.h"
 
 #include "../psimedia/psimedia.h"
+#include "avcall.h"
 #include "psioptions.h"
 
 #include <QApplication>
+#include <QDebug>
 #ifdef PSI_ENABLE_AVCALL
 #include <iris/dtls.h>
 #endif
@@ -39,17 +41,30 @@ MediaDeviceWatcher::MediaDeviceWatcher(QObject *parent) : QObject(parent)
         _featuresReady = true;
         emit capabilitiesChanged();
     });
+    connect(this, &MediaDeviceWatcher::capabilitiesChanged, this, &MediaDeviceWatcher::logCapabilities);
 }
 
 MediaDeviceWatcher *MediaDeviceWatcher::_instance = nullptr;
 MediaDeviceWatcher *MediaDeviceWatcher::instance()
 {
-    if (!_instance)
+    if (!_instance) {
         _instance = new MediaDeviceWatcher(qApp);
+        _instance->logCapabilities();
+    }
     return _instance;
 }
 
 void MediaDeviceWatcher::setup() { _features.setup(); }
+
+void MediaDeviceWatcher::logCapabilities()
+{
+    const auto diagnostic = AvCallManager::capabilityDiagnosticText();
+    if (diagnostic == _lastCapabilityDiagnostic)
+        return;
+    _lastCapabilityDiagnostic = diagnostic;
+    QString line = diagnostic;
+    qInfo().noquote() << line.replace(QLatin1Char('\n'), QStringLiteral("; "));
+}
 
 void MediaDeviceWatcher::selectDevices(const QString &audioInput, const QString &audioOutput, const QString &videoInput)
 {

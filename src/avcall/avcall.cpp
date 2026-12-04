@@ -63,28 +63,66 @@ static QString resolvedInputDevice(const QList<PsiMedia::Device> &devices, const
     return devices.isEmpty() ? QString() : devices.first().id();
 }
 
-static PsiMediaJingleCapabilities currentNativeCallCapabilities()
+static PsiMediaJingleCapabilities currentNativeCallCapabilities(QString *diagnostic = nullptr)
 {
     PsiMediaJingleCapabilities result;
     auto                       watcher = MediaDeviceWatcher::instance();
     result.backendAvailable            = PsiMedia::isSupported();
     result.probeComplete               = watcher->featuresReady();
+    const auto audioModes              = watcher->supportedAudioModes();
+    const auto videoModes              = watcher->supportedVideoModes();
+    const auto backendProfiles         = PsiMedia::RtpSession::supportedSecureRtpProfiles();
+    const auto dtlsProfiles            = watcher->dtlsSrtpProfiles();
 #ifdef PSI_ENABLE_AVCALL
-    const auto backendProfiles = PsiMedia::RtpSession::supportedSecureRtpProfiles();
-    result.probeComplete       = result.probeComplete && watcher->cryptoReady();
-    const auto dtlsProfiles    = watcher->dtlsSrtpProfiles();
+    constexpr bool callsEnabled = true;
+    result.probeComplete        = result.probeComplete && watcher->cryptoReady();
     result.secureRtp           = std::any_of(backendProfiles.cbegin(), backendProfiles.cend(),
                                              [&dtlsProfiles](const QString &profile) { return dtlsProfiles.contains(profile); });
 #else
-    result.secureRtp = false;
+    constexpr bool callsEnabled = false;
+    result.secureRtp            = false;
 #endif
     result.audio = AvCallPolicy::mediaTypeSupported(result.backendAvailable, result.probeComplete, result.secureRtp,
-                                                    !watcher->supportedAudioModes().isEmpty());
+                                                    !audioModes.isEmpty());
     result.video = AvCallPolicy::mediaTypeSupported(result.backendAvailable, result.probeComplete, result.secureRtp,
-                                                    !watcher->supportedVideoModes().isEmpty());
+                                                    !videoModes.isEmpty());
     result.audioInput  = !watcher->audioInputDevices().isEmpty();
     result.audioOutput = !watcher->audioOutputDevices().isEmpty();
     result.videoInput  = !watcher->videoInputDevices().isEmpty();
+
+    if (diagnostic) {
+        const auto reason = !callsEnabled ? QStringLiteral("Native calls are disabled at build time.")
+                                          : result.unavailableReason();
+        QStringList audioCodecs, videoCodecs;
+        for (const auto &mode : audioModes)
+            audioCodecs.append(mode.codec());
+        for (const auto &mode : videoModes)
+            videoCodecs.append(mode.codec());
+        audioCodecs.removeDuplicates();
+        videoCodecs.removeDuplicates();
+        *diagnostic = QStringLiteral("AV capabilities: enabled=%1 backend=%2 featuresReady=%3 cryptoReady=%4\n"
+                                     "DTLS-SRTP profiles: [%5]\n"
+                                     "PsiMedia SRTP profiles: [%6]\n"
+                                     "RTP audio modes: %7 [%8]\n"
+                                     "RTP video modes: %9 [%10]\n"
+                                     "AV available: %11; secureRtp=%12 audio=%13 video=%14\n"
+                                     "Reason: %15")
+                          .arg(callsEnabled)
+                          .arg(result.backendAvailable)
+                          .arg(watcher->featuresReady())
+                          .arg(watcher->cryptoReady())
+                          .arg(dtlsProfiles.join(QStringLiteral(", ")))
+                          .arg(backendProfiles.join(QStringLiteral(", ")))
+                          .arg(audioModes.size())
+                          .arg(audioCodecs.join(QStringLiteral(", ")))
+                          .arg(videoModes.size())
+                          .arg(videoCodecs.join(QStringLiteral(", ")))
+                          .arg(result.available())
+                          .arg(result.secureRtp)
+                          .arg(result.audio)
+                          .arg(result.video)
+                          .arg(reason.isEmpty() ? QStringLiteral("none") : reason);
+    }
     return result;
 }
 
@@ -1360,6 +1398,13 @@ bool AvCallManager::isAudioSupported() { return currentNativeCallCapabilities().
 bool AvCallManager::isVideoSupported() { return currentNativeCallCapabilities().video; }
 
 QString AvCallManager::unsupportedReason() { return currentNativeCallCapabilities().unavailableReason(); }
+
+QString AvCallManager::capabilityDiagnosticText()
+{
+    QString diagnostic;
+    currentNativeCallCapabilities(&diagnostic);
+    return diagnostic;
+}
 
 void AvCallManager::setSelfAddress(const QHostAddress &addr) { d->iceManager->setSelfAddress(addr); }
 
