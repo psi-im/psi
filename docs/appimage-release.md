@@ -13,11 +13,29 @@ the AppImage, its checksum and source provenance to the existing release.
 Manual dispatch supports a build-only run or explicit publication. Pull
 requests build the image but never publish.
 
-For 1.6_b2 only, the source is the immediate child of the original release
-commit, 707acc8799811a8cf2bb4a029f2d162bcfdf8a19. It changes only the two
-AppImage packaging modules. The original tag and Windows release assets
-remain unchanged. Later releases build the exact tagged source. Never move
-a release tag or overwrite an existing AppImage with different bytes.
+For 1.6_b2 only, the source is the reviewed packaging-only revision
+d7e7d8cd13b7b65fe715d68eebd817276d5c590f, including #1188, #1189 and #1190.
+The workflow verifies the original tag, the exact changed-file list and
+that the dependency lock differs only by the new Linux SDK entry. Later
+releases build the exact tagged source. Never move a release tag.
+
+For rebuilds and updates use the existing workflow's manual dispatch on master.
+No new release branch is required. The inputs are `tag`, `publish` and
+`replace` (both booleans default to false). For example:
+
+```sh
+gh workflow run appimage.yml --ref master -f tag=1.6_b2 -f publish=true -f replace=true
+```
+
+With publish=false the workflow only builds and tests. With publish=true
+and replace=false it adds missing assets and refuses different existing bytes.
+Only explicit manual dispatch with publish=true and replace=true can replace
+existing Linux assets. The three names are fixed by the selected version,
+the checksum is uploaded last, and the final digests and all other release
+assets (including Windows SHA256SUMS.txt) are verified. Initial release
+branch creation never permits replacement.
+GitHub asset replacement is not atomic; if publication fails, rerun only
+the failed publish job using the already verified artifact.
 Check the workflow and all published asset names before reporting completion.
 
 ## GStreamer echo cancellation
