@@ -136,15 +136,15 @@ jobs:
         run: |
           set -euo pipefail
           cd release
-          test -s "psi-$VERSION-win10-x64-basic.zip"
-          test -s "psi-$VERSION-win10-x64-basic-setup.exe"
+          test -s "psi-$VERSION-win10-x64.zip"
+          test -s "psi-$VERSION-win10-x64-setup.exe"
           python3 - <<'PY'
           import glob
           import zipfile
           import os
 
           version = os.environ["VERSION"]
-          archive = f"psi-{version}-win10-x64-basic.zip"
+          archive = f"psi-{version}-win10-x64.zip"
           with zipfile.ZipFile(archive) as z:
               names = {name.removeprefix("./"): name for name in z.namelist()}
               required = ("BUILD-INFO.txt", "psi.exe", "Qt6Core.dll",
@@ -159,7 +159,7 @@ jobs:
               if "Qt6WebEngineCore.dll" in names:
                   raise SystemExit("BASIC installer unexpectedly bundles Qt WebEngine")
           PY
-          sha256sum "psi-$VERSION-win10-x64-basic.zip" "psi-$VERSION-win10-x64-basic-setup.exe" > SHA256SUMS.txt
+          sha256sum "psi-$VERSION-win10-x64.zip" "psi-$VERSION-win10-x64-setup.exe" > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Publish prerelease and attach ZIP, NSIS, hashes

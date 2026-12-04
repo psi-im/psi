@@ -307,7 +307,7 @@ Chat rendering: BASIC
 Translations: psi-im/psi-l10n $l10nRevision
 "@ | Set-Content (Join-Path $stageDir 'BUILD-INFO.txt') -Encoding utf8
 
-$packageBase = "psi-$appVersion-win10-x64-basic"
+$packageBase = "psi-$appVersion-win10-x64"
 $zipFile = Join-Path $outputDir "$packageBase.zip"
 $setupFile = Join-Path $outputDir "$packageBase-setup.exe"
 $manifest = Join-Path $outputDir 'uninstall-modern.nsh'
