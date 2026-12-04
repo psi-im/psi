@@ -29,5 +29,16 @@
   },
   "translations": {
     "commit": "abce689a3ca86aaf7c77313ba7bc71ef558c5cc6"
+  },
+  "linux_sdks": {
+    "gstreamer_extra_ubuntu_2404_x86_64": {
+      "repository": "psi-im/psimedia",
+      "tag": "gstreamer-sdk-linux-v1",
+      "archive": "gstreamer-extra-ubuntu-24.04-x86_64.tar.xz",
+      "sha256": "34aff8227d577069082d5c4f21bffff4c04925e28b8aa31dac577ad7393ac31f",
+      "sources_archive": "gstreamer-extra-ubuntu-24.04-x86_64-sources.tar.xz",
+      "sources_sha256": "7f708acb898441b24cd90370da5a95af75bc0577cc93e35379bfd0a9e880cebe",
+      "gstreamer_version": "1.24.2"
+    }
   }
 }

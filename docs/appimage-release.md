@@ -19,3 +19,14 @@ AppImage packaging modules. The original tag and Windows release assets
 remain unchanged. Later releases build the exact tagged source. Never move
 a release tag or overwrite an existing AppImage with different bytes.
 Check the workflow and all published asset names before reporting completion.
+
+## GStreamer echo cancellation
+
+The Ubuntu 24.04 AppImage uses the independent PsiMedia GStreamer extra SDK
+locked in `dependencies.lock.json`. Both binary and corresponding-source archives
+are verified by pinned SHA-256 before extraction. No SDK files are installed on
+the host. Set `PSI_APPIMAGE_GSTREAMER_SDK` to the staged directory when configuring
+CPack. The SDK's plugin, private libraries, source archive, licensing and
+provenance are installed into the AppImage; its tag and runtime archive digest
+are recorded in build-info. The extracted image must resolve the private
+libraries from its own library directory and pass the AEC pipeline test.
