@@ -145,6 +145,8 @@ a theme switch:
 | `qproperty-backgroundImage` | `url(/path/to/image.png)` or a resource `url(:/...)`, fixed behind the scrolling messages; `"none"` (quoted) drops the theme's image. |
 | `qproperty-backgroundImageMode` | `tile` (default) or `scale`, which covers the log and keeps the aspect ratio. |
 
+Bubble includes a default tiled SVG pattern tinted from the active chat palette. A custom QSS background color or image replaces the pattern. Removing the background rules restores it.
+
 Over an image, rows are transparent except while the pointer is over them or
 they are selected. The chat background colour still matters: Bubble tints its
 bubbles from it, and it shows through transparent parts of the image.

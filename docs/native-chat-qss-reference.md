@@ -8,7 +8,7 @@ This is an element-by-element guide for styling Psi's **native** chat log (`MamC
 
 1. Go to **Options → Advanced** and edit `options.ui.chat.css`.
 2. **Append** your QSS rules: the default value already contains a correction-highlight rule for the message composer.
-3. Press **Apply** or **OK**. Reopen the conversation if a style/property appears stale. Clearing a `qproperty-` override can require reopening the chat.
+3. Press **Apply** or **OK**. Reopen the conversation if a style/property appears stale. Clearing a `qproperty-` override other than the log background properties can require reopening the chat.
 4. Use the [Qt Style Sheet reference](https://doc.qt.io/qt-6/stylesheet-reference.html) for the supported syntax. Not every web CSS property, pseudo-class or selector is supported.
 
 This option applies to normal chat and groupchat windows and their native log, independent of whether the built-in theme is Classic, Modern or Bubble. A theme plugin can supply `NativeChatTheme::styleSheet` **on each row**, closer to the message widgets than the window-level style sheet; conflicting theme rules then take precedence.
@@ -162,6 +162,8 @@ Use these on `MamChatWidget` itself, **not** on the virtual message row:
 | `qproperty-backgroundImage: "none";` | Remove the theme's wallpaper |
 | `qproperty-backgroundImageMode: tile;` | Tile background picture (default) |
 | `qproperty-backgroundImageMode: scale;` | Cover background while keeping aspect ratio |
+
+Bubble uses a subtle, palette-tinted SVG tile by default. An explicit `qproperty-backgroundColor` or `qproperty-backgroundImage` replaces this default pattern (including `"none"`); removing the background rules restores the theme default. Other themes retain their existing background behavior.
 
 When wallpaper is used, message rows stay transparent unless hovered/selected. Fixed background and bubble colours need matching readable foreground colours.
 

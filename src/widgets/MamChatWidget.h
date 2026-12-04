@@ -218,12 +218,16 @@ private:
     bool historyContextEnabled_ = false;
     // Theme values, unless a style sheet overrides them.
     void                      applyLogLook();
+    void                      refreshBackgroundImage();
     QPalette                  logPalette() const;
     std::optional<bool>       styleHoverHighlight_;
     QColor                    styleBackgroundColor_;
     QString                   styleBackgroundImage_;
     QString                   styleBackgroundImageMode_;
     QString                   backgroundImagePath_;
+    QColor                    backgroundImageTint_;
+    bool                      styleBackgroundRefreshPending_ = false;
+    bool                      refreshingStyleBackground_ = false;
     QPixmap                   backgroundImage_;
     NativeChatTheme::ImageMode backgroundImageMode_ = NativeChatTheme::Tile;
     QPixmap                   scaledBackground_;

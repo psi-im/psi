@@ -32,7 +32,7 @@ struct NativeChatTheme {
                                    // User chat CSS may override this.
     QColor  background;
     QString backgroundImage;
-    enum ImageMode { Tile, Scale };
+    enum ImageMode { Tile, Scale, PaletteTile }; // PaletteTile: SVG mask tinted with the chat text color.
     ImageMode backgroundImageMode = Tile;
     QString description;    // Theme picker description.
 

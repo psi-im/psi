@@ -4903,6 +4903,64 @@ private slots:
         QCOMPARE(list->property("backgroundImageMode").toString(), QStringLiteral("scale"));
     }
 
+    void bubbleDefaultWallpaperFollowsPaletteAndUserOverride()
+    {
+        QWidget window;
+        auto *layout = new QVBoxLayout(&window);
+        auto *list = new MamChatWidget(&window);
+        layout->addWidget(list);
+        list->setHistoryLoading(true);
+        window.resize(320, 320);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        const auto bubble = NativeChatThemes::instance()->theme(QStringLiteral("bubble"));
+        list->setTheme(bubble);
+        QCOMPARE(list->backgroundImage(), bubble.backgroundImage);
+        const auto sample = [list](const QColor &base, const QColor &text) {
+            QPalette palette = list->palette();
+            palette.setColor(QPalette::Base, base);
+            palette.setColor(QPalette::Window, base);
+            palette.setColor(QPalette::Text, text);
+            list->setPalette(palette);
+            QCoreApplication::processEvents();
+            const QImage image = list->viewport()->grab().toImage();
+            int lighter = 0, darker = 0;
+            for (int y = 0; y < image.height(); ++y)
+                for (int x = 0; x < image.width(); ++x) {
+                    const int value = qGray(image.pixel(x, y));
+                    lighter += value > qGray(base.rgb()) + 4;
+                    darker += value < qGray(base.rgb()) - 4;
+                }
+            return qMakePair(lighter, darker);
+        };
+        const auto light = sample(Qt::white, Qt::black);
+        QVERIFY(light.second > 100 && light.first == 0);
+        const auto dark = sample(QColor(32, 32, 32), Qt::white);
+        QVERIFY(dark.first > 100 && dark.second == 0);
+        window.setStyleSheet(QStringLiteral("MamChatWidget { qproperty-backgroundColor: #123456; }"));
+        QTRY_VERIFY(list->backgroundImage().isEmpty());
+        QTRY_COMPARE(list->viewport()->grab().toImage().pixelColor(100, 100), QColor(0x12, 0x34, 0x56));
+        window.setStyleSheet(QStringLiteral("MamChatWidget { qproperty-backgroundImage: \"none\"; }"));
+        QCoreApplication::processEvents();
+        QVERIFY(list->backgroundImage().isEmpty());
+        QVERIFY(!list->backgroundColor().isValid());
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QImage tile(4, 4, QImage::Format_RGB32);
+        tile.fill(Qt::red);
+        const QString path = dir.filePath(QStringLiteral("custom.png"));
+        QVERIFY(tile.save(path));
+        window.setStyleSheet(QStringLiteral("MamChatWidget { qproperty-backgroundImage: url(%1); }").arg(path));
+        QTRY_COMPARE(list->backgroundImage(), path);
+        QTRY_COMPARE(list->viewport()->grab().toImage().pixelColor(100, 100), QColor(Qt::red));
+        window.setStyleSheet(QStringLiteral("QLabel { color: red; }"));
+        QTRY_COMPARE(list->backgroundImage(), bubble.backgroundImage);
+        const auto restored = sample(QColor(32, 32, 32), Qt::white);
+        QVERIFY(restored.first > 100 && restored.second == 0);
+        list->setTheme(NativeChatThemes::instance()->theme(QStringLiteral("modern")));
+        QVERIFY(list->backgroundImage().isEmpty());
+    }
+
     void oversizedImagesScaleToTheMessageWidth()
     {
         FileSharingDeviceOpener opener;

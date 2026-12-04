@@ -365,6 +365,8 @@ NativeChatTheme bubble()
     theme.name = QCoreApplication::translate("NativeChatThemes", "Bubble");
     theme.spacing = 6;
     theme.hoverHighlight = false;
+    theme.backgroundImage = QStringLiteral(":/nativechat/chat-pattern.svg");
+    theme.backgroundImageMode = NativeChatTheme::PaletteTile;
     theme.description = QCoreApplication::translate("NativeChatThemes", "Speech bubbles, your messages on the right");
     theme.setRenderer(std::make_shared<BubbleRenderer>());
     return theme;
