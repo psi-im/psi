@@ -1,0 +1,300 @@
+name: Linux x86_64 AppImage
+
+on:
+  create:
+  pull_request:
+    paths:
+      - '.github/workflows/appimage.yml'
+      - 'cmake/modules/psi-cpack.cmake'
+      - 'cmake/modules/psi-linux-deploy.cmake'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release version to build (for example 1.6_b2)
+        required: true
+        type: string
+      publish:
+        description: Attach the verified AppImage to the existing release
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.event_name == 'create' && startsWith(github.event.ref, 'release-appimage/') && 'psi-appimage-release' || format('psi-appimage-{0}', github.run_id) }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: >-
+      github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'create' && github.event.ref_type == 'branch' &&
+       startsWith(github.event.ref, 'release-appimage/'))
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      source_sha: ${{ steps.resolve.outputs.source_sha }}
+      tag_sha: ${{ steps.resolve.outputs.tag_sha }}
+      publish: ${{ steps.resolve.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Resolve immutable source and release
+        id: resolve
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_PUBLISH: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          publish=false
+          tag_sha=
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            version=1.6_b2
+            source_sha="$GITHUB_SHA"
+          else
+            if [[ "$GITHUB_EVENT_NAME" == create ]]; then
+              version="${GITHUB_REF_NAME#release-appimage/}"
+              test "$(git ls-remote origin "$GITHUB_REF" | cut -f1)" = "$GITHUB_SHA"
+              publish=true
+            else
+              version="$INPUT_TAG"
+              publish="$INPUT_PUBLISH"
+            fi
+            [[ "$GITHUB_REF_TYPE" == branch ]]
+            test "$(git ls-remote origin refs/heads/master | cut -f1)" = "$GITHUB_SHA"
+            [[ "$version" =~ ^[0-9]+\.[0-9]+(_b[0-9]+|\.[0-9]+)?$ ]]
+            tag_sha=$(git rev-parse "refs/tags/$version^{commit}")
+            source_sha="$tag_sha"
+            if [[ "$version" == 1.6_b2 ]]; then
+              # The published Windows beta predates this packaging-only fix.
+              # Keep the release tag immutable; build the exact reviewed child.
+              source_sha=707acc8799811a8cf2bb4a029f2d162bcfdf8a19
+              test "$(git rev-parse "$source_sha^")" = "$tag_sha"
+              diff -u <(printf '%s\n' cmake/modules/psi-cpack.cmake cmake/modules/psi-linux-deploy.cmake) \
+                <(git diff --name-only "$tag_sha" "$source_sha" | sort)
+            fi
+            git merge-base --is-ancestor "$source_sha" "$GITHUB_SHA"
+            gh release view "$version" --json isDraft --jq '.isDraft' | grep -Fx false
+          fi
+          printf 'version=%s\nsource_sha=%s\ntag_sha=%s\npublish=%s\n' \
+            "$version" "$source_sha" "$tag_sha" "$publish" >> "$GITHUB_OUTPUT"
+
+  package:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
+      TAG_SHA: ${{ needs.plan.outputs.tag_sha }}
+      CMAKE_VERSION: '4.3.5'
+      APPIMAGETOOL_VERSION: '1.9.1'
+      APPIMAGE_RUNTIME_VERSION: '20251108'
+      APPIMAGE_EXTRACT_AND_RUN: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.source_sha }}
+          fetch-depth: 0
+      - name: Install Qt6 and native dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ccache ninja-build g++ pkg-config dbus curl unzip patchelf file xvfb xauth libxcb-cursor0 \
+            qt6-base-dev qt6-base-dev-tools qt6-multimedia-dev qt6-svg-dev \
+            qt6-tools-dev qt6-l10n-tools qt6-wayland libqt6sql6-sqlite \
+            libhttp-parser-dev libhunspell-dev libminizip-dev libomemo-c-dev \
+            libotr5-dev libprotobuf-c-dev libsm-dev libssl-dev libsrtp2-dev \
+            libtidy-dev libusrsctp-dev libxss-dev libx11-dev libxcb1-dev zlib1g-dev \
+            libsecret-1-dev libsasl2-modules \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+            libgstreamer-plugins-bad1.0-dev gstreamer1.0-tools \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+            gstreamer1.0-plugins-bad gstreamer1.0-libav
+      - name: Install pinned CMake and AppImage tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/appimage-tools"
+          cd "$RUNNER_TEMP/appimage-tools"
+          archive="cmake-$CMAKE_VERSION-linux-x86_64.tar.gz"
+          checksums="cmake-$CMAKE_VERSION-SHA-256.txt"
+          gh release download "v$CMAKE_VERSION" -R Kitware/CMake -p "$archive" -p "$checksums"
+          grep -F " $archive" "$checksums" | sha256sum --check -
+          tar -xzf "$archive"
+          echo "$PWD/cmake-$CMAKE_VERSION-linux-x86_64/bin" >> "$GITHUB_PATH"
+          download_asset() {
+            local repo="$1" tag="$2" asset="$3" digest
+            gh release download "$tag" -R "$repo" -p "$asset"
+            digest=$(gh api "repos/$repo/releases/tags/$tag" \
+              --jq ".assets[] | select(.name == \"$asset\") | .digest // empty")
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            printf '%s  %s\n' "${digest#sha256:}" "$asset" | sha256sum --check -
+          }
+          download_asset AppImage/appimagetool "$APPIMAGETOOL_VERSION" appimagetool-x86_64.AppImage
+          download_asset AppImage/type2-runtime "$APPIMAGE_RUNTIME_VERSION" runtime-x86_64
+          chmod +x appimagetool-x86_64.AppImage
+      - name: Initialize pinned sources
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          git submodule update --init --depth 1 \
+            3rdparty/http-parser 3rdparty/qhttp 3rdparty/qite 3rdparty/qsourcehighlite iris
+      - name: Install locked QCA3 Qt6
+        uses: ./.github/actions/load-dependencies
+        with:
+          require-iris: 'true'
+          qca-asset: qca3-deb-ubuntu-24.04.zip
+          qca-install-mode: apt
+      - name: Select Iris release SDK or pinned submodule
+        env:
+          IRIS_INSTALL_PREFIX: ${{ runner.temp }}/iris-sdk
+          IRIS_C_COMPILER: gcc
+          IRIS_CXX_COMPILER: g++
+          IRIS_QT_MAJOR: '6'
+        run: bash .github/scripts/select-linux-iris.sh
+      - name: Checkout released plugins, locked media provider and translations
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch "$PLUGINS_RELEASE_TAG" https://github.com/psi-im/plugins.git "$RUNNER_TEMP/plugins"
+          plugins_sha=$(git -C "$RUNNER_TEMP/plugins" rev-parse HEAD)
+          test "$(jq -r .qca.commit "$RUNNER_TEMP/plugins/dependencies.lock.json")" = "$QCA_COMMIT"
+          # Psi owns the API headers and variables.cmake; retain those files.
+          git -C "$RUNNER_TEMP/plugins" archive HEAD CMakeLists.txt generic unix cmake | tar -x -C plugins --keep-old-files
+          git init plugins/generic/psimedia
+          git -C plugins/generic/psimedia fetch --depth 1 https://github.com/psi-im/psimedia.git "$PSIMEDIA_SRTP_REF"
+          git -C plugins/generic/psimedia checkout --detach FETCH_HEAD
+          test "$(git -C plugins/generic/psimedia rev-parse HEAD)" = "$PSIMEDIA_SRTP_REF"
+          git init "$RUNNER_TEMP/l10n"
+          git -C "$RUNNER_TEMP/l10n" fetch --depth 1 https://github.com/psi-im/psi-l10n.git "$PSI_L10N_REF"
+          git -C "$RUNNER_TEMP/l10n" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/l10n" rev-parse HEAD)" = "$PSI_L10N_REF"
+          echo "PLUGINS_SHA=$plugins_sha" >> "$GITHUB_ENV"
+      - name: Build pinned QtKeychain
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/qtkeychain"
+          git -C "$RUNNER_TEMP/qtkeychain" fetch --depth 1 https://github.com/frankosterfeld/qtkeychain.git "$QTKEYCHAIN_COMMIT"
+          git -C "$RUNNER_TEMP/qtkeychain" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/qtkeychain" rev-parse HEAD)" = "$QTKEYCHAIN_COMMIT"
+          cmake -S "$RUNNER_TEMP/qtkeychain" -B "$RUNNER_TEMP/keychain-build" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/keychain" \
+            -DBUILD_WITH_QT6=ON -DBUILD_SHARED_LIBS=ON -DBUILD_TEST_APPLICATION=OFF
+          cmake --build "$RUNNER_TEMP/keychain-build" --parallel 4
+          cmake --install "$RUNNER_TEMP/keychain-build"
+      - uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: psi-appimage-ubuntu2404-qt6
+          max-size: 1G
+      - name: Build and package AppImage using CPack
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$RUNNER_TEMP/appimage-tools"
+          cmake --version
+          cmake -S . -B build-appimage -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
+            -DCMAKE_INSTALL_LIBDIR=lib/x86_64-linux-gnu \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            -DCMAKE_PREFIX_PATH="$IRIS_PREFIX;$RUNNER_TEMP/keychain" \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DUSE_QT6=ON -DQT_DEFAULT_MAJOR_VERSION=6 \
+            -DBUNDLED_IRIS="$IRIS_BUNDLED" -DIRIS_BUNDLED_QCA=OFF -DIRIS_SYSTEM_QCA=3 \
+            -DIRIS_BUNDLED_USRSCTP=OFF -DIRIS_BUNDLED_OMEMO_C=OFF \
+            -DENABLE_PLUGINS=ON -DBUILD_PSIMEDIA=ON -DBUILD_PLUGINS=ALL \
+            -DPLUGINS_ROOT_DIR="$PWD/plugins" -DUSE_KEYCHAIN=ON -DBUNDLED_KEYCHAIN=OFF \
+            -DTRANSLATIONS_DIR="$RUNNER_TEMP/l10n/translations" \
+            -DPSI_VERSION="$VERSION" -DBUILD_TESTING=OFF -DUSE_CPACK=ON \
+            -DCPACK_APPIMAGE_TOOL_EXECUTABLE="$tools/appimagetool-x86_64.AppImage" \
+            -DCPACK_APPIMAGE_RUNTIME_FILE="$tools/runtime-x86_64"
+          cmake --build build-appimage --parallel 4
+          mkdir -p "$PWD/packages"
+          ARCH=x86_64 cpack --config build-appimage/CPackConfig.cmake -G AppImage \
+            -D CPACK_APPIMAGE_RUNTIME_FILE="$tools/runtime-x86_64" \
+            -B "$PWD/packages"
+          mapfile -t images < <(find packages -maxdepth 1 -type f -name '*.AppImage')
+          test "${#images[@]}" -eq 1
+          mkdir -p release-assets
+          mv "${images[0]}" "release-assets/psi-$VERSION-linux-x86_64.AppImage"
+          chmod +x "release-assets/psi-$VERSION-linux-x86_64.AppImage"
+      - name: Verify extracted package and embedded version
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="$GITHUB_WORKSPACE/release-assets/psi-$VERSION-linux-x86_64.AppImage"
+          mkdir "$RUNNER_TEMP/smoke"
+          cd "$RUNNER_TEMP/smoke"
+          "$image" --appimage-extract >/dev/null
+          test -x squashfs-root/AppRun
+          test -x squashfs-root/usr/bin/psi
+          test -s squashfs-root/usr/lib/psi/plugins/libmediaplugin.so
+          test -s squashfs-root/usr/lib/psi/plugins/libotrplugin.so
+          test -n "$(find squashfs-root -name libqsqlite.so -print -quit)"
+          test -n "$(find squashfs-root -name libqca-ossl.so -print -quit)"
+          mkdir home
+          env HOME="$PWD/home" XDG_CONFIG_HOME="$PWD/home/config" \
+            XDG_DATA_HOME="$PWD/home/data" XDG_CACHE_HOME="$PWD/home/cache" \
+            QT_QPA_PLATFORM=xcb xvfb-run -a timeout 30s ./squashfs-root/AppRun --version 2>&1 | tee version.txt
+          grep -F "$VERSION" version.txt
+          cd "$GITHUB_WORKSPACE/release-assets"
+          sha256sum "psi-$VERSION-linux-x86_64.AppImage" > "psi-$VERSION-linux-x86_64.AppImage.sha256"
+          printf 'Psi: %s\nRelease tag commit: %s\nIris: %s\nQCA: %s\nPlugins: %s\nPsiMedia: %s\nQtKeychain: %s\nTranslations: %s\nBuild platform: Ubuntu 24.04 x86_64\n' \
+            "$SOURCE_SHA" "$TAG_SHA" "$(git -C "$GITHUB_WORKSPACE/iris" rev-parse HEAD)" "$QCA_COMMIT" \
+            "$PLUGINS_SHA" "$PSIMEDIA_SRTP_REF" "$QTKEYCHAIN_COMMIT" "$PSI_L10N_REF" \
+            > "psi-$VERSION-linux-x86_64-build-info.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: psi-linux-x86_64-appimage
+          path: release-assets/*
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    needs: [plan, package]
+    if: needs.plan.outputs.publish == 'true' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
+      TAG_SHA: ${{ needs.plan.outputs.tag_sha }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: psi-linux-x86_64-appimage
+          path: release-assets
+      - name: Attach verified assets without moving the release tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          ref=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$VERSION")
+          sha=$(jq -r .object.sha <<< "$ref")
+          if [[ "$(jq -r .object.type <<< "$ref")" == tag ]]; then
+            sha=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$sha" --jq .object.sha)
+          fi
+          test "$sha" = "$TAG_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$VERSION" > "$RUNNER_TEMP/release.json"
+          jq -e '.draft == false' "$RUNNER_TEMP/release.json"
+          cd release-assets
+          sha256sum --check "psi-$VERSION-linux-x86_64.AppImage.sha256"
+          for asset in *; do
+            digest=$(jq -r --arg name "$asset" '.assets[] | select(.name == $name) | .digest // "unknown"' "$RUNNER_TEMP/release.json")
+            if [[ -n "$digest" ]]; then
+              test "$digest" = "sha256:$(sha256sum "$asset" | cut -d' ' -f1)"
+            else
+              gh release upload "$VERSION" "$asset" -R "$GITHUB_REPOSITORY"
+            fi
+          done
+          # Keep existing Windows assets and their SHA256SUMS.txt unchanged.
+          echo "AppImage source: $SOURCE_SHA; release tag: $TAG_SHA"
