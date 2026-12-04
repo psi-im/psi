@@ -34,9 +34,10 @@ set(DEPLOY_QT_PLUGIN_PATTERNS
     "wayland-shell-integration/libqt-shell.so"
     "wayland-shell-integration/libwl-shell-plugin.so"
     "wayland-shell-integration/libxdg-shell.so"
-    "/usr/${CMAKE_INSTALL_LIBDIR}/qca3-qt${QT_DEFAULT_MAJOR_VERSION}/crypto/*ossl.so"
+    "/usr/${CMAKE_INSTALL_LIBDIR}/qca3-qt${QT_DEFAULT_MAJOR_VERSION}/crypto/*.so"
     "/usr/lib/qca3-qt${QT_DEFAULT_MAJOR_VERSION}/crypto/*.so"
     "/usr/${CMAKE_INSTALL_LIBDIR}/ossl-modules/legacy.so"
+    "/usr/${CMAKE_INSTALL_LIBDIR}/sasl2/*.so*"
 )
 
 # GStreamer plugin masks, if they are to be bundled with the AppImage.
@@ -260,7 +261,7 @@ foreach(_dep_plugin IN LISTS _plugins_to_scan)
             "/usr/lib/qca3-qt@QT_DEFAULT_MAJOR_VERSION@"
             "${_dep_plugin}"
         )
-    elseif(_dep_plugin MATCHES "^/usr/\\.*/ossl\\.*")
+    elseif(_dep_plugin MATCHES "^/usr/\\.*/|ossl\\.*|sasl2\\.*")
         file(RELATIVE_PATH _plugin_relative
             "${_lib_dir}"
             "${_dep_plugin}"
