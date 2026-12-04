@@ -259,12 +259,13 @@ foreach(_dep IN LISTS _all_deps)
         continue()
     endif()
 
-    # Preserve the original name/link, then copy the actual file.
-    file(INSTALL DESTINATION "${_lib_dest}" TYPE FILE FILES "${_dep}")
+    # Flatten symlink chains (including Debian's /etc/alternatives links).
+    # Preserve the dependency's requested SONAME without retaining links
+    # to the build host, which CPack/patchelf cannot safely process.
     file(REAL_PATH "${_dep}" _real_dep)
-    if(NOT _real_dep STREQUAL _dep)
-        file(INSTALL DESTINATION "${_lib_dest}" TYPE FILE FILES "${_real_dep}")
-    endif()
+    get_filename_component(_dep_name "${_dep}" NAME)
+    file(INSTALL DESTINATION "${_lib_dest}" TYPE FILE
+        FILES "${_real_dep}" RENAME "${_dep_name}")
 endforeach()
 
 # Install qt plugins and gstreamer plugins if BUILD_PSIMEDIA enabled
