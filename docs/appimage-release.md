@@ -19,14 +19,21 @@ The workflow verifies the original tag, the exact changed-file list and
 that the dependency lock differs only by the new Linux SDK entry. Later
 releases build the exact tagged source. Never move a release tag.
 
-To refresh the already published beta2 AppImage, after explicit approval and
-merge of the refresh workflow, create `release-appimage-rebuild/1.6_b2`
-at current reviewed master. This one-time branch is the only entry point
-permitted to replace the three existing Linux assets. It rebuilds from the
-exact pinned revision, tests the extracted image, preflights the existing
-asset digests, updates the checksum last, verifies new digests and checks
-that all other assets (including Windows SHA256SUMS.txt) remain unchanged.
-Normal release and manual runs still reject different existing assets.
+For rebuilds and updates use the existing workflow's manual dispatch on master.
+No new release branch is required. The inputs are `tag`, `publish` and
+`replace` (both booleans default to false). For example:
+
+```sh
+gh workflow run appimage.yml --ref master -f tag=1.6_b2 -f publish=true -f replace=true
+```
+
+With publish=false the workflow only builds and tests. With publish=true
+and replace=false it adds missing assets and refuses different existing bytes.
+Only explicit manual dispatch with publish=true and replace=true can replace
+existing Linux assets. The three names are fixed by the selected version,
+the checksum is uploaded last, and the final digests and all other release
+assets (including Windows SHA256SUMS.txt) are verified. Initial release
+branch creation never permits replacement.
 GitHub asset replacement is not atomic; if publication fails, rerun only
 the failed publish job using the already verified artifact.
 Check the workflow and all published asset names before reporting completion.

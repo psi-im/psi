@@ -19,12 +19,17 @@ on:
         required: false
         default: false
         type: boolean
+      replace:
+        description: Replace existing Linux assets (requires publish)
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ (github.event_name == 'create' && (startsWith(github.event.ref, 'release-appimage/') || github.event.ref == 'release-appimage-rebuild/1.6_b2') || github.event_name == 'workflow_dispatch' && inputs.publish) && 'psi-appimage-release' || format('psi-appimage-{0}', github.run_id) }}
+  group: ${{ (github.event_name == 'create' && startsWith(github.event.ref, 'release-appimage/') || github.event_name == 'workflow_dispatch' && inputs.publish) && 'psi-appimage-release' || format('psi-appimage-{0}', github.run_id) }}
   cancel-in-progress: false
 
 jobs:
@@ -32,7 +37,7 @@ jobs:
     if: >-
       github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'create' && github.event.ref_type == 'branch' &&
-       (startsWith(github.event.ref, 'release-appimage/') || github.event.ref == 'release-appimage-rebuild/1.6_b2'))
+       startsWith(github.event.ref, 'release-appimage/'))
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.resolve.outputs.version }}
@@ -51,6 +56,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           INPUT_TAG: ${{ inputs.tag }}
           INPUT_PUBLISH: ${{ inputs.publish }}
+          INPUT_REPLACE: ${{ inputs.replace }}
         run: |
           set -euo pipefail
           publish=false
@@ -61,21 +67,21 @@ jobs:
             source_sha="$GITHUB_SHA"
           else
             if [[ "$GITHUB_EVENT_NAME" == create ]]; then
-              if [[ "$GITHUB_REF_NAME" == release-appimage-rebuild/1.6_b2 ]]; then
-                version=1.6_b2
-                replace=true
-              else
-                version="${GITHUB_REF_NAME#release-appimage/}"
-              fi
+              version="${GITHUB_REF_NAME#release-appimage/}"
               test "$(git ls-remote origin "$GITHUB_REF" | cut -f1)" = "$GITHUB_SHA"
               publish=true
             else
               version="$INPUT_TAG"
               publish="$INPUT_PUBLISH"
+              replace="$INPUT_REPLACE"
+              if [[ "$replace" == true && "$publish" != true ]]; then
+                echo "::error::replace requires publish=true"
+                exit 1
+              fi
             fi
             [[ "$GITHUB_REF_TYPE" == branch ]]
             test "$(git ls-remote origin refs/heads/master | cut -f1)" = "$GITHUB_SHA"
-            [[ "$version" =~ ^[0-9]+\.[0-9]+(_b[0-9]+|\.[0-9]+)?$ ]]
+            [[ "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?(_(b|rc)[0-9]+)?$ ]]
             tag_sha=$(git rev-parse "refs/tags/$version^{commit}")
             source_sha="$tag_sha"
             if [[ "$version" == 1.6_b2 ]]; then
@@ -440,26 +446,20 @@ jobs:
           assets=("$image" "$info" "$checksum")
           diff -u <(printf '%s\n' "${assets[@]}" | sort) <(printf '%s\n' * | sort)
           if [[ "$REPLACE" == true ]]; then
-            test "$VERSION" = 1.6_b2
-            test "$SOURCE_SHA" = d7e7d8cd13b7b65fe715d68eebd817276d5c590f
+            test "$GITHUB_EVENT_NAME" = workflow_dispatch
             jq -e '.immutable != true' "$RUNNER_TEMP/release.json"
           fi
           asset_digest() {
             jq -r --arg name "$1" '.assets[] | select(.name == $name) | .digest // "unknown"' "$2"
           }
-          # Preflight all replacements before changing any asset. Only the known
-          # beta2 Linux assets or matching bytes from this run may be replaced.
+          # Preflight every asset before changing any. Only explicit manual
+          # replacement may overwrite different bytes under these three names.
           for asset in "${assets[@]}"; do
             old=$(asset_digest "$asset" "$RUNNER_TEMP/release.json")
             new="sha256:$(sha256sum "$asset" | cut -d' ' -f1)"
             [[ -z "$old" || "$old" == "$new" ]] && continue
             test "$REPLACE" = true
-            case "$asset" in
-              "$image") expected=sha256:16b91ddd5a884389940e5cebdb8bfb0a2a69adc3173e8a0efc1fdd0d655cc412 ;;
-              "$info") expected=sha256:de9f801a7287b07f684f5a9b34f25749723261ec59f0ee5981f8265aa3930d8e ;;
-              "$checksum") expected=sha256:b29d7fcade893fb3b522b13bca8431a7c32f5eb85be7f0409c4839e8cb02e27f ;;
-            esac
-            test "$old" = "$expected"
+            [[ "$old" =~ ^sha256:[0-9a-f]{64}$ ]]
           done
           for asset in "${assets[@]}"; do
             old=$(asset_digest "$asset" "$RUNNER_TEMP/release.json")
