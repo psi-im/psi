@@ -105,6 +105,8 @@ function(get_qt_path _IN_VARIABLE _OUT_VARIABLE)
     endif()
 endfunction()
 
+set(PSI_APPIMAGE_GSTREAMER_SDK "" CACHE PATH "Optional staged GStreamer extra runtime SDK for AppImage")
+
 function(install_appimage_runtime_deps)
     set(_output_dir "${CMAKE_CURRENT_BINARY_DIR}/psi")
     set(_app "${_output_dir}/${_CPACK_PACKAGE_NAME}")
@@ -149,6 +151,7 @@ set(_qt_libexec_dir "@_qt_libexec_dir@")
 set(_qt_bins_dir "@_qt_bins_dir@")
 set(_lib_dir "@_lib_dir@")
 set(_build_psimedia @BUILD_PSIMEDIA@)
+set(_gst_sdk "@PSI_APPIMAGE_GSTREAMER_SDK@")
 
 set(_plugins_to_scan)
 
@@ -177,10 +180,21 @@ if(_build_psimedia)
 
     # GStreamer plugins are searched for recursively in the application's plugin directory.
     foreach(_pattern IN LISTS _gst_plugin_patterns)
+        # Prefer the pinned SDK over a distro copy of the same plugin.
+        if(_gst_sdk AND _pattern STREQUAL "gstreamer-1.0/libgstwebrtcdsp.so")
+            continue()
+        endif()
         file(GLOB _matches LIST_DIRECTORIES FALSE
             "${_lib_dir}/${_pattern}")
         list(APPEND _plugins_to_scan ${_matches})
     endforeach()
+    if(_gst_sdk)
+        set(_gst_sdk_plugin "${_gst_sdk}/lib/gstreamer-1.0/libgstwebrtcdsp.so")
+        if(NOT EXISTS "${_gst_sdk_plugin}")
+            message(FATAL_ERROR "Missing GStreamer SDK plugin: ${_gst_sdk_plugin}")
+        endif()
+        list(APPEND _scan_targets "${_gst_sdk_plugin}")
+    endif()
 endif()
 
 list(REMOVE_DUPLICATES _plugins_to_scan)
@@ -267,6 +281,21 @@ foreach(_dep IN LISTS _all_deps)
     file(INSTALL DESTINATION "${_lib_dest}" TYPE FILE
         FILES "${_real_dep}" RENAME "${_dep_name}")
 endforeach()
+
+# Deploy the staged SDK in the same relative layout used by its RPATH.
+# Install after dependency discovery so the pinned private SONAME files win.
+if(_build_psimedia AND _gst_sdk)
+    file(GLOB _sdk_libraries LIST_DIRECTORIES FALSE "${_gst_sdk}/lib/*.so*")
+    if(NOT _sdk_libraries)
+        message(FATAL_ERROR "GStreamer SDK runtime libraries are missing")
+    endif()
+    file(INSTALL DESTINATION "${_lib_dest}" TYPE FILE FILES ${_sdk_libraries})
+    file(INSTALL DESTINATION "${_lib_dest}/gstreamer-1.0" TYPE FILE FILES "${_gst_sdk_plugin}")
+    file(INSTALL DESTINATION "${CMAKE_INSTALL_PREFIX}/@CMAKE_INSTALL_DATAROOTDIR@/@PROJECT_NAME@/gstreamer-extra-sdk"
+        TYPE DIRECTORY FILES "${_gst_sdk}/licenses")
+    file(INSTALL DESTINATION "${CMAKE_INSTALL_PREFIX}/@CMAKE_INSTALL_DATAROOTDIR@/@PROJECT_NAME@/gstreamer-extra-sdk"
+        TYPE FILE FILES "${_gst_sdk}/manifest.json" "${_gst_sdk}/build-packages.txt")
+endif()
 
 # Install qt plugins and gstreamer plugins if BUILD_PSIMEDIA enabled
 foreach(_dep_plugin IN LISTS _plugins_to_scan)

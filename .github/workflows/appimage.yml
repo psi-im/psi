@@ -7,6 +7,7 @@ on:
       - '.github/workflows/appimage.yml'
       - 'cmake/modules/psi-cpack.cmake'
       - 'cmake/modules/psi-linux-deploy.cmake'
+      - 'dependencies.lock.json'
   workflow_dispatch:
     inputs:
       tag:
@@ -118,7 +119,65 @@ jobs:
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
             libgstreamer-plugins-bad1.0-dev gstreamer1.0-tools \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
-            gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-pipewire
+            gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-pipewire gstreamer1.0-alsa
+      - name: Stage locked PsiMedia GStreamer AEC SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          lock=.linux_sdks.gstreamer_extra_ubuntu_2404_x86_64
+          read_lock() { jq -er "$lock.$1" dependencies.lock.json; }
+          sdk_repo=$(read_lock repository)
+          sdk_tag=$(read_lock tag)
+          archive=$(read_lock archive)
+          digest=$(read_lock sha256)
+          sources=$(read_lock sources_archive)
+          sources_digest=$(read_lock sources_sha256)
+          test "$sdk_repo" = psi-im/psimedia
+          [[ "$sdk_tag" =~ ^gstreamer-sdk-linux-v[0-9]+$ ]]
+          [[ "$archive" == gstreamer-extra-ubuntu-24.04-x86_64.tar.xz ]]
+          [[ "$sources" == gstreamer-extra-ubuntu-24.04-x86_64-sources.tar.xz ]]
+          [[ "$digest" =~ ^[0-9a-f]{64}$ && "$sources_digest" =~ ^[0-9a-f]{64}$ ]]
+          version=$(read_lock gstreamer_version)
+          for module in gstreamer-1.0 gstreamer-base-1.0 gstreamer-audio-1.0 gstreamer-bad-audio-1.0; do
+            test "$(pkg-config --modversion "$module")" = "$version"
+          done
+          sdk="$RUNNER_TEMP/gstreamer-extra-sdk"
+          mkdir -p "$sdk"
+          gh release download "$sdk_tag" -R "$sdk_repo" -p "$archive" -p "$sources" -D "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP"
+          printf '%s  %s\n' "$digest" "$archive" "$sources_digest" "$sources" | sha256sum --check -
+          tar -xJf "$archive" -C "$sdk"
+          cd "$sdk"
+          sha256sum --check SHA256SUMS
+          jq -e --arg tag "$sdk_tag" --arg version "$version" \
+            '.sdk_tag == $tag and .platform == "ubuntu-24.04" and
+             .architecture == "x86_64" and .gstreamer.version == $version' manifest.json
+          test -s lib/gstreamer-1.0/libgstwebrtcdsp.so
+          cp "$RUNNER_TEMP/$sources" "$sdk/licenses/"
+          printf 'GSTREAMER_EXTRA_SDK=%s\nGSTREAMER_EXTRA_TAG=%s\nGSTREAMER_EXTRA_SHA256=%s\n' \
+            "$sdk" "$sdk_tag" "$digest" >> "$GITHUB_ENV"
+      - name: Verify GStreamer build-host prerequisites
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LD_LIBRARY_PATH="$GSTREAMER_EXTRA_SDK/lib"
+          export GST_PLUGIN_PATH_1_0="$GSTREAMER_EXTRA_SDK/lib/gstreamer-1.0"
+          export GST_PLUGIN_PATH="$GST_PLUGIN_PATH_1_0"
+          export GST_REGISTRY="$RUNNER_TEMP/gstreamer-host-registry.bin"
+          missing=0
+          for element in opusenc opusdec vorbisenc vorbisdec vp8enc vp8dec \
+            rtpopuspay rtpopusdepay rtpvp8pay rtpvp8depay rtpvorbispay rtpvorbisdepay \
+            rtppcmupay rtppcmudepay mulawenc mulawdec rtpsession rtpjitterbuffer \
+            appsrc appsink filesrc decodebin typefind jpegdec oggmux oggdemux \
+            audioconvert audioresample audiomixer volume level videoconvert videoscale videorate \
+            queue tee capsfilter identity fakesink alsasrc alsasink pulsesrc pulsesink \
+            v4l2src pipewiresrc ximagesrc h264parse avdec_h264 webrtcdsp webrtcechoprobe; do
+            if ! timeout 30s gst-inspect-1.0 "$element" >/dev/null; then
+              echo "::error::Missing build-host GStreamer element: $element"
+              missing=1
+            fi
+          done
+          test "$missing" -eq 0
       - name: Install pinned CMake and AppImage tools
         shell: bash
         run: |
@@ -215,6 +274,7 @@ jobs:
             -DPLUGINS_ROOT_DIR="$PWD/plugins" -DUSE_KEYCHAIN=ON -DBUNDLED_KEYCHAIN=OFF \
             -DTRANSLATIONS_DIR="$RUNNER_TEMP/l10n/translations" \
             -DPSI_VERSION="$VERSION" -DBUILD_TESTING=OFF -DUSE_CPACK=ON \
+            -DPSI_APPIMAGE_GSTREAMER_SDK="$GSTREAMER_EXTRA_SDK" \
             -DCPACK_APPIMAGE_TOOL_EXECUTABLE="$tools/appimagetool-x86_64.AppImage" \
             -DCPACK_APPIMAGE_RUNTIME_FILE="$tools/runtime-x86_64"
           cmake --build build-appimage --parallel 4
@@ -263,6 +323,7 @@ jobs:
             test -x "$GST_PLUGIN_SCANNER"
             # Cover GstSession's startup requirements and additional RTP/device
             # elements used only when opening a call.
+            missing=0
             for element in opusenc opusdec vorbisenc vorbisdec vp8enc vp8dec \
               rtpopuspay rtpopusdepay rtpvp8pay rtpvp8depay rtpvorbispay rtpvorbisdepay \
               rtppcmupay rtppcmudepay mulawenc mulawdec rtpsession rtpjitterbuffer \
@@ -272,15 +333,32 @@ jobs:
               v4l2src pipewiresrc ximagesrc h264parse avdec_h264 webrtcdsp webrtcechoprobe; do
               if ! info=$(timeout 30s gst-inspect-1.0 "$element"); then
                 echo "::error::Missing or unloadable GStreamer element: $element"
-                exit 1
+                missing=1
+                continue
               fi
               filename=$(awk '$1 == "Filename" {print $2; exit}' <<< "$info")
               case "$filename" in
                 "$GST_PLUGIN_SYSTEM_PATH_1_0/"*) ;;
-                *) echo "::error::$element resolved outside bundled runtime: $filename"; exit 1 ;;
+                *) echo "::error::$element resolved outside bundled runtime: $filename"; missing=1 ;;
               esac
             done
+            test "$missing" -eq 0
             timeout 30s gst-inspect-1.0 typefindfunctions >/dev/null
+            # The SDK's private runtime must resolve from this image, not the host.
+            deps=$(ldd "$lib/gstreamer-1.0/libgstwebrtcdsp.so")
+            printf '%s\n' "$deps"
+            if grep -q 'not found' <<< "$deps"; then exit 1; fi
+            while IFS= read -r -d '' dependency; do
+              soname=$(basename "$dependency")
+              test -s "$lib/$soname"
+              resolved=$(awk -v name="$soname" '$1 == name && $2 == "=>" {print $3}' <<< "$deps")
+              test "$resolved" = "$lib/$soname"
+            done < <(find "$GSTREAMER_EXTRA_SDK/lib" -maxdepth 1 -type f -print0)
+            test -s "$root/usr/share/psi/gstreamer-extra-sdk/licenses/gstreamer-extra-ubuntu-24.04-x86_64-sources.tar.xz"
+            timeout 45s gst-launch-1.0 -q audiotestsrc num-buffers=100 samplesperbuffer=480 \
+              ! audio/x-raw,format=S16LE,rate=48000,channels=1 \
+              ! webrtcechoprobe name=reference \
+              ! webrtcdsp probe=reference echo-cancel=true ! fakesink
             # Exercise encoding, RTP packetization, depacketization and decoding.
             timeout 45s gst-launch-1.0 -q audiotestsrc num-buffers=20 ! \
               audioconvert ! audioresample ! audio/x-raw,rate=48000,channels=1 ! \
@@ -300,6 +378,8 @@ jobs:
             "$SOURCE_SHA" "$TAG_SHA" "$(git -C "$GITHUB_WORKSPACE/iris" rev-parse HEAD)" "$QCA_COMMIT" \
             "$PLUGINS_SHA" "$PSIMEDIA_SRTP_REF" "$QTKEYCHAIN_COMMIT" "$PSI_L10N_REF" \
             > "psi-$VERSION-linux-x86_64-build-info.txt"
+          printf 'GStreamer extra SDK: %s\nGStreamer extra SDK SHA-256: %s\n' \
+            "$GSTREAMER_EXTRA_TAG" "$GSTREAMER_EXTRA_SHA256" >> "psi-$VERSION-linux-x86_64-build-info.txt"
       - uses: actions/upload-artifact@v4
         with:
           name: psi-linux-x86_64-appimage
