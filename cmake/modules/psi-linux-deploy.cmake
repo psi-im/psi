@@ -35,7 +35,7 @@ set(DEPLOY_QT_PLUGIN_PATTERNS
     "wayland-shell-integration/libwl-shell-plugin.so"
     "wayland-shell-integration/libxdg-shell.so"
     "/usr/${CMAKE_INSTALL_LIBDIR}/qca3-qt${QT_DEFAULT_MAJOR_VERSION}/crypto/*ossl.so"
-    "/usr/lib/qca3-qt${QT_DEFAULT_MAJOR_VERSION}/crypto/*ossl.so"
+    "/usr/lib/qca3-qt${QT_DEFAULT_MAJOR_VERSION}/crypto/*.so"
     "/usr/${CMAKE_INSTALL_LIBDIR}/ossl-modules/legacy.so"
 )
 
