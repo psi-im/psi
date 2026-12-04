@@ -118,7 +118,25 @@ jobs:
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
             libgstreamer-plugins-bad1.0-dev gstreamer1.0-tools \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
-            gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-pipewire
+            gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-pipewire gstreamer1.0-alsa
+      - name: Verify GStreamer build-host prerequisites
+        shell: bash
+        run: |
+          set -euo pipefail
+          missing=0
+          for element in opusenc opusdec vorbisenc vorbisdec vp8enc vp8dec \
+            rtpopuspay rtpopusdepay rtpvp8pay rtpvp8depay rtpvorbispay rtpvorbisdepay \
+            rtppcmupay rtppcmudepay mulawenc mulawdec rtpsession rtpjitterbuffer \
+            appsrc appsink filesrc decodebin typefind jpegdec oggmux oggdemux \
+            audioconvert audioresample audiomixer volume level videoconvert videoscale videorate \
+            queue tee capsfilter identity fakesink alsasrc alsasink pulsesrc pulsesink \
+            v4l2src pipewiresrc ximagesrc h264parse avdec_h264 webrtcdsp webrtcechoprobe; do
+            if ! timeout 30s gst-inspect-1.0 "$element" >/dev/null; then
+              echo "::error::Missing build-host GStreamer element: $element"
+              missing=1
+            fi
+          done
+          test "$missing" -eq 0
       - name: Install pinned CMake and AppImage tools
         shell: bash
         run: |
@@ -263,6 +281,7 @@ jobs:
             test -x "$GST_PLUGIN_SCANNER"
             # Cover GstSession's startup requirements and additional RTP/device
             # elements used only when opening a call.
+            missing=0
             for element in opusenc opusdec vorbisenc vorbisdec vp8enc vp8dec \
               rtpopuspay rtpopusdepay rtpvp8pay rtpvp8depay rtpvorbispay rtpvorbisdepay \
               rtppcmupay rtppcmudepay mulawenc mulawdec rtpsession rtpjitterbuffer \
@@ -272,14 +291,16 @@ jobs:
               v4l2src pipewiresrc ximagesrc h264parse avdec_h264 webrtcdsp webrtcechoprobe; do
               if ! info=$(timeout 30s gst-inspect-1.0 "$element"); then
                 echo "::error::Missing or unloadable GStreamer element: $element"
-                exit 1
+                missing=1
+                continue
               fi
               filename=$(awk '$1 == "Filename" {print $2; exit}' <<< "$info")
               case "$filename" in
                 "$GST_PLUGIN_SYSTEM_PATH_1_0/"*) ;;
-                *) echo "::error::$element resolved outside bundled runtime: $filename"; exit 1 ;;
+                *) echo "::error::$element resolved outside bundled runtime: $filename"; missing=1 ;;
               esac
             done
+            test "$missing" -eq 0
             timeout 30s gst-inspect-1.0 typefindfunctions >/dev/null
             # Exercise encoding, RTP packetization, depacketization and decoding.
             timeout 45s gst-launch-1.0 -q audiotestsrc num-buffers=20 ! \
