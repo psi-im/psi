@@ -4905,6 +4905,12 @@ private slots:
 
     void bubbleDefaultWallpaperFollowsPaletteAndUserOverride()
     {
+        const QPalette original = QApplication::palette();
+        const auto restore = qScopeGuard([&] { QApplication::setPalette(original); });
+        QPalette desktop = original;
+        desktop.setColor(QPalette::Base, Qt::white);
+        desktop.setColor(QPalette::Text, Qt::black);
+        QApplication::setPalette(desktop);
         QWidget window;
         auto *layout = new QVBoxLayout(&window);
         auto *list = new MamChatWidget(&window);
@@ -4916,7 +4922,7 @@ private slots:
         const auto bubble = NativeChatThemes::instance()->theme(QStringLiteral("bubble"));
         list->setTheme(bubble);
         QCOMPARE(list->backgroundImage(), bubble.backgroundImage);
-        const auto sample = [list](const QColor &base, const QColor &text) {
+        const auto sample = [list](const QColor &base, const QColor &text, const QColor &paper) {
             QPalette palette = list->palette();
             palette.setColor(QPalette::Base, base);
             palette.setColor(QPalette::Window, base);
@@ -4928,14 +4934,23 @@ private slots:
             for (int y = 0; y < image.height(); ++y)
                 for (int x = 0; x < image.width(); ++x) {
                     const int value = qGray(image.pixel(x, y));
-                    lighter += value > qGray(base.rgb()) + 4;
-                    darker += value < qGray(base.rgb()) - 4;
+                    lighter += value > qGray(paper.rgb()) + 4;
+                    darker += value < qGray(paper.rgb()) - 4;
                 }
             return qMakePair(lighter, darker);
         };
-        const auto light = sample(Qt::white, Qt::black);
+        const auto light = sample(Qt::white, Qt::black, QColor(228, 239, 217));
         QVERIFY(light.second > 100 && light.first == 0);
-        const auto dark = sample(QColor(32, 32, 32), Qt::white);
+        // The tint is a wallpaper effect, not a change to the message palette.
+        QCOMPARE(list->viewport()->palette().color(QPalette::Base), QColor(Qt::white));
+        const QColor custom(235, 240, 250);
+        const auto customLight = sample(custom, Qt::black, custom);
+        QVERIFY(customLight.second > 100 && customLight.first == 0);
+        const QColor darkBase(32, 32, 32);
+        desktop.setColor(QPalette::Base, darkBase);
+        desktop.setColor(QPalette::Text, Qt::white);
+        QApplication::setPalette(desktop);
+        const auto dark = sample(darkBase, Qt::white, darkBase);
         QVERIFY(dark.first > 100 && dark.second == 0);
         window.setStyleSheet(QStringLiteral("MamChatWidget { qproperty-backgroundColor: #123456; }"));
         QTRY_VERIFY(list->backgroundImage().isEmpty());
@@ -4955,7 +4970,7 @@ private slots:
         QTRY_COMPARE(list->viewport()->grab().toImage().pixelColor(100, 100), QColor(Qt::red));
         window.setStyleSheet(QStringLiteral("QLabel { color: red; }"));
         QTRY_COMPARE(list->backgroundImage(), bubble.backgroundImage);
-        const auto restored = sample(QColor(32, 32, 32), Qt::white);
+        const auto restored = sample(darkBase, Qt::white, darkBase);
         QVERIFY(restored.first > 100 && restored.second == 0);
         list->setTheme(NativeChatThemes::instance()->theme(QStringLiteral("modern")));
         QVERIFY(list->backgroundImage().isEmpty());

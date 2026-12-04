@@ -3609,6 +3609,12 @@ void MamChatWidget::paintEvent(QPaintEvent *event)
     if (!backgroundImage_.isNull()) {
         // Fixed behind the scrolling messages.
         QPainter painter(viewport());
+        // A soft sage wash for the default light wallpaper only. Keep the
+        // message palette and explicitly configured chat backgrounds intact.
+        const QColor base = viewport()->palette().color(QPalette::Base);
+        if (backgroundImageTint_.isValid() && base.lightness() >= 128
+            && base == QApplication::palette().color(QPalette::Base))
+            painter.fillRect(viewport()->rect(), QColor(217, 232, 201, 180));
         if (backgroundImageMode_ == NativeChatTheme::Scale) {
             const qreal ratio  = viewport()->devicePixelRatioF();
             const QSize target = viewport()->size() * ratio;
