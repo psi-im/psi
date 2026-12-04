@@ -49,10 +49,13 @@ set(DEPLOY_GSTREAMER_PLUGIN_PATTERNS
     "gstreamer-1.0/libgstaudioconvert.so"
     "gstreamer-1.0/libgstaudiomixer.so"
     "gstreamer-1.0/libgstaudioresample.so"
+    "gstreamer-1.0/libgstaudiotestsrc.so"
     "gstreamer-1.0/libgstcoreelements.so"
     "gstreamer-1.0/libgstdecklink.so"
     "gstreamer-1.0/libgstjpeg.so"
+    "gstreamer-1.0/libgstlibav.so"
     "gstreamer-1.0/libgstlevel.so"
+    "gstreamer-1.0/libgstmulaw.so"
     "gstreamer-1.0/libgstogg.so"
     "gstreamer-1.0/libgstopus.so"
     "gstreamer-1.0/libgstossaudio.so"
@@ -61,13 +64,17 @@ set(DEPLOY_GSTREAMER_PLUGIN_PATTERNS
     "gstreamer-1.0/libgstpulseaudio.so"
     "gstreamer-1.0/libgstrtp.so"
     "gstreamer-1.0/libgstrtpmanager.so"
+    "gstreamer-1.0/libgsttypefindfunctions.so"
     "gstreamer-1.0/libgstvideo4linux2.so"
     "gstreamer-1.0/libgstvideoconvertscale.so"
+    "gstreamer-1.0/libgstvideoparsersbad.so"
+    "gstreamer-1.0/libgstvideotestsrc.so"
     "gstreamer-1.0/libgstvideorate.so"
     "gstreamer-1.0/libgstvolume.so"
     "gstreamer-1.0/libgstvorbis.so"
     "gstreamer-1.0/libgstvpx.so"
     "gstreamer-1.0/libgstwebrtcdsp.so"
+    "gstreamer-1.0/libgstximagesrc.so"
     "spa-*/audioconvert/libspa-audioconvert.so"
     "spa-*/audiomixer/libspa-audiomixer.so"
     "spa-*/support/libspa-dbus.so"
@@ -79,7 +86,7 @@ set(DEPLOY_GSTREAMER_PLUGIN_PATTERNS
     "pipewire-*/libpipewire-module-protocol-native.so"
     "pipewire-*/libpipewire-module-rt.so"
     "pipewire-*/libpipewire-module-session-manager.so"
-    "pulseaudio/libpulsecommon-17.0.so"
+    "pulseaudio/libpulsecommon-*.so"
 )
 
 set(_qmake "qmake${QT_DEFAULT_MAJOR_VERSION}")
@@ -105,6 +112,17 @@ function(install_appimage_runtime_deps)
     set(_lib_dir "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}")
     if(BUILD_PSIMEDIA)
         set(_psimedia_lib "${_psi_plugin_dir}/libmediaplugin.so")
+        # Use the scanner from the same GStreamer installation as the plugins.
+        find_package(PkgConfig REQUIRED)
+        pkg_get_variable(_gst_scanner_dir gstreamer-1.0 pluginscannerdir)
+        find_program(_gst_scanner NAMES gst-plugin-scanner
+            HINTS "${_gst_scanner_dir}"
+                  "${_lib_dir}/gstreamer1.0/gstreamer-1.0"
+                  "${_lib_dir}/gstreamer-1.0"
+                  "${CMAKE_INSTALL_FULL_LIBEXECDIR}/gstreamer-1.0"
+            REQUIRED)
+        install(PROGRAMS "${_gst_scanner}"
+            DESTINATION "${CMAKE_INSTALL_LIBEXECDIR}/psi/gstreamer-1.0")
     endif()
     get_qt_path(QT_INSTALL_DATA _qt_install_data)
     get_qt_path(QT_INSTALL_TRANSLATIONS _qt_translations_dir)
@@ -152,6 +170,7 @@ endforeach()
 
 # Optional media plugin.
 if(_build_psimedia)
+    list(APPEND _scan_targets "@_gst_scanner@")
     if(EXISTS "@_psimedia_lib@")
         list(APPEND _scan_targets @_psimedia_lib@)
     endif()
@@ -240,12 +259,13 @@ foreach(_dep IN LISTS _all_deps)
         continue()
     endif()
 
-    # Preserve the original name/link, then copy the actual file.
-    file(INSTALL DESTINATION "${_lib_dest}" TYPE FILE FILES "${_dep}")
+    # Flatten symlink chains (including Debian's /etc/alternatives links).
+    # Preserve the dependency's requested SONAME without retaining links
+    # to the build host, which CPack/patchelf cannot safely process.
     file(REAL_PATH "${_dep}" _real_dep)
-    if(NOT _real_dep STREQUAL _dep)
-        file(INSTALL DESTINATION "${_lib_dest}" TYPE FILE FILES "${_real_dep}")
-    endif()
+    get_filename_component(_dep_name "${_dep}" NAME)
+    file(INSTALL DESTINATION "${_lib_dest}" TYPE FILE
+        FILES "${_real_dep}" RENAME "${_dep_name}")
 endforeach()
 
 # Install qt plugins and gstreamer plugins if BUILD_PSIMEDIA enabled
