@@ -118,7 +118,7 @@ jobs:
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
             libgstreamer-plugins-bad1.0-dev gstreamer1.0-tools \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
-            gstreamer1.0-plugins-bad gstreamer1.0-libav
+            gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-pipewire
       - name: Install pinned CMake and AppImage tools
         shell: bash
         run: |
@@ -248,6 +248,47 @@ jobs:
               exit 1
             }
           done
+          # Test the bundled runtime, not the runner's installed GStreamer plugins.
+          (
+            root="$PWD/squashfs-root"
+            lib="$root/usr/lib/x86_64-linux-gnu"
+            export LD_LIBRARY_PATH="$lib"
+            export GST_PLUGIN_SYSTEM_PATH_1_0="$lib/gstreamer-1.0"
+            export GST_PLUGIN_SYSTEM_PATH="$GST_PLUGIN_SYSTEM_PATH_1_0"
+            export GST_PLUGIN_PATH_1_0=
+            export GST_PLUGIN_PATH=
+            export GST_PLUGIN_SCANNER="$root/usr/libexec/psi/gstreamer-1.0/gst-plugin-scanner"
+            export GST_PLUGIN_SCANNER_1_0="$GST_PLUGIN_SCANNER"
+            export GST_REGISTRY="$PWD/gstreamer-registry.bin"
+            test -x "$GST_PLUGIN_SCANNER"
+            # Cover GstSession's startup requirements and additional RTP/device
+            # elements used only when opening a call.
+            for element in opusenc opusdec vorbisenc vorbisdec vp8enc vp8dec \
+              rtpopuspay rtpopusdepay rtpvp8pay rtpvp8depay rtpvorbispay rtpvorbisdepay \
+              rtppcmupay rtppcmudepay mulawenc mulawdec rtpsession rtpjitterbuffer \
+              appsrc appsink filesrc decodebin typefind jpegdec oggmux oggdemux \
+              audioconvert audioresample audiomixer volume level videoconvert videoscale videorate \
+              queue tee capsfilter identity fakesink alsasrc alsasink pulsesrc pulsesink \
+              v4l2src pipewiresrc ximagesrc h264parse avdec_h264 webrtcdsp webrtcechoprobe; do
+              if ! info=$(timeout 30s gst-inspect-1.0 "$element"); then
+                echo "::error::Missing or unloadable GStreamer element: $element"
+                exit 1
+              fi
+              filename=$(awk '$1 == "Filename" {print $2; exit}' <<< "$info")
+              case "$filename" in
+                "$GST_PLUGIN_SYSTEM_PATH_1_0/"*) ;;
+                *) echo "::error::$element resolved outside bundled runtime: $filename"; exit 1 ;;
+              esac
+            done
+            timeout 30s gst-inspect-1.0 typefindfunctions >/dev/null
+            # Exercise encoding, RTP packetization, depacketization and decoding.
+            timeout 45s gst-launch-1.0 -q audiotestsrc num-buffers=20 ! \
+              audioconvert ! audioresample ! audio/x-raw,rate=48000,channels=1 ! \
+              opusenc ! rtpopuspay ! rtpopusdepay ! opusdec ! fakesink
+            timeout 45s gst-launch-1.0 -q videotestsrc num-buffers=20 ! \
+              video/x-raw,width=160,height=120,framerate=15/1 ! videoconvert ! \
+              vp8enc deadline=1 ! rtpvp8pay ! rtpvp8depay ! vp8dec ! fakesink
+          )
           mkdir home
           env HOME="$PWD/home" XDG_CONFIG_HOME="$PWD/home/config" \
             XDG_DATA_HOME="$PWD/home/data" XDG_CACHE_HOME="$PWD/home/cache" \

@@ -138,7 +138,15 @@ if(CMAKE_VERSION GREATER_EQUAL 4.2.0)
         file(WRITE "${CMAKE_BINARY_DIR}/AppRun.sh" "#!/bin/sh
 HERE=\"$(dirname \"$(readlink -f \"\${0}\")\")\"
 export QT_QPA_PLATFORMTHEME=\"\${QT_QPA_PLATFORMTHEME:-xdgdesktopportal}\"
-export GST_PLUGIN_PATH=\"\${HERE}/usr/${CMAKE_INSTALL_LIBDIR}/gstreamer-1.0\"
+# Keep GStreamer plugins and the registry scanner on the bundled runtime.
+if [ -x \"\${HERE}/usr/${CMAKE_INSTALL_LIBEXECDIR}/psi/gstreamer-1.0/gst-plugin-scanner\" ]; then
+    export GST_PLUGIN_SYSTEM_PATH=\"\${HERE}/usr/${CMAKE_INSTALL_LIBDIR}/gstreamer-1.0\"
+    export GST_PLUGIN_SYSTEM_PATH_1_0=\"\$GST_PLUGIN_SYSTEM_PATH\"
+    export GST_PLUGIN_PATH=\"\"
+    export GST_PLUGIN_PATH_1_0=\"\"
+    export GST_PLUGIN_SCANNER=\"\${HERE}/usr/${CMAKE_INSTALL_LIBEXECDIR}/psi/gstreamer-1.0/gst-plugin-scanner\"
+    export GST_PLUGIN_SCANNER_1_0=\"\$GST_PLUGIN_SCANNER\"
+fi
 export SASL_PATH=\"\${HERE}/usr/${CMAKE_INSTALL_LIBDIR}/sasl2\"
 # Path to the libraries inside of AppImage
 export LD_LIBRARY_PATH=\"\${HERE}/usr/${CMAKE_INSTALL_LIBDIR}:\${LD_LIBRARY_PATH}\"
