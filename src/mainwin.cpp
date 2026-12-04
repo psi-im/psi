@@ -523,10 +523,8 @@ MainWin::MainWin(bool _onTop, bool _asTool, PsiCon *psi) :
     helpMenu->addMenu(diagMenu);
     d->getAction("help_diag_qcaplugin")->addTo(diagMenu);
     d->getAction("help_diag_qcakeystore")->addTo(diagMenu);
-    if (AvCallManager::isSupported()) {
-        helpMenu->addSeparator();
-        d->getAction("help_about_psimedia")->addTo(helpMenu);
-    }
+    helpMenu->addSeparator();
+    d->getAction("help_about_psimedia")->addTo(helpMenu);
 #else
     if (!PsiOptions::instance()->getOption("options.ui.contactlist.show-menubar").toBool()) {
         mainMenuBar()->hide();
@@ -704,6 +702,7 @@ void MainWin::registerAction(IconAction *action)
     cd(QStringLiteral("help_report_bug"), &IconAction::triggered, this, &MainWin::actBugReportActivated);
     cd(QStringLiteral("help_about"), &IconAction::triggered, this, &MainWin::actAboutActivated);
     cd(QStringLiteral("help_about_qt"), &IconAction::triggered, this, &MainWin::actAboutQtActivated);
+    cd(QStringLiteral("help_about_psimedia"), &IconAction::triggered, this, &MainWin::actAboutPsiMediaActivated);
     cd(QStringLiteral("help_diag_qcaplugin"), &IconAction::triggered, this, &MainWin::actDiagQCAPluginActivated);
     cd(QStringLiteral("help_diag_qcakeystore"), &IconAction::triggered, this, &MainWin::actDiagQCAKeyStoreActivated);
     // clang-format on
@@ -944,7 +943,8 @@ void MainWin::buildOptionsMenu()
             << "diagnostics"
             << "separator"
             << "help_about"
-            << "help_about_qt";
+            << "help_about_qt"
+            << "help_about_psimedia";
 
     d->updateMenu(actions, helpMenu);
 
@@ -1042,6 +1042,14 @@ void MainWin::actAboutActivated()
 }
 
 void MainWin::actAboutQtActivated() { QMessageBox::aboutQt(this); }
+
+void MainWin::actAboutPsiMediaActivated()
+{
+    ShowTextDlg *w = new ShowTextDlg(AvCallManager::capabilityDiagnosticText(), true, false, this);
+    w->setWindowTitle(CAP(tr("About PsiMedia")));
+    w->resize(640, 320);
+    w->show();
+}
 
 void MainWin::actDiagQCAPluginActivated()
 {

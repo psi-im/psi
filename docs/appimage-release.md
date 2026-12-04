@@ -13,13 +13,14 @@ the AppImage, its checksum and source provenance to the existing release.
 Manual dispatch supports a build-only run or explicit publication. Pull
 requests build the image but never publish.
 
-For 1.6_b2 only, the source is the reviewed master revision containing
-packaging fixes. The workflow verifies the original tag, rejects changes
-outside a narrow packaging/CI/documentation allowlist, and checks that
-the dependency lock differs only by the new Linux SDK entry. If application
-development advances, the beta rebuild fails rather than silently using
-new application code. Later releases build the exact tagged source. Never
-move a release tag.
+For 1.6_b2 only, the source is pinned to the reviewed packaging-only
+revision `081cc6cc702f0a456e6df0b05699501bf41cfd83` containing the
+OpenSSL-backed SRTP SDK fix. The workflow verifies the original tag,
+rejects changes outside a narrow packaging/CI/documentation allowlist,
+checks that the dependency lock differs only by the Linux SDK entry,
+and verifies that the pinned source is an ancestor of current master.
+Later application changes therefore do not enter a beta rebuild.
+Later releases build the exact tagged source. Never move a release tag.
 
 For rebuilds and updates use the existing workflow's manual dispatch on master.
 No new release branch is required. The inputs are `tag`, `publish` and

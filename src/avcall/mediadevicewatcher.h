@@ -41,6 +41,7 @@ class MediaDeviceWatcher : public QObject {
 
     explicit MediaDeviceWatcher(QObject *parent = nullptr);
     QString defaultDeviceId(const QList<PsiMedia::Device> &devs, const QString &userPref);
+    void logCapabilities();
 
 public:
     static MediaDeviceWatcher *instance();
@@ -70,6 +71,7 @@ private:
     PsiMedia::Features         _features;
     MediaCryptoCapabilities    _crypto;
     bool                       _featuresReady = false;
+    QString                    _lastCapabilityDiagnostic;
     static MediaDeviceWatcher *_instance;
 };
 

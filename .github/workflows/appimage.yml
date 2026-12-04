@@ -86,10 +86,10 @@ jobs:
             tag_sha=$(git rev-parse "refs/tags/$version^{commit}")
             source_sha="$tag_sha"
             if [[ "$version" == 1.6_b2 ]]; then
-              # Allow only reviewed packaging changes to the immutable beta source.
-              # A later master containing application changes must be rejected.
+              # Pin the reviewed packaging-only revision after the SRTP fix.
+              # Do not include later application changes when rebuilding beta2.
               test "$tag_sha" = 7a87e74f05c722263fef9775f186edb4286ae062
-              source_sha="$GITHUB_SHA"
+              source_sha=081cc6cc702f0a456e6df0b05699501bf41cfd83
               git merge-base --is-ancestor "$tag_sha" "$source_sha"
               unexpected=$(comm -23 \
                 <(git diff --name-only "$tag_sha" "$source_sha" | sort) \
@@ -302,7 +302,7 @@ jobs:
             -DUSE_QT6=ON -DQT_DEFAULT_MAJOR_VERSION=6 \
             -DBUNDLED_IRIS="$IRIS_BUNDLED" -DIRIS_BUNDLED_QCA=OFF -DIRIS_SYSTEM_QCA=3 \
             -DIRIS_BUNDLED_USRSCTP=OFF -DIRIS_BUNDLED_OMEMO_C=OFF \
-            -DENABLE_PLUGINS=ON -DBUILD_PSIMEDIA=ON -DBUILD_PLUGINS=ALL \
+            -DENABLE_PLUGINS=ON -DBUILD_PSIMEDIA=ON -DBUILD_PLUGINS=ALL -DENABLE_AVCALL=ON \
             -DPLUGINS_ROOT_DIR="$PWD/plugins" -DUSE_KEYCHAIN=ON -DBUNDLED_KEYCHAIN=OFF \
             -DTRANSLATIONS_DIR="$RUNNER_TEMP/l10n/translations" \
             -DPSI_VERSION="$VERSION" -DBUILD_TESTING=OFF -DUSE_CPACK=ON \
