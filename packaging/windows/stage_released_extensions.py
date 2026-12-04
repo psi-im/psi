@@ -57,19 +57,20 @@ def stage_extensions(
     iris_lock = dependency_lock.parent / "iris" / "dependencies.lock.json"
     if not iris_lock.is_file():
         fail(f"Missing the dependency lock of the pinned Iris: {iris_lock}")
-    qca_tag = json.loads(iris_lock.read_text(encoding="utf-8"))["qca"]["tag"]
+    qca = json.loads(iris_lock.read_text(encoding="utf-8"))["qca"]
 
     source = plugins / "PLUGINS-MANIFEST.json"
     if not source.is_file():
         fail(f"Missing released plugin manifest: {source}")
     manifest = json.loads(source.read_text(encoding="utf-8"))
     # The release archive was selected by the locked Plugins tag. Source
-    # commits may differ when release tags move, so verify platform/ABI tags
-    # and the per-file SHA-256 hashes rather than comparing source SHAs.
+    # commits may differ when plugin release tags move, but QCA must match
+    # the exact revision used by the pinned Iris and the SDK.
     expected = {
         "platform": "windows-x64",
         "qt": qt_version,
-        "qca_tag": qca_tag,
+        "qca_tag": qca["tag"],
+        "qca_commit": qca["commit"],
     }
     for key, value in expected.items():
         if manifest.get(key) != value:

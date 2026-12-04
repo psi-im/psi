@@ -8,7 +8,7 @@ on:
       release_version:
         description: Psi version embedded in the all-in-one package
         required: true
-        default: 1.6_b1
+        default: 1.6_b2
         type: string
   workflow_call:
     inputs:
