@@ -99,7 +99,7 @@ jobs:
                   .github/workflows/psi-1.6-beta2-release.yml \
                   AGENTS.md cmake/modules/psi-cpack.cmake cmake/modules/psi-linux-deploy.cmake \
                   dependencies.lock.json docs/appimage-release.md packaging/windows/build_profile_msvc.ps1 \
-                  tests/appimage/pipewire-probe.c | sort))
+                  tests/appimage/pipewire-probe.c tests/appimage/srtp-probe.c | sort))
               if [[ -n "$unexpected" ]]; then
                 printf 'Unexpected source changes since beta2:\n%s\n' "$unexpected" >&2
                 exit 1
@@ -141,7 +141,7 @@ jobs:
             qt6-tools-dev qt6-l10n-tools qt6-wayland libqt6sql6-sqlite \
             qt6-xdgdesktopportal-platformtheme qt6-gtk-platformtheme \
             libhttp-parser-dev libhunspell-dev libminizip-dev libomemo-c-dev \
-            libotr5-dev libprotobuf-c-dev libsm-dev libssl-dev libsrtp2-dev \
+            libotr5-dev libprotobuf-c-dev libsm-dev libssl-dev \
             libtidy-dev libusrsctp-dev libxss-dev libx11-dev libxcb1-dev zlib1g-dev \
             libsecret-1-dev libsasl2-modules \
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
@@ -149,7 +149,7 @@ jobs:
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
             gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-pipewire gstreamer1.0-alsa \
             libpipewire-0.3-dev pipewire-bin
-      - name: Stage locked PsiMedia GStreamer AEC SDK
+      - name: Stage locked PsiMedia GStreamer AEC and SRTP SDK
         shell: bash
         run: |
           set -euo pipefail
@@ -180,8 +180,11 @@ jobs:
           sha256sum --check SHA256SUMS
           jq -e --arg tag "$sdk_tag" --arg version "$version" \
             '.sdk_tag == $tag and .platform == "ubuntu-24.04" and
-             .architecture == "x86_64" and .gstreamer.version == $version' manifest.json
+             .architecture == "x86_64" and .gstreamer.version == $version and
+             .libsrtp.crypto_backend == "openssl"' manifest.json
           test -s lib/gstreamer-1.0/libgstwebrtcdsp.so
+          test -s srtp/include/srtp2/srtp.h
+          test -s srtp/lib/libsrtp2.so
           cp "$RUNNER_TEMP/$sources" "$sdk/licenses/"
           printf 'GSTREAMER_EXTRA_SDK=%s\nGSTREAMER_EXTRA_TAG=%s\nGSTREAMER_EXTRA_SHA256=%s\n' \
             "$sdk" "$sdk_tag" "$digest" >> "$GITHUB_ENV"
@@ -304,6 +307,9 @@ jobs:
             -DTRANSLATIONS_DIR="$RUNNER_TEMP/l10n/translations" \
             -DPSI_VERSION="$VERSION" -DBUILD_TESTING=OFF -DUSE_CPACK=ON \
             -DPSI_APPIMAGE_GSTREAMER_SDK="$GSTREAMER_EXTRA_SDK" \
+            -DPSIMEDIA_ENABLE_SRTP=ON -DSRTP_ROOT="$GSTREAMER_EXTRA_SDK/srtp" \
+            -DPSIMEDIA_SRTP_INCLUDE_DIR="$GSTREAMER_EXTRA_SDK/srtp/include" \
+            -DPSIMEDIA_SRTP_LIBRARY="$GSTREAMER_EXTRA_SDK/srtp/lib/libsrtp2.so" \
             -DCPACK_APPIMAGE_TOOL_EXECUTABLE="$tools/appimagetool-x86_64.AppImage" \
             -DCPACK_APPIMAGE_RUNTIME_FILE="$tools/runtime-x86_64"
           cmake --build build-appimage --parallel 4
@@ -384,6 +390,20 @@ jobs:
               test "$resolved" = "$lib/$soname"
             done < <(find "$GSTREAMER_EXTRA_SDK/lib" -maxdepth 1 -type f -print0)
             test -s "$root/usr/share/psi/gstreamer-extra-sdk/licenses/gstreamer-extra-ubuntu-24.04-x86_64-sources.tar.xz"
+            test -s "$root/usr/share/psi/gstreamer-extra-sdk/licenses/libsrtp-LICENSE"
+            # PsiMedia must use the SDK library, not the distro NSS variant.
+            srtp_soname=$(readelf -d "$GSTREAMER_EXTRA_SDK/srtp/lib/libsrtp2.so" |
+              sed -n 's/.*(SONAME).*\[\(.*\)\].*/\1/p')
+            test -n "$srtp_soname"
+            test -s "$lib/$srtp_soname"
+            media_deps=$(ldd "$root/usr/lib/psi/plugins/libmediaplugin.so")
+            printf '%s\n' "$media_deps"
+            resolved=$(awk '$1 ~ /^libsrtp2\.so/ && $2 == "=>" {print $3}' <<< "$media_deps")
+            test "$resolved" = "$lib/$srtp_soname"
+            srtp_deps=$(ldd "$lib/$srtp_soname")
+            printf '%s\n' "$srtp_deps"
+            if grep -Eq 'not found|lib(nss3|nssutil3|nspr4|softokn3|freebl3)\.so' <<< "$srtp_deps"; then exit 1; fi
+            test "$(awk '$1 == "libcrypto.so.3" && $2 == "=>" {print $3}' <<< "$srtp_deps")" = "$lib/libcrypto.so.3"
             timeout 45s gst-launch-1.0 -q audiotestsrc num-buffers=100 samplesperbuffer=480 \
               ! audio/x-raw,format=S16LE,rate=48000,channels=1 \
               ! webrtcechoprobe name=reference \
@@ -421,6 +441,12 @@ jobs:
             SPA_PLUGIN_DIR=/nonexistent PIPEWIRE_MODULE_DIR=/nonexistent \
             PIPEWIRE_CONFIG_DIR=/nonexistent GST_REGISTRY="$PWD/pipewire-registry.bin" \
             timeout 30s ./squashfs-root/AppRun
+          # Exercise the actual bundled libSRTP through the production launcher.
+          cc -Wall -Wextra -Werror -I"$GSTREAMER_EXTRA_SDK/srtp/include" \
+            "$GITHUB_WORKSPACE/tests/appimage/srtp-probe.c" \
+            "$GSTREAMER_EXTRA_SDK/srtp/lib/libsrtp2.so" -o srtp-probe
+          install -m 755 srtp-probe squashfs-root/usr/bin/psi
+          timeout 30s ./squashfs-root/AppRun
           mv -f squashfs-root/usr/bin/psi-real squashfs-root/usr/bin/psi
           cd "$GITHUB_WORKSPACE/release-assets"
           sha256sum "psi-$VERSION-linux-x86_64.AppImage" > "psi-$VERSION-linux-x86_64.AppImage.sha256"
