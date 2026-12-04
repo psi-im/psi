@@ -110,6 +110,7 @@ jobs:
             ccache ninja-build g++ pkg-config dbus curl unzip patchelf file xvfb xauth libxcb-cursor0 \
             qt6-base-dev qt6-base-dev-tools qt6-multimedia-dev qt6-svg-dev \
             qt6-tools-dev qt6-l10n-tools qt6-wayland libqt6sql6-sqlite \
+            qt6-xdgdesktopportal-platformtheme qt6-gtk-platformtheme \
             libhttp-parser-dev libhunspell-dev libminizip-dev libomemo-c-dev \
             libotr5-dev libprotobuf-c-dev libsm-dev libssl-dev libsrtp2-dev \
             libtidy-dev libusrsctp-dev libxss-dev libx11-dev libxcb1-dev zlib1g-dev \
@@ -240,6 +241,13 @@ jobs:
           test -s squashfs-root/usr/lib/psi/plugins/libotrplugin.so
           test -n "$(find squashfs-root -name libqsqlite.so -print -quit)"
           test -n "$(find squashfs-root -name libqca-ossl.so -print -quit)"
+          # Verify the exact plugin directory selected by the bundled qt.conf.
+          for theme in libqxdgdesktopportal.so libqgtk3.so; do
+            test -s "squashfs-root/usr/lib/x86_64-linux-gnu/qt6/plugins/platformthemes/$theme" || {
+              echo "::error::Missing packaged Qt platform theme: $theme"
+              exit 1
+            }
+          done
           mkdir home
           env HOME="$PWD/home" XDG_CONFIG_HOME="$PWD/home/config" \
             XDG_DATA_HOME="$PWD/home/data" XDG_CACHE_HOME="$PWD/home/cache" \

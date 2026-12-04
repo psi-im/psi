@@ -22,6 +22,7 @@ set(DEPLOY_QT_PLUGIN_PATTERNS
     "platforms/libqwayland-generic.so"
     "platforms/libqxcb.so"
     "platformthemes/libqxdgdesktopportal.so"
+    "platformthemes/libqgtk3.so"
     "position/libqtposition_nmea.so"
     "position/libqtposition_positionpoll.so"
     "sqldrivers/libqsqlite.so"
