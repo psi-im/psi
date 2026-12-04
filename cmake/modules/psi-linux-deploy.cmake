@@ -79,6 +79,7 @@ set(DEPLOY_GSTREAMER_PLUGIN_PATTERNS
     "spa-*/audiomixer/libspa-audiomixer.so"
     "spa-*/support/libspa-dbus.so"
     "spa-*/support/libspa-support.so"
+    "spa-*/support/libspa-journal.so"
     "pipewire-*/libpipewire-module-adapter.so"
     "pipewire-*/libpipewire-module-client-device.so"
     "pipewire-*/libpipewire-module-client-node.so"
@@ -125,6 +126,14 @@ function(install_appimage_runtime_deps)
             REQUIRED)
         install(PROGRAMS "${_gst_scanner}"
             DESTINATION "${CMAKE_INSTALL_LIBEXECDIR}/psi/gstreamer-1.0")
+        # A client config matching the bundled PipeWire library is needed even
+        # on hosts without the distro's PipeWire package or config directory.
+        if(EXISTS "${_lib_dir}/gstreamer-1.0/libgstpipewire.so")
+            find_file(_pipewire_client_conf NAMES client.conf
+                PATHS /usr/share/pipewire /etc/pipewire NO_DEFAULT_PATH REQUIRED)
+            install(FILES "${_pipewire_client_conf}"
+                DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/psi/pipewire")
+        endif()
     endif()
     get_qt_path(QT_INSTALL_DATA _qt_install_data)
     get_qt_path(QT_INSTALL_TRANSLATIONS _qt_translations_dir)
@@ -300,7 +309,8 @@ endif()
 # Install qt plugins and gstreamer plugins if BUILD_PSIMEDIA enabled
 foreach(_dep_plugin IN LISTS _plugins_to_scan)
     set(_destination_prefix "${_lib_dest}/qt@QT_DEFAULT_MAJOR_VERSION@/plugins")
-    if(_dep_plugin MATCHES "^gstr|^spa|^pipew|^pulse\\.*")
+    file(RELATIVE_PATH _lib_relative "${_lib_dir}" "${_dep_plugin}")
+    if(_lib_relative MATCHES "^(gstreamer-1[.]0|spa-[^/]+|pipewire-[^/]+|pulseaudio)/")
         file(RELATIVE_PATH _plugin_relative
             "${_lib_dir}"
             "${_dep_plugin}"

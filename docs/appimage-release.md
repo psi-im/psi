@@ -13,11 +13,13 @@ the AppImage, its checksum and source provenance to the existing release.
 Manual dispatch supports a build-only run or explicit publication. Pull
 requests build the image but never publish.
 
-For 1.6_b2 only, the source is the reviewed packaging-only revision
-d7e7d8cd13b7b65fe715d68eebd817276d5c590f, including #1188, #1189 and #1190.
-The workflow verifies the original tag, the exact changed-file list and
-that the dependency lock differs only by the new Linux SDK entry. Later
-releases build the exact tagged source. Never move a release tag.
+For 1.6_b2 only, the source is the reviewed master revision containing
+packaging fixes. The workflow verifies the original tag, rejects changes
+outside a narrow packaging/CI/documentation allowlist, and checks that
+the dependency lock differs only by the new Linux SDK entry. If application
+development advances, the beta rebuild fails rather than silently using
+new application code. Later releases build the exact tagged source. Never
+move a release tag.
 
 For rebuilds and updates use the existing workflow's manual dispatch on master.
 No new release branch is required. The inputs are `tag`, `publish` and
@@ -48,3 +50,13 @@ CPack. The SDK's plugin, private libraries, source archive, licensing and
 provenance are installed into the AppImage; its tag and runtime archive digest
 are recorded in build-info. The extracted image must resolve the private
 libraries from its own library directory and pass the AEC pipeline test.
+
+## PipeWire client runtime
+
+The AppRun wrapper points SPA_PLUGIN_DIR, PIPEWIRE_MODULE_DIR and
+PIPEWIRE_CONFIG_DIR at the bundled client runtime, including the matching
+client.conf. It does not launch a server or change host socket discovery.
+The extracted image test initializes a real PipeWire thread loop and context
+and invokes the GStreamer device provider through AppRun, with deliberately
+invalid inherited lookup paths and an isolated runtime directory without a
+server. This catches initialization crashes that gst-inspect alone misses.
