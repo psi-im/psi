@@ -51,6 +51,18 @@ provenance are installed into the AppImage; its tag and runtime archive digest
 are recorded in build-info. The extracted image must resolve the private
 libraries from its own library directory and pass the AEC pipeline test.
 
+## Secure RTP runtime
+
+The same locked SDK supplies an OpenSSL-backed libSRTP and its development
+headers. AppImage builds explicitly select those files through SRTP_ROOT
+and the existing PsiMedia CMake cache variables. The runtime dependency
+scanner collects the shared library alongside the media plugin. The
+extracted-image test verifies that the plugin resolves the SDK SONAME
+inside the image, that libSRTP uses the bundled shared libcrypto.so.3
+rather than NSS, and that actual SRTP context creation succeeds through
+AppRun. The source archive includes libSRTP and its license. Distro builds
+continue to use their normal libSRTP.
+
 ## PipeWire client runtime
 
 The AppRun wrapper points SPA_PLUGIN_DIR, PIPEWIRE_MODULE_DIR and
