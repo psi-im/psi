@@ -147,6 +147,13 @@ if [ -x \"\${HERE}/usr/${CMAKE_INSTALL_LIBEXECDIR}/psi/gstreamer-1.0/gst-plugin-
     export GST_PLUGIN_SCANNER=\"\${HERE}/usr/${CMAKE_INSTALL_LIBEXECDIR}/psi/gstreamer-1.0/gst-plugin-scanner\"
     export GST_PLUGIN_SCANNER_1_0=\"\$GST_PLUGIN_SCANNER\"
 fi
+# PipeWire loads SPA factories and client modules with dlopen. Keep its
+# client-side runtime together; the server and its sockets remain on the host.
+if [ -f \"\${HERE}/usr/${CMAKE_INSTALL_LIBDIR}/spa-0.2/support/libspa-support.so\" ]; then
+    export SPA_PLUGIN_DIR=\"\${HERE}/usr/${CMAKE_INSTALL_LIBDIR}/spa-0.2\"
+    export PIPEWIRE_MODULE_DIR=\"\${HERE}/usr/${CMAKE_INSTALL_LIBDIR}/pipewire-0.3\"
+    export PIPEWIRE_CONFIG_DIR=\"\${HERE}/usr/${CMAKE_INSTALL_DATAROOTDIR}/psi/pipewire\"
+fi
 export SASL_PATH=\"\${HERE}/usr/${CMAKE_INSTALL_LIBDIR}/sasl2\"
 # Path to the libraries inside of AppImage
 export LD_LIBRARY_PATH=\"\${HERE}/usr/${CMAKE_INSTALL_LIBDIR}:\${LD_LIBRARY_PATH}\"

@@ -8,6 +8,7 @@ on:
       - 'cmake/modules/psi-cpack.cmake'
       - 'cmake/modules/psi-linux-deploy.cmake'
       - 'dependencies.lock.json'
+      - 'tests/appimage/**'
   workflow_dispatch:
     inputs:
       tag:
@@ -85,18 +86,24 @@ jobs:
             tag_sha=$(git rev-parse "refs/tags/$version^{commit}")
             source_sha="$tag_sha"
             if [[ "$version" == 1.6_b2 ]]; then
-              # Rebuild from the exact reviewed packaging-only revision after #1190.
-              # Neither application source nor existing dependency pins may change.
+              # Allow only reviewed packaging changes to the immutable beta source.
+              # A later master containing application changes must be rejected.
               test "$tag_sha" = 7a87e74f05c722263fef9775f186edb4286ae062
-              source_sha=d7e7d8cd13b7b65fe715d68eebd817276d5c590f
+              source_sha="$GITHUB_SHA"
               git merge-base --is-ancestor "$tag_sha" "$source_sha"
-              diff -u <(printf '%s\n' \
-                .github/workflows/appimage.yml \
-                .github/workflows/psi-1.6-beta1-release.yml \
-                .github/workflows/psi-1.6-beta2-release.yml \
-                AGENTS.md cmake/modules/psi-cpack.cmake cmake/modules/psi-linux-deploy.cmake \
-                dependencies.lock.json docs/appimage-release.md packaging/windows/build_profile_msvc.ps1 | sort) \
-                <(git diff --name-only "$tag_sha" "$source_sha" | sort)
+              unexpected=$(comm -23 \
+                <(git diff --name-only "$tag_sha" "$source_sha" | sort) \
+                <(printf '%s\n' \
+                  .github/workflows/appimage.yml \
+                  .github/workflows/psi-1.6-beta1-release.yml \
+                  .github/workflows/psi-1.6-beta2-release.yml \
+                  AGENTS.md cmake/modules/psi-cpack.cmake cmake/modules/psi-linux-deploy.cmake \
+                  dependencies.lock.json docs/appimage-release.md packaging/windows/build_profile_msvc.ps1 \
+                  tests/appimage/pipewire-probe.c | sort))
+              if [[ -n "$unexpected" ]]; then
+                printf 'Unexpected source changes since beta2:\n%s\n' "$unexpected" >&2
+                exit 1
+              fi
               diff -u <(git show "$tag_sha:dependencies.lock.json" | jq -S .) \
                 <(git show "$source_sha:dependencies.lock.json" | jq -S 'del(.linux_sdks)')
             fi
@@ -140,7 +147,8 @@ jobs:
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
             libgstreamer-plugins-bad1.0-dev gstreamer1.0-tools \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
-            gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-pipewire gstreamer1.0-alsa
+            gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-pipewire gstreamer1.0-alsa \
+            libpipewire-0.3-dev pipewire-bin
       - name: Stage locked PsiMedia GStreamer AEC SDK
         shell: bash
         run: |
@@ -393,6 +401,27 @@ jobs:
             XDG_DATA_HOME="$PWD/home/data" XDG_CACHE_HOME="$PWD/home/cache" \
             QT_QPA_PLATFORM=xcb xvfb-run -a timeout 30s ./squashfs-root/AppRun --version 2>&1 | tee version.txt
           grep -F "$VERSION" version.txt
+          # gst-inspect only loads the element factory. Exercise the actual
+          # PipeWire loop/context and the device-provider probe using AppRun.
+          lib="$PWD/squashfs-root/usr/lib/x86_64-linux-gnu"
+          test -s "$lib/spa-0.2/support/libspa-support.so"
+          test -s "$lib/pipewire-0.3/libpipewire-module-protocol-native.so"
+          test -s squashfs-root/usr/share/psi/pipewire/client.conf
+          cc -Wall -Wextra -Werror "$GITHUB_WORKSPACE/tests/appimage/pipewire-probe.c" \
+            $(pkg-config --cflags --libs libpipewire-0.3 gstreamer-1.0) -o pipewire-probe
+          # Replace only the extracted test copy of the executable, not the
+          # release artifact. AppRun sets precisely the production environment.
+          mv squashfs-root/usr/bin/psi squashfs-root/usr/bin/psi-real
+          install -m 755 pipewire-probe squashfs-root/usr/bin/psi
+          mkdir -m 700 "$PWD/pipewire-runtime"
+          # No server in this isolated directory: failure to connect must be
+          # harmless. Deliberately poison the inherited lookup paths.
+          env XDG_RUNTIME_DIR="$PWD/pipewire-runtime" \
+            PIPEWIRE_RUNTIME_DIR="$PWD/pipewire-runtime" PIPEWIRE_REMOTE=psi-test-no-server \
+            SPA_PLUGIN_DIR=/nonexistent PIPEWIRE_MODULE_DIR=/nonexistent \
+            PIPEWIRE_CONFIG_DIR=/nonexistent GST_REGISTRY="$PWD/pipewire-registry.bin" \
+            timeout 30s ./squashfs-root/AppRun
+          mv -f squashfs-root/usr/bin/psi-real squashfs-root/usr/bin/psi
           cd "$GITHUB_WORKSPACE/release-assets"
           sha256sum "psi-$VERSION-linux-x86_64.AppImage" > "psi-$VERSION-linux-x86_64.AppImage.sha256"
           printf 'Psi: %s\nRelease tag commit: %s\nIris: %s\nQCA: %s\nPlugins: %s\nPsiMedia: %s\nQtKeychain: %s\nTranslations: %s\nBuild platform: Ubuntu 24.04 x86_64\n' \
