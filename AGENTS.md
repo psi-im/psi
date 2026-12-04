@@ -13,3 +13,9 @@ These rules apply to automated/AI-assisted changes in this repository.
 - For XMPP protocol work, check the current XEP/RFC text before encoding protocol assumptions. Keep parsing/signaling policy separated from UI/application policy.
 - Prefer extending the existing architecture over creating a parallel signaling/media stack.
 - Preserve build compatibility with the supported Qt baseline: Qt 5 and Qt 6.4. Guard APIs introduced in newer Qt releases with `QT_VERSION` checks and keep the older code path buildable.
+
+## Releases
+
+- After explicit release authorization, prepare and merge the version-specific release workflow and dependency pins. Verify all required master CI workflows and published locked dependencies at the exact reviewed master SHA.
+- Create `release/<tag>` at that SHA (for example `release/1.6_b2`) using GitHub branch creation; do not ask for manual tag creation or workflow dispatch when the branch entry point is available. The version-specific release workflow handles the create event, checks the master SHA and release gate, builds the all-in-one package, runs the installed-app smoke test, and only then creates the tag and publishes the verified release.
+- Check the workflow's supported version before starting a future release; do not assume a beta-specific workflow accepts arbitrary versions. Keep existing manual dispatch available. Never retarget a release branch or move an existing tag. Diagnose failures and retry the existing workflow; verify published assets and checksums before reporting completion.
