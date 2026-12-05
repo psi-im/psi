@@ -203,7 +203,6 @@
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0059.html'/>
         <xmpp:status>complete</xmpp:status>
         <xmpp:version>1.0</xmpp:version>
-        <xmpp:since>2.0</xmpp:since>
       </xmpp:SupportedXep>
     </implements>
 
@@ -482,7 +481,7 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0176.html'/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>Only for RTP calls in psimedia.</xmpp:note>
+        <xmpp:note xml:lang='en'>Used for Jingle RTP sessions and supported file-transfer transports; newer ICE transport is also available.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
 
@@ -533,7 +532,7 @@
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0215.html'/>
         <xmpp:status>complete</xmpp:status>
         <xmpp:version>1.0.0</xmpp:version>
-        <xmpp:note xml:lang='en'>Currently only for file transfer over WebRTC data channels.</xmpp:note>
+        <xmpp:note xml:lang='en'>Used to discover STUN and TURN services for Jingle transports.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
 
@@ -576,7 +575,6 @@
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0234.html'/>
         <xmpp:status>complete</xmpp:status>
         <xmpp:version>0.19.1</xmpp:version>
-        <xmpp:since>2.0</xmpp:since>
       </xmpp:SupportedXep>
     </implements>
 
@@ -654,13 +652,31 @@
       </xmpp:SupportedXep>
     </implements>
 
+    <!-- XEP-0313: Message Archive Management -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0313.html'/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Client-side MAM 2 queries, pagination, direct and MUC archive synchronization, history search and encrypted archive replay.</xmpp:note>
+      </xmpp:SupportedXep>
+    </implements>
+
     <!-- XEP-0320: Use of DTLS-SRTP in Jingle Sessions -->
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0320.html'/>
         <xmpp:status>partial</xmpp:status>
         <xmpp:version>1.0.0</xmpp:version>
-        <xmpp:note xml:lang='en'>Just DTLS part but not SRTP.</xmpp:note>
+        <xmpp:note xml:lang='en'>DTLS-SRTP protection of audio and video requires the native call implementation and a PsiMedia provider with libSRTP support.</xmpp:note>
+      </xmpp:SupportedXep>
+    </implements>
+
+    <!-- XEP-0333: Displayed Markers -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0333.html'/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Displayed markers are sent and received for supported conversations.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
 
@@ -681,6 +697,15 @@
       </xmpp:SupportedXep>
     </implements>
 
+    <!-- XEP-0353: Jingle Message Initiation -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0353.html'/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Used for native calls and whiteboard session initiation.</xmpp:note>
+      </xmpp:SupportedXep>
+    </implements>
+
     <!-- XEP-0359: Unique and Stable Stanza IDs -->
     <implements>
       <xmpp:SupportedXep>
@@ -696,7 +721,6 @@
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0363.html'/>
         <xmpp:status>complete</xmpp:status>
         <xmpp:version>1.1.0</xmpp:version>
-        <xmpp:since>2.0</xmpp:since>
         <xmpp:note xml:lang='en'>Both :0 and legacy namespace.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
@@ -724,7 +748,7 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0371.html'/>
         <xmpp:status>complete</xmpp:status>
-        <xmpp:note xml:lang='en'>Currently used only for file transfer/sharing.</xmpp:note>
+        <xmpp:note xml:lang='en'>Used by native Jingle transports, including calls and file transfer.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
 
@@ -741,7 +765,7 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0380.html'/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>Incomplete: low level part is ready, information dialogs for user are necessary.</xmpp:note>
+        <xmpp:note xml:lang='en'>Encryption namespace metadata is produced and consumed by native encryption and supported encryption plugins; not every unsupported encryption method has dedicated UI handling.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
 
@@ -750,8 +774,7 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0384.html'/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:since>2.0</xmpp:since>
-        <xmpp:note xml:lang='en'>Via plugin. It is not yet possible to send an encrypted file.</xmpp:note>
+        <xmpp:note xml:lang='en'>Native Iris implementation of urn:xmpp:omemo:2 with SCE and legacy eu.siacs.conversations.axolotl interoperability. Encrypted file sharing is supported; encrypted MUCs require OMEMO 2 and suitable room configuration.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
 
@@ -760,6 +783,24 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0385.html'/>
         <xmpp:status>complete</xmpp:status>
+      </xmpp:SupportedXep>
+    </implements>
+
+    <!-- XEP-0391: Jingle Encrypted Transports -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0391.html'/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Encrypted Jingle file transfer using the implemented OMEMO key transport profiles.</xmpp:note>
+      </xmpp:SupportedXep>
+    </implements>
+
+    <!-- XEP-0396: Jingle Encrypted Transports - OMEMO -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0396.html'/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Supports legacy OMEMO key transport and an OMEMO 2/SCE extension proposed by Iris; the latter is not part of the published XEP.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
 
@@ -772,6 +813,15 @@
       </xmpp:SupportedXep>
     </implements>
 
+    <!-- XEP-0402: PEP Native Bookmarks -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0402.html'/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Native bookmark synchronization via PEP, with legacy storage fallback depending on server capabilities.</xmpp:note>
+      </xmpp:SupportedXep>
+    </implements>
+
     <!-- XEP-0414: Cryptographic Hash Function Recommendations for XMPP -->
     <implements>
       <xmpp:SupportedXep>
@@ -781,13 +831,40 @@
       </xmpp:SupportedXep>
     </implements>
 
+    <!-- XEP-0420: Stanza Content Encryption -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0420.html'/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Native OMEMO 2 stanza content envelopes, including supported message extensions.</xmpp:note>
+      </xmpp:SupportedXep>
+    </implements>
+
+    <!-- XEP-0421: Occupant identifiers for semi-anonymous MUCs -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0421.html'/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Parses and preserves occupant identifiers in presence and messages, including archived messages.</xmpp:note>
+      </xmpp:SupportedXep>
+    </implements>
+
     <!-- XEP-0424: Message retraction -->
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0424.html'/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>Without security checks for now.</xmpp:note>
+        <xmpp:note xml:lang='en'>Sending and receiving retractions in direct chats and group chats, including archive replay; full conformance remains to be verified.</xmpp:note>
         <xmpp:version>0.4.1</xmpp:version>
+      </xmpp:SupportedXep>
+    </implements>
+
+    <!-- XEP-0425: Moderated Message Retraction -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0425.html'/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Moderator requests and received moderation events and tombstones in MUCs advertising support.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
 
@@ -807,7 +884,15 @@
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0453.html'/>
         <xmpp:status>complete</xmpp:status>
         <xmpp:version>0.1.2</xmpp:version>
-        <xmpp:since>2.0</xmpp:since>
+      </xmpp:SupportedXep>
+    </implements>
+
+    <!-- XEP-0454: OMEMO Media sharing -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0454.html'/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Encrypted HTTP media and file sharing with aesgcm URLs; authentication before exposing decrypted data.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
 
@@ -827,5 +912,14 @@
         <file-release rdf:resource='https://github.com/psi-im/psi/releases/download/1.5/psi-1.5.tar.xz'/>
       </Version>
     </release>
+    <!-- XEP-0490: Message Displayed Synchronization -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0490.html'/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Publishes and consumes own displayed positions for direct and group chats through PEP; end-to-end interoperability remains under release validation.</xmpp:note>
+      </xmpp:SupportedXep>
+    </implements>
+
   </Project>
 </rdf:RDF>

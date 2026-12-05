@@ -23,12 +23,12 @@
       <li xml:lang="ru">Программа выглядит как влитая на поддерживаемых системах</li>
       <li>Highly customizable user interface</li>
       <li xml:lang="ru">Широкие возможности по настройке внешнего вида программы</li>
-      <li>Voice and video calls with Psimedia</li>
-      <li xml:lang="ru">Голосовые и видеозвонки с Psimedia</li>
+      <li>Voice and video calls and screen sharing with PsiMedia</li>
+      <li xml:lang="ru">Голосовые и видеозвонки и демонстрация экрана с PsiMedia</li>
       <li>File sharing via multiple transfer methods</li>
       <li xml:lang="ru">Передача файлов различными способами</li>
-      <li>Secure connections and end-to-end encryption</li>
-      <li xml:lang="ru">Поддержка шифрованных подключений и сквозного шифрования</li>
+      <li>Secure connections and end-to-end encryption with native OMEMO support</li>
+      <li xml:lang="ru">Поддержка шифрованных подключений и сквозного шифрования с встроенным OMEMO</li>
       <li>Interface available in multiple languages</li>
       <li xml:lang="ru">Интерфейс доступен на многих языках</li>
     </ul>
