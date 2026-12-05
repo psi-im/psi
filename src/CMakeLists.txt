@@ -715,9 +715,13 @@ elseif(APPLE)
     # Create a deployable application bundle that contains the all necessary libraries
     set_target_properties(${PROJECT_NAME} PROPERTIES MACOSX_BUNDLE_INFO_PLIST
                           ${PROJECT_SOURCE_DIR}/mac/Info.plist.in)
-    install(CODE "execute_process(COMMAND ${MACDEPLOYQT} ${CLIENT_NAME}.app -verbose=2 \
-                                                         ${MACDEPLOYQT_EXTRA_OPTS}
-                                  WORKING_DIRECTORY \${CMAKE_INSTALL_PREFIX})")
+    install(CODE "execute_process(COMMAND \"${MACDEPLOYQT}\" \"${CLIENT_NAME}.app\" -verbose=2
+                                  ${MACDEPLOYQT_EXTRA_OPTS}
+                                  WORKING_DIRECTORY \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}\"
+                                  RESULT_VARIABLE deploy_result)
+                  if(NOT deploy_result STREQUAL \"0\")
+                      message(FATAL_ERROR \"macdeployqt failed: \${deploy_result}\")
+                  endif()")
 
     # Move Psi plugins fixed by macdeployqt to proper place
     if(ENABLE_PLUGINS AND (NOT ONLY_BINARY))
@@ -726,5 +730,19 @@ elseif(APPLE)
                                       WORKING_DIRECTORY \${CMAKE_INSTALL_PREFIX})")
     endif()
     # end of plugins hack
+    # Psi only uses SQLite. Other Qt SQL drivers can depend on unavailable
+    # database client SDKs; remove them before sealing the final bundle.
+    install(CODE "set(bundle \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${CLIENT_NAME}.app\")
+                  file(GLOB drivers \"\${bundle}/Contents/PlugIns/sqldrivers/*.dylib\")
+                  foreach(driver IN LISTS drivers)
+                      if(NOT driver MATCHES \"/libqsqlite[.]dylib$\")
+                          file(REMOVE \"\${driver}\")
+                      endif()
+                  endforeach()
+                  execute_process(COMMAND codesign --force --sign - \"\${bundle}\"
+                                  RESULT_VARIABLE sign_result)
+                  if(NOT sign_result STREQUAL \"0\")
+                      message(FATAL_ERROR \"Bundle signing failed: \${sign_result}\")
+                  endif()")
 endif()
 #INSTALL SECTION END

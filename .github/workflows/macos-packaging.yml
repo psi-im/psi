@@ -1,0 +1,39 @@
+name: macOS DMG packaging
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/macos*.yml'
+      - 'admin/psibuild-macos.sh'
+      - 'mac/**'
+      - 'src/CMakeLists.txt'
+      - 'src/main.cpp'
+  workflow_dispatch:
+    inputs:
+      release_version:
+        type: string
+        required: true
+      architecture:
+        type: choice
+        options: [arm64, x86_64]
+        default: arm64
+  workflow_call:
+    inputs:
+      release_version:
+        type: string
+        required: true
+      architecture:
+        type: string
+        default: arm64
+      source_sha:
+        type: string
+        default: ''
+permissions:
+  contents: read
+jobs:
+  package:
+    uses: ./.github/workflows/macos-profile.yml
+    with:
+      architecture: ${{ inputs.architecture || 'arm64' }}
+      source_sha: ${{ inputs.source_sha || github.sha }}
+      release_version: ${{ inputs.release_version || '1.6_rc1' }}
+      package: true
