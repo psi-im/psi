@@ -114,7 +114,7 @@ jobs:
           test -f "$app/Contents/PlugIns/sqldrivers/libqsqlite.dylib"
           test -f "$app/Contents/PlugIns/psi/libotrplugin.dylib"
           test -f "$app/Contents/PlugIns/crypto/libqca-ossl.dylib"
-          test -n "$(find "$app/Contents/Frameworks" -name 'libqca3-qt6*.dylib' -print -quit)"
+          test -f "$app/Contents/Frameworks/libqca3-qt6.3.dylib"
           executable=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Contents/Info.plist")
           binary="$app/Contents/MacOS/$executable"
           test -x "$binary"

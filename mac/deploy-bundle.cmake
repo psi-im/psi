@@ -13,6 +13,13 @@ if(NOT IRIS_BUNDLED_QCA AND TARGET Qca3::Qca)
     if(NOT EXISTS "${qca_crypto_dir}/libqca-ossl.dylib")
         message(FATAL_ERROR "QCA3 crypto providers not found in ${qca_crypto_dir}")
     endif()
+    # macdeployqt resolves @rpath against the installed app's Frameworks
+    # directory. Stage the core and its ABI-version symlink before deployment.
+    file(GLOB qca_libraries "${qca_lib_dir}/libqca3-qt6*.dylib")
+    if(NOT qca_libraries)
+        message(FATAL_ERROR "Shared QCA3 library not found in ${qca_lib_dir}")
+    endif()
+    install(FILES ${qca_libraries} DESTINATION "${bundle_name}/Contents/Frameworks")
     install(DIRECTORY "${qca_crypto_dir}/" DESTINATION "${bundle_name}/Contents/PlugIns/crypto"
             FILES_MATCHING PATTERN "*.dylib")
     list(APPEND deploy_options "-libpath=${qca_lib_dir}")
