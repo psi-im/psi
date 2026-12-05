@@ -64,12 +64,31 @@ jobs:
             -DOPENSSL_ROOT_DIR="$OPENSSL_ROOT_DIR" \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_FLAGS="-DALLOW_QT_PLUGINS_DIR" \
             -DUSE_QT6=ON -DQT_DEFAULT_MAJOR_VERSION=6 \
             -DBUNDLED_IRIS=ON -DIRIS_BUNDLED_QCA=ON \
             -DIRIS_BUNDLED_USRSCTP=ON -DIRIS_BUNDLED_OMEMO_C=ON \
             -DENABLE_PLUGINS=OFF -DBUILD_PSIMEDIA=OFF \
             -DUSE_KEYCHAIN=OFF -DUSE_HUNSPELL=OFF \
+            -DCPACK_BINARY_DRAGNDROP=ON \
             -DBUILD_TESTING=OFF
           cmake --build build --parallel 3
+      - name: Package macOS application
+        run: |
+          mkdir -p build/dist
+
+          cpack \
+            --config build/CPackConfig.cmake \
+            -G DragNDrop \
+            -B build/dist \
+            --verbose
+      - name: Upload macOS DMG
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Psi-macOS-arm64
+          path: build/dist/*.dmg
+          if-no-files-found: error
+          retention-days: 14
       - name: Cache statistics
         run: ccache --show-stats
