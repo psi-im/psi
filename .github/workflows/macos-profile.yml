@@ -56,6 +56,12 @@ jobs:
           brew list pkgconf >/dev/null 2>&1 || brew install pkgconf
           brew list openssl@3 >/dev/null 2>&1 || brew install openssl@3
           echo "OPENSSL_ROOT_DIR=$(brew --prefix openssl@3)" >> "$GITHUB_ENV"
+      - name: Install GStreamer and libSRTP for DMG
+        if: inputs.package
+        run: |
+          brew list gstreamer >/dev/null 2>&1 || brew install gstreamer
+          brew list srtp >/dev/null 2>&1 || brew install srtp
+          pkg-config --modversion gstreamer-1.0 libsrtp2
       # The core-only and full DMG builds have different sources and QCA
       # configurations. Never let the faster job populate the other's key.
       - uses: actions/cache/restore@v5
@@ -92,7 +98,8 @@ jobs:
             bash admin/psibuild-macos.sh \
               -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR;$OPENSSL_ROOT_DIR;$sdk" \
               -DIRIS_BUNDLED_QCA=OFF -DIRIS_SYSTEM_QCA=3 \
-              -DBUILD_PLUGINS=ALL -DBUILD_PSIMEDIA=OFF \
+              -DBUILD_PLUGINS=ALL -DBUILD_PSIMEDIA=ON -DBUILD_DEMO=OFF \
+              -DPSIMEDIA_ENABLE_SRTP=ON \
               -DPSI_FETCH_MISSING_SOURCES=OFF -DPLUGINS_ROOT_DIR="$PWD/plugins"
           fi
       - name: Cache statistics
@@ -128,6 +135,9 @@ jobs:
           test -f "$app/Contents/PlugIns/platforms/libqcocoa.dylib"
           test -f "$app/Contents/PlugIns/sqldrivers/libqsqlite.dylib"
           test -f "$app/Contents/PlugIns/psi/libotrplugin.dylib"
+          test -f "$app/Contents/PlugIns/psi/libmediaplugin.dylib"
+          test -x "$app/Contents/MacOS/gst-plugin-scanner"
+          test -x "$app/Contents/MacOS/gst-inspect-1.0"
           test -f "$app/Contents/PlugIns/crypto/libqca-ossl.dylib"
           test -f "$app/Contents/Frameworks/libqca3-qt6.3.dylib"
           executable=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Contents/Info.plist")
@@ -159,6 +169,17 @@ jobs:
               fi
             fi
           done < <(find "$app" -type f -print0)
+          # Use a fresh registry and only the mounted bundle's plugins and scanner.
+          registry=$(mktemp -d)
+          while IFS= read -r element; do
+            case "$element" in ''|\#*) continue ;; esac
+            env -u DYLD_LIBRARY_PATH -u DYLD_FRAMEWORK_PATH \
+              GST_PLUGIN_SYSTEM_PATH_1_0="$app/Contents/PlugIns/gstreamer-1.0" \
+              GST_PLUGIN_PATH_1_0= GST_PLUGIN_SCANNER_1_0="$app/Contents/MacOS/gst-plugin-scanner" \
+              GST_REGISTRY="$registry/registry.bin" \
+              "$app/Contents/MacOS/gst-inspect-1.0" "$element" >/dev/null
+          done < "$app/Contents/Resources/gstreamer-elements.txt"
+          rm -rf "$registry"
           profile=$(mktemp -d)
           env -u QT_PLUGIN_PATH -u QT_QPA_PLATFORM_PLUGIN_PATH -u DYLD_LIBRARY_PATH \
             -u DYLD_FRAMEWORK_PATH HOME="$profile" "$binary" --version 2>&1 | tee version.txt
@@ -166,6 +187,7 @@ jobs:
           cd release-assets
           shasum -a 256 "$(basename "$image")" > "SHA256SUMS-macos-$ARCH.txt"
           printf 'Psi: %s\nArchitecture: %s\nQCA: %s\n' "$(git rev-parse HEAD)" "$ARCH" "$QCA_COMMIT" > "psi-$VERSION-macos-$ARCH-build-info.txt"
+          printf 'GStreamer: %s\nlibSRTP: %s\n' "$(pkg-config --modversion gstreamer-1.0)" "$(pkg-config --modversion libsrtp2)" >> "psi-$VERSION-macos-$ARCH-build-info.txt"
           cp "$PSI_SOURCE_DIR/SOURCE-MANIFEST.json" "psi-$VERSION-macos-$ARCH-source-manifest.json"
       - uses: actions/upload-artifact@v4
         if: inputs.package
