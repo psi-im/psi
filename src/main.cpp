@@ -458,7 +458,7 @@ PSI_EXPORT_FUNC int main(int argc, char *argv[])
     // version.
     // see http://www.mozilla.org/security/announce/2007/mfsa2007-23.html
     // for how this problem affected firefox on windows.
-#if defined(Q_OS_WIN)
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
     const QString appPath = QFileInfo(QString::fromLocal8Bit(argv[0])).absoluteDir().absolutePath();
 #endif
 
@@ -484,8 +484,19 @@ PSI_EXPORT_FUNC int main(int argc, char *argv[])
 #else
     QString defaultPluginPath = QLibraryInfo::path(QLibraryInfo::PluginsPath);
 #endif
+#ifdef Q_OS_MACOS
+    // macdeployqt's qt.conf points to the bundle's own PlugIns directory.
+    const auto bundledPluginPath = QDir(appPath + QStringLiteral("/../PlugIns")).absolutePath();
+    if (QDir(bundledPluginPath).exists()) {
+        if (QDir(defaultPluginPath).absolutePath() != bundledPluginPath
+            && !getQtPluginPathEnvVar().contains(defaultPluginPath))
+            QCoreApplication::removeLibraryPath(defaultPluginPath);
+        QCoreApplication::addLibraryPath(bundledPluginPath);
+    }
+#else
     if (!getQtPluginPathEnvVar().contains(defaultPluginPath))
         QCoreApplication::removeLibraryPath(defaultPluginPath);
+#endif
 #endif
 
     // NOTE: Qt 4.5 compatibility note: please don't move this call.

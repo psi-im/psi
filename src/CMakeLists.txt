@@ -715,9 +715,13 @@ elseif(APPLE)
     # Create a deployable application bundle that contains the all necessary libraries
     set_target_properties(${PROJECT_NAME} PROPERTIES MACOSX_BUNDLE_INFO_PLIST
                           ${PROJECT_SOURCE_DIR}/mac/Info.plist.in)
-    install(CODE "execute_process(COMMAND ${MACDEPLOYQT} ${CLIENT_NAME}.app -verbose=2 \
-                                                         ${MACDEPLOYQT_EXTRA_OPTS}
-                                  WORKING_DIRECTORY \${CMAKE_INSTALL_PREFIX})")
+    install(CODE "execute_process(COMMAND \"${MACDEPLOYQT}\" \"${CLIENT_NAME}.app\" -verbose=2
+                                  ${MACDEPLOYQT_EXTRA_OPTS}
+                                  WORKING_DIRECTORY \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}\"
+                                  RESULT_VARIABLE deploy_result)
+                  if(NOT deploy_result STREQUAL \"0\")
+                      message(FATAL_ERROR \"macdeployqt failed: \${deploy_result}\")
+                  endif()")
 
     # Move Psi plugins fixed by macdeployqt to proper place
     if(ENABLE_PLUGINS AND (NOT ONLY_BINARY))

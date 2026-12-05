@@ -120,31 +120,29 @@ CMake 4.2+ and patchelf are required for the CPack AppImage generator. The envir
 
 ### macOS (Apple Silicon or Intel)
 
-Install Xcode command-line tools, Qt 6 for your native architecture, and CMake/Ninja. For example, with Homebrew:
+Install Xcode command-line tools and the build dependencies:
 
 ```sh
 xcode-select --install
-brew install cmake ninja pkgconf openssl@3 qt
+brew install cmake ninja ccache pkgconf openssl@3 aqtinstall
+bash admin/psibuild-macos.sh
 ```
 
-The current [macOS CI](.github/workflows/macos-arm64.yml) builds native Qt6 with bundled Iris and crypto dependencies. A corresponding minimal application bundle and local DMG build (use a native toolchain, not mixed arm64/x86_64 libraries):
+The script uses the Qt version from dependencies.lock.json, installs it with
+aqt if needed, builds Psi with bundled Iris and creates a DMG in build/dist
+using CPack DragNDrop. Set QT_ROOT_DIR to an existing compatible Qt6 installation
+or PSI_BUILD_ONLY=true for a compile-only run. Set PSI_RELEASE_VERSION to
+override the public version; additional arguments are passed to CMake.
+Use native architecture dependencies (arm64 or x86_64), not a mixed Homebrew
+installation.
 
-```sh
-cmake -S . -B build-mac -G Ninja \
-  -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_PREFIX_PATH="$(brew --prefix qt);$(brew --prefix openssl@3)" \
-  -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)" \
-  -DCMAKE_OSX_ARCHITECTURES="$(uname -m)" \
-  -DUSE_QT6=ON -DBUNDLED_IRIS=ON -DIRIS_BUNDLED_QCA=ON \
-  -DIRIS_BUNDLED_USRSCTP=ON -DIRIS_BUNDLED_OMEMO_C=ON \
-  -DBUILD_PLUGINS=NONE -DBUILD_PSIMEDIA=OFF \
-  -DUSE_KEYCHAIN=OFF -DUSE_HUNSPELL=OFF -DBUILD_TESTING=OFF
-cmake --build build-mac --parallel
-cmake --install build-mac --prefix "$PWD/stage-mac"
-hdiutil create -volname Psi -srcfolder "$PWD/stage-mac" -format UDZO Psi.dmg
-```
-
-The install rules invoke macdeployqt to deploy the Qt runtime. Check the installed .app and launch it before distributing the image; hdiutil creates a disk image, not a signed/notarized distribution. The existing CPack DragNDrop generator and mac/build-using-homebrew.sh are alternative packaging entry points, but official DMG runtime deployment, signing, architecture coverage and clean-host smoke tests are pending release engineering work. For a full build add the plugin/media dependencies and select BUILD_PLUGINS=ALL and BUILD_PSIMEDIA=ON; verify the deployed media and crypto libraries rather than assuming a successful compile proves portability.
+The [macOS packaging workflow](.github/workflows/macos-packaging.yml) uses the
+same script, mounts the DMG, checks its architecture, code signature and
+runtime dependencies, and launches the packaged application with --version.
+It supports manual builds for either architecture and reusable workflow calls.
+The current profile packages the core application only; full Plugins/PsiMedia
+deployment and Developer ID signing/notarization remain separate work.
+Ad-hoc signatures are not Developer ID signatures.
 
 ### Windows
 
