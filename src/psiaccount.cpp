@@ -3461,7 +3461,7 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
         && dm.rosterExchangeItems().isEmpty() && dm.mucInvites().isEmpty() && dm.getForm().fields().empty()
         && dm.messageReceipt() == ReceiptNone && dm.displayedMarkerId().isEmpty() && dm.getMUCStatuses().isEmpty()
         && dm.reactions().targetId.isEmpty() && dm.retraction().isEmpty()
-        && dm.rttPayload().isNull() && !dm.hasBody())
+        && dm.rttPayload().isNull() && !(dm.type() == Message::Type::Chat && dm.hasBody()))
         return;
 
     // skip headlines?

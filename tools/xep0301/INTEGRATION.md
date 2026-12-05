@@ -1,63 +1,71 @@
-# Native Psi integration: development status
+# Native Psi XEP-0301 integration
 
-This branch now contains the native integration source in addition to the isolated
-proof described in README.md. It is not release-ready: the full Psi application,
-the new Iris Message regression and a real-server interoperability test have not
-been built/run. Do not equate the component results below with a working Psi build.
+The development branch contains a native integration, successfully built and
+exercised as a logged-in Psi client against an independent StanzaJS client.
+This remains a prototype, not a release or complete XEP conformance claim.
+All testing used fictional accounts on an isolated loopback Prosody server.
 
-## Source changes
+## Implementation
 
-- Iris Message retains an explicitly namespaced RTT payload and rejects duplicate
-  RTT children. `hasBody()` distinguishes an absent body from an empty final body.
-  Getter/setter clones prevent callers mutating a copied Message's DOM payload.
-- Psi advertises the RTT namespace. Existing direct chat windows get a separate
-  live-text widget and an explicit, initially disabled sharing checkbox. No popup
-  or new window is created merely because a peer sends RTT.
-- Bodyless RTT uses a transient account route before history/event queuing and
-  before incoming plaintext can change encryption selection. Existing ignore-contact
-  policy still applies. Archive, delayed, forwarded, MUC and self traffic are excluded.
-- Outgoing RTT uses the ordinary account Message path with no-store/no-copy and
-  carbons-private hints. Encryption selection is checked both in the host policy
-  and immediately before sending. E2EE/legacy OpenPGP, groupchat, corrections and
-  command composition do not send RTT. RTT encryption has not been implemented.
-- Each incoming full JID has independent transient state, bounded to eight
-  resources and 30 seconds idle time. Final bodies clear only that resource's draft.
-  Reconnect, resource change and encryption/correction transitions revoke sharing.
-- Outgoing text uses NFC and LF preprocessing before diffing. An incoming RTT
-  event can establish implicit capability, but cannot enable outgoing sharing.
+Iris Message retains one namespaced RTT payload and rejects duplicate children.
+`hasBody()` distinguishes absent and empty final bodies. DOM accessors clone their
+inputs/outputs; Message copies retain Iris's explicitly shared semantics.
 
-## Independent implementation test
+Psi advertises urn:xmpp:rtt:0. Existing direct chats have a transient preview and
+an unchecked sharing checkbox. Incoming RTT never enables sharing. Bare-JID
+conversations can learn a full resource from an incoming RTT event.
 
-The pinned published package **StanzaJS 12.22.1** supplies both its XEP-0301 XML
-codec and its own `RTT.InputBuffer` / `RTT.DisplayBuffer`. No private project code
-or credentials are involved. Two processes exchange serialized XMPP messages over
-local stdio. The C++ driver uses the actual Iris stream parser (`parser.cpp`) and
-the same ChatWidget class used by the native ChatDlg integration.
+Bodyless RTT bypasses history/event queues and cannot change encryption selection.
+Ignore-contact policy applies. Archived, delayed, forwarded, MUC and self traffic
+are excluded. Sending uses the guarded account path with no-store/no-copy and
+carbons-private hints. Encryption, corrections and command composition block RTT.
+RTT encryption is not implemented.
 
-This is a protocol/component interoperability test, **not two logged-in clients**.
-The driver does not instantiate PsiAccount, Iris Message or an XMPP connection.
-The new native Message regression is supplied separately and remains unrun.
+Up to eight incoming resources retain separate sequence state. Drafts expire after
+30 seconds; final bodies clear their resource's draft. Disconnect, resource switches
+and encryption/correction transitions revoke sharing. Sender text is normalized
+to NFC and LF before computing code-point positions. Gaps freeze until new/reset.
+The bundled OMEMO-C include path is quoted for Windows workspaces containing spaces.
 
-Validated on Windows x64, MSVC 19.44, Qt 6.4.3:
+## Validation on Windows x64, 2026-12-05
 
 | Check | Result |
 | --- | --- |
-| Native ChatWidget policy checks | 15 passed |
-| Independent StanzaJS / ChatWidget + Iris parser | 26 passed |
-| Updated XML and Unicode codec | 43 passed |
-| Complete Psi executable | Not built |
-| Iris `message_rtt_test` | Added, not run |
-| Real XMPP server + independent logged-in client | Not run |
-| Current native integration on Qt 5 | Not run |
+| Full Psi Release build, MSVC 19.44 / Qt 6.12.0 | Passed |
+| Iris message_rtt CTest | Passed |
+| Existing account_message_receipt CTest | Passed |
+| Core / deterministic Unicode editing | 20,040 checks passed |
+| XML / Unicode codec, Qt 6.4.3 | 43 checks passed |
+| ChatWidget policy, Qt 5.15.2 and Qt 6.4.3 | 18 passed on each |
+| StanzaJS / ChatWidget + real Iris parser over stdio | 26 checks passed |
+| Actual Psi + authenticated StanzaJS over Prosody | Passed, scenarios below |
 
-The independent test found that StanzaJS omits `seq` on `init` and `cancel`.
-The receiver now ignores that field for those control events, as specified for
-recipients in XEP-0301 section 4.3; its own sender still supplies it. Every text
-edit still requires a valid 31-bit sequence. Three direct regression checks cover
-unsequenced / ignored-sequence control messages. StanzaJS normalizes received
-insertions to NFC; preprocessing before computing positions avoids divergence.
+The live test used the actual composer, checkbox, PsiAccount, Iris Message and
+XMPP connection. StanzaJS 12.22.1 supplied its independent XML codec and its own
+RTT.InputBuffer/RTT.DisplayBuffer in a separate Node process. The full build used
+Windows dependency SDK windows-sdk-msvc-qt6-v11 and bundled Iris/USRSCTP/OMEMO-C.
 
-## Reproduce the component test
+Live scenarios observed:
+
+- Native service discovery advertises the RTT namespace.
+- Unsequenced StanzaJS init enables the control in a bare-JID conversation without
+  enabling sharing. Typing before opt-in sends no RTT.
+- After opt-in, native Psi sends `Lokale proef A😀B`. Editing to `Lokale proef AB`
+  updates the independent display. Enter delivers exactly one final body and
+  clears the independent transient display.
+- Reverse `Reverse A😀B` and `Reverse AB` appear in Psi's live preview.
+  `Definitief AB` becomes one final chat entry and removes that preview.
+- new(100) followed by edit(102) freezes `sync` with a waiting-for-refresh marker.
+  reset(20) restores `hersteld` without the marker.
+- Unsequenced cancel removes the incoming preview.
+- Offline removes the draft. Reconnect waits for peer resource discovery again.
+
+The initial live test exposed missing implicit resource resolution in bare-JID
+conversations. The included fix has a widget regression. StanzaJS omits seq on
+init/cancel; receivers ignore it for these events per XEP-0301 section 4.3.
+Text events still require a valid 31-bit sequence.
+
+## Reproduce component checks
 
 ```sh
 cmake -S tests/xep0301 -B build/rtt-native -DRTT_BUILD_QT_PROOF=ON -DQT_DEFAULT_MAJOR_VERSION=6 -DCMAKE_PREFIX_PATH=/path/to/Qt
@@ -68,28 +76,24 @@ npm ci --ignore-scripts
 node interop.cjs /absolute/path/to/rtt_interop_driver
 ```
 
-Initialize the pinned Iris submodule before configuring. On Windows, place Qt bin
-on PATH and set QT_PLUGIN_PATH. The new targets were compiled directly with MSVC;
-the CMake command has not yet been executed in this environment.
+Initialize the pinned Iris submodule first. On Windows set Qt bin on PATH and
+QT_PLUGIN_PATH. Component targets were compiled directly with MSVC on the stated
+baselines. Also run message_rtt and account_message_receipt in the full build.
+See [the loopback fixture](../../qa/integration/rtt/README.md) for live testing.
 
-## Remaining validation
+## Scope and remaining work
 
-The machine repeatedly ran out of disk space during compilation. Cache purges
-reclaimed some space; further deletion attempts were blocked by automatic approval
-review, including generated SDK files. No such blocked deletions were performed.
-At least 5 GB of free build space is requested for a complete application build
-and its dependencies. The source remains on the local development branch.
-
-After space is available: build Iris's new Message test, compile the complete Psi
-client on supported Qt baselines, run the account routing/encryption regressions,
-and exercise two separately authenticated test accounts over a standalone local
-XMPP server (e.g. Prosody). Use StanzaJS as the independent client. Test discovery,
-typing/editing, Unicode, commit/cancel, disconnect/reconnect, resource changes,
-delayed/forwarded traffic, and encryption transitions. No private server is needed.
+Full application builds were not repeated on Qt 5, Qt 6.4, Linux or macOS; only
+RTT components cover the older Qt baselines. This does not establish compatibility
+with every desktop XMPP client. Encryption transitions, multiple resources and
+forbidden traffic have component policy coverage, not a complete live matrix.
+Timed typing playback is not implemented; timing actions do not delay display.
+Native accessibility/localization have not received a full audit. No PR, release
+or publication has been made.
 
 Sources:
 
-- [XEP-0301 v1.0](https://xmpp.org/extensions/xep-0301.html)
+- [XEP-0301](https://xmpp.org/extensions/xep-0301.html)
 - [StanzaJS source](https://github.com/legastero/stanza)
-- [Published StanzaJS 12.22.1](https://www.npmjs.com/package/stanza/v/12.22.1)
+- [StanzaJS 12.22.1](https://www.npmjs.com/package/stanza/v/12.22.1)
 - [Psi feature request #559](https://github.com/psi-im/psi/issues/559)

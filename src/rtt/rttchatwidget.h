@@ -15,7 +15,7 @@
 
 namespace PsiRtt {
 struct ChatContext {
-    QString peer; // Full destination JID, resolved by the host.
+    QString peer; // Preferred full JID, or bare JID until implicit discovery.
     bool connected = false;
     bool encrypted = false;
     bool supported = false;
@@ -45,7 +45,7 @@ public:
         clock_.start();
         connect(share_, &QCheckBox::toggled, this, [this](bool on) {
             if (updating_) return;
-            const auto context = host_.context();
+            const auto context = resolvedContext();
             if (context.peer != peer_ || !canSend(context)) { reset(); return; }
             sender_.setPolicy(on, true, false);
             host_.send(peer_, { on ? Event::Init : Event::Cancel, 0, {} });
@@ -63,13 +63,25 @@ public:
     void committed() { sender_.finish(); }
     void poll()
     {
-        const auto context = host_.context();
-        if (context.peer != peer_) { reset(); peer_ = context.peer; }
+        const auto context = resolvedContext();
+        if (context.peer != peer_) {
+            // Learning the live resource of a bare conversation must preserve
+            // the capability/draft that established it. Other switches revoke consent.
+            const bool implicitPromotion = peer_ == context.peer.section(QLatin1Char('/'), 0, 0)
+                && observed_.count(context.peer);
+            if (!implicitPromotion) reset();
+            peer_ = context.peer;
+        }
         const bool available = canSend(context);
         if (!available && share_->isChecked()) reset();
         share_->setEnabled(available);
-        status_->setText(available ? tr("Live text is optional. Only final messages enter history.")
-                                  : tr("Live text sharing unavailable: waiting for an eligible, unencrypted RTT peer."));
+        QString status = tr("Live text is optional. Only final messages enter history.");
+        if (!context.connected) status = tr("Connect the account to share live text.");
+        else if (context.encrypted) status = tr("Live text sharing is unavailable in encrypted chats.");
+        else if (!context.eligible) status = tr("Live text sharing is unavailable in this conversation mode.");
+        else if (!context.peer.contains(QLatin1Char('/'))) status = tr("Waiting for the contact's active device.");
+        else if (!available) status = tr("The contact's active device has not indicated live text support.");
+        status_->setText(status);
         sender_.setPolicy(share_->isChecked(), available, context.encrypted);
         if (available && share_->isChecked()) {
             // Same preprocessing as the host's final body. Normalize line ends
@@ -90,7 +102,7 @@ public:
     // MUC and self traffic. Each remote resource retains independent sequence state.
     void receive(const QString &from, const std::optional<Packet> &packet, bool hasBody)
     {
-        if (packet) {
+        if (packet && packet->event != Event::Unknown) {
             if (!incoming_.count(from) && incoming_.size() >= 8) return;
             if (packet->event != Event::Unknown && observed_.size() < 8) observed_.insert(from);
             auto &state = incoming_[from];
@@ -108,6 +120,18 @@ public:
     QString previewText() const { return preview_->toPlainText(); }
     bool sharing() const { return share_->isChecked(); }
 private:
+    ChatContext resolvedContext() const
+    {
+        auto context = host_.context();
+        if (!context.peer.contains(QLatin1Char('/'))) {
+            const auto prefix = context.peer + QLatin1Char('/');
+            if (peer_.startsWith(prefix) && observed_.count(peer_)) context.peer = peer_;
+            else for (const auto &candidate : observed_) {
+                if (candidate.startsWith(prefix)) { context.peer = candidate; break; }
+            }
+        }
+        return context;
+    }
     bool canSend(const ChatContext &c) const
     {
         return c.connected && c.eligible && !c.encrypted && c.peer.contains(QLatin1Char('/'))

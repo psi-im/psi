@@ -14,9 +14,10 @@ int main(int argc, char **argv)
     try {
         ChatContext context { QStringLiteral("bob@example.test/desktop"), true, false, true, true };
         QString draft = QStringLiteral("private");
+        QString sentPeer;
         std::vector<Packet> sent;
         ChatWidget widget({ [&] { return context; }, [&] { return draft; },
-                            [&](const QString &, const Packet &p) { sent.push_back(p); return true; } });
+                            [&](const QString &peer, const Packet &p) { sentPeer = peer; sent.push_back(p); return true; } });
         widget.poll(); check(sent.empty(), "default opt out");
         widget.enableSharing(true); widget.poll();
         check(sent.size() == 2 && sent[0].event == Event::Init && sent[1].event == Event::New, "explicit activation");
@@ -50,6 +51,18 @@ int main(int argc, char **argv)
         draft = qString(U"e\u0301\r\nX"); sent.clear(); widget.enableSharing(true); widget.poll();
         Receiver receiver; for (const auto &packet : sent) receiver.receive(packet);
         check(receiver.text() == U"\u00e9\nX", "NFC and line-end preprocessing before diffs");
+        widget.reset(); context.supported = false; widget.poll();
+        for (int i = 0; i < 8; ++i)
+            widget.receive(QStringLiteral("bob@example.test/unknown%1").arg(i), Packet { Event::Unknown, 0, {} }, false);
+        widget.receive(context.peer, Packet { Event::Init, 0, {} }, false);
+        widget.enableSharing(true);
+        check(widget.sharing(), "ignored events cannot consume resource slots");
+        widget.reset(); context.peer = QStringLiteral("bob@example.test"); context.supported = false; widget.poll();
+        const auto live = QStringLiteral("bob@example.test/live");
+        widget.receive(live, Packet { Event::New, 9, { { Kind::Insert, U"live", {}, 1 } } }, false);
+        widget.enableSharing(true);
+        check(widget.sharing() && sentPeer == live, "implicit discovery resolves a bare conversation");
+        check(widget.previewText().contains(QStringLiteral("live")), "implicit resource promotion preserves draft");
         std::cout << "PASS: " << checks << " native ChatWidget policy checks\n";
     } catch (const std::exception &error) { std::cerr << "FAIL: " << error.what() << '\n'; return 1; }
 }
