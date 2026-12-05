@@ -51,3 +51,7 @@ Expensive protocol integration suites remain manually dispatchable;
 small path-filtered widget and component regressions can run automatically.
 
 System distribution packages, toolchain installation, and Qt installer package series are intentionally not treated as exact source locks. If we need reproducible toolchain binaries, they require separate pinned package indexes and hashes rather than merely moving a variable into this JSON file.
+
+### Rebuild an existing Windows release
+
+Run `gh workflow run windows-msvc-qt6-packaging.yml --ref master -f release_version=1.6_b2 -f publish=true -f replace=true` to rebuild the current master snapshot, smoke-test the NSIS installation, and replace only the Windows ZIP, installer and Windows checksum file. The tag is immutable; package provenance records the actual source SHA. Existing `-basic` filenames are removed only after verification of the new canonical names. Both publication flags default to false; a build-only run uploads Actions artifacts without modifying the release.
