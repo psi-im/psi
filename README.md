@@ -26,7 +26,7 @@ See [CHANGELOG](https://github.com/psi-im/psi/blob/master/CHANGELOG) file.
 
 ## Installation
 
-For build from sources see [INSTALL](https://github.com/psi-im/psi/blob/master/INSTALL.md) file.
+For building from source, see the [CMake build guide](Readme-cmake.md) (minimal, all-in-one, AppImage, Windows and macOS DMG profiles) and [INSTALL](INSTALL.md).
 
 GNU/Linux and *BSD users may install [packages](https://github.com/psi-im/psi#packages-and-installers) from official and unofficial repositories, ports, etc.
 
