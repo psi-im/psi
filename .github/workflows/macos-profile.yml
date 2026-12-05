@@ -77,6 +77,11 @@ jobs:
           export PKG_CONFIG_PATH="$sdk/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
           test "$(pkg-config --modversion gstreamer-1.0)" = "$version"
           export PATH="$sdk/bin:$PATH"
+          pkg-config --print-variables gstreamer-1.0
+          for variable in prefix libdir pluginsdir bindir pluginscannerdir; do
+            printf '%s=%s\n' "$variable" "$(pkg-config --variable="$variable" gstreamer-1.0)"
+          done
+          find "$sdk" -name gst-plugin-scanner -o -name gst-inspect-1.0
           gst-inspect-1.0 webrtcdsp
           gst-inspect-1.0 webrtcechoprobe
           # The upstream SDK's libSRTP is built without OpenSSL. Build the same
