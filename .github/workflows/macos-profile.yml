@@ -91,7 +91,21 @@ jobs:
           codesign --verify --deep --strict "$app"
           while IFS= read -r -d '' entry; do
             if file -b "$entry" | grep -q 'Mach-O'; then
-              if otool -L "$entry" | tail -n +2 | awk '{print $1}' | grep -E '^/(opt/homebrew|usr/local|Users|private/var|Applications|var/folders)/'; then
+              # otool prints a filename header for each slice of a universal
+              # binary. Read only actual dependency records, not those headers.
+              dependencies=$(otool -arch "$ARCH" -L "$entry")
+              if printf '%s\n' "$dependencies" | awk '
+                /^[[:space:]]/ && /\(compatibility version / {
+                  path = $0
+                  sub(/^[[:space:]]+/, "", path)
+                  sub(/ \(compatibility version .*/, "", path)
+                  if (path ~ /^\// && path !~ /^\/usr\/lib\// && path !~ /^\/System\/Library\//) {
+                    print path
+                    bad = 1
+                  }
+                }
+                END { exit !bad }
+              '; then
                 echo "::error::Build-host dependency in $entry"
                 exit 1
               fi
