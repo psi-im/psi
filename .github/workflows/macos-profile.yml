@@ -21,6 +21,8 @@ jobs:
     name: macOS ${{ inputs.architecture }} / Qt6
     runs-on: ${{ inputs.architecture == 'x86_64' && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 75
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
     steps:
       - uses: actions/checkout@v5
         with:
@@ -54,12 +56,15 @@ jobs:
           brew list pkgconf >/dev/null 2>&1 || brew install pkgconf
           brew list openssl@3 >/dev/null 2>&1 || brew install openssl@3
           echo "OPENSSL_ROOT_DIR=$(brew --prefix openssl@3)" >> "$GITHUB_ENV"
-      - uses: actions/cache@v5
+      # The core-only and full DMG builds have different sources and QCA
+      # configurations. Never let the faster job populate the other's key.
+      - uses: actions/cache/restore@v5
+        id: ccache
         with:
-          path: ~/Library/Caches/ccache
-          key: psi-macos-${{ inputs.architecture }}-qt6-${{ github.sha }}
+          path: .ccache
+          key: psi-macos-${{ inputs.architecture }}-qt6-${{ inputs.package && 'dmg' || 'compile' }}-${{ github.sha }}
           restore-keys: |
-            psi-macos-${{ inputs.architecture }}-qt6-
+            psi-macos-${{ inputs.architecture }}-qt6-${{ inputs.package && 'dmg' || 'compile' }}-
       - name: Prepare all-in-one sources
         if: inputs.package
         env:
@@ -71,6 +76,7 @@ jobs:
           tar -xJf "$RUNNER_TEMP/source-archive/psi-$VERSION-all-in-one.tar.xz" -C "$RUNNER_TEMP"
           echo "PSI_SOURCE_DIR=$RUNNER_TEMP/psi-$VERSION-all-in-one" >> "$GITHUB_ENV"
       - name: Build using the shared macOS script
+        id: build
         env:
           PSI_BUILD_ONLY: ${{ !inputs.package }}
           PSI_RELEASE_VERSION: ${{ inputs.release_version }}
@@ -89,6 +95,15 @@ jobs:
               -DBUILD_PLUGINS=ALL -DBUILD_PSIMEDIA=OFF \
               -DPSI_FETCH_MISSING_SOURCES=OFF -DPLUGINS_ROOT_DIR="$PWD/plugins"
           fi
+      - name: Cache statistics
+        if: ${{ always() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') }}
+        run: ccache --show-stats
+      # Preserve compilation results even when the subsequent DMG checks fail.
+      - uses: actions/cache/save@v5
+        if: ${{ always() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.ccache.outputs.cache-hit != 'true' }}
+        with:
+          path: .ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
       - name: Verify DMG and runtime
         if: inputs.package
         env:
@@ -159,5 +174,3 @@ jobs:
           path: release-assets/*
           if-no-files-found: error
           compression-level: 0
-      - name: Cache statistics
-        run: ccache --show-stats
