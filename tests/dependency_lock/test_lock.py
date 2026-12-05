@@ -114,6 +114,21 @@ class DependencyLockTests(unittest.TestCase):
         self.assertIn("if ($BuildOnly) {", builder)
         self.assertIn("Invoke-Checked cmake --install $buildDir", builder)
 
+    def test_appimage_build_is_reusable_without_release_publication(self):
+        root = ROOT / ".github/workflows"
+        wrapper = (root / "appimage.yml").read_text()
+        package = (root / "appimage-packaging.yml").read_text()
+        self.assertIn("uses: ./.github/workflows/appimage-packaging.yml", wrapper)
+        self.assertIn("workflow_call:", package)
+        self.assertIn("inputs.source_sha", package)
+        self.assertIn("inputs.release_version", package)
+        self.assertIn("inputs.tag_sha || inputs.source_sha", package)
+        self.assertIn("name: Verify extracted package and embedded version", package)
+        self.assertIn("name: psi-linux-x86_64-appimage", package)
+        self.assertNotIn("gh release upload", package)
+        self.assertNotIn("contents: write", package)
+        self.assertIn("gh release upload", wrapper)
+
     def test_five_heavy_ci_platforms_no_automatic_installers(self):
         root = ROOT / ".github/workflows"
         ubuntu = (root / "ubuntu.yml").read_text()
