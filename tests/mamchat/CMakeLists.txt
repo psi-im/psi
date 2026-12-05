@@ -2,9 +2,10 @@ cmake_minimum_required(VERSION 3.16)
 project(psi_mam_native_widgets LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTORCC ON)
 enable_testing()
 set(QT_DEFAULT_MAJOR_VERSION 6 CACHE STRING "Qt major version")
-find_package(Qt${QT_DEFAULT_MAJOR_VERSION} REQUIRED COMPONENTS Core Widgets Test Multimedia Network Sql)
+find_package(Qt${QT_DEFAULT_MAJOR_VERSION} REQUIRED COMPONENTS Core Widgets Test Multimedia Network Sql Svg)
 set(PSI_WIDGETS ${CMAKE_CURRENT_LIST_DIR}/../../src/widgets)
 if(NOT TARGET qsourcehighlite)
     include(${CMAKE_CURRENT_LIST_DIR}/../../3rdparty/qsourcehighlite.cmake)
@@ -91,7 +92,7 @@ set(NATIVE_CHAT_THEME_SOURCES
     ${PSI_WIDGETS}/nativechat/themes/Classic.cpp
     ${PSI_WIDGETS}/nativechat/themes/Bubble.cpp
     ${PSI_WIDGETS}/nativechat/themes/ThemeLayoutHelpers.h)
-add_executable(mam_chat_widget_test MamChatWidgetTest.cpp
+add_executable(mam_chat_widget_test MamChatWidgetTest.cpp ../../psi.qrc
     ${PSI_WIDGETS}/emojiregistry.cpp ${PSI_WIDGETS}/emojiregistry.h
     ${PSI_WIDGETS}/EmojiSupport.cpp ${PSI_WIDGETS}/EmojiSupport.h
     ${PSI_WIDGETS}/MamChatWidget.cpp ${PSI_WIDGETS}/MamChatWidget.h
@@ -121,7 +122,7 @@ target_include_directories(mam_chat_widget_test BEFORE PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}/../../3rdparty/qite/libqite)
 target_link_libraries(mam_chat_widget_test PRIVATE qsourcehighlite
     Qt${QT_DEFAULT_MAJOR_VERSION}::Widgets Qt${QT_DEFAULT_MAJOR_VERSION}::Test
-    Qt${QT_DEFAULT_MAJOR_VERSION}::Multimedia Qt${QT_DEFAULT_MAJOR_VERSION}::Network)
+    Qt${QT_DEFAULT_MAJOR_VERSION}::Multimedia Qt${QT_DEFAULT_MAJOR_VERSION}::Network Qt${QT_DEFAULT_MAJOR_VERSION}::Svg)
 add_test(NAME mam_chat_widget COMMAND mam_chat_widget_test)
 
 add_executable(image_viewer_test MediaViewerTest.cpp

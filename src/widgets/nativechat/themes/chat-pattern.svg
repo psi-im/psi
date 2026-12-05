@@ -1,0 +1,211 @@
+<!-- Copyright (c) 2026 Sergei Ilinykh; SPDX-License-Identifier: MIT -->
+<!-- Fixed periodic scatter with varied scale and angle; edge motifs wrap. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="640" height="640" viewBox="0 0 640 640" fill="none">
+  <defs>
+    <g id="chat"><path d="M-18-8 Q-18-15-10-15 H10 Q18-15 18-7 V4 Q18 12 10 12 H-5 L-14 19 V12 Q-18 11-18 4Z"/><path d="M-9-3H9 M-9 3H4"/></g>
+    <g id="paper"><path d="M-17-9 L17-16 L4 17 L-2 4 L-17-9Z M-2 4 L17-16"/></g>
+    <g id="star"><path d="M0-13 L4-4 L13 0 L4 4 L0 13 L-4 4 L-13 0 L-4-4Z"/></g>
+    <g id="cup"><path d="M-14-9H10V5Q10 14-2 14Q-14 14-14 5Z M10-6H15Q23-6 20 2Q18 7 10 7 M-7-15Q-12-20-7-25 M3-15Q-2-20 3-25"/></g>
+    <g id="headphones"><path d="M-16 4 V-2 A16 16 0 0 1 16-2 V4 M-16 0 Q-21 0-21 6 V10 Q-21 15-14 15 H-10 V0Z M16 0 Q21 0 21 6 V10 Q21 15 14 15 H10 V0Z"/></g>
+    <g id="mountain"><path d="M-18 12 L-5-11 L2 0 L8-8 L19 12Z M-9-4 L-5-11 L-1-4 M8-8L12-1"/><circle cx="13" cy="-16" r="4"/></g>
+    <g id="music"><path d="M-8 9V-15L15-20V4 M-8-9L15-14"/><ellipse cx="-14" cy="9" rx="6" ry="4"/><ellipse cx="9" cy="4" rx="6" ry="4"/></g>
+    <g id="leaf"><path d="M-15 15 Q-18-13 15-17 Q20 12-7 12 M-15 15L10-10 M-4 4L-7-7 M3-3L12 1"/></g>
+    <g id="planet"><circle r="13"/><ellipse rx="22" ry="6" transform="rotate(-28)"/></g>
+    <g id="envelope"><rect x="-17" y="-11" width="34" height="22" rx="3"/><path d="M-16-9 L0 2 L16-9 M-16 9 L-6 0 M16 9 L6 0"/></g>
+    <g id="heart"><path d="M0 14C-3 10-20 1-16-8Q-12-18 0-7Q12-18 16-8C20 1 3 10 0 14Z"/></g>
+    <g id="bolt"><path d="M2-16L-13 3H-2L-5 17L14-4H3Z"/></g>
+    <g id="camera"><rect x="-18" y="-12" width="36" height="25" rx="4"/><circle r="7"/><path d="M-9-12l3-5h12l3 5 M11-7h3"/></g>
+    <g id="book"><path d="M0-11Q-9-17-19-13V13Q-8 9 0 15Q8 9 19 13V-13Q9-17 0-11V15 M-14-5l9 1 M5-4l9-1"/></g>
+    <g id="cloud"><path d="M-15 10Q-24 10-23 1Q-23-6-14-6Q-12-19 0-17Q11-17 14-7Q24-6 24 3Q24 10 15 10Z"/></g>
+    <g id="bicycle"><circle cx="-15" cy="7" r="10"/><circle cx="15" cy="7" r="10"/><path d="M-15 7L-6-9L4 7H-15 M4 7L12-12H19 M-10-9H1 M12-12L15 7"/></g>
+    <g id="umbrella"><path d="M-20 0Q-18-19 0-19Q18-19 20 0Q10-7 0 0Q-10-7-20 0 M0-19V17Q0 23 6 23Q11 23 11 17"/></g>
+    <g id="lock"><rect x="-13" y="-2" width="26" height="22" rx="4"/><path d="M-8-2V-9A8 8 0 0 1 8-9V-2 M0 6V12"/><circle cy="5" r="1.5"/></g>
+    <g id="game"><path d="M-17-10H17Q22-10 24 0L26 10Q26 18 18 15L9 7H-9L-18 15Q-26 18-26 10L-24 0Q-22-10-17-10Z M-18-1h10m-5-5v10"/><circle cx="12" cy="-3" r="2"/><circle cx="18" cy="3" r="2"/></g>
+    <g id="moon"><path d="M6-18A19 19 0 1 0 18 9Q-4 15-7-4Q-8-13 6-18Z"/></g>
+    <g id="rocket"><path d="M0-23Q13-11 9 6L0 14L-9 6Q-13-11 0-23Z M-9 0L-18 11L-9 6 M9 0L18 11L9 6 M-5 15L0 23L5 15"/><circle cy="-8" r="4"/></g>
+    <g id="flower"><path d="M0-4Q-13-22-18-8Q-22 3-5 3Q-17 18-5 20Q5 22 5 6Q21 16 23 3Q24-8 6-4Q15-22 3-23Q-8-23 0-4Z"/><circle r="4"/></g>
+  </defs>
+  <g stroke="#8bb2c4" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(386 347) rotate(35) scale(0.75)"><use xlink:href="#music"/></g>
+    <g transform="translate(131 288) rotate(26) scale(0.89)"><use xlink:href="#game"/></g>
+    <g transform="translate(532 -23) rotate(-8) scale(0.8)"><use xlink:href="#star"/></g>
+    <g transform="translate(532 617) rotate(-8) scale(0.8)"><use xlink:href="#star"/></g>
+    <g transform="translate(313 290) rotate(-28) scale(0.97)"><use xlink:href="#lock"/></g>
+    <g transform="translate(363 405) rotate(-35) scale(0.7)"><use xlink:href="#rocket"/></g>
+    <g transform="translate(287 506) rotate(-8) scale(1.02)"><use xlink:href="#mountain"/></g>
+    <g transform="translate(202 144) rotate(-5) scale(1.06)"><use xlink:href="#mountain"/></g>
+    <g transform="translate(384 481) rotate(-13) scale(0.82)"><use xlink:href="#cup"/></g>
+    <g transform="translate(400 137) rotate(0) scale(0.64)"><use xlink:href="#bolt"/></g>
+    <g transform="translate(356 96) rotate(20) scale(0.72)"><use xlink:href="#leaf"/></g>
+    <g transform="translate(27 410) rotate(34) scale(1.01)"><use xlink:href="#heart"/></g>
+    <g transform="translate(667 410) rotate(34) scale(1.01)"><use xlink:href="#heart"/></g>
+    <g transform="translate(119 0) rotate(-8) scale(1.01)"><use xlink:href="#mountain"/></g>
+    <g transform="translate(119 640) rotate(-8) scale(1.01)"><use xlink:href="#mountain"/></g>
+    <g transform="translate(4 161) rotate(-11) scale(0.61)"><use xlink:href="#envelope"/></g>
+    <g transform="translate(644 161) rotate(-11) scale(0.61)"><use xlink:href="#envelope"/></g>
+    <g transform="translate(332 349) rotate(12) scale(0.74)"><use xlink:href="#paper"/></g>
+    <g transform="translate(214 69) rotate(-3) scale(0.91)"><use xlink:href="#music"/></g>
+    <g transform="translate(484 300) rotate(15) scale(0.96)"><use xlink:href="#camera"/></g>
+    <g transform="translate(199 299) rotate(-25) scale(0.64)"><use xlink:href="#bicycle"/></g>
+    <g transform="translate(365 278) rotate(-20) scale(0.73)"><use xlink:href="#bicycle"/></g>
+    <g transform="translate(-1 359) rotate(-17) scale(0.83)"><use xlink:href="#chat"/></g>
+    <g transform="translate(639 359) rotate(-17) scale(0.83)"><use xlink:href="#chat"/></g>
+    <g transform="translate(312 127) rotate(-25) scale(0.62)"><use xlink:href="#bolt"/></g>
+    <g transform="translate(220 -21) rotate(-9) scale(1)"><use xlink:href="#umbrella"/></g>
+    <g transform="translate(220 619) rotate(-9) scale(1)"><use xlink:href="#umbrella"/></g>
+    <g transform="translate(-26 43) rotate(-31) scale(0.87)"><use xlink:href="#camera"/></g>
+    <g transform="translate(614 43) rotate(-31) scale(0.87)"><use xlink:href="#camera"/></g>
+    <g transform="translate(246 473) rotate(33) scale(0.66)"><use xlink:href="#game"/></g>
+    <g transform="translate(-10 -20) rotate(10) scale(0.74)"><use xlink:href="#planet"/></g>
+    <g transform="translate(-10 620) rotate(10) scale(0.74)"><use xlink:href="#planet"/></g>
+    <g transform="translate(630 -20) rotate(10) scale(0.74)"><use xlink:href="#planet"/></g>
+    <g transform="translate(630 620) rotate(10) scale(0.74)"><use xlink:href="#planet"/></g>
+    <g transform="translate(416 605) rotate(-20) scale(0.97)"><use xlink:href="#rocket"/></g>
+    <g transform="translate(110 421) rotate(28) scale(0.69)"><use xlink:href="#camera"/></g>
+    <g transform="translate(571 448) rotate(-15) scale(1.08)"><use xlink:href="#umbrella"/></g>
+    <g transform="translate(340 579) rotate(12) scale(0.71)"><use xlink:href="#leaf"/></g>
+    <g transform="translate(429 533) rotate(-13) scale(0.78)"><use xlink:href="#lock"/></g>
+    <g transform="translate(536 396) rotate(19) scale(0.66)"><use xlink:href="#music"/></g>
+    <g transform="translate(388 17) rotate(24) scale(0.94)"><use xlink:href="#camera"/></g>
+    <g transform="translate(388 657) rotate(24) scale(0.94)"><use xlink:href="#camera"/></g>
+    <g transform="translate(172 514) rotate(-25) scale(0.73)"><use xlink:href="#music"/></g>
+    <g transform="translate(603 523) rotate(30) scale(0.71)"><use xlink:href="#envelope"/></g>
+    <g transform="translate(101 515) rotate(-27) scale(0.62)"><use xlink:href="#cup"/></g>
+    <g transform="translate(316 33) rotate(34) scale(0.8)"><use xlink:href="#book"/></g>
+    <g transform="translate(69 167) rotate(-6) scale(1.06)"><use xlink:href="#flower"/></g>
+    <g transform="translate(539 537) rotate(-6) scale(0.66)"><use xlink:href="#leaf"/></g>
+    <g transform="translate(133 345) rotate(-33) scale(0.97)"><use xlink:href="#paper"/></g>
+    <g transform="translate(30 107) rotate(-5) scale(0.63)"><use xlink:href="#game"/></g>
+    <g transform="translate(533 99) rotate(31) scale(0.67)"><use xlink:href="#book"/></g>
+    <g transform="translate(554 250) rotate(6) scale(0.97)"><use xlink:href="#game"/></g>
+    <g transform="translate(123 470) rotate(-29) scale(0.75)"><use xlink:href="#book"/></g>
+    <g transform="translate(222 337) rotate(8) scale(0.61)"><use xlink:href="#headphones"/></g>
+    <g transform="translate(475 79) rotate(23) scale(0.67)"><use xlink:href="#book"/></g>
+    <g transform="translate(125 61) rotate(-6) scale(0.73)"><use xlink:href="#camera"/></g>
+    <g transform="translate(559 178) rotate(34) scale(0.88)"><use xlink:href="#star"/></g>
+    <g transform="translate(344 -15) rotate(29) scale(0.61)"><use xlink:href="#bolt"/></g>
+    <g transform="translate(344 625) rotate(29) scale(0.61)"><use xlink:href="#bolt"/></g>
+    <g transform="translate(287 185) rotate(-21) scale(0.78)"><use xlink:href="#chat"/></g>
+    <g transform="translate(592 314) rotate(8) scale(0.64)"><use xlink:href="#bicycle"/></g>
+    <g transform="translate(90 569) rotate(2) scale(1.07)"><use xlink:href="#lock"/></g>
+    <g transform="translate(454 361) rotate(11) scale(0.65)"><use xlink:href="#headphones"/></g>
+    <g transform="translate(182 389) rotate(-33) scale(0.63)"><use xlink:href="#moon"/></g>
+    <g transform="translate(495 207) rotate(15) scale(0.66)"><use xlink:href="#book"/></g>
+    <g transform="translate(235 394) rotate(8) scale(0.85)"><use xlink:href="#chat"/></g>
+    <g transform="translate(24 547) rotate(26) scale(0.82)"><use xlink:href="#chat"/></g>
+    <g transform="translate(664 547) rotate(26) scale(0.82)"><use xlink:href="#chat"/></g>
+    <g transform="translate(55 345) rotate(26) scale(1.07)"><use xlink:href="#cloud"/></g>
+    <g transform="translate(220 529) rotate(-21) scale(0.71)"><use xlink:href="#bolt"/></g>
+    <g transform="translate(49 49) rotate(-36) scale(0.67)"><use xlink:href="#rocket"/></g>
+    <g transform="translate(456 474) rotate(13) scale(0.64)"><use xlink:href="#leaf"/></g>
+    <g transform="translate(-11 218) rotate(23) scale(0.92)"><use xlink:href="#cloud"/></g>
+    <g transform="translate(629 218) rotate(23) scale(0.92)"><use xlink:href="#cloud"/></g>
+    <g transform="translate(507 473) rotate(2) scale(0.87)"><use xlink:href="#planet"/></g>
+    <g transform="translate(-20 479) rotate(-8) scale(0.68)"><use xlink:href="#cloud"/></g>
+    <g transform="translate(620 479) rotate(-8) scale(0.68)"><use xlink:href="#cloud"/></g>
+    <g transform="translate(296 394) rotate(4) scale(0.81)"><use xlink:href="#leaf"/></g>
+    <g transform="translate(491 413) rotate(-19) scale(0.75)"><use xlink:href="#planet"/></g>
+    <g transform="translate(506 144) rotate(-32) scale(0.81)"><use xlink:href="#camera"/></g>
+    <g transform="translate(477 -6) rotate(13) scale(0.89)"><use xlink:href="#game"/></g>
+    <g transform="translate(477 634) rotate(13) scale(0.89)"><use xlink:href="#game"/></g>
+    <g transform="translate(383 215) rotate(-28) scale(0.88)"><use xlink:href="#camera"/></g>
+    <g transform="translate(127 192) rotate(21) scale(1.01)"><use xlink:href="#lock"/></g>
+    <g transform="translate(333 196) rotate(-31) scale(0.69)"><use xlink:href="#camera"/></g>
+    <g transform="translate(291 450) rotate(-27) scale(0.71)"><use xlink:href="#cloud"/></g>
+    <g transform="translate(559 128) rotate(18) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(141 583) rotate(73) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(597 268) rotate(7) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(122 381) rotate(52) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(178 556) rotate(68) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(96 361) rotate(45) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(383 159) rotate(28) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(240 307) rotate(31) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(370 435) rotate(42) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(195 571) rotate(44) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(169 5) rotate(10) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(169 645) rotate(10) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(404 303) rotate(48) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(479 447) rotate(71) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(527 577) rotate(37) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(344 236) rotate(70) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(494 519) rotate(22) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(437 37) rotate(48) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(372 308) rotate(4) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(16 12) rotate(9) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(268 48) rotate(77) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(316 555) rotate(3) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(35 255) rotate(22) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(67 296) rotate(88) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(1 514) rotate(41) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(641 514) rotate(41) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(119 100) rotate(36) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(164 38) rotate(71) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(597 626) rotate(5) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(47 16) rotate(6) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(152 246) rotate(86) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(89 42) rotate(82) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(164 170) rotate(9) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(522 305) rotate(47) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(478 264) rotate(85) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(1 592) rotate(20) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(641 592) rotate(20) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(407 427) rotate(30) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(396 563) rotate(66) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(423 399) rotate(26) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(463 333) rotate(2) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(139 521) rotate(24) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(517 253) rotate(30) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(289 574) rotate(34) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(231 246) rotate(63) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(50 466) rotate(1) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(615 405) rotate(15) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(602 588) rotate(58) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(321 440) rotate(56) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(446 277) rotate(72) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(180 598) rotate(47) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(134 567) rotate(1) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(597 565) rotate(38) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(431 422) rotate(80) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(485 40) rotate(18) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(69 417) rotate(5) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(610 174) rotate(70) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(549 587) rotate(50) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(509 544) rotate(68) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(298 629) rotate(21) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(512 588) rotate(66) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(159 477) rotate(69) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(558 504) rotate(40) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(575 91) rotate(9) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(172 361) rotate(28) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(616 284) rotate(67) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(16 135) rotate(20) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(357 249) rotate(54) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(456 129) rotate(85) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(428 315) rotate(68) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(228 578) rotate(33) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(569 61) rotate(42) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(612 114) rotate(22) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(373 573) rotate(67) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(630 256) rotate(72) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(-3 311) rotate(25) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(637 311) rotate(25) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(158 605) rotate(25) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(436 159) rotate(85) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(183 435) rotate(76) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(11 458) rotate(82) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(299 361) rotate(14) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(260 559) rotate(79) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(588 7) rotate(75) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(277 329) rotate(59) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(475 596) rotate(68) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(560 2) rotate(46) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(560 642) rotate(46) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(276 270) rotate(83) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(262 614) rotate(67) scale(1)"><path d="M-3 0h6m-3-3v6"/></g>
+    <g transform="translate(195 235) rotate(19) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(124 231) rotate(18) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(401 172) rotate(88) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(90 398) rotate(33) scale(1)"><circle r="1.5"/></g>
+    <g transform="translate(331 528) rotate(83) scale(1)"><circle r="1.5"/></g>
+  </g>
+</svg>

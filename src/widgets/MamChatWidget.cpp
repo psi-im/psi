@@ -49,6 +49,9 @@
 #include <QPalette>
 #include <QPointer>
 #include <QPropertyAnimation>
+#include <QPixmapCache>
+#include <QScopedValueRollback>
+#include <QSvgRenderer>
 #include <QPushButton>
 #include <QPlainTextEdit>
 #include <QResizeEvent>
@@ -3342,6 +3345,8 @@ void MamChatWidget::changeEvent(QEvent *event)
 {
     if (event->type() == QEvent::ActivationChange && !isActiveWindow())
         setHoveredRow(nullptr);
+    if (event->type() == QEvent::StyleChange && !refreshingStyleBackground_)
+        styleBackgroundRefreshPending_ = true;
     if (event->type() == QEvent::PaletteChange || event->type() == QEvent::ApplicationPaletteChange
         || event->type() == QEvent::StyleChange)
         schedulePaletteRefresh();
@@ -3376,6 +3381,17 @@ void MamChatWidget::schedulePaletteRefresh()
     paletteRefreshPending_ = true;
     QTimer::singleShot(0, this, [this] {
         paletteRefreshPending_ = false;
+        if (styleBackgroundRefreshPending_) {
+            styleBackgroundRefreshPending_ = false;
+            // Qt does not restore qproperty values when their rules disappear.
+            // Clear the background overrides, then let the current QSS set them again.
+            const QScopedValueRollback<bool> guard(refreshingStyleBackground_, true);
+            styleBackgroundColor_ = QColor();
+            styleBackgroundImage_.clear();
+            styleBackgroundImageMode_.clear();
+            style()->polish(this);
+            setHoverHighlightEnabled(styleHoverHighlight_.value_or(theme_.hoverHighlight));
+        }
         // TabDlg reapplies its stylesheet on application palette changes.
         // Qt's stylesheet repolish restores cached palettes on existing rows
         // after our synchronous PaletteChange handler has already updated them.
@@ -3388,6 +3404,7 @@ void MamChatWidget::refreshPalette()
     // With a stylesheet, the viewport need not inherit the configured chat
     // colors. Resolve rows from the chat palette, including custom link colors.
     viewport()->setPalette(logPalette());
+    refreshBackgroundImage();
     refreshSelection();
     restyleRows();
     refreshAvatars();
@@ -3476,32 +3493,45 @@ QString MamChatWidget::backgroundImageMode() const
 void MamChatWidget::setStyleHoverHighlight(bool enabled)
 {
     styleHoverHighlight_ = enabled;
-    applyLogLook();
+    if (!refreshingStyleBackground_)
+        setHoverHighlightEnabled(enabled);
 }
 
 void MamChatWidget::setStyleBackgroundColor(const QColor &color)
 {
     styleBackgroundColor_ = color;
-    applyLogLook();
+    if (!refreshingStyleBackground_)
+        applyLogLook();
 }
 
 void MamChatWidget::setStyleBackgroundImage(const QString &path)
 {
     styleBackgroundImage_ = path.trimmed();
-    applyLogLook();
+    if (!refreshingStyleBackground_)
+        applyLogLook();
 }
 
 void MamChatWidget::setStyleBackgroundImageMode(const QString &mode)
 {
     styleBackgroundImageMode_ = mode.trimmed().toLower();
-    applyLogLook();
+    if (!refreshingStyleBackground_)
+        applyLogLook();
 }
 
 void MamChatWidget::applyLogLook()
 {
     setHoverHighlightEnabled(styleHoverHighlight_.value_or(theme_.hoverHighlight));
+    refreshPalette();
+    viewport()->update();
+}
 
-    QString path = styleBackgroundImage_.isEmpty() ? theme_.backgroundImage : styleBackgroundImage_;
+void MamChatWidget::refreshBackgroundImage()
+{
+    const bool paletteTile = theme_.backgroundImageMode == NativeChatTheme::PaletteTile;
+    const bool useDefault = styleBackgroundImage_.isEmpty();
+    const bool tintImage = paletteTile && useDefault && !styleBackgroundColor_.isValid();
+    QString path = useDefault ? (paletteTile && !tintImage ? QString() : theme_.backgroundImage)
+                              : styleBackgroundImage_;
     // Style sheets may pass url(...) or a quoted string through unparsed.
     if (path.startsWith(QLatin1String("url("), Qt::CaseInsensitive) && path.endsWith(QLatin1Char(')')))
         path = path.mid(4, path.size() - 5).trimmed();
@@ -3509,15 +3539,45 @@ void MamChatWidget::applyLogLook()
         path = path.mid(1, path.size() - 2);
     if (path.compare(QLatin1String("none"), Qt::CaseInsensitive) == 0)
         path.clear();
-    if (path != backgroundImagePath_) {
-        backgroundImagePath_ = path;
-        backgroundImage_     = path.isEmpty() ? QPixmap() : QPixmap(path);
-        scaledBackground_    = QPixmap();
+    QColor tint;
+    if (tintImage) {
+        tint = viewport()->palette().color(QPalette::Text);
+        tint.setAlphaF(0.16);
     }
-    backgroundImageMode_ = styleBackgroundImageMode_ == QLatin1String("scale") ? NativeChatTheme::Scale
-        : styleBackgroundImageMode_ == QLatin1String("tile")                  ? NativeChatTheme::Tile
-                                                                                  : theme_.backgroundImageMode;
-    refreshPalette();
+    const qreal ratio = tint.isValid() ? viewport()->devicePixelRatioF() : 1.0;
+    if (path != backgroundImagePath_ || tint != backgroundImageTint_
+        || (tint.isValid() && !backgroundImage_.isNull() && backgroundImage_.devicePixelRatio() != ratio)) {
+        backgroundImagePath_ = path;
+        backgroundImageTint_ = tint;
+        backgroundImage_ = QPixmap();
+        scaledBackground_ = QPixmap();
+        if (!path.isEmpty() && tint.isValid()) {
+            // Share the rasterized tile across chats; regenerate only for a new
+            // palette or screen scale. The original SVG supplies the alpha mask.
+            const QString key = QStringLiteral("psi-chat-tile:%1:%2:%3")
+                                    .arg(path, QString::number(tint.rgba()), QString::number(ratio));
+            if (!QPixmapCache::find(key, &backgroundImage_)) {
+                QSvgRenderer svg(path);
+                if (svg.isValid()) {
+                    backgroundImage_ = QPixmap(svg.defaultSize() * ratio);
+                    backgroundImage_.fill(Qt::transparent);
+                    {
+                        QPainter painter(&backgroundImage_);
+                        svg.render(&painter);
+                        painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+                        painter.fillRect(backgroundImage_.rect(), tint);
+                    }
+                    backgroundImage_.setDevicePixelRatio(ratio);
+                    QPixmapCache::insert(key, backgroundImage_);
+                }
+            }
+        } else if (!path.isEmpty()) {
+            backgroundImage_ = QPixmap(path);
+        }
+    }
+    backgroundImageMode_ = styleBackgroundImageMode_ == QLatin1String("scale")
+            || (styleBackgroundImageMode_ != QLatin1String("tile") && theme_.backgroundImageMode == NativeChatTheme::Scale)
+        ? NativeChatTheme::Scale : NativeChatTheme::Tile;
     viewport()->update();
 }
 
@@ -3543,9 +3603,18 @@ QPalette MamChatWidget::logPalette() const
 
 void MamChatWidget::paintEvent(QPaintEvent *event)
 {
+    if (backgroundImageTint_.isValid() && !backgroundImage_.isNull()
+        && backgroundImage_.devicePixelRatio() != viewport()->devicePixelRatioF())
+        refreshBackgroundImage();
     if (!backgroundImage_.isNull()) {
         // Fixed behind the scrolling messages.
         QPainter painter(viewport());
+        // A soft sage wash for the default light wallpaper only. Keep the
+        // message palette and explicitly configured chat backgrounds intact.
+        const QColor base = viewport()->palette().color(QPalette::Base);
+        if (backgroundImageTint_.isValid() && base.lightness() >= 128
+            && base == QApplication::palette().color(QPalette::Base))
+            painter.fillRect(viewport()->rect(), QColor(217, 232, 201, 180));
         if (backgroundImageMode_ == NativeChatTheme::Scale) {
             const qreal ratio  = viewport()->devicePixelRatioF();
             const QSize target = viewport()->size() * ratio;
@@ -4493,11 +4562,13 @@ void MamChatWidget::updateRowPalette(QFrame *row, bool selected)
     // log's background or image. Only a selected row paints its surface.
     row->setAutoFillBackground(selected);
     if (auto *date = row->findChild<QLabel *>(QStringLiteral("mamDateSeparator"))) {
-        // Date separators use the existing informational-message color.
-        QPalette datePalette = palette;
-        datePalette.setColor(QPalette::Text,
-                             informationalColor_.isValid() ? informationalColor_ : palette.color(QPalette::Text));
-        date->setPalette(datePalette);
+        // Standard dividers use the informational color; a renderer may choose
+        // another foreground role (e.g. highlighted text for Bubble's date badge).
+        changePartPalette(date, [&](QPalette &datePalette) {
+            datePalette = palette;
+            datePalette.setColor(QPalette::Text,
+                                 informationalColor_.isValid() ? informationalColor_ : palette.color(QPalette::Text));
+        });
     }
     if (auto *content = rowBody(row)) {
         auto    *body        = content->text();

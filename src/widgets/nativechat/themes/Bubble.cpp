@@ -44,6 +44,7 @@ public:
     static constexpr int TailWidth  = 9;
     static constexpr int TailTop    = 11; // From the top of the bubble to where the tail leaves it.
     static constexpr int TailHeight = 16; // Along the bubble's edge.
+    static constexpr int ShadowSpace = 2;
 
     BubbleFrame(Side tail, Tone tone, QWidget *parent) : QWidget(parent), tail_(tail), tone_(tone)
     {
@@ -58,10 +59,10 @@ public:
         setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
         auto *column = new QVBoxLayout(this);
         if (tone == Notice)
-            column->setContentsMargins(14, 5, 14, 6);
+            column->setContentsMargins(14, 5, 14, 6 + ShadowSpace);
         else
             column->setContentsMargins(12 + (tail == Left ? TailWidth : 0), 6, 12 + (tail == Right ? TailWidth : 0),
-                                       7);
+                                       7 + ShadowSpace);
         column->setSpacing(3);
         updateMaximumWidth();
     }
@@ -116,29 +117,40 @@ protected:
         }
         const QColor surface = colors.color(QPalette::Base);
         const QColor text    = colors.color(QPalette::Text);
-        const QColor warning = surface.lightness() > 128 ? QColor(185, 35, 45) : QColor(255, 120, 125);
-        const QColor fill    = fillColor_.isValid() ? fillColor_
-               : tone_ == Own                       ? mix(surface, colors.color(QPalette::Highlight), 0.18)
-               : tone_ == Notice                    ? mix(surface, text, 0.035)
-               : tone_ == Alert                     ? mix(surface, warning, 0.13)
-                                                    : mix(surface, text, 0.07);
-        const QColor border  = borderColor_.isValid()
-             ? borderColor_
-             : tone_ == Alert ? mix(surface, warning, 0.75)
-                              : mix(surface, text, tone_ == Own ? 0.20 : tone_ == Notice ? 0.12 : 0.16);
+        const bool light = surface.lightness() >= 128;
+        const bool date = property("dateSeparator").toBool();
+        const QColor warning = light ? QColor(185, 35, 45) : QColor(255, 120, 125);
+        const QColor dateFill = colors.color(QPalette::HighlightedText).lightness() >= 128
+            ? (light ? QColor(83, 105, 73, 240) : QColor(63, 77, 65, 242))
+            : QColor(209, 226, 194, 245);
+        const QColor fill = fillColor_.isValid() ? fillColor_
+            : date            ? dateFill
+            : tone_ == Own    ? mix(surface, colors.color(QPalette::Highlight), light ? 0.25 : 0.20)
+            : tone_ == Notice ? mix(surface, text, 0.035)
+            : tone_ == Alert  ? mix(surface, warning, 0.13)
+            : light           ? mix(surface, QColor(255, 255, 247), 0.40)
+                              : mix(surface, text, 0.07);
+        const QColor border = borderColor_.isValid() ? borderColor_
+            : date           ? QColor(Qt::transparent)
+            : tone_ == Alert ? mix(surface, warning, 0.75)
+                             : mix(surface, text, light ? 0.09 : 0.14);
 
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
+        const QPainterPath shape = outline();
+        // Keep the shadow inside the widget; no graphics effect or offscreen layer.
+        painter.fillPath(QTransform::fromTranslate(0, 1.5).map(shape),
+                         QColor(0, 0, 0, fill.alpha() * (light ? 28 : 64) / 255));
         painter.setPen(border.alpha() ? QPen(border, 1.0) : QPen(Qt::NoPen));
         painter.setBrush(fill);
-        painter.drawPath(outline());
+        painter.drawPath(shape);
     }
 
 private:
     // Drawn for a tail on the left, then mirrored for the right.
     QPainterPath outline() const
     {
-        const qreal w = width(), h = height();
+        const qreal w = width(), h = height() - ShadowSpace;
         if (tail_ == NoTail) {
             QPainterPath shape;
             const qreal  radius = qMin<qreal>(radius_ + 2, (h - 1.0) / 2.0);
@@ -180,7 +192,7 @@ private:
     Tone   tone_;
     QColor fillColor_;
     QColor borderColor_;
-    int    radius_      = 10;
+    int    radius_      = 14;
     int    textColumns_ = BubbleMaxTextColumns;
 };
 
@@ -214,6 +226,7 @@ QHBoxLayout *bubbleRowLayout(Canvas &canvas)
         // by QSS and findChild() consumers.
         dateBubble->setObjectName(QStringLiteral("mamDateBubble"));
         dateBubble->setProperty("dateSeparator", true);
+        date->setForegroundRole(QPalette::HighlightedText);
         dateBubble->column()->addWidget(date);
         dateLayout->addStretch(1);
         dateLayout->addWidget(dateBubble, 0, Qt::AlignCenter);
@@ -365,6 +378,8 @@ NativeChatTheme bubble()
     theme.name = QCoreApplication::translate("NativeChatThemes", "Bubble");
     theme.spacing = 6;
     theme.hoverHighlight = false;
+    theme.backgroundImage = QStringLiteral(":/nativechat/chat-pattern.svg");
+    theme.backgroundImageMode = NativeChatTheme::PaletteTile;
     theme.description = QCoreApplication::translate("NativeChatThemes", "Speech bubbles, your messages on the right");
     theme.setRenderer(std::make_shared<BubbleRenderer>());
     return theme;

@@ -7,5 +7,7 @@
         <file>options/newprofile.xml</file>
         <file>README.html</file>
         <file>client_icons.txt</file>
+        <file alias="nativechat/chat-pattern.svg">src/widgets/nativechat/themes/chat-pattern.svg</file>
+        <file alias="nativechat/chat-pattern.LICENSE">src/widgets/nativechat/themes/chat-pattern.LICENSE</file>
     </qresource>
 </RCC>

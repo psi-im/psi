@@ -85,7 +85,7 @@ jobs:
       - name: Install Qt6
         run: |
           sudo apt-get update
-          sudo apt-get install -y ccache cmake ninja-build qt6-base-dev qt6-multimedia-dev libqt6sql6-sqlite
+          sudo apt-get install -y ccache cmake ninja-build qt6-base-dev qt6-multimedia-dev qt6-svg-dev libqt6sql6-sqlite
       - name: Restore compiler cache
         uses: actions/cache@v4
         with:
@@ -137,7 +137,7 @@ jobs:
       - name: Install Qt6
         run: |
           dnf install -y git-core gcc gcc-c++ cmake ninja-build ccache \
-            qt6-qtbase-devel qt6-qtbase-gui qt6-qtmultimedia-devel
+            qt6-qtbase-devel qt6-qtbase-gui qt6-qtmultimedia-devel qt6-qtsvg-devel
       - uses: actions/checkout@v4
         with:
           submodules: false

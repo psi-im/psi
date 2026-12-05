@@ -4903,6 +4903,79 @@ private slots:
         QCOMPARE(list->property("backgroundImageMode").toString(), QStringLiteral("scale"));
     }
 
+    void bubbleDefaultWallpaperFollowsPaletteAndUserOverride()
+    {
+        const QPalette original = QApplication::palette();
+        const auto restore = qScopeGuard([&] { QApplication::setPalette(original); });
+        QPalette desktop = original;
+        desktop.setColor(QPalette::Base, Qt::white);
+        desktop.setColor(QPalette::Text, Qt::black);
+        QApplication::setPalette(desktop);
+        QWidget window;
+        auto *layout = new QVBoxLayout(&window);
+        auto *list = new MamChatWidget(&window);
+        layout->addWidget(list);
+        list->setHistoryLoading(true);
+        window.resize(320, 320);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        const auto bubble = NativeChatThemes::instance()->theme(QStringLiteral("bubble"));
+        list->setTheme(bubble);
+        QCOMPARE(list->backgroundImage(), bubble.backgroundImage);
+        const auto sample = [list](const QColor &base, const QColor &text, const QColor &paper) {
+            QPalette palette = list->palette();
+            palette.setColor(QPalette::Base, base);
+            palette.setColor(QPalette::Window, base);
+            palette.setColor(QPalette::Text, text);
+            list->setPalette(palette);
+            QCoreApplication::processEvents();
+            const QImage image = list->viewport()->grab().toImage();
+            int lighter = 0, darker = 0;
+            for (int y = 0; y < image.height(); ++y)
+                for (int x = 0; x < image.width(); ++x) {
+                    const int value = qGray(image.pixel(x, y));
+                    lighter += value > qGray(paper.rgb()) + 4;
+                    darker += value < qGray(paper.rgb()) - 4;
+                }
+            return qMakePair(lighter, darker);
+        };
+        const auto light = sample(Qt::white, Qt::black, QColor(228, 239, 217));
+        QVERIFY(light.second > 100 && light.first == 0);
+        // The tint is a wallpaper effect, not a change to the message palette.
+        QCOMPARE(list->viewport()->palette().color(QPalette::Base), QColor(Qt::white));
+        const QColor custom(235, 240, 250);
+        const auto customLight = sample(custom, Qt::black, custom);
+        QVERIFY(customLight.second > 100 && customLight.first == 0);
+        const QColor darkBase(32, 32, 32);
+        desktop.setColor(QPalette::Base, darkBase);
+        desktop.setColor(QPalette::Text, Qt::white);
+        QApplication::setPalette(desktop);
+        const auto dark = sample(darkBase, Qt::white, darkBase);
+        QVERIFY(dark.first > 100 && dark.second == 0);
+        window.setStyleSheet(QStringLiteral("MamChatWidget { qproperty-backgroundColor: #123456; }"));
+        QTRY_VERIFY(list->backgroundImage().isEmpty());
+        QTRY_COMPARE(list->viewport()->grab().toImage().pixelColor(100, 100), QColor(0x12, 0x34, 0x56));
+        window.setStyleSheet(QStringLiteral("MamChatWidget { qproperty-backgroundImage: \"none\"; }"));
+        QCoreApplication::processEvents();
+        QVERIFY(list->backgroundImage().isEmpty());
+        QVERIFY(!list->backgroundColor().isValid());
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QImage tile(4, 4, QImage::Format_RGB32);
+        tile.fill(Qt::red);
+        const QString path = dir.filePath(QStringLiteral("custom.png"));
+        QVERIFY(tile.save(path));
+        window.setStyleSheet(QStringLiteral("MamChatWidget { qproperty-backgroundImage: url(%1); }").arg(path));
+        QTRY_COMPARE(list->backgroundImage(), path);
+        QTRY_COMPARE(list->viewport()->grab().toImage().pixelColor(100, 100), QColor(Qt::red));
+        window.setStyleSheet(QStringLiteral("QLabel { color: red; }"));
+        QTRY_COMPARE(list->backgroundImage(), bubble.backgroundImage);
+        const auto restored = sample(darkBase, Qt::white, darkBase);
+        QVERIFY(restored.first > 100 && restored.second == 0);
+        list->setTheme(NativeChatThemes::instance()->theme(QStringLiteral("modern")));
+        QVERIFY(list->backgroundImage().isEmpty());
+    }
+
     void oversizedImagesScaleToTheMessageWidth()
     {
         FileSharingDeviceOpener opener;
@@ -7431,12 +7504,20 @@ private slots:
         QVERIFY(!chat.itemWidget(2)->property("_psiMamDateSeparatorFallback").toBool());
         auto *bubbleDate = chat.itemWidget(2)->findChild<QLabel *>(QStringLiteral("mamDateSeparator"));
         QVERIFY(bubbleDate);
+        QCOMPARE(bubbleDate->foregroundRole(), QPalette::HighlightedText);
+        QCOMPARE(bubbleDate->palette().color(QPalette::HighlightedText),
+                 chat.viewport()->palette().color(QPalette::HighlightedText));
         QCOMPARE(bubbleDate->palette().color(QPalette::Text), QColor("#606060"));
+        auto *dateBubble = chat.itemWidget(2)->findChild<QWidget *>(QStringLiteral("mamDateBubble"));
+        QVERIFY(dateBubble);
+        QCOMPARE(dateBubble->property("radius").toInt(), 14);
         // A settings change recolors existing date bubbles without rebuilding rows.
         QWidget *bubbleRow = chat.itemWidget(2);
         chat.setInformationalColor(QColor("#bbbbbb"));
         QCOMPARE(chat.itemWidget(2), bubbleRow);
         QCOMPARE(bubbleDate->palette().color(QPalette::Text), QColor("#bbbbbb"));
+        QCOMPARE(bubbleDate->palette().color(bubbleDate->foregroundRole()),
+                 chat.viewport()->palette().color(QPalette::HighlightedText));
 
         // Prepending a same-day page moves the opening divider to the newly
         // inserted row, without leaving a duplicate on the old first row.
