@@ -27,6 +27,14 @@ elseif(HOMEBREW AND NOT IRIS_BUNDLED_QCA)
     install(DIRECTORY "${HOMEBREW}/opt/qca/lib/Qt${QT_DEFAULT_MAJOR_VERSION}/plugins/crypto"
             DESTINATION "${bundle_name}/Contents/PlugIns")
 endif()
+if(BUILD_PSIMEDIA AND NOT ONLY_BINARY)
+    include("${CMAKE_CURRENT_LIST_DIR}/gstreamer-runtime.cmake")
+    # These helpers need their own executable-relative Frameworks path.
+    list(APPEND deploy_options
+        "-libpath=${gst_lib_dir}"
+        "-executable=\${bundle}/Contents/MacOS/gst-plugin-scanner"
+        "-executable=\${bundle}/Contents/MacOS/gst-inspect-1.0")
+endif()
 string(REPLACE ";" "\" \"" deploy_arguments "${deploy_options}")
 install(CODE "set(bundle \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${bundle_name}\")
               execute_process(COMMAND \"${MACDEPLOYQT}\" \"\${bundle}\" \"${deploy_arguments}\"
