@@ -36,6 +36,9 @@ int main(int argc, char **argv)
         check(!parse(prefix + "event='new'/>").has_value());
         check(!parse(prefix + "seq='1'><e n='bad'/></rtt>").has_value());
         check(!parse(prefix + "seq='1' event='cancel'><t>x</t></rtt>").has_value());
+        check(parse(prefix + "event='init'/>").has_value());
+        check(parse(prefix + "event='cancel'/>").has_value());
+        check(parse(prefix + "seq='ignored' event='cancel'/>").has_value());
         auto p = parse(prefix + "seq='5' event='new'><t>AB</t><foreign xmlns='other'>no</foreign><t>C</t></rtt>");
         check(p.has_value()); receiver.receive(*p); check(receiver.text() == U"ABC");
         p = parse("<r:rtt xmlns:r='urn:xmpp:rtt:0' seq='6'><r:e p='999999999999999999999999' n='1'/></r:rtt>");

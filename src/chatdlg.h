@@ -40,6 +40,7 @@ class PsiAccount;
 class QDragEnterEvent;
 class QDropEvent;
 class UserListItem;
+namespace PsiRtt { class ChatWidget; }
 
 namespace XMPP {
 class EncryptedSession;
@@ -96,6 +97,7 @@ public:
                                                             const QString &protocol);
     virtual XMPP::EncryptedSession *encryptionSession() const;
     virtual QString                 encryptionMethodId() const;
+    void                            incomingRttMessage(const XMPP::Message &message);
     void applyDisplayedSyncUnreadCount(int count);
 
 signals:
@@ -193,6 +195,9 @@ protected:
 
 protected:
     virtual void nicksChanged();
+
+    XMPP::Jid rttPeer() const;
+    PsiRtt::ChatWidget *rttWidget_ = nullptr;
 
     QString whoNick(bool local) const;
 

@@ -1,9 +1,13 @@
 # XEP-0301 isolated protocol proof
 
+For the newer native integration source and its outstanding full-build validation,
+see [INTEGRATION.md](INTEGRATION.md). This page describes the original isolated proof.
+
 This development proof is associated with [Psi issue #559](https://github.com/psi-im/psi/issues/559).
 It is independent of any private application, gateway, service or account.
-It is **not yet integrated into Psi's account pipeline or chat UI** and does not
-advertise XEP-0301 support from Psi. The existing Psi executable is unaffected.
+The isolated executable does not use Psi's account pipeline or advertise its
+capabilities. Native integration source is now present separately on this branch;
+no complete Psi executable has been built from it yet.
 
 ## Scope
 

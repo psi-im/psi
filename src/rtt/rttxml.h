@@ -125,10 +125,14 @@ inline std::optional<Packet> fromXml(const QDomElement &root)
     Packet packet;
     packet.event = parseEvent(root.attribute(QStringLiteral("event")));
     if (packet.event == Event::Unknown) return packet;
-    bool ok = false;
-    const auto sequence = root.attribute(QStringLiteral("seq")).toULongLong(&ok);
-    if (!ok || sequence > MaxSequence) return {};
-    packet.sequence = static_cast<std::uint32_t>(sequence);
+    // seq is ignored for control events (XEP-0301 4.3). Some independent
+    // clients omit it there. Remain strict for every text-changing event.
+    if (packet.event != Event::Init && packet.event != Event::Cancel) {
+        bool ok = false;
+        const auto sequence = root.attribute(QStringLiteral("seq")).toULongLong(&ok);
+        if (!ok || sequence > MaxSequence) return {};
+        packet.sequence = static_cast<std::uint32_t>(sequence);
+    }
     for (auto child = root.firstChildElement(); !child.isNull(); child = child.nextSiblingElement()) {
         if (child.namespaceURI() != xmlNamespace()) continue;
         Action action;

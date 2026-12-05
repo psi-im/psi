@@ -19,6 +19,8 @@
 
 #include "chatdlg.h"
 #include "chateditproxy.h"
+#include "rtt/rttchatwidget.h"
+#include <QVBoxLayout>
 
 #include "avatars.h"
 #include "eventdb.h"
@@ -112,6 +114,27 @@ ChatDlg::ChatDlg(const Jid &jid, PsiAccount *pa, TabManager *tabManager) :
 void ChatDlg::init()
 {
     initUi();
+    rttWidget_ = new PsiRtt::ChatWidget({
+        [this] {
+            PsiRtt::ChatContext context;
+            const auto peer = rttPeer();
+            context.peer = peer.full();
+            context.connected = account()->isConnected();
+            context.encrypted = isPgpEncryptionEnabled() || !encryptionMethodId().isEmpty()
+                || !account()->encryptionController()->selectedMethod(jid()).isEmpty();
+            context.supported = account()->client()->capsManager()->features(peer).list().contains(PsiRtt::xmlNamespace());
+            context.eligible = !account()->findGCContact(jid()) && !account()->groupchats().contains(jid().bare())
+                && !chatEdit()->isCorrection() && !chatEdit()->getTextToSend().startsWith(QLatin1Char('/'));
+            return context;
+        },
+        [this] { return chatEdit()->getTextToSend(); },
+        [this](const QString &peer, const PsiRtt::Packet &packet) {
+            QDomDocument document;
+            return account()->sendRttMessage(XMPP::Jid(peer), PsiRtt::toXml(document, packet));
+        }
+    }, this);
+    if (auto *box = qobject_cast<QVBoxLayout *>(layout())) box->addWidget(rttWidget_);
+    connect(account(), &PsiAccount::disconnected, this, [this] { rttWidget_->reset(); });
     initActions();
     setShortcuts();
 
@@ -169,6 +192,33 @@ ChatDlg::~ChatDlg()
 XMPP::EncryptedSession *ChatDlg::encryptionSession() const { return nullptr; }
 
 QString ChatDlg::encryptionMethodId() const { return {}; }
+
+Jid ChatDlg::rttPeer() const
+{
+    if (!jid().resource().isEmpty()) return jid();
+    const auto *contact = account()->findFirstRelevant(jid());
+    if (contact) {
+        const auto resource = contact->priority();
+        if (resource != contact->userResourceList().end()) return jid().withResource(resource->name());
+    }
+    return jid();
+}
+
+void ChatDlg::incomingRttMessage(const Message &message)
+{
+    if (!rttWidget_ || message.forwarded().type() != Forwarding::ForwardedNone) return;
+    const auto dm = message.displayMessage();
+    if (dm.spooled() || dm.type() != Message::Type::Chat || dm.hasMUCUser()
+        || account()->findGCContact(dm.from()) || account()->groupchats().contains(dm.from().bare())
+        || dm.from().resource().isEmpty() || dm.from().bare() != jid().bare()
+        || dm.from().bare() == account()->jid().bare()) return;
+    if (!jid().resource().isEmpty() && dm.from().resource() != jid().resource()) return;
+    std::optional<PsiRtt::Packet> packet;
+    if (!message.wasEncrypted() && !dm.wasEncrypted() && dm.replaceId().isEmpty()
+        && !dm.rttPayload().isNull() && dm.rttPayload().attribute(QStringLiteral("id")).isEmpty())
+        packet = PsiRtt::fromXml(dm.rttPayload());
+    rttWidget_->receive(dm.from().full(), packet, dm.hasBody());
+}
 
 void ChatDlg::sendMessage(Message &message, bool log)
 {
@@ -378,6 +428,7 @@ void ChatDlg::dragEnterEvent(QDragEnterEvent *event)
 void ChatDlg::setJid(const Jid &j)
 {
     if (!j.compare(jid())) {
+        if (rttWidget_) rttWidget_->reset();
         account()->dialogUnregister(this);
         TabbableWidget::setJid(j);
         updateRealJid();
@@ -787,6 +838,7 @@ void ChatDlg::doSend()
 
 void ChatDlg::doneSend()
 {
+    if (rttWidget_) rttWidget_->committed();
     if (auto *composer = qobject_cast<ChatEditProxy *>(chatEdit()->parentWidget()))
         composer->clearReply();
     historyState = false;
@@ -838,6 +890,7 @@ void ChatDlg::encryptedMessageSent(int x, bool b, int e, const QString &dtext)
 
 void ChatDlg::incomingMessage(const Message &m)
 {
+    incomingRttMessage(m);
     Message dm   = m.displayMessage();
     historyState = false;
     if (dm.body().isEmpty() && dm.subject().isEmpty() && !MessageFileShares::hasFileShares(dm)) {

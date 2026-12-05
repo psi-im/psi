@@ -1957,6 +1957,7 @@ QString PsiAccount::nameWithJid() const { return (name() + " (" + JIDUtil::toStr
 void PsiAccount::updateFeatures()
 {
     QStringList features = d->psi->xmppFatures();
+    features << QStringLiteral("urn:xmpp:rtt:0");
     // TODO update features depending on account settings
 
     if (d->voiceCaller) {
@@ -3459,7 +3460,8 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
         && dm.invite().isEmpty() && !dm.containsEvents() && dm.chatState() == StateNone && dm.subject().isNull()
         && dm.rosterExchangeItems().isEmpty() && dm.mucInvites().isEmpty() && dm.getForm().fields().empty()
         && dm.messageReceipt() == ReceiptNone && dm.displayedMarkerId().isEmpty() && dm.getMUCStatuses().isEmpty()
-        && dm.reactions().targetId.isEmpty() && dm.retraction().isEmpty())
+        && dm.reactions().targetId.isEmpty() && dm.retraction().isEmpty()
+        && dm.rttPayload().isNull() && !dm.hasBody())
         return;
 
     // skip headlines?
@@ -3537,6 +3539,18 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
         } else {
             return;
         }
+    }
+
+    // Transient RTT bypasses MessageEvent, EDB, popups and unread counts. Do not
+    // let plaintext draft signalling change the selected encryption method.
+    if ((!dm.rttPayload().isNull() && !dm.hasBody()) || (dm.hasBody() && dm.body().isEmpty())) {
+        if (!selfMessage && !incoming.encryption && !dm.spooled()
+            && _m.forwarded().type() == Forwarding::ForwardedNone
+            && dm.type() == Message::Type::Chat && !dm.hasMUCUser() && !findGCContact(dm.from())
+            && !groupchats().contains(dm.from().bare())) {
+            for (auto *chat : findChatDialogs(dm.from(), false)) chat->incomingRttMessage(_m);
+        }
+        return;
     }
 
     if (ul.isEmpty())
@@ -5486,6 +5500,24 @@ void PsiAccount::dj_sendMessage(Message &m, bool log)
     sendMessageInternal(m, log, nullptr, methodId, true);
 }
 
+bool PsiAccount::sendRttMessage(const Jid &peer, const QDomElement &payload)
+{
+    // This first integration deliberately suppresses RTT under ANY encryption
+    // method, including legacy OpenPGP. Never fall back to plaintext drafts.
+    if (!isConnected() || !loggedIn() || peer.resource().isEmpty() || peer.bare() == jid().bare()
+        || findGCContact(peer) || groupchats().contains(peer.bare())
+        || !d->encryptionController || !d->encryptionController->selectedMethod(peer).isEmpty()) return false;
+    Message message(peer);
+    message.setRttPayload(payload);
+    if (message.rttPayload().isNull()) return false;
+    message.setId(d->client->genUniqueId());
+    message.setType(Message::Type::Chat);
+    message.setProcessingHints(Message::NoStore | Message::NoCopy);
+    message.setCarbonsPrivate(true);
+    dj_sendMessage(message, false);
+    return true;
+}
+
 void PsiAccount::dj_sendMessage(Message &m, bool log, XMPP::EncryptedSession *session, const QString &methodId)
 {
     sendMessageInternal(m, log, session, methodId, false);
@@ -5533,6 +5565,9 @@ void PsiAccount::sendMessageWithEncryptionContext(Message message, XMPP::Encrypt
 void PsiAccount::sendMessageInternal(Message &m, bool log, XMPP::EncryptedSession *session, const QString &methodId,
                                      bool allowTransientSession)
 {
+    if (!m.rttPayload().isNull()
+        && (!isConnected() || !methodId.isEmpty() || session
+            || (d->encryptionController && !d->encryptionController->selectedMethod(m.to()).isEmpty()))) return;
     UserListItem *u = findFirstRelevant(m.to());
 
     if (PsiOptions::instance()->getOption("options.messages.force-incoming-message-type").toString()
