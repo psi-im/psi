@@ -10,6 +10,16 @@ on:
         required: true
         default: 1.6_b2
         type: string
+      publish:
+        description: Publish verified Windows packages to an existing release
+        required: false
+        default: false
+        type: boolean
+      replace:
+        description: Replace existing Windows assets (requires publish)
+        required: false
+        default: false
+        type: boolean
   workflow_call:
     inputs:
       release_version:
@@ -20,8 +30,45 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: windows-packaging-${{ inputs.release_version }}-${{ github.event_name == 'workflow_dispatch' && inputs.publish && 'publish' || github.run_id }}
+  cancel-in-progress: false
+
 jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag_ref: ${{ steps.check.outputs.tag_ref }}
+    steps:
+      - name: Validate publication request
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.release_version }}
+          PUBLISH: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+          REPLACE: ${{ github.event_name == 'workflow_dispatch' && inputs.replace }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+_b[0-9]+$ ]]
+          if [[ "$REPLACE" == true && "$PUBLISH" != true ]]; then
+            echo "::error::replace requires publish"
+            exit 1
+          fi
+          if [[ "$PUBLISH" == true ]]; then
+            [[ "$GITHUB_REF" == refs/heads/master ]] || {
+              echo "::error::Windows release updates must build from master"
+              exit 1
+            }
+            gh release view "$VERSION" -R "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft' | grep -Fx false
+            tag_ref=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$VERSION" --jq '.object.sha')
+            status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$VERSION...$GITHUB_SHA" --jq '.status')
+            [[ "$status" == ahead || "$status" == identical ]]
+            echo "tag_ref=$tag_ref" >> "$GITHUB_OUTPUT"
+          fi
+
   package:
+    needs: plan
     name: All-in-one Windows BASIC ZIP/NSIS and smoke test
     uses: ./.github/workflows/windows-msvc-qt6-profile.yml
     with:
@@ -29,3 +76,25 @@ jobs:
       release_version: ${{ inputs.release_version }}
     permissions:
       contents: read
+
+  publish:
+    needs: [plan, package]
+    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: psi-windows-msvc-qt612-BASIC-x64
+          path: release-assets
+      - name: Publish verified Windows packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.release_version }}
+          TAG_REF: ${{ needs.plan.outputs.tag_ref }}
+          REPLACE: ${{ inputs.replace }}
+        run: bash .github/scripts/publish-windows-assets.sh release-assets

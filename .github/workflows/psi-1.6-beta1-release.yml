@@ -55,7 +55,7 @@ jobs:
     with:
       release_version: ${{ needs.gate.outputs.version }}
     permissions:
-      contents: read
+      contents: write
 
   publish:
     name: Publish Psi 1.6 beta 1 prerelease
