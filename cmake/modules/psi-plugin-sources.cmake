@@ -58,10 +58,22 @@ function(psi_add_selected_plugins selection)
             set(plugins_source "${CMAKE_BINARY_DIR}/_deps/psi-plugins-${tag}")
             psi_fetch_extension(Plugins https://github.com/psi-im/plugins.git "refs/tags/${tag}" "${plugins_source}")
         endif()
-        # BUILD_PSIMEDIA is independent of the official plugin list. Add it
-        # below, once, even if the selected list does not mention psimedia.
+        # Keep the original Plugins -> generic -> PsiMedia build graph
+        # for the historical layout. Separate media is only a fallback.
         set(want_media "${BUILD_PSIMEDIA}")
         set(BUILD_PSIMEDIA OFF)
+        if(want_media AND media_source STREQUAL "${plugins_source}/generic/psimedia"
+            AND EXISTS "${media_source}/CMakeLists.txt")
+            set(BUILD_PSIMEDIA ON)
+            if(NOT selection STREQUAL "ALL" AND NOT selection MATCHES "(^|;)-")
+                list(APPEND selection psimedia)
+                list(REMOVE_DUPLICATES selection)
+            endif()
+            set(want_media OFF)
+        endif()
+        if(DEFINED PLUGINS_PATH)
+            set(saved_plugins_path "${PLUGINS_PATH}")
+        endif()
         # Plugins 1.6.2 still creates and removes the BUILD_PLUGINS cache entry.
         # Restore the user's selection afterwards for subsequent configures.
         set(saved_selection "${BUILD_PLUGINS}")
@@ -71,6 +83,10 @@ function(psi_add_selected_plugins selection)
         add_subdirectory("${plugins_source}" plugins)
         set(BUILD_PLUGINS "${saved_selection}" CACHE STRING "Official plugins to build" FORCE)
         set(BUILD_PLUGINS "${saved_selection}")
+        if(DEFINED saved_plugins_path)
+            set(PLUGINS_PATH "${saved_plugins_path}" CACHE STRING "Install suffix for plugins" FORCE)
+            set(PLUGINS_PATH "${saved_plugins_path}")
+        endif()
         set(BUILD_PSIMEDIA "${want_media}")
     endif()
 
