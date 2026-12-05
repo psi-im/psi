@@ -12,6 +12,7 @@ on:
       - '.github/scripts/select-linux-iris.sh'
       - '.github/workflows/**'
       - 'tests/dependency_lock/**'
+      - 'cmake/modules/*version*.cmake'
       - iris
   pull_request:
     branches:
@@ -37,6 +38,9 @@ jobs:
 
       - name: Run lock and CI contract tests
         run: python3 -m unittest discover -s tests/dependency_lock -p 'test_*.py' -v
+
+      - name: Check release version mapping
+        run: cmake -P tests/dependency_lock/release-version.cmake
 
       - name: Load Psi and Iris lock through shared action
         run: git submodule update --init --depth 1 iris

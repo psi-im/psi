@@ -55,3 +55,7 @@ System distribution packages, toolchain installation, and Qt installer package s
 ### Rebuild an existing Windows release
 
 Run `gh workflow run windows-msvc-qt6-packaging.yml --ref master -f release_version=1.6_b2 -f publish=true -f replace=true` to rebuild the current master snapshot, smoke-test the NSIS installation, and replace only the Windows ZIP, installer and Windows checksum file. The tag is immutable; package provenance records the actual source SHA. Existing `-basic` filenames are removed only after verification of the new canonical names. Both publication flags default to false; a build-only run uploads Actions artifacts without modifying the release.
+
+### Release versions
+
+Official versions are `X.Y` or `X.Y.Z`, with `1.6_bN` and `1.6_rcN` supported only for the remaining 1.6 release cycle. CMake preserves the public version in application and installer metadata and filenames. For Windows PE and NSIS only, 1.6 uses beta numbers 1–99, RC numbers 100–199, and stable patch versions starting at 200. Thus the published beta2 stays `1.6.2.0`, RC1 is `1.6.100.0`, stable 1.6 is `1.6.200.0`, and 1.6.1 is `1.6.201.0`. From 2.0 onward the ordinary numeric convention applies (`2.0.1` becomes `2.0.1.0`); the fourth component is reserved for development revisions. The MSVC packager uses the executable metadata directly for NSIS, and the legacy packager reads the same generated PE resource. Psi+ keeps its existing numeric version convention.

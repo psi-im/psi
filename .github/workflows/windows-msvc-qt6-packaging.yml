@@ -40,6 +40,7 @@ jobs:
     outputs:
       tag_ref: ${{ steps.check.outputs.tag_ref }}
     steps:
+      - uses: actions/checkout@v4
       - name: Validate publication request
         id: check
         env:
@@ -50,7 +51,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+_b[0-9]+$ ]]
+          cmake "-DPSI_RELEASE_VERSION=$VERSION" -P cmake/modules/psi-release-version.cmake
           if [[ "$REPLACE" == true && "$PUBLISH" != true ]]; then
             echo "::error::replace requires publish"
             exit 1
