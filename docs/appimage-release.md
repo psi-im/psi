@@ -6,6 +6,15 @@ dependencies on Ubuntu 24.04 x86_64 using the existing CPack AppImage generator
 version, checks the extracted image and runs the packaged application with
 an isolated profile.
 
+The build and smoke tests live in `appimage-packaging.yml` (reusable workflow).
+Call it with `release_version` and an exact `source_sha`; it does not need a
+published release or an existing tag and cannot publish assets. The optional
+`tag_sha` records the original tag commit when rebuilding an existing release;
+for initial publication it defaults to the source commit. The wrapper
+`appimage.yml` retains source selection, existing-release validation and the
+explicit publication policy. Both paths produce the same verified
+`psi-linux-x86_64-appimage` Actions artifact.
+
 For an existing approved release, create `release-appimage/<tag>` at the
 reviewed current master SHA, for example `release-appimage/1.6_b2`.
 The branch creation event starts packaging and, after smoke checks, attaches
