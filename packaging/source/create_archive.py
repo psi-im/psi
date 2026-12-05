@@ -42,7 +42,8 @@ def export_tree(repo, commit, dest, manifest, relative="."):
 def fetch(repo, url, ref):
     repo.mkdir()
     subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
-    subprocess.run(["git", "-C", str(repo), "fetch", "--depth=1", url, ref], check=True)
+    subprocess.run(["git", "-C", str(repo), "remote", "add", "origin", url], check=True)
+    subprocess.run(["git", "-C", str(repo), "fetch", "--depth=1", "origin", ref], check=True)
     subprocess.run(["git", "-C", str(repo), "checkout", "--detach", "FETCH_HEAD"], check=True)
     subprocess.run(["git", "-C", str(repo), "submodule", "update", "--init", "--recursive"], check=True)
     return revision(repo)

@@ -1,6 +1,12 @@
 name: All-in-one source packaging
 
 on:
+  pull_request:
+    paths:
+      - 'packaging/source/**'
+      - '.github/workflows/source-packaging.yml'
+      - 'dependencies.lock.json'
+      - 'cmake/modules/psi-plugin-sources.cmake'
   workflow_dispatch:
     inputs:
       release_version:
@@ -26,7 +32,7 @@ jobs:
           persist-credentials: false
       - name: Assemble versioned source archive
         env:
-          VERSION: ${{ inputs.release_version }}
+          VERSION: ${{ inputs.release_version || '1.6_rc1' }}
         run: |
           python3 packaging/source/create_archive.py --version "$VERSION"
           cd packages
@@ -37,6 +43,10 @@ jobs:
               SOURCE-MANIFEST.json; do
             grep -Fx "psi-$VERSION-all-in-one/$path" contents.txt
           done
+          if grep -Eq '(^|/)\.git(/|$)' contents.txt; then
+            echo 'Unexpected Git metadata in source archive' >&2
+            exit 1
+          fi
           rm contents.txt
       - uses: actions/upload-artifact@v4
         with:
