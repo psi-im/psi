@@ -67,7 +67,13 @@ jobs:
           for package in gstreamer-1.0 gstreamer-1.0-devel; do
             asset="$package-$version-universal.pkg"
             curl --fail --location --retry 3 "https://gstreamer.freedesktop.org/data/pkg/osx/$version/$asset" -o "$RUNNER_TEMP/$asset"
-            pkgutil --check-signature "$RUNNER_TEMP/$asset"
+            # Upstream macOS installers are not Apple-signed. Verify the
+            # published SHA-256 before allowing the installer to run.
+            curl --fail --location --retry 3 "https://gstreamer.freedesktop.org/data/pkg/osx/$version/$asset.sha256sum" -o "$RUNNER_TEMP/$asset.sha256sum"
+            digest=$(awk 'NR == 1 { print $1 }' "$RUNNER_TEMP/$asset.sha256sum")
+            [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+            printf '%s  %s\n' "$digest" "$asset" | (cd "$RUNNER_TEMP" && shasum -a 256 -c -)
+            echo "GStreamer SDK $asset SHA256: $digest"
             sudo installer -pkg "$RUNNER_TEMP/$asset" -target /
           done
           export PKG_CONFIG_PATH="$sdk/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
