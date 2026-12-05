@@ -1,377 +1,254 @@
-# Howto build Psi using cmake utility
+# Building Psi from source
 
-## Prepare sources:
+This guide is the reference for Psi's CMake configuration and common build profiles. See [dependency locks](docs/dependency-lock.md) for the exact dependencies used by official packages and [AppImage releases](docs/appimage-release.md) for Linux packaging and runtime checks.
 
-```sh
-mkdir buildir && cd buildir
-cmake FLAGS ..
-```
+## Prepare the sources and toolchain
 
-  Here instead of the `FLAGS` can be the flags from the "Useful CMAKE FLAGS" section.
-  You may omit the flags.
+Qt 6 is the default (Qt 6.4 or later); the maintained Windows legacy CI uses Qt 5. C++20 is needed for current PsiMedia. Use a recent CMake (the top-level script declares 3.10, but newer Qt and bundled dependencies may require newer versions), Git and a suitable compiler. Ninja is recommended. The official modern Windows profile uses MSVC 2022 and Qt 6.12; Linux packaging uses Ubuntu 24.04 and CMake 4.3.5.
 
-## Build sources:
+For a Git checkout:
 
 ```sh
-cmake --build . --target all --
+git clone --recursive https://github.com/psi-im/psi.git
+cd psi
 ```
 
-or
+For an existing checkout run git submodule update --init --recursive. GitHub's automatically generated source archive does not contain submodule contents. Use the all-in-one archive, or initialize the submodules in a checkout.
+
+The all-in-one source archive includes Psi, its recursive Git submodules, official Plugins, PsiMedia and translations at the selected release revisions. External projects are separate under external/; Psi's plugin API headers are kept in plugins/include. SOURCE-MANIFEST.json identifies the actual revisions. To create an archive from a checked-out release:
 
 ```sh
-make
+git submodule update --init --recursive
+python3 packaging/source/create_archive.py --version 1.6_rc1
 ```
 
-## Install Psi:
+Use Python 3.12 or later for archive generation. Building an extracted archive does not require this script or Git for the included sources. The archive is not a complete compiler/Qt SDK and does not vendor every transitive library. In particular, bundled Iris dependencies and bundled QtKeychain can fetch additional sources. For distro/offline builds provide system libraries and disable those bundled choices as shown below.
+
+## Common build profiles
+
+All commands start at the root of Psi's source tree. Use a distinct build directory for each profile, especially when switching Qt versions or compilers.
+
+### Standard desktop application
+
+This builds Psi with native plugin-loading support and native OMEMO/calls support; it does not build the optional Plugins collection or media provider. External compatible plugins can be installed afterwards.
 
 ```sh
-cmake --build . --target install --
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$HOME/.local" \
+  -DUSE_QT6=ON -DBUILD_PLUGINS=NONE -DBUILD_PSIMEDIA=OFF \
+  -DBUILD_TESTING=OFF
+cmake --build build --parallel
+cmake --install build --prefix "$HOME/.local"
 ```
 
-or
+Configure the intended installation prefix from the start for a real installation (-DCMAKE_INSTALL_PREFIX=...); some runtime paths are configured at build time.
+
+### Small desktop build
+
+Disable optional integration, encryption/calls features and spellchecking if not needed. This still installs the data required by the desktop application and retains TLS, core XMPP and the plugin loader.
 
 ```sh
-make install
+cmake -S . -B build-min -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release -DUSE_QT6=ON \
+  -DBUILD_PLUGINS=NONE -DBUILD_PSIMEDIA=OFF \
+  -DENABLE_OMEMO=OFF -DENABLE_AVCALL=OFF \
+  -DIRIS_ENABLE_JINGLE_SCTP=OFF -DUSE_KEYCHAIN=OFF \
+  -DUSE_HUNSPELL=OFF -DUSE_ASPELL=OFF -DUSE_ENCHANT=OFF \
+  -DBUILD_TESTING=OFF
+cmake --build build-min --parallel
 ```
 
-## To run Psi without installation:
+### All-in-one application (Linux)
+
+Build the official plugins and media provider with Psi, using local sources when present. Missing requested sources are fetched into the build directory, using the plugin release tag and PsiMedia commit in dependencies.lock.json. Nothing is downloaded for optional extensions that were not selected.
 
 ```sh
-cmake --build . --target prepare-bin
+cmake -S . -B build-full -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
+  -DUSE_QT6=ON -DBUILD_PLUGINS=ALL -DBUILD_PSIMEDIA=ON \
+  -DENABLE_AVCALL=ON -DENABLE_OMEMO=ON \
+  -DIRIS_BUNDLED_QCA=OFF -DIRIS_SYSTEM_QCA=3 \
+  -DBUILD_TESTING=OFF
+cmake --build build-full --parallel
+DESTDIR="$PWD/stage-full" cmake --install build-full
 ```
 
-or
+Install the additional plugin, GStreamer and SRTP development dependencies before configuring. The official Windows binaries instead combine separately released, verified plugins and PsiMedia with Psi; see the Windows profile below. Use a shared QCA when supported by the platform, so the application and plugins do not accidentally load incompatible crypto implementations.
+
+### Offline distro build / selected plugins
+
+Use an extracted all-in-one archive or supply the source directories yourself. The following example assumes compatible Iris, QCA3, QtKeychain and other development packages are already installed:
 
 ```sh
-make prepare-bin
-cd psi && ./psi && cd .. #For Psi
-cd psi && ./psi-plus && cd .. #For Psi+
+cmake -S . -B build-distro -G Ninja \
+  -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_BUILD_TYPE=Release \
+  -DUSE_QT6=ON -DBUNDLED_IRIS=OFF -DIRIS_SYSTEM_QCA=3 \
+  -DBUNDLED_KEYCHAIN=OFF -DPSI_FETCH_MISSING_SOURCES=OFF \
+  -DBUILD_PLUGINS="otrplugin;chessplugin" -DBUILD_PSIMEDIA=ON \
+  -DINSTALL_PLUGINS_SDK=ON -DBUILD_TESTING=OFF
+cmake --build build-distro --parallel
+DESTDIR="$PWD/pkg" cmake --install build-distro
 ```
 
-## Useful CMAKE FLAGS:
+For a distro with only a system QCA3/JDNS/OMEMO/SCTP installation, select bundled Iris but disable its bundled dependencies. PSI_FETCH_MISSING_SOURCES controls only Plugins and PsiMedia, not the nested Iris/QtKeychain download mechanisms. An entirely network-isolated build must supply those dependencies as well.
 
-> -DPSI_PLUS=ON
+## Platform-specific builds
 
-  Build Psi+ client instead of Psi.
-  (default `OFF`)
+### GNU/Linux and BSD
 
-> -DPSI_LIBDIR=${path}
+For Ubuntu 24.04 install a C++ toolchain, Qt6 development modules (Base, Multimedia, SVG, Tools/Linguist), Qt SQLite driver and the development libraries used by the selected configuration. The [Ubuntu CI workflow](.github/workflows/ubuntu.yml) is the maintained package list, including the pinned QCA3 SDK; the [Fedora workflow](.github/workflows/fedora.yml) shows the corresponding Fedora configuration. QCA2 is a separate ABI and is not a replacement for QCA3. On BSD, use the native packages/ports for the same libraries; those configurations are not currently part of official package CI.
 
-  Path to Psi libraries directory. Path to the directory
-  where Psi will search plugins.
-
-> -DPSI_DATADIR=${path}
-
-  Path to Psi data directory. Path to the directory
-  where Psi will search datafiles (iconpacks, themes, etc).
-
-> -DCMAKE_INSTALL_PREFIX=prefix
-
-  To set installation prefix (installation folder).
-
-> -DBUNDLED_IRIS=ON
-
-  To build the `Iris` library bundled.
-  (default `ON`)
-
-> -DBUNDLED_IRIS_ALL=ON
-
-  To build `iris` library bundled with `QCA` bundled and `USRSCTP` bundled.
-  (default `OFF`)
-
-> -DIRIS_BUNDLED_QCA=ON
-
-  To build `QCA` library from https://github.com/psi-im/qca with Psi.
-  Adds: `DTLS`, `Blake2b` and other useful for XMPP crypto-stuff.
-  (default `OFF`)
-
-> -DJINGLE_SCTP=ON
-
-  Enable `SCTP` over `ICE Jingle` transport / data channels.
-  Adds the `BUNDLED_USRSCTP` option if `ON`.
-  (default `ON`)
-
-> -DIRIS_BUNDLED_USRSCTP=ON
-
-  To build `usrsctp` library (required for p2p file transfer) from the official GitHub repository.
-  Compile compatible `usrsctp` lib when system one is not available or incompatible with Psi.
-  Available only if `JINGLE_SCTP` flag is set to `ON`).
-  (default `OFF`)
-
-> -DBUNDLED_KEYCHAIN=ON
-
-  To build `QtKeychain` library bundled  from the official GitHub repository.
-  Useful for build on macOS.
-  (default `OFF`)
-
-> -DUSE_ASPELL=OFF
-
-  To use `Aspell` spellchecker.
-  (default `OFF`)
-
-> -DUSE_ENCHANT=ON
-
-  To use `Enchant` spellchecker.
-  (default `OFF`)
-
-> -DUSE_HUNSPELL=ON
-
-  To use `Hunspell` spellchecker.
-  (default `ON`)
-
-> -DPSI_VERSION=${version}
-
-  To set the Psi version manually.
-  Example for Psi+: `1.0.40 (2017-06-05, Psi:a7d2d7b8, Psi+:055e945)`.
-  Script sets this flag automatically from `version` file if it exists in sources directory
-
-> -DCMAKE_BUILD_TYPE=Release
-
-  To set a build type. Possible values: `DEBUG`, `RELEASE`, `RELWITHDEBINFO`, `MINSIZEREL`.
-  (default: `Release`)
-
-> -USE_CCACHE=ON
-
-  To enable `ccache` utility support.
-  (default: `ON`)
-
-> -DUSE_MXE=ON
-
-  Enables `MXE` ("M cross environment") support.
-  Disables `USE_CCACHE` and adds new dependencies, if the flag `PRODUCTION` is on.
-  Script can automatically detect `MXE`.
-  (default: `OFF`)
-
-> -DPRODUCTION=ON
-
-  To build a release version of Psi/Psi+.
-  (Default for the Psi is `ON`, for the Psi+ is `OFF`)
-
-> -DUSE_KEYCHAIN=ON
-
-  To enable `Qt5Keychain` library support.
-
-> -DBUILD_PSIMEDIA=ON
-
-  To build `psimedia` plugin if sources are found in the project folder.
-
-> -DONLY_BINARY=OFF
-
-  When `ON` then only the binary file will be installed.
-
-> -DINSTALL_EXTRA_FILES=ON
-
-  If `OFF`, extra runtime data (sounds, certificates, iconsets, skins,
-  translations, documentation and `client_icons.txt`) will not be installed.
-
-> -DINSTALL_PLUGINS_SDK=ON
-
-  If this flag is `ON` then with Psi will be installed PluginsAPI
-  that needed to build plugins separately of main program sources.
-  This might be useful for package maintainers.
-  (default `OFF`)
-
-> -DENABLE_PLUGINS=ON
-
-  To build plugins.
-  If there are no plugins in the `plugins` directory, the script will fail with an error.
-  (default `OFF`)
-
-> -DONLY_PLUGINS=ON
-
-  To build only plugins without build of the Psi.
-  On enabling this flag `ENABLE_PLUGINS` flag turns on automatically.
-  (default `OFF`)
-
-> -DDEV_MODE=ON
-
-  Useful to debug plugins.
-  On Windows, enables the `prepare-bin-libs` build target.
-  This flag is useful for running Psi immediately after building during development.
-  When this flag is enabled, the script searches for dependency libraries
-  and copies them to the build directory with the command: `make prepare-bin-libs`.
-
-  On Linux, it enables developer mode and, together with the `ENABLE_PLUGINS` flag.
-  When using `psi-plus-snapshots` allows debugging plugins without installing the Psi.
-  Sets the `PSI_DATA` directory to the current executable directory.
-
-> -DUSE_XSS=ON
-
-  In Linux adds `XScreensaver` support.
-  (default `ON`).
-
-> -DUSE_DBUS=ON
-
-  In Linux enables `DBus` support for client management, notifications, tunes.
-  (default `ON`).
-
-> -DUSE_X11=ON
-
-  Enable `X11` features support.
-  (default `ON`)
-
-> -DLIMIT_X11_USAGE=ON
-
-  Disable usage of `X11` features which may crash program.
-  (default `OFF`)
-
-> -DUSE_TASKBARNOTIFIER=ON
-
-  Shows the incoming events count on the program icon.
-  For Linux systems, it uses the `DBus` service `com.canonical.Unity` if available.
-  On Windows is used an icon overlay mechanism.
-  Or simply changes the program icon for other cases.
-  (default `ON`)
-
-## Work with plugins:
-
-### Next flags are working only if ENABLE_PLUGINS or ONLY_PLUGINS are enabled
-
-> -DBUILD_PLUGINS=${plugins}
-
-  To set a list of plugins to build. To build all plugins: `-DBUILD_PLUGINS="ALL"` or do not set this flag.
-
-  Possible values for the `${plugins}` (you may determine by a contents of the [plugins/generic](https://github.com/psi-im/plugins/tree/master/generic) directory):
-   - `attentionplugin`
-   - `autoreplyplugin`
-   - `battleshipgameplugin`
-   - `birthdayreminderplugin`
-   - `chessplugin`
-   - `cleanerplugin`
-   - `clientswitcherplugin`
-   - `conferenceloggerplugin`
-   - `contentdownloaderplugin`
-   - `enummessagesplugin`
-   - `extendedmenuplugin`
-   - `extendedoptionsplugin`
-   - `gomokugameplugin`
-   - `historykeeperplugin`
-   - `imageplugin`
-   - `imagepreviewplugin`
-   - `jabberdiskplugin`
-   - `juickplugin`
-   - `messagefilterplugin`
-   - `openpgpplugin`
-   - `otrplugin`
-   - `pepchangenotifyplugin`
-   - `qipxstatusesplugin`
-   - `skinsplugin`
-   - `stopspamplugin`
-   - `storagenotesplugin`
-   - `translateplugin`
-   - `videostatusplugin`
-   - `watcherplugin`
-
-  Example:
-
-  > -DBUILD_PLUGINS="chessplugin;otrplugin"
-
-  The `BUILD_PLUGINS` variable can also be used as a blacklist.
-  In this case, all plugins will be compiled, except those indicated.
-  To do this, just specify the variable asЖ
-
-  > -DBUILD_PLUGINS="-chessplugin;-otrplugin"
-
-  and plugins `chessplugin` and `otrplugin` will not be assembled.
-
-  **ATTENTION!** Mixing white and blacklists is not allowed.
-
-> -DPLUGINS_ROOT_DIR=${path}
-
-  Path to the include directory to build plugins outside of Psi
-  sources (path to the `plugins.cmake` file)
-
-> -DPLUGINS_PATH=${path}
-
-  To install plugins into `${path}`. To install into default suffix:
-
-  `-DPLUGINS_PATH=lib/psi-plus/plugins` or do not set this flag.
-
-  For example, to install plugins into `~/.local/share/psi+/plugins`:
-
-  > -DCMAKE_INSTALL_PREFIX=$HOME/.local -DPLUGINS_PATH=share/psi+/plugins
-
-  For example, to install plugins into `/usr/share/psi-plus/plugins`:
-
-  > -DCMAKE_INSTALL_PREFIX=/usr -DPLUGINS_PATH=share/psi-plus/plugins
-
-## Win32 or MXE Section:
-
-No program installation is required for assembly under Windows OS!!!
-
-> -DENABLE_PORTABLE=ON
-
-  To build a portable version (this is done for convenience, so you don't have to rename the binary manually).
-  The output will be "binary-name-portable.exe".
-  Enabling this flag automatically makes the `prepare-bin-libs` build target available.
-  (The default is `OFF`).
-
-> -DQCA_DIR=DIRECTORY
-
-  To set `Qca` library root directory.
-
-> -DZLIB_ROOT=DIRECTORY
-
-  To set `Zlib` library root directory.
-
-> -DHUNSPELL_ROOT=DIRECTORY
-
-  To set `Hunspell` library root directory.
-
-> -DNO_DEBUG_OPTIMIZATION=OFF
-
-  Disable optimization for debug builds. Windows only.
-  (default `OFF`)
-
-### If you are using Psi SDK you need to set SDK_PATH:
-
-> -DSDK_PATH=path
-
-  If you set this flag, you don't need to set the flags for the root directories
-  of the libraries dependencies.
-
-### macOS specific flags
-
-> -DUSE_SPARKLE=ON
-
-  Use Sparkle for macOS builds.
-  (default `ON`)
-
-> -DUSE_GROWL=OFF
-
-  Use growl for macOS builds.
-  (default `OFF`)
-
-> -DUSE_MAC_DOC=OFF
-
-  Use macOS dock.
-  (default `OFF`)
-
-## Native Windows cryptography
-
-Windows builds use QCA 3.1.1 with `qca-wincrypto` (Windows 10 or later).
-The shared SDK/package includes the native provider and excludes `qca-ossl`.
-Dependency deployment removes stale ossl provider DLLs from the output crypto
-folder after installing wincrypto. Keep external QCA plugin search directories
-native-only as well; `crypto_native_provider` verifies provider selection and
-checks that no ossl provider DLL is loaded.
-
-The MSVC SDK also includes `qca-cyrus-sasl`. Cyrus SASL and its PLAIN/SCRAM
-mechanisms are statically linked into this QCA provider; standalone SASL
-runtime and mechanism DLLs are not required. The crypto regression starts
-PLAIN and SCRAM (including channel binding) with an unavailable external
-SASL plugin directory and rejects loaded external SASL libraries.
-
-For static QCA, Psi imports `qca_wincrypto` and links its Windows system
-libraries. Bundled Iris builds the same native provider; other platforms keep
-their existing backend. Qt Network and media dependencies choose their own TLS
-or cryptographic implementations independently of QCA.
-
-With `BUILD_TESTING=ON`, run the provider and OMEMO checks with:
+For AppImage, use the [AppImage packaging workflow](.github/workflows/appimage-packaging.yml) as the complete reference: it installs and verifies the locked GStreamer SDK (AEC and OpenSSL-backed SRTP), QCA3, plugins, media, QtKeychain, translations, appimagetool and type-2 runtime. After preparing the same dependencies and tools locally, the main commands are:
 
 ```sh
-ctest --test-dir <build-directory> --output-on-failure -R 'crypto_native_provider|account_omemo'
+cmake -S . -B build-appimage -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
+  -DCMAKE_INSTALL_LIBDIR=lib/x86_64-linux-gnu \
+  -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+  -DUSE_QT6=ON -DIRIS_BUNDLED_QCA=OFF -DIRIS_SYSTEM_QCA=3 \
+  -DBUILD_PLUGINS=ALL -DBUILD_PSIMEDIA=ON -DBUILD_TESTING=OFF \
+  -DUSE_CPACK=ON \
+  -DPSI_APPIMAGE_GSTREAMER_SDK="$GSTREAMER_EXTRA_SDK" \
+  -DPSIMEDIA_SRTP_INCLUDE_DIR="$GSTREAMER_EXTRA_SDK/srtp/include" \
+  -DPSIMEDIA_SRTP_LIBRARY="$GSTREAMER_EXTRA_SDK/srtp/lib/libsrtp2.so" \
+  -DCPACK_APPIMAGE_TOOL_EXECUTABLE="$APPIMAGETOOL" \
+  -DCPACK_APPIMAGE_RUNTIME_FILE="$APPIMAGE_RUNTIME"
+cmake --build build-appimage --parallel
+ARCH=x86_64 cpack --config build-appimage/CPackConfig.cmake -G AppImage
 ```
 
-`tests/crypto` can also be configured separately against a shared or static
-native-only QCA SDK using `CMAKE_PREFIX_PATH` and `QCA_PLUGIN_PATH`.
+CMake 4.2+ and patchelf are required for the CPack AppImage generator. The environment variables above must point to the already prepared tools and SDK, not arbitrary system GStreamer libraries. An image built on another distribution is not necessarily binary-compatible with the official Ubuntu 24.04 profile. Test the extracted AppRun and media runtime as the CI does.
+
+### macOS (Apple Silicon or Intel)
+
+Install Xcode command-line tools, Qt 6 for your native architecture, and CMake/Ninja. For example, with Homebrew:
+
+```sh
+xcode-select --install
+brew install cmake ninja pkgconf openssl@3 qt
+```
+
+The current [macOS CI](.github/workflows/macos-arm64.yml) builds native Qt6 with bundled Iris and crypto dependencies. A corresponding minimal application bundle and local DMG build (use a native toolchain, not mixed arm64/x86_64 libraries):
+
+```sh
+cmake -S . -B build-mac -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH="$(brew --prefix qt);$(brew --prefix openssl@3)" \
+  -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)" \
+  -DCMAKE_OSX_ARCHITECTURES="$(uname -m)" \
+  -DUSE_QT6=ON -DBUNDLED_IRIS=ON -DIRIS_BUNDLED_QCA=ON \
+  -DIRIS_BUNDLED_USRSCTP=ON -DIRIS_BUNDLED_OMEMO_C=ON \
+  -DBUILD_PLUGINS=NONE -DBUILD_PSIMEDIA=OFF \
+  -DUSE_KEYCHAIN=OFF -DUSE_HUNSPELL=OFF -DBUILD_TESTING=OFF
+cmake --build build-mac --parallel
+cmake --install build-mac --prefix "$PWD/stage-mac"
+hdiutil create -volname Psi -srcfolder "$PWD/stage-mac" -format UDZO Psi.dmg
+```
+
+The install rules invoke macdeployqt to deploy the Qt runtime. Check the installed .app and launch it before distributing the image; hdiutil creates a disk image, not a signed/notarized distribution. The existing CPack DragNDrop generator and mac/build-using-homebrew.sh are alternative packaging entry points, but official DMG runtime deployment, signing, architecture coverage and clean-host smoke tests are pending release engineering work. For a full build add the plugin/media dependencies and select BUILD_PLUGINS=ALL and BUILD_PSIMEDIA=ON; verify the deployed media and crypto libraries rather than assuming a successful compile proves portability.
+
+### Windows
+
+Use the Developer PowerShell for Visual Studio 2022, Qt 6 MSVC x64, Ninja, the locked Windows dependency SDK and Python. The [MSVC profile](.github/workflows/windows-msvc-qt6-profile.yml) installs the exact toolchain, downloads the SDK and sets the required Windows 10 compile baseline. The supported all-in-one binary package is produced by the [Windows packaging workflow](.github/workflows/windows-msvc-qt6-packaging.yml), not by a plain CMake install. To compile the application alone with an unpacked compatible SDK:
+
+```powershell
+cmake -S . -B build-win -G Ninja -DCMAKE_BUILD_TYPE=Release -DUSE_QT6=ON "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR;$pwd/sdk" "-DSDK_PATH=$pwd/sdk" -DBUNDLED_IRIS=ON -DIRIS_BUNDLED_QCA=OFF -DIRIS_BUNDLED_USRSCTP=ON -DIRIS_BUNDLED_OMEMO_C=ON -DBUILD_PLUGINS=NONE -DBUILD_PSIMEDIA=OFF -DBUILD_TESTING=OFF
+cmake --build build-win --parallel
+```
+
+For local packaging use packaging/windows/build_profile_msvc.ps1 with the prepared SDK, pinned translations and staged released extensions as in the workflow. The Windows 7/Qt5 MSYS2 compatibility compile is separate; see [.github/workflows/windows-msys2-qt5.yml](.github/workflows/windows-msys2-qt5.yml). It is not the modern release package. MXE remains an optional cross-compilation configuration.
+
+## CMake option reference
+
+Boolean values are ON/OFF unless noted. Platform-specific options are available only on their platform. The tables cover Psi's top-level options and the most relevant dependency/package inputs; each bundled project also exposes its own CMake cache. Run cmake -LAH -N build to inspect the configured cache, including the actual defaults on the chosen platform.
+
+### Application and optional extensions
+
+| Option | Default | Purpose |
+| --- | --- | --- |
+| PSI_PLUS | OFF | Build the Psi+ variant. |
+| PRODUCTION | OFF | Use the release-style application version instead of development metadata. |
+| PSI_VERSION | inferred | Override the public version explicitly. |
+| BUILD_PLUGINS | AUTO | NONE, ALL, a semicolon-separated plugin allowlist, or a list of names prefixed by minus for exclusions. AUTO preserves the legacy ENABLE_PLUGINS behavior. |
+| ENABLE_PLUGINS | OFF | Compatibility switch selecting ALL when BUILD_PLUGINS=AUTO; not a runtime plugin-loader switch. |
+| BUILD_PSIMEDIA | OFF | Build PsiMedia independently of the other plugins. |
+| PSI_FETCH_MISSING_SOURCES | ON | Fetch missing requested Plugins/PsiMedia sources into the build tree. |
+| ONLY_PLUGINS | OFF | Build selected plugins without the Psi executable (AUTO selects ALL). |
+| BUILD_DEV_PLUGINS | OFF | Include the Plugins repository's development directory, when supplied. |
+| PLUGINS_ROOT_DIR | Psi plugins directory | Plugin API root for source builds. |
+| PLUGINS_PATH | platform-specific | Plugin installation suffix; match the application's lookup paths. |
+| PLUGINS_NO_DEBUG | OFF | Disable plugin debug output via PLUGINS_NO_DEBUG. |
+| INSTALL_PLUGINS_SDK | OFF | Install plugin API headers and build metadata for separately built plugins. |
+| ENABLE_AVCALL | ON | Native secure audio/video calls; actual calls also require the media provider. |
+| ENABLE_OMEMO | ON | Native OMEMO via Iris. |
+| USE_PSI | variant-dependent | Select Psi versus Psi+ when compiling PsiMedia. |
+| BUILD_DEMO | OFF (integrated) | Build PsiMedia demo. |
+| PSIMEDIA_ENABLE_SRTP | ON | Enable direct SRTP packet protection in PsiMedia. |
+
+Plugin names come from the selected [Plugins repository](https://github.com/psi-im/plugins) generic/unix/dev CMake lists. Do not mix allowlists and exclusions. BUILD_PSIMEDIA is independent, so do not put psimedia into BUILD_PLUGINS. Local plugin sources can reside in plugins/ (alongside the API) or external/psi-plugins; local PsiMedia sources in plugins/generic/psimedia or external/psimedia.
+
+### Dependencies and Qt
+
+| Option | Default | Purpose |
+| --- | --- | --- |
+| USE_QT6 | ON | Select Qt6; OFF selects Qt5 where supported. |
+| QT_DEFAULT_MAJOR_VERSION | 6 | Derived from USE_QT6 by Psi; do not set conflicting values. |
+| BUNDLED_IRIS | ON | Build checked-out Iris; OFF uses a compatible installed Iris on Linux. |
+| BUNDLED_IRIS_ALL | OFF | Enable bundled Iris/QCA/UsrSCTP/OMEMO dependencies. |
+| IRIS_BUNDLED_QCA | platform-dependent | Build bundled QCA instead of using a system library. |
+| IRIS_SYSTEM_QCA | Iris default | Select compatible system QCA ABI, use 3 for current official builds. |
+| IRIS_BUNDLED_USRSCTP | platform-dependent | Build bundled SCTP dependency. |
+| IRIS_ENABLE_JINGLE_SCTP | ON | SCTP/ICE data channels. |
+| IRIS_ENABLE_JDNS | ON | JDNS remote DNS/SRV and link-local discovery. |
+| IRIS_BUNDLED_OMEMO_C | platform-dependent | Build bundled libomemo-c/protobuf-c. |
+| IRIS_ENABLE_OMEMO | follows ENABLE_OMEMO | Set via the top-level option. |
+| USE_KEYCHAIN | ON | Enable QtKeychain credential storage. |
+| BUNDLED_KEYCHAIN | OFF | Build QtKeychain via ExternalProject. |
+| USE_HUNSPELL | ON | Hunspell spellchecker. |
+| USE_ENCHANT | OFF | Enchant spellchecker. |
+| USE_ASPELL | OFF | Aspell spellchecker. |
+
+Select at most one spellchecker. macOS/MXE normally bundle QCA; macOS/MSVC/MXE normally bundle UsrSCTP and libomemo-c. BUNDLED_IRIS_ALL overrides those choices. Qt, OpenSSL and system library search locations are selected through CMAKE_PREFIX_PATH, package-specific *_DIR and *_ROOT inputs, and the toolchain. On Windows SDK_PATH selects the SDK layout; QCA_DIR, Qca3-qt6_DIR, HUNSPELL_ROOT, ZLIB_DIR, MINIZIP_ROOT, OPENSSL_ROOT_DIR and GST_SDK/GST_SDK_PATH may be used as appropriate.
+
+### Installation, packaging and development
+
+| Option | Default | Purpose |
+| --- | --- | --- |
+| CMAKE_BUILD_TYPE | Release | Debug, Release, RelWithDebInfo or MinSizeRel for single-config generators. |
+| CMAKE_INSTALL_PREFIX | CMake default | Install prefix; configure it before compiling. |
+| CMAKE_INSTALL_LIBDIR / LIB_SUFFIX | platform-dependent | Library layout; match package and application paths. |
+| PSI_DATADIR / PSI_LIBDIR | platform-dependent | Application runtime data and plugin/library lookup paths. |
+| TRANSLATIONS_DIR | translations/ or archive directory | Source directory containing Psi TS files. |
+| ONLY_BINARY | OFF | Build/install only the executable; incompatible with INSTALL_EXTRA_FILES=ON. |
+| INSTALL_EXTRA_FILES | ON | Runtime data, sounds, icons, certificates, translations and documentation. |
+| USE_CPACK | OFF | Enable platform package generators. |
+| ENABLE_PORTABLE | OFF | Windows portable executable/profile. |
+| USE_MXE | auto-detected | Windows cross-compilation using MXE. |
+| DEV_MODE | OFF | Developer runtime layout and Windows prepare-bin-libs target. |
+| USE_CCACHE | ON | Use ccache if found. |
+| BUILD_TESTING | ON (CTest) | Compile Psi tests. |
+| ENABLE_ASAN | OFF | AddressSanitizer in Unix Debug builds. |
+| USE_CRASH | OFF | Built-in SIGSEGV handling. |
+| ENABLE_AVATAR_CACHE_BENCHMARK | OFF | Compile opt-in AvatarCache microbenchmark. |
+| PSI_ENABLE_SERVERLESS_UI_TEST | OFF | Linux real serverless UI regression. |
+| PLUGIN_INSTALL_PATH_DEBUG | OFF | Debug-build plugin path diagnostic. |
+| CHATVIEW_CORRECTION_DEBUG | OFF | Debug-build chat correction diagnostic. |
+| NO_DEBUG_OPTIMIZATION | OFF | Disable Windows debug optimization. |
+| USE_TASKBARNOTIFIER | ON | Taskbar notification/count integration. |
+| USE_DBUS | ON | Linux D-Bus integration. |
+| USE_X11 | ON | X11 features on Linux-like systems. |
+| USE_XSS | ON | XScreenSaver support. |
+| LIMIT_X11_USAGE | OFF | Disable unsafe X11 features, including XSS. |
+| USE_SPARKLE | OFF | macOS Sparkle integration. |
+| USE_GROWL | OFF | macOS Growl integration. |
+| USE_MAC_DOC | OFF | macOS dock integration option. |
+
+For a developer build, cmake --build build --target prepare-bin prepares the runtime data; use DEV_MODE for a suitable local plugin layout. Run ctest --test-dir build --output-on-failure for configured tests. Build/installation is distinct from packaging: a running executable is not proof that an installer or relocatable image contains every required runtime library.
+
+## Further references
+
+- [Source installation](INSTALL.md)
+- [Dependency lock and release profiles](docs/dependency-lock.md)
+- [AppImage packaging details](docs/appimage-release.md)
+- [Developer CMake structure](Readme-dev-cmake.txt)
+- [Iris build options](https://github.com/psi-im/iris)
+- [QCA3](https://psi-im.github.io/qca/)

@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/appimage.yml'
       - '.github/workflows/appimage-packaging.yml'
+      - 'CMakeLists.txt'
+      - 'cmake/modules/psi-plugin-sources.cmake'
       - 'cmake/modules/psi-cpack.cmake'
       - 'cmake/modules/psi-linux-deploy.cmake'
       - 'dependencies.lock.json'
