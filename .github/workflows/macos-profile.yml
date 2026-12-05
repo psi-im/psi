@@ -67,10 +67,8 @@ jobs:
           for package in gstreamer-1.0 gstreamer-1.0-devel; do
             asset="$package-$version-universal.pkg"
             curl --fail --location --retry 3 "https://gstreamer.freedesktop.org/data/pkg/osx/$version/$asset" -o "$RUNNER_TEMP/$asset"
-            # Upstream macOS installers are not Apple-signed. Verify the
-            # published SHA-256 before allowing the installer to run.
-            curl --fail --location --retry 3 "https://gstreamer.freedesktop.org/data/pkg/osx/$version/$asset.sha256sum" -o "$RUNNER_TEMP/$asset.sha256sum"
-            digest=$(awk 'NR == 1 { print $1 }' "$RUNNER_TEMP/$asset.sha256sum")
+            # Verify the immutable checksum obtained from the upstream sidecar.
+            digest=$(jq -er --arg package "$package" '.macos_sdks.gstreamer.sha256[$package]' dependencies.lock.json)
             [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
             printf '%s  %s\n' "$digest" "$asset" | (cd "$RUNNER_TEMP" && shasum -a 256 -c -)
             echo "GStreamer SDK $asset SHA256: $digest"
@@ -99,9 +97,13 @@ jobs:
           cmake --build "$RUNNER_TEMP/libsrtp-build" --parallel 3
           ctest --test-dir "$RUNNER_TEMP/libsrtp-build" --output-on-failure --timeout 60
           cmake --install "$RUNNER_TEMP/libsrtp-build"
-          export PKG_CONFIG_PATH="$srtp/lib/pkgconfig:$PKG_CONFIG_PATH"
-          test "$(pkg-config --modversion libsrtp2)" = "$(jq -er '.macos_sdks.libsrtp.version' dependencies.lock.json)"
-          printf 'PKG_CONFIG_PATH=%s\nSRTP_ROOT=%s\n' "$PKG_CONFIG_PATH" "$srtp" >> "$GITHUB_ENV"
+          # The CMake build installs an SDK, not a pkg-config file.
+          # Inspect the exact library rather than accidentally probing Cerbero's SRTP.
+          srtp_version=$(jq -er '.macos_sdks.libsrtp.version' dependencies.lock.json)
+          test -f "$srtp/include/srtp2/srtp.h"
+          test -f "$srtp/lib/libsrtp2.$srtp_version.dylib"
+          otool -L "$srtp/lib/libsrtp2.$srtp_version.dylib" | grep -F libcrypto.3.dylib
+          printf 'PKG_CONFIG_PATH=%s\nSRTP_ROOT=%s\nSRTP_VERSION=%s\n' "$PKG_CONFIG_PATH" "$srtp" "$srtp_version" >> "$GITHUB_ENV"
           echo "$sdk/bin" >> "$GITHUB_PATH"
       # The core-only and full DMG builds have different sources and QCA
       # configurations. Never let the faster job populate the other's key.
@@ -141,6 +143,8 @@ jobs:
               -DIRIS_BUNDLED_QCA=OFF -DIRIS_SYSTEM_QCA=3 \
               -DBUILD_PLUGINS=ALL -DBUILD_PSIMEDIA=ON -DBUILD_DEMO=OFF \
               -DPSIMEDIA_ENABLE_SRTP=ON -DSRTP_ROOT="$SRTP_ROOT" \
+              -DPSIMEDIA_SRTP_LIBRARY="$SRTP_ROOT/lib/libsrtp2.dylib" \
+              -DPSIMEDIA_SRTP_INCLUDE_DIR="$SRTP_ROOT/include" \
               -DPSI_FETCH_MISSING_SOURCES=OFF -DPLUGINS_ROOT_DIR="$PWD/plugins"
           fi
       - name: Cache statistics
@@ -228,7 +232,7 @@ jobs:
           cd release-assets
           shasum -a 256 "$(basename "$image")" > "SHA256SUMS-macos-$ARCH.txt"
           printf 'Psi: %s\nArchitecture: %s\nQCA: %s\n' "$(git rev-parse HEAD)" "$ARCH" "$QCA_COMMIT" > "psi-$VERSION-macos-$ARCH-build-info.txt"
-          printf 'GStreamer: %s\nlibSRTP: %s\n' "$(pkg-config --modversion gstreamer-1.0)" "$(pkg-config --modversion libsrtp2)" >> "psi-$VERSION-macos-$ARCH-build-info.txt"
+          printf 'GStreamer: %s\nlibSRTP: %s\n' "$(pkg-config --modversion gstreamer-1.0)" "$SRTP_VERSION" >> "psi-$VERSION-macos-$ARCH-build-info.txt"
           cp "$PSI_SOURCE_DIR/SOURCE-MANIFEST.json" "psi-$VERSION-macos-$ARCH-source-manifest.json"
       - uses: actions/upload-artifact@v4
         if: inputs.package

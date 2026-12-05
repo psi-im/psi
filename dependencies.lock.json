@@ -44,7 +44,11 @@
   "macos_sdks": {
     "gstreamer": {
       "version": "1.28.9",
-      "architecture": "universal"
+      "architecture": "universal",
+      "sha256": {
+        "gstreamer-1.0": "05d27c8e9b4374bbcf1788cf1604bb4b1a4bdcbdc13bc37b67d3a225c8aa86a6",
+        "gstreamer-1.0-devel": "54e27ccc9af096f7f12cff32b6111b7f1b867d968cb8888e80719ad46a97c777"
+      }
     },
     "libsrtp": {
       "version": "2.8.2",
