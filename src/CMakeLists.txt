@@ -730,5 +730,19 @@ elseif(APPLE)
                                       WORKING_DIRECTORY \${CMAKE_INSTALL_PREFIX})")
     endif()
     # end of plugins hack
+    # Psi only uses SQLite. Other Qt SQL drivers can depend on unavailable
+    # database client SDKs; remove them before sealing the final bundle.
+    install(CODE "set(bundle \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${CLIENT_NAME}.app\")
+                  file(GLOB drivers \"\${bundle}/Contents/PlugIns/sqldrivers/*.dylib\")
+                  foreach(driver IN LISTS drivers)
+                      if(NOT driver MATCHES \"/libqsqlite[.]dylib$\")
+                          file(REMOVE \"\${driver}\")
+                      endif()
+                  endforeach()
+                  execute_process(COMMAND codesign --force --sign - \"\${bundle}\"
+                                  RESULT_VARIABLE sign_result)
+                  if(NOT sign_result STREQUAL \"0\")
+                      message(FATAL_ERROR \"Bundle signing failed: \${sign_result}\")
+                  endif()")
 endif()
 #INSTALL SECTION END

@@ -50,10 +50,9 @@ fi
 # Build
 ccache --max-size=1G
 build_dir="${PSI_BUILD_DIR:-build}"
-args=()
 if [[ -n "${PSI_RELEASE_VERSION:-}" ]]; then
     cmake "-DPSI_RELEASE_VERSION=$PSI_RELEASE_VERSION" -P cmake/modules/psi-release-version.cmake
-    args+=("-DPSI_VERSION=$PSI_RELEASE_VERSION")
+    set -- "-DPSI_VERSION=$PSI_RELEASE_VERSION" "$@"
 fi
 
 cmake -S . -B "$build_dir" -G Ninja \
@@ -73,7 +72,7 @@ cmake -S . -B "$build_dir" -G Ninja \
     -DUSE_KEYCHAIN=OFF \
     -DUSE_HUNSPELL=OFF \
     -DCPACK_BINARY_DRAGNDROP=ON \
-    -DBUILD_TESTING=OFF "${args[@]}" "$@"
+    -DBUILD_TESTING=OFF "$@"
 
 cmake --build "$build_dir" --parallel "${PSI_BUILD_JOBS:-3}"
 
