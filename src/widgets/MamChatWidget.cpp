@@ -4562,11 +4562,13 @@ void MamChatWidget::updateRowPalette(QFrame *row, bool selected)
     // log's background or image. Only a selected row paints its surface.
     row->setAutoFillBackground(selected);
     if (auto *date = row->findChild<QLabel *>(QStringLiteral("mamDateSeparator"))) {
-        // Date separators use the existing informational-message color.
-        QPalette datePalette = palette;
-        datePalette.setColor(QPalette::Text,
-                             informationalColor_.isValid() ? informationalColor_ : palette.color(QPalette::Text));
-        date->setPalette(datePalette);
+        // Standard dividers use the informational color; a renderer may choose
+        // another foreground role (e.g. highlighted text for Bubble's date badge).
+        changePartPalette(date, [&](QPalette &datePalette) {
+            datePalette = palette;
+            datePalette.setColor(QPalette::Text,
+                                 informationalColor_.isValid() ? informationalColor_ : palette.color(QPalette::Text));
+        });
     }
     if (auto *content = rowBody(row)) {
         auto    *body        = content->text();

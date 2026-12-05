@@ -7504,12 +7504,20 @@ private slots:
         QVERIFY(!chat.itemWidget(2)->property("_psiMamDateSeparatorFallback").toBool());
         auto *bubbleDate = chat.itemWidget(2)->findChild<QLabel *>(QStringLiteral("mamDateSeparator"));
         QVERIFY(bubbleDate);
+        QCOMPARE(bubbleDate->foregroundRole(), QPalette::HighlightedText);
+        QCOMPARE(bubbleDate->palette().color(QPalette::HighlightedText),
+                 chat.viewport()->palette().color(QPalette::HighlightedText));
         QCOMPARE(bubbleDate->palette().color(QPalette::Text), QColor("#606060"));
+        auto *dateBubble = chat.itemWidget(2)->findChild<QWidget *>(QStringLiteral("mamDateBubble"));
+        QVERIFY(dateBubble);
+        QCOMPARE(dateBubble->property("radius").toInt(), 14);
         // A settings change recolors existing date bubbles without rebuilding rows.
         QWidget *bubbleRow = chat.itemWidget(2);
         chat.setInformationalColor(QColor("#bbbbbb"));
         QCOMPARE(chat.itemWidget(2), bubbleRow);
         QCOMPARE(bubbleDate->palette().color(QPalette::Text), QColor("#bbbbbb"));
+        QCOMPARE(bubbleDate->palette().color(bubbleDate->foregroundRole()),
+                 chat.viewport()->palette().color(QPalette::HighlightedText));
 
         // Prepending a same-day page moves the opening divider to the newly
         // inserted row, without leaving a duplicate on the old first row.

@@ -133,6 +133,8 @@ Bubble's `#mamBubble` is a `BubbleFrame` with **custom QPainter rendering**. Ord
 
 The date bubble (`#mamDateBubble`) uses the same Q_PROPERTY names **independently**. To style only an outgoing message's time, use `#mamBubble[tone="own"] QLabel#mamTimestamp`.
 
+The Bubble date badge uses the palette's highlighted text role for contrast with its sage backdrop, independently of the informational-message text color. Override its label color and `qproperty-fillColor` together if supplying custom date colors. Message bubbles have a lightweight painted shadow and a default corner radius of 14 px.
+
 ### Fenced code blocks (partial QSS support)
 
 | Selector | Meaning | Current reality |
