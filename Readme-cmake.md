@@ -15,7 +15,7 @@ cd psi
 
 For an existing checkout run git submodule update --init --recursive. GitHub's automatically generated source archive does not contain submodule contents. Use the all-in-one archive, or initialize the submodules in a checkout.
 
-The all-in-one source archive includes Psi, its recursive Git submodules, official Plugins, PsiMedia and translations at the selected release revisions. External projects are separate under external/; Psi's plugin API headers are kept in plugins/include. SOURCE-MANIFEST.json identifies the actual revisions. To create an archive from a checked-out release:
+The all-in-one source archive includes Psi, its recursive Git submodules, official Plugins, PsiMedia and translations at the selected release revisions. The archive preserves the historical merged layout (plugins/generic, plugins/unix, plugins/generic/psimedia and translations); Psi's plugin API headers are kept in plugins/include and cannot be overwritten. SOURCE-MANIFEST.json identifies the actual revisions. To create an archive from a checked-out release:
 
 ```sh
 git submodule update --init --recursive
@@ -184,7 +184,7 @@ Boolean values are ON/OFF unless noted. Platform-specific options are available 
 | BUILD_DEMO | OFF (integrated) | Build PsiMedia demo. |
 | PSIMEDIA_ENABLE_SRTP | ON | Enable direct SRTP packet protection in PsiMedia. |
 
-Plugin names come from the selected [Plugins repository](https://github.com/psi-im/plugins) generic/unix/dev CMake lists. Do not mix allowlists and exclusions. BUILD_PSIMEDIA is independent, so do not put psimedia into BUILD_PLUGINS. Local plugin sources can reside in plugins/ (alongside the API) or external/psi-plugins; local PsiMedia sources in plugins/generic/psimedia or external/psimedia.
+Plugin names come from the selected [Plugins repository](https://github.com/psi-im/plugins) generic/unix/dev CMake lists. Do not mix allowlists and exclusions. BUILD_PSIMEDIA is independent, so do not put psimedia into BUILD_PLUGINS. Use the historical layout: plugin sources under plugins/ (alongside the API) and PsiMedia under plugins/generic/psimedia. The transitional external/ layout is still accepted for existing archives. Explicit plugin exclusion lists can exclude psimedia as in earlier Psi builds.
 
 ### Dependencies and Qt
 

@@ -4,6 +4,7 @@ import argparse
 import json
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -60,15 +61,15 @@ def main():
     if not re.fullmatch(r"[0-9]+\.[0-9]+(?:\.[0-9]+)?|1\.6_(?:b|rc)[0-9]+", version):
         parser.error("invalid release version")
     subprocess.run(["cmake", f"-DPSI_RELEASE_VERSION={version}", "-P",
-                    str(source / "cmake/modules/psi-release-version.cmake")], check=True)
+                    str(Path(__file__).resolve().parents[2] / "cmake/modules/psi-release-version.cmake")], check=True)
     commit = revision(source)
     lock = json.loads(git(source, "show", f"{commit}:dependencies.lock.json"))
     extensions = [
-        ("external/psi-plugins", "https://github.com/psi-im/plugins.git",
+        ("plugins", "https://github.com/psi-im/plugins.git",
          "refs/tags/" + lock["plugins"]["release_tag"]),
-        ("external/psimedia", "https://github.com/psi-im/psimedia.git",
+        ("plugins/generic/psimedia", "https://github.com/psi-im/psimedia.git",
          lock["psimedia"]["commit"]),
-        ("external/psi-l10n", "https://github.com/psi-im/psi-l10n.git",
+        ("translations", "https://github.com/psi-im/psi-l10n.git",
          lock["translations"]["commit"]),
     ]
     output = args.output_dir.resolve()
@@ -80,11 +81,34 @@ def main():
         manifest = {}
         export_tree(source, commit, dest, manifest)
         for relative, url, ref in extensions:
-            checkout = work / Path(relative).name
+            checkout = work / ("checkout-" + Path(relative).name)
             sha = fetch(checkout, url, ref)
             if re.fullmatch(r"[0-9a-f]{40}", ref) and sha != ref:
                 raise RuntimeError(f"Unexpected source revision for {url}")
-            export_tree(checkout, sha, dest / relative, manifest, relative)
+            if relative == "plugins":
+                # Preserve the historic merged layout and Psi-owned API.
+                exported = work / "plugins-export"
+                export_tree(checkout, sha, exported, manifest, relative)
+                for item in sorted(exported.rglob("*")):
+                    target = dest / relative / item.relative_to(exported)
+                    if item.is_dir() and not item.is_symlink():
+                        target.mkdir(parents=True, exist_ok=True)
+                    elif target.exists() or target.is_symlink():
+                        raise RuntimeError(f"Plugins source would overwrite Psi file: {target}")
+                    else:
+                        shutil.copy2(item, target, follow_symlinks=False)
+                plugin_lock = json.loads((exported / "dependencies.lock.json").read_text())
+                iris_lock = json.loads((dest / "iris/dependencies.lock.json").read_text())
+                if plugin_lock["qca"]["commit"] != iris_lock["qca"]["commit"]:
+                    raise RuntimeError("Plugins and Iris require different QCA revisions")
+            elif relative == "translations":
+                exported = work / "translations-export"
+                export_tree(checkout, sha, exported, manifest, relative)
+                shutil.copytree(exported / "translations", dest / relative)
+                for filename in ("AUTHORS", "COPYING", "README"):
+                    shutil.copy2(exported / filename, dest / relative / filename)
+            else:
+                export_tree(checkout, sha, dest / relative, manifest, relative)
         (dest / "version").write_text(version + "\n", encoding="utf-8")
         (dest / "SOURCE-MANIFEST.json").write_text(
             json.dumps({"version": version, "revisions": manifest}, indent=2, sort_keys=True) + "\n",

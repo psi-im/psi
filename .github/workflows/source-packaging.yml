@@ -39,7 +39,7 @@ jobs:
           sha256sum *.tar.xz > SHA256SUMS-source.txt
           tar -tf "psi-$VERSION-all-in-one.tar.xz" > contents.txt
           for path in CMakeLists.txt iris/CMakeLists.txt plugins/include/applicationinfoaccessor.h \
-              external/psi-plugins/CMakeLists.txt external/psimedia/CMakeLists.txt \
+              plugins/CMakeLists.txt plugins/generic/psimedia/CMakeLists.txt \
               SOURCE-MANIFEST.json; do
             grep -Fx "psi-$VERSION-all-in-one/$path" contents.txt
           done

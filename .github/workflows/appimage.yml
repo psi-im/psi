@@ -8,6 +8,7 @@ on:
       - '.github/workflows/appimage-packaging.yml'
       - 'CMakeLists.txt'
       - 'cmake/modules/psi-plugin-sources.cmake'
+      - 'packaging/source/**'
       - 'cmake/modules/psi-cpack.cmake'
       - 'cmake/modules/psi-linux-deploy.cmake'
       - 'dependencies.lock.json'

@@ -45,6 +45,15 @@ jobs:
         with:
           ref: ${{ inputs.source_sha }}
           fetch-depth: 0
+      - name: Checkout current source packaging tools
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: .source-packaging-tools
+          sparse-checkout: |
+            packaging/source
+            cmake/modules/psi-release-version.cmake
+          persist-credentials: false
       - name: Install Qt6 and native dependencies
         run: |
           set -euo pipefail
@@ -151,8 +160,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
-          git submodule update --init --depth 1 \
-            3rdparty/http-parser 3rdparty/qhttp 3rdparty/qite 3rdparty/qsourcehighlite iris
+          git submodule update --init --recursive
       - name: Install locked QCA3 Qt6
         uses: ./.github/actions/load-dependencies
         with:
@@ -166,24 +174,22 @@ jobs:
           IRIS_CXX_COMPILER: g++
           IRIS_QT_MAJOR: '6'
         run: bash .github/scripts/select-linux-iris.sh
-      - name: Checkout released plugins, locked media provider and translations
+      - name: Create and extract the all-in-one source archive
         shell: bash
         run: |
           set -euo pipefail
-          git clone --depth 1 --branch "$PLUGINS_RELEASE_TAG" https://github.com/psi-im/plugins.git "$RUNNER_TEMP/plugins"
-          plugins_sha=$(git -C "$RUNNER_TEMP/plugins" rev-parse HEAD)
-          test "$(jq -r .qca.commit "$RUNNER_TEMP/plugins/dependencies.lock.json")" = "$QCA_COMMIT"
-          # Psi owns the API headers and variables.cmake; retain those files.
-          git -C "$RUNNER_TEMP/plugins" archive HEAD CMakeLists.txt generic unix cmake | tar -x -C plugins --keep-old-files
-          git init plugins/generic/psimedia
-          git -C plugins/generic/psimedia fetch --depth 1 https://github.com/psi-im/psimedia.git "$PSIMEDIA_SRTP_REF"
-          git -C plugins/generic/psimedia checkout --detach FETCH_HEAD
-          test "$(git -C plugins/generic/psimedia rev-parse HEAD)" = "$PSIMEDIA_SRTP_REF"
-          git init "$RUNNER_TEMP/l10n"
-          git -C "$RUNNER_TEMP/l10n" fetch --depth 1 https://github.com/psi-im/psi-l10n.git "$PSI_L10N_REF"
-          git -C "$RUNNER_TEMP/l10n" checkout --detach FETCH_HEAD
-          test "$(git -C "$RUNNER_TEMP/l10n" rev-parse HEAD)" = "$PSI_L10N_REF"
-          echo "PLUGINS_SHA=$plugins_sha" >> "$GITHUB_ENV"
+          python3 .source-packaging-tools/packaging/source/create_archive.py \
+            --source "$GITHUB_WORKSPACE" --version "$VERSION" --output-dir "$RUNNER_TEMP/source-archive"
+          tar -xJf "$RUNNER_TEMP/source-archive/psi-$VERSION-all-in-one.tar.xz" -C "$RUNNER_TEMP"
+          source_dir="$RUNNER_TEMP/psi-$VERSION-all-in-one"
+          manifest="$source_dir/SOURCE-MANIFEST.json"
+          test "$(jq -r '.revisions["."]' "$manifest")" = "$SOURCE_SHA"
+          test "$(jq -r '.revisions.iris' "$manifest")" = "$(git -C iris rev-parse HEAD)"
+          test "$(jq -r '.revisions["plugins/generic/psimedia"]' "$manifest")" = "$PSIMEDIA_SRTP_REF"
+          test "$(jq -r '.revisions.translations' "$manifest")" = "$PSI_L10N_REF"
+          test "$(jq -r .qca.commit "$source_dir/plugins/dependencies.lock.json")" = "$QCA_COMMIT"
+          printf 'PLUGINS_SHA=%s\nPSI_SOURCE_DIR=%s\n' \
+            "$(jq -er '.revisions.plugins' "$manifest")" "$source_dir" >> "$GITHUB_ENV"
       - name: Build pinned QtKeychain
         shell: bash
         run: |
@@ -207,7 +213,7 @@ jobs:
           set -euo pipefail
           tools="$RUNNER_TEMP/appimage-tools"
           cmake --version
-          cmake -S . -B build-appimage -G Ninja \
+          cmake -S "$PSI_SOURCE_DIR" -B build-appimage -G Ninja \
             -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
             -DCMAKE_INSTALL_LIBDIR=lib/x86_64-linux-gnu \
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
@@ -217,8 +223,8 @@ jobs:
             -DBUNDLED_IRIS="$IRIS_BUNDLED" -DIRIS_BUNDLED_QCA=OFF -DIRIS_SYSTEM_QCA=3 \
             -DIRIS_BUNDLED_USRSCTP=OFF -DIRIS_BUNDLED_OMEMO_C=OFF \
             -DENABLE_PLUGINS=ON -DBUILD_PSIMEDIA=ON -DBUILD_PLUGINS=ALL -DENABLE_AVCALL=ON \
-            -DPLUGINS_ROOT_DIR="$PWD/plugins" -DUSE_KEYCHAIN=ON -DBUNDLED_KEYCHAIN=OFF \
-            -DTRANSLATIONS_DIR="$RUNNER_TEMP/l10n/translations" \
+            -DPLUGINS_ROOT_DIR="$PSI_SOURCE_DIR/plugins" -DUSE_KEYCHAIN=ON -DBUNDLED_KEYCHAIN=OFF \
+            -DTRANSLATIONS_DIR="$PSI_SOURCE_DIR/translations" -DPSI_FETCH_MISSING_SOURCES=OFF \
             -DPSI_VERSION="$VERSION" -DBUILD_TESTING=OFF -DUSE_CPACK=ON \
             -DPSI_APPIMAGE_GSTREAMER_SDK="$GSTREAMER_EXTRA_SDK" \
             -DPSIMEDIA_ENABLE_SRTP=ON -DSRTP_ROOT="$GSTREAMER_EXTRA_SDK/srtp" \
