@@ -70,6 +70,13 @@ while(gst_pending)
             continue()
         endif()
         set(name "${CMAKE_MATCH_1}")
+        # otool -L includes LC_ID_DYLIB. The selected plugins are already
+        # installed in PlugIns/gstreamer, not in the SDK's library directory.
+        # Keep library IDs for the linked SDK libraries: those seed Frameworks.
+        get_filename_component(binary_name "${binary}" NAME)
+        if(binary IN_LIST gst_plugins AND name STREQUAL binary_name)
+            continue()
+        endif()
         if(name IN_LIST gst_staged_names)
             continue()
         endif()
