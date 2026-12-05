@@ -43,7 +43,56 @@ foreach(element IN LISTS gst_elements)
     list(APPEND gst_plugins "${plugin}")
 endforeach()
 list(REMOVE_DUPLICATES gst_plugins)
-install(FILES ${gst_plugins} DESTINATION "${bundle_name}/Contents/PlugIns/gstreamer-1.0")
+
+# macdeployqt cannot resolve SDK @rpath dependencies after the original
+# library search paths have been replaced by bundle paths. Seed Frameworks
+# with the exact ABI names referenced by the selected SDK binaries, including
+# the dependencies of those libraries. Do not copy the entire SDK.
+pkg_check_modules(gst_runtime REQUIRED gstreamer-1.0 gstreamer-app-1.0
+    gstreamer-base-1.0 gstreamer-audio-1.0 gstreamer-video-1.0
+    gstreamer-rtp-1.0 glib-2.0 gobject-2.0 gthread-2.0)
+set(gst_pending ${gst_plugins} "${GST_SCANNER}" "${GST_INSPECT}" ${gst_runtime_LINK_LIBRARIES})
+set(gst_staged_names)
+if(PSIMEDIA_SRTP_LIBRARY)
+    list(APPEND gst_pending "${PSIMEDIA_SRTP_LIBRARY}")
+    get_filename_component(srtp_lib_dir "${PSIMEDIA_SRTP_LIBRARY}" DIRECTORY)
+endif()
+while(gst_pending)
+    list(GET gst_pending 0 binary)
+    list(REMOVE_AT gst_pending 0)
+    execute_process(COMMAND otool -L "${binary}" OUTPUT_VARIABLE dependencies RESULT_VARIABLE result)
+    if(NOT result STREQUAL "0")
+        message(FATAL_ERROR "Cannot inspect GStreamer dependency: ${binary}")
+    endif()
+    string(REPLACE "\n" ";" dependency_lines "${dependencies}")
+    foreach(line IN LISTS dependency_lines)
+        if(NOT line MATCHES "^[ \t]+@rpath/([^ \t/]+[.]dylib) ")
+            continue()
+        endif()
+        set(name "${CMAKE_MATCH_1}")
+        if(name IN_LIST gst_staged_names)
+            continue()
+        endif()
+        # Reuse the same OpenSSL as QCA and libSRTP, not the SDK's copy.
+        if(name MATCHES "^lib(ssl|crypto)[.]3[.]dylib$" AND EXISTS "${OPENSSL_ROOT_DIR}/lib/${name}")
+            set(library "${OPENSSL_ROOT_DIR}/lib/${name}")
+        elseif(srtp_lib_dir AND EXISTS "${srtp_lib_dir}/${name}")
+            set(library "${srtp_lib_dir}/${name}")
+        elseif(EXISTS "${gst_lib_dir}/${name}")
+            set(library "${gst_lib_dir}/${name}")
+        else()
+            message(FATAL_ERROR "Unresolved GStreamer dependency ${name} in ${binary}")
+        endif()
+        list(APPEND gst_staged_names "${name}")
+        list(APPEND gst_pending "${library}")
+        # Dereference SDK symlinks but preserve the requested ABI filename.
+        get_filename_component(real_library "${library}" REALPATH)
+        install(FILES "${real_library}" DESTINATION "${bundle_name}/Contents/Frameworks" RENAME "${name}")
+    endforeach()
+endwhile()
+
+# A dotted directory under PlugIns is treated as a nested bundle by codesign.
+install(FILES ${gst_plugins} DESTINATION "${bundle_name}/Contents/PlugIns/gstreamer")
 install(PROGRAMS "${GST_SCANNER}" "${GST_INSPECT}"
         DESTINATION "${bundle_name}/Contents/MacOS")
 install(FILES "${CMAKE_CURRENT_LIST_DIR}/gstreamer-elements.txt"

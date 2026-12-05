@@ -4,7 +4,7 @@
   },
   "psimedia": {
     "repository": "psi-im/psimedia",
-    "commit": "456be205c3c8cfad7effd8742bae41b91d1687a7",
+    "commit": "e04182e3fa59d41209209b724cd65370bf39655d",
     "release_tag": null
   },
   "qtkeychain": {

@@ -224,7 +224,7 @@ jobs:
           while IFS= read -r element; do
             case "$element" in ''|\#*) continue ;; esac
             env -u DYLD_LIBRARY_PATH -u DYLD_FRAMEWORK_PATH \
-              GST_PLUGIN_SYSTEM_PATH_1_0="$app/Contents/PlugIns/gstreamer-1.0" \
+              GST_PLUGIN_SYSTEM_PATH_1_0="$app/Contents/PlugIns/gstreamer" \
               GST_PLUGIN_PATH_1_0= GST_PLUGIN_SCANNER_1_0="$app/Contents/MacOS/gst-plugin-scanner" \
               GST_REGISTRY="$registry/registry.bin" \
               "$app/Contents/MacOS/gst-inspect-1.0" "$element" >/dev/null
