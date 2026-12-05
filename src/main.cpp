@@ -40,7 +40,6 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
-#include <QFile>
 #include <QFileInfo>
 #include <QHashIterator>
 #include <QImage>
@@ -507,15 +506,6 @@ PSI_EXPORT_FUNC int main(int argc, char *argv[])
     // END NOTE
 
 #ifdef Q_OS_MACOS
-    // Prefer the relocated, signed GStreamer runtime in a distribution bundle.
-    // Leave developer builds and installations without PsiMedia unchanged.
-    const QDir gstPlugins(appPath + QStringLiteral("/../PlugIns/gstreamer-1.0"));
-    const QString gstScanner = appPath + QStringLiteral("/gst-plugin-scanner");
-    if (gstPlugins.exists() && QFileInfo::exists(gstScanner)) {
-        qputenv("GST_PLUGIN_SYSTEM_PATH_1_0", QFile::encodeName(gstPlugins.absolutePath()));
-        qputenv("GST_PLUGIN_PATH_1_0", QByteArray());
-        qputenv("GST_PLUGIN_SCANNER_1_0", QFile::encodeName(gstScanner));
-    }
     CocoaInitializer cocoaInitializer;
 #endif
 
