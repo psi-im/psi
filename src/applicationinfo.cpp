@@ -117,6 +117,9 @@ QStringList ApplicationInfo::pluginDirs()
 #if defined(Q_OS_LINUX) && defined(SHARE_SUFF)
         additionalPath,
 #endif
+#ifdef Q_OS_MACOS
+        QDir(qApp->applicationDirPath() + "/../PlugIns/psi").absolutePath(),
+#endif
         ApplicationInfo::resourcesDir() + "/plugins", homeDir(ApplicationInfo::DataLocation) + "/plugins",
         libDir() + "/plugins"
     };

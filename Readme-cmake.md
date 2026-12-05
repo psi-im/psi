@@ -140,9 +140,7 @@ The [macOS packaging workflow](.github/workflows/macos-packaging.yml) uses the
 same script, mounts the DMG, checks its architecture, code signature and
 runtime dependencies, and launches the packaged application with --version.
 It supports manual builds for either architecture and reusable workflow calls.
-The current profile packages the core application only; full Plugins/PsiMedia
-deployment and Developer ID signing/notarization remain separate work.
-Ad-hoc signatures are not Developer ID signatures.
+The packaging workflow builds official Plugins from the same all-in-one source archive as AppImage, with one shared locked QCA3 SDK. PsiMedia and its GStreamer runtime are not yet included. The app is ad-hoc signed; Developer ID and notarization are not required for Psi 1.6. Gatekeeper may require manual approval on first launch of the downloaded app.
 
 ### Windows
 

@@ -61,6 +61,7 @@ cmake -S . -B "$build_dir" -G Ninja \
     -DOPENSSL_ROOT_DIR="$OPENSSL_ROOT_DIR" \
     -DCMAKE_C_COMPILER_LAUNCHER=ccache \
     -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+    -DUSE_CCACHE=OFF \
     -DUSE_QT6=ON \
     -DQT_DEFAULT_MAJOR_VERSION=6 \
     -DBUNDLED_IRIS=ON \

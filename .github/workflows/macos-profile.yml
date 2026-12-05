@@ -21,6 +21,8 @@ jobs:
     name: macOS ${{ inputs.architecture }} / Qt6
     runs-on: ${{ inputs.architecture == 'x86_64' && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 75
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
     steps:
       - uses: actions/checkout@v5
         with:
@@ -33,6 +35,14 @@ jobs:
         uses: ./.github/actions/load-dependencies
         with:
           require-iris: 'true'
+      - name: Install locked shared QCA3 SDK
+        if: inputs.package
+        uses: ./.github/actions/load-dependencies
+        with:
+          require-iris: 'true'
+          qca-asset: qca3-qt6-macos-${{ inputs.architecture }}.zip
+          qca-install-mode: sdk
+          qca-directory: qca-sdk
       - name: Install Qt 6.12
         uses: jurplel/install-qt-action@v4
         with:
@@ -46,13 +56,27 @@ jobs:
           brew list pkgconf >/dev/null 2>&1 || brew install pkgconf
           brew list openssl@3 >/dev/null 2>&1 || brew install openssl@3
           echo "OPENSSL_ROOT_DIR=$(brew --prefix openssl@3)" >> "$GITHUB_ENV"
-      - uses: actions/cache@v5
+      # The core-only and full DMG builds have different sources and QCA
+      # configurations. Never let the faster job populate the other's key.
+      - uses: actions/cache/restore@v5
+        id: ccache
         with:
-          path: ~/Library/Caches/ccache
-          key: psi-macos-${{ inputs.architecture }}-qt6-${{ github.sha }}
+          path: .ccache
+          key: psi-macos-${{ inputs.architecture }}-qt6-${{ inputs.package && 'dmg' || 'compile' }}-${{ github.sha }}
           restore-keys: |
-            psi-macos-${{ inputs.architecture }}-qt6-
+            psi-macos-${{ inputs.architecture }}-qt6-${{ inputs.package && 'dmg' || 'compile' }}-
+      - name: Prepare all-in-one sources
+        if: inputs.package
+        env:
+          VERSION: ${{ inputs.release_version }}
+        run: |
+          set -euo pipefail
+          git submodule update --init --recursive
+          python3 packaging/source/create_archive.py --version "$VERSION" --output-dir "$RUNNER_TEMP/source-archive"
+          tar -xJf "$RUNNER_TEMP/source-archive/psi-$VERSION-all-in-one.tar.xz" -C "$RUNNER_TEMP"
+          echo "PSI_SOURCE_DIR=$RUNNER_TEMP/psi-$VERSION-all-in-one" >> "$GITHUB_ENV"
       - name: Build using the shared macOS script
+        id: build
         env:
           PSI_BUILD_ONLY: ${{ !inputs.package }}
           PSI_RELEASE_VERSION: ${{ inputs.release_version }}
@@ -60,7 +84,26 @@ jobs:
         run: |
           test "$(uname -m)" = "$ARCH"
           ccache --zero-stats
-          bash admin/psibuild-macos.sh
+          if [[ "$PSI_BUILD_ONLY" == true ]]; then
+            bash admin/psibuild-macos.sh
+          else
+            sdk="$PWD/qca-sdk"
+            cd "$PSI_SOURCE_DIR"
+            bash admin/psibuild-macos.sh \
+              -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR;$OPENSSL_ROOT_DIR;$sdk" \
+              -DIRIS_BUNDLED_QCA=OFF -DIRIS_SYSTEM_QCA=3 \
+              -DBUILD_PLUGINS=ALL -DBUILD_PSIMEDIA=OFF \
+              -DPSI_FETCH_MISSING_SOURCES=OFF -DPLUGINS_ROOT_DIR="$PWD/plugins"
+          fi
+      - name: Cache statistics
+        if: ${{ always() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') }}
+        run: ccache --show-stats
+      # Preserve compilation results even when the subsequent DMG checks fail.
+      - uses: actions/cache/save@v5
+        if: ${{ always() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.ccache.outputs.cache-hit != 'true' }}
+        with:
+          path: .ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
       - name: Verify DMG and runtime
         if: inputs.package
         env:
@@ -68,7 +111,7 @@ jobs:
           ARCH: ${{ inputs.architecture }}
         run: |
           set -euo pipefail
-          images=(build/dist/*.dmg)
+          images=("$PSI_SOURCE_DIR"/build/dist/*.dmg)
           test "${#images[@]}" = 1
           test -f "${images[0]}"
           mkdir -p release-assets
@@ -84,10 +127,15 @@ jobs:
           test -d "$app/Contents/Frameworks"
           test -f "$app/Contents/PlugIns/platforms/libqcocoa.dylib"
           test -f "$app/Contents/PlugIns/sqldrivers/libqsqlite.dylib"
+          test -f "$app/Contents/PlugIns/psi/libotrplugin.dylib"
+          test -f "$app/Contents/PlugIns/crypto/libqca-ossl.dylib"
+          test -f "$app/Contents/Frameworks/libqca3-qt6.3.dylib"
           executable=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Contents/Info.plist")
           binary="$app/Contents/MacOS/$executable"
           test -x "$binary"
           lipo "$binary" -verify_arch "$ARCH"
+          otool -arch "$ARCH" -L "$binary" | grep -F libqca3-qt6
+          otool -arch "$ARCH" -L "$app/Contents/PlugIns/psi/libotrplugin.dylib" | grep -F libqca3-qt6
           codesign --verify --deep --strict "$app"
           while IFS= read -r -d '' entry; do
             if file -b "$entry" | grep -q 'Mach-O'; then
@@ -117,7 +165,8 @@ jobs:
           grep -F "$VERSION" version.txt
           cd release-assets
           shasum -a 256 "$(basename "$image")" > "SHA256SUMS-macos-$ARCH.txt"
-          printf 'Psi: %s\nArchitecture: %s\n' "$(git rev-parse HEAD)" "$ARCH" > "psi-$VERSION-macos-$ARCH-build-info.txt"
+          printf 'Psi: %s\nArchitecture: %s\nQCA: %s\n' "$(git rev-parse HEAD)" "$ARCH" "$QCA_COMMIT" > "psi-$VERSION-macos-$ARCH-build-info.txt"
+          cp "$PSI_SOURCE_DIR/SOURCE-MANIFEST.json" "psi-$VERSION-macos-$ARCH-source-manifest.json"
       - uses: actions/upload-artifact@v4
         if: inputs.package
         with:
@@ -125,5 +174,3 @@ jobs:
           path: release-assets/*
           if-no-files-found: error
           compression-level: 0
-      - name: Cache statistics
-        run: ccache --show-stats
