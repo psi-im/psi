@@ -96,8 +96,8 @@ endfunction()
 
 function(obtain_psi_file_version VERSION_LINES OUTPUT_VERSION)
   # match version in formats N.N.N and N.N_SN.N and even N.N_SN.N_SN
-  # where N - number and S - string (aA or bB)
-  string(REGEX MATCH "^([0-9]+(\\.[0-9a-bA-B_]+)+)+" VER_LINE_A "${VERSION_LINES}")
+  # where N - number and S - prerelease marker (a, b or rc)
+  string(REGEX MATCH "^([0-9]+(\\.[0-9a-bA-BrRcC_]+)+)+" VER_LINE_A "${VERSION_LINES}")
   set(_APP_VERSION "${CMAKE_MATCH_1}")
   # specifies the revision, if it is present within the parentheses
   if("${VERSION_LINES}" MATCHES "\\(([^)]*)\\)")
@@ -141,6 +141,7 @@ if(NOT PSI_VERSION)
     message(STATUS "Git Version ${PSIVER}")
     if(PRODUCTION AND (NOT PSI_PLUS))
       set(PSI_VERSION "${PSIVER}")
+      set(APP_VERSION "${PSIVER}")
     else()
       set(PSI_VERSION "${GITVER}")
     endif()
@@ -154,17 +155,11 @@ if(NOT PSI_VERSION)
   unset(VER_LINES)
 endif()
 
-# An explicitly supplied PSI_VERSION bypasses obtain_git_version()/read_version_file(),
-# leaving APP_VERSION unset. Qt's Windows resource generator needs a strictly
-# numeric version independent from the user-facing version string.
-# E.g. show 1.6_b1 in Psi but embed 1.6.1.0 in the Windows PE resources.
+# Preserve the display version. Numeric platform metadata is derived separately.
 if(NOT APP_VERSION AND PSI_VERSION)
-  if(PSI_VERSION MATCHES "^([0-9]+)\\.([0-9]+)_b([0-9]+)$")
-    set(APP_VERSION "${CMAKE_MATCH_1}.${CMAKE_MATCH_2}.${CMAKE_MATCH_3}.0")
-  elseif(PSI_VERSION MATCHES "^([0-9]+(\\.[0-9]+)+)")
-    set(APP_VERSION "${CMAKE_MATCH_1}")
-  else()
-    message(FATAL_ERROR "Cannot derive numeric APP_VERSION from PSI_VERSION='${PSI_VERSION}'")
+  string(REGEX MATCH "^[0-9]+(\\.[0-9a-bA-BrRcC_]+)+" APP_VERSION "${PSI_VERSION}")
+  if(NOT APP_VERSION)
+    message(FATAL_ERROR "Cannot derive APP_VERSION from PSI_VERSION='${PSI_VERSION}'")
   endif()
 endif()
 

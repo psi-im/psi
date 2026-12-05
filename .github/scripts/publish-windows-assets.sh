@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Only called after the shared all-in-one build and installed-app smoke test.
 : "${VERSION:?}" "${TAG_REF:?}" "${GITHUB_SHA:?}" "${GITHUB_REPOSITORY:?}" "${RUNNER_TEMP:?}"
-[[ "$VERSION" =~ ^[0-9]+\.[0-9]+_b[0-9]+$ ]]
+cmake "-DPSI_RELEASE_VERSION=$VERSION" -P cmake/modules/psi-release-version.cmake
 [[ "$GITHUB_REF" == refs/heads/master ]]
 cd "$1"
 

@@ -30,6 +30,10 @@ function Invoke-Checked {
     }
 }
 
+if ($ReleaseVersion) {
+    Invoke-Checked cmake "-DPSI_RELEASE_VERSION=$ReleaseVersion" -P cmake/modules/psi-release-version.cmake
+}
+
 $sourceDir = (Get-Location).Path
 $sdkDir = (Resolve-Path $SdkDir).Path
 New-Item -ItemType Directory -Force $OutputDir | Out-Null
@@ -118,12 +122,8 @@ $configureArgs = @(
     '-DINSTALL_EXTRA_FILES=ON'
 )
 
-# Do not infer a beta version from the last historical tag: it must be
-# explicitly selected by the release workflow and embedded in psi.exe.
+# The release workflow selects the exact user-facing version.
 if ($ReleaseVersion) {
-    if ($ReleaseVersion -cnotmatch '^[0-9]+\.[0-9]+_b[0-9]+$') {
-        throw "Unsupported beta release version: $ReleaseVersion"
-    }
     $configureArgs += "-DPSI_VERSION=$ReleaseVersion"
 }
 
@@ -252,45 +252,15 @@ Invoke-Checked python packaging/windows/prepare_package_msvc.py `
     --qt-conf (Join-Path $sourceDir 'win32\qt.conf') `
     --report $report
 
-# Exclude infrastructure tags: they are not application versions.
-$baseTag = (git describe --tags --abbrev=0 --exclude 'windows-sdk-*').Trim()
-if (-not $baseTag) {
-    throw 'Could not determine the base Psi version tag'
+# CMake owns the version mapping. NSIS must use the same display version
+# and numeric fields as the actual executable, not a second parser.
+$versionInfo = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($psiExe)
+$appVersion = $ReleaseVersion
+if ($versionInfo.ProductVersion -cne $appVersion) {
+    throw "Psi executable version '$($versionInfo.ProductVersion)' differs from '$appVersion'"
 }
-$commitCountText = (git rev-list --count "$baseTag..HEAD").Trim()
-$commitCount = [int]$commitCountText
-$appVersion = if ($ReleaseVersion) {
-    $ReleaseVersion
-} elseif ($commitCount -gt 0) {
-    "$baseTag.$commitCount"
-} else {
-    $baseTag
-}
-
-# NSIS has two version fields: arbitrary display text, plus strictly numeric
-# VIProductVersion. Preserve 1.6_b1 in the first while mapping it to 1.6.1.0
-# (or 1.6.1.N for post-beta development builds) for Windows file metadata.
-if ($appVersion -match '^([0-9]+)\.([0-9]+)_b([0-9]+)(?:\.([0-9]+))?$') {
-    $parts = @($Matches[1], $Matches[2], $Matches[3],
-        $(if ($Matches.ContainsKey('4') -and $Matches['4']) { $Matches['4'] } else { '0' }))
-} else {
-    $parts = @($appVersion.Split('.'))
-}
-if ($parts.Count -eq 0 -or ($parts | Where-Object { $_ -notmatch '^[0-9]+$' })) {
-    throw "NSIS requires a numeric Windows file version, got: $appVersion"
-}
-while ($parts.Count -lt 4) {
-    $parts += '0'
-}
-if ($parts.Count -gt 4) {
-    $parts = $parts[0..3]
-}
-foreach ($part in $parts) {
-    if ([int]$part -gt 65535) {
-        throw "NSIS version component exceeds 65535: $appVersion"
-    }
-}
-$numericVersion = $parts -join '.'
+$numericVersion = @($versionInfo.FileMajorPart, $versionInfo.FileMinorPart,
+    $versionInfo.FileBuildPart, $versionInfo.FilePrivatePart) -join '.'
 
 $psiRevision = (git rev-parse HEAD).Trim()
 $qtVersion = (& "$env:QT_ROOT_DIR\bin\qmake.exe" -query QT_VERSION).Trim()
@@ -341,6 +311,13 @@ Invoke-Checked $makensis @nsisArgs
 
 if (-not (Test-Path $setupFile) -or (Get-Item $setupFile).Length -eq 0) {
     throw "Installer was not created: $setupFile"
+}
+
+$installerInfo = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($setupFile)
+$installerNumericVersion = @($installerInfo.FileMajorPart, $installerInfo.FileMinorPart,
+    $installerInfo.FileBuildPart, $installerInfo.FilePrivatePart) -join '.'
+if ($installerInfo.ProductVersion -cne $appVersion -or $installerNumericVersion -ne $numericVersion) {
+    throw 'Installer version metadata differs from psi.exe'
 }
 
 Set-Content (Join-Path $outputDir 'version-modern.txt') $appVersion -Encoding ascii
