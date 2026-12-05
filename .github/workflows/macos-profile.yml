@@ -56,12 +56,47 @@ jobs:
           brew list pkgconf >/dev/null 2>&1 || brew install pkgconf
           brew list openssl@3 >/dev/null 2>&1 || brew install openssl@3
           echo "OPENSSL_ROOT_DIR=$(brew --prefix openssl@3)" >> "$GITHUB_ENV"
-      - name: Install GStreamer and libSRTP for DMG
+      - name: Install official GStreamer SDK and OpenSSL-backed libSRTP
         if: inputs.package
         run: |
-          brew list gstreamer >/dev/null 2>&1 || brew install gstreamer
-          brew list srtp >/dev/null 2>&1 || brew install srtp
-          pkg-config --modversion gstreamer-1.0 libsrtp2
+          set -euo pipefail
+          version=$(jq -er '.macos_sdks.gstreamer.version' dependencies.lock.json)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          # The upstream universal SDK includes the AEC plugin missing from Homebrew.
+          sdk=/Library/Frameworks/GStreamer.framework/Versions/1.0
+          for package in gstreamer-1.0 gstreamer-1.0-devel; do
+            asset="$package-$version-universal.pkg"
+            curl --fail --location --retry 3 "https://gstreamer.freedesktop.org/data/pkg/osx/$version/$asset" -o "$RUNNER_TEMP/$asset"
+            pkgutil --check-signature "$RUNNER_TEMP/$asset"
+            sudo installer -pkg "$RUNNER_TEMP/$asset" -target /
+          done
+          export PKG_CONFIG_PATH="$sdk/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
+          test "$(pkg-config --modversion gstreamer-1.0)" = "$version"
+          export PATH="$sdk/bin:$PATH"
+          gst-inspect-1.0 webrtcdsp
+          gst-inspect-1.0 webrtcechoprobe
+          # The upstream SDK's libSRTP is built without OpenSSL. Build the same
+          # pinned OpenSSL-backed library used by the Linux extra SDK instead.
+          srtp_ref=$(jq -er '.macos_sdks.libsrtp.commit' dependencies.lock.json)
+          srtp_repo=$(jq -er '.macos_sdks.libsrtp.repository' dependencies.lock.json)
+          [[ "$srtp_ref" =~ ^[0-9a-f]{40}$ && "$srtp_repo" == https://github.com/cisco/libsrtp.git ]]
+          git init -q "$RUNNER_TEMP/libsrtp"
+          git -C "$RUNNER_TEMP/libsrtp" fetch --depth 1 "$srtp_repo" "$srtp_ref"
+          test "$(git -C "$RUNNER_TEMP/libsrtp" rev-parse FETCH_HEAD)" = "$srtp_ref"
+          git -C "$RUNNER_TEMP/libsrtp" checkout --detach FETCH_HEAD
+          srtp="$RUNNER_TEMP/srtp-sdk"
+          cmake -S "$RUNNER_TEMP/libsrtp" -B "$RUNNER_TEMP/libsrtp-build" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$srtp" \
+            -DOPENSSL_ROOT_DIR="$OPENSSL_ROOT_DIR" -DOPENSSL_USE_STATIC_LIBS=OFF \
+            -DBUILD_SHARED_LIBS=ON -DENABLE_OPENSSL=ON -DENABLE_NSS=OFF \
+            -DENABLE_MBEDTLS=OFF -DLIBSRTP_TEST_APPS=ON
+          cmake --build "$RUNNER_TEMP/libsrtp-build" --parallel 3
+          ctest --test-dir "$RUNNER_TEMP/libsrtp-build" --output-on-failure --timeout 60
+          cmake --install "$RUNNER_TEMP/libsrtp-build"
+          export PKG_CONFIG_PATH="$srtp/lib/pkgconfig:$PKG_CONFIG_PATH"
+          test "$(pkg-config --modversion libsrtp2)" = "$(jq -er '.macos_sdks.libsrtp.version' dependencies.lock.json)"
+          printf 'PKG_CONFIG_PATH=%s\nSRTP_ROOT=%s\n' "$PKG_CONFIG_PATH" "$srtp" >> "$GITHUB_ENV"
+          echo "$sdk/bin" >> "$GITHUB_PATH"
       # The core-only and full DMG builds have different sources and QCA
       # configurations. Never let the faster job populate the other's key.
       - uses: actions/cache/restore@v5
@@ -99,7 +134,7 @@ jobs:
               -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR;$OPENSSL_ROOT_DIR;$sdk" \
               -DIRIS_BUNDLED_QCA=OFF -DIRIS_SYSTEM_QCA=3 \
               -DBUILD_PLUGINS=ALL -DBUILD_PSIMEDIA=ON -DBUILD_DEMO=OFF \
-              -DPSIMEDIA_ENABLE_SRTP=ON \
+              -DPSIMEDIA_ENABLE_SRTP=ON -DSRTP_ROOT="$SRTP_ROOT" \
               -DPSI_FETCH_MISSING_SOURCES=OFF -DPLUGINS_ROOT_DIR="$PWD/plugins"
           fi
       - name: Cache statistics

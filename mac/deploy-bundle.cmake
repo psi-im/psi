@@ -31,6 +31,7 @@ if(BUILD_PSIMEDIA AND NOT ONLY_BINARY)
     include("${CMAKE_CURRENT_LIST_DIR}/gstreamer-runtime.cmake")
     # These helpers need their own executable-relative Frameworks path.
     list(APPEND deploy_options
+        "-libpath=${gst_lib_dir}"
         "-executable=\${bundle}/Contents/MacOS/gst-plugin-scanner"
         "-executable=\${bundle}/Contents/MacOS/gst-inspect-1.0")
 endif()
