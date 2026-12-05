@@ -60,9 +60,9 @@ MSVC 19.44, x64, C++17, `/W4 /WX /permissive-` for Qt targets:
 | Target | Result |
 | --- | --- |
 | Native protocol core | 20,040 checks passed, including 10,000 deterministic Unicode edits |
-| Qt 6.4.3 XML codec | 28 checks passed |
+| Qt 6.4.3 XML codec | 40 checks passed |
 | Qt 6.4.3 two-peer widget integration | 10 checks passed |
-| Qt 5.15.2 XML codec | 28 checks passed |
+| Qt 5.15.2 XML codec | 40 checks passed |
 | Qt 5.15.2 two-peer widget integration | 10 checks passed |
 
 Tests cover non-BMP characters, combining marks, replacement spans, erasure
@@ -72,6 +72,16 @@ counter boundary, bidirectional composition, opt-out, encryption gating and a
 single final history entry. No independent third-party-client interoperability,
 real server, screen-reader or full Psi build has been tested. The targets were
 compiled directly with MSVC; the CMake invocation is supplied but was not run.
+
+Use the codec's `serialize()` helper for wire XML. A carriage return needs a
+numeric character reference to survive XML newline normalization. The tests
+include a CR/LF/tab round trip; using `QDomDocument::toString()` directly fails
+that round trip and can desynchronize subsequent code-point positions.
+Use `parseDocument()` to preserve whitespace-only insertions on Qt 5 / Qt 6.4;
+their default DOM parser drops such text nodes. The bounded stream-token adapter
+is only for this isolated proof. Verify Iris's existing stream reader preserves
+these text nodes when integrating the typed payload, rather than adding a second
+parser to the account pipeline.
 
 ## Native Psi integration follow-up
 

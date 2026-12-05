@@ -5,10 +5,48 @@
 #include <QDomDocument>
 #include <QString>
 #include <QVector>
+#include <QXmlStreamReader>
 #include <limits>
 
 namespace PsiRtt {
 inline QString xmlNamespace() { return QStringLiteral("urn:xmpp:rtt:0"); }
+inline QString serialize(const QDomDocument &document)
+{
+    // XML parsers normalize literal CR / CRLF. QDom's serializer leaves CR
+    // literal, so use character references to preserve transmitted code points.
+    return document.toString(-1).replace(QLatin1Char('\r'), QStringLiteral("&#13;"));
+}
+// Qt 5 / Qt 6.4 QDomDocument::setContent drops whitespace-only text nodes.
+// Build the proof's DOM from stream tokens so <t> </t> stays a space. The native
+// Iris integration must preserve the same invariant in its existing XML reader.
+inline bool parseDocument(const QString &xml, QDomDocument &document)
+{
+    document.clear();
+    if (xml.size() > 131072) return false;
+    QXmlStreamReader reader(xml);
+    std::vector<QDomNode> stack;
+    int nodes = 0;
+    while (!reader.atEnd()) {
+        const auto token = reader.readNext();
+        if (++nodes > 16384 || token == QXmlStreamReader::DTD || token == QXmlStreamReader::EntityReference)
+            return false;
+        if (token == QXmlStreamReader::StartElement) {
+            if (stack.size() >= 32) return false;
+            auto element = document.createElementNS(reader.namespaceUri().toString(), reader.qualifiedName().toString());
+            for (const auto &attribute : reader.attributes())
+                element.setAttributeNS(attribute.namespaceUri().toString(), attribute.qualifiedName().toString(), attribute.value().toString());
+            const auto inserted = stack.empty() ? document.appendChild(element) : stack.back().appendChild(element);
+            if (inserted.isNull()) return false;
+            stack.push_back(element);
+        } else if (token == QXmlStreamReader::EndElement) {
+            if (stack.empty()) return false;
+            stack.pop_back();
+        } else if (token == QXmlStreamReader::Characters && !stack.empty()) {
+            stack.back().appendChild(document.createTextNode(reader.text().toString()));
+        }
+    }
+    return !reader.hasError() && stack.empty() && !document.documentElement().isNull();
+}
 inline std::u32string codePoints(const QString &text)
 {
     const auto points = text.toUcs4();

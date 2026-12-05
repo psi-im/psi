@@ -43,7 +43,7 @@ public:
             QDomDocument doc; auto message = envelope(doc);
             auto body = doc.createElementNS(QStringLiteral("jabber:client"), QStringLiteral("body"));
             body.appendChild(doc.createTextNode(input_->toPlainText())); message.appendChild(body);
-            if (wire) wire(doc.toString());
+            if (wire) wire(serialize(doc));
             history_->appendPlainText(tr("Me: ") + input_->toPlainText());
             sender_.finish(); input_->clear();
         });
@@ -68,7 +68,7 @@ public:
     void receive(const QString &xml)
     {
         QDomDocument doc;
-        if (!doc.setContent(xml, true)) return;
+        if (!parseDocument(xml, doc)) return;
         const auto message = doc.documentElement();
         if (message.localName() != QLatin1String("message") || message.namespaceURI() != QLatin1String("jabber:client")
             || message.attribute(QStringLiteral("type")) != QLatin1String("chat")
@@ -111,7 +111,7 @@ private:
     void sendPacket(const Packet &packet)
     {
         QDomDocument doc; auto message = envelope(doc); message.appendChild(toXml(doc, packet));
-        wire(doc.toString());
+        wire(serialize(doc));
     }
     QString jid_;
     Sender sender_;

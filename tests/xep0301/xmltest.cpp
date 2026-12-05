@@ -5,11 +5,11 @@
 #include <stdexcept>
 using namespace PsiRtt;
 static int checks = 0;
-static void check(bool value) { ++checks; if (!value) throw std::runtime_error("XML check failed"); }
+static void check(bool value) { ++checks; if (!value) throw std::runtime_error("XML check " + std::to_string(checks) + " failed"); }
 static std::optional<Packet> parse(const QString &xml)
 {
     QDomDocument doc;
-    if (!doc.setContent(xml, true)) return {};
+    if (!parseDocument(xml, doc)) return {};
     return fromXml(doc.documentElement());
 }
 int main(int argc, char **argv)
@@ -18,14 +18,14 @@ int main(int argc, char **argv)
     try {
         Sender sender(400); Receiver receiver;
         sender.setPolicy(true, true, false);
-        const std::vector<std::u32string> drafts = { U"A\U0001f600B", U"AB", U"<tag> & e\u0301\n\u4e2d", U"" };
+        const std::vector<std::u32string> drafts = { U"A\U0001f600B", U"AB", U"<tag> & e\u0301\n\u4e2d", U"\r\n\t", U" ", U"" };
         std::int64_t time = 0;
         for (const auto &draft : drafts) {
             auto packet = sender.update(draft, time); time += 700;
             check(packet.has_value());
             QDomDocument doc;
             doc.appendChild(toXml(doc, *packet));
-            const auto decoded = parse(doc.toString());
+            const auto decoded = parse(serialize(doc));
             check(decoded.has_value());
             check(receiver.receive(*decoded) == Result::Applied);
             check(receiver.text() == draft);
@@ -43,6 +43,11 @@ int main(int argc, char **argv)
         p = parse(prefix + "seq='7'><t p='-99999999999999999999999'>X</t><w n='30'/></rtt>");
         check(p.has_value()); receiver.receive(*p); check(receiver.text() == U"XAB");
         check(codePoints(qString(U"\U0001f600\u0301\u4e2d")) == U"\U0001f600\u0301\u4e2d");
+        QDomDocument bounded;
+        check(!parseDocument(QStringLiteral("<!DOCTYPE rtt [<!ENTITY x 'test'>]><rtt/>"), bounded));
+        check(!parseDocument(QStringLiteral("<rtt/><rtt/>"), bounded));
+        check(!parseDocument(QString(131073, QLatin1Char('x')), bounded));
+        check(!parseDocument(QStringLiteral("<x>").repeated(33) + QStringLiteral("</x>").repeated(33), bounded));
         std::cout << "PASS: " << checks << " XML and Qt Unicode checks\n";
     } catch (const std::exception &e) { std::cerr << e.what() << '\n'; return 1; }
 }
