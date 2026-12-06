@@ -20,12 +20,10 @@
 #include "mucjoindlg.h"
 
 #include "accountscombobox.h"
-#include "avatars.h"
 #include "bookmarkmanager.h"
 #include "groupchatdlg.h"
 #include "iconset.h"
 #include "jidutil.h"
-#include "popupmanager.h"
 #include "psiaccount.h"
 #include "psicon.h"
 #include "psicontactlist.h"
@@ -394,10 +392,12 @@ void MUCJoinDlg::error(int error, const QString &str)
 
     nickAlreadyCompleted_ = false;
 
-    account_->psi()->popupManager()->doPopup(account_, jid_, IconsetFactory::iconPtr("status/error"), tr("Error"),
-                                             account_->avatarFactory()->getAvatar(jid_),
-                                             IconsetFactory::iconPtr("status/offline"),
-                                             tr("Unable to join groupchat.\nReason: %1").arg(str));
+    auto *message = new QMessageBox(QMessageBox::Warning, tr("Error"),
+                                    tr("Unable to join groupchat.\nReason: %1").arg(str), QMessageBox::Ok, this);
+    message->setTextFormat(Qt::PlainText);
+    message->setAttribute(Qt::WA_DeleteOnClose);
+    message->setModal(false);
+    message->show();
 }
 
 void MUCJoinDlg::setJid(const Jid &mucJid)
