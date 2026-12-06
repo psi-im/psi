@@ -17,7 +17,7 @@ int main(int argc, char **argv)
     QCoreApplication app(argc, argv);
     try {
         Sender sender(400); Receiver receiver;
-        sender.setPolicy(true, true, false);
+        sender.setEnabled(true);
         const std::vector<std::u32string> drafts = { U"A\U0001f600B", U"AB", U"<tag> & e\u0301\n\u4e2d", U"\r\n\t", U" ", U"" };
         std::int64_t time = 0;
         for (const auto &draft : drafts) {

@@ -3463,8 +3463,8 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
         && dm.invite().isEmpty() && !dm.containsEvents() && dm.chatState() == StateNone && dm.subject().isNull()
         && dm.rosterExchangeItems().isEmpty() && dm.mucInvites().isEmpty() && dm.getForm().fields().empty()
         && dm.messageReceipt() == ReceiptNone && dm.displayedMarkerId().isEmpty() && dm.getMUCStatuses().isEmpty()
-        && dm.reactions().targetId.isEmpty() && dm.retraction().isEmpty()
-        && dm.rttPayload().isNull() && !(dm.type() == Message::Type::Chat && dm.hasBody()))
+        && dm.reactions().targetId.isEmpty() && dm.retraction().isEmpty() && !dm.rtt()
+        && !(dm.type() == Message::Type::Chat && dm.hasBody()))
         return;
 
     // skip headlines?
@@ -3546,10 +3546,9 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
 
     // Transient RTT bypasses MessageEvent, EDB, popups and unread counts. Do not
     // let plaintext draft signalling change the selected encryption method.
-    if ((!dm.rttPayload().isNull() && !dm.hasBody()) || (dm.hasBody() && dm.body().isEmpty())) {
+    if ((dm.rtt().has_value() && !dm.hasBody()) || (dm.hasBody() && dm.body().isEmpty())) {
         const auto *metadata = incoming.liveEncryption();
-        const bool protectedRtt = metadata && metadata->methodId == QLatin1String("omemo")
-            && metadata->details.value(QStringLiteral("omemoProtocol")).toString() == QLatin1String("omemo2");
+        const bool  protectedRtt = metadata && metadata->fullContentAuthenticated;
         if (!selfMessage && (!incoming.encryption || protectedRtt) && !dm.spooled()
             && _m.forwarded().type() == Forwarding::ForwardedNone
             && dm.type() == Message::Type::Chat && !dm.hasMUCUser() && !findGCContact(dm.from())
@@ -5518,8 +5517,8 @@ bool PsiAccount::rttEncryptionAvailable(const Jid &peer) const
 #endif
 }
 
-void PsiAccount::sendRttMessage(const Jid &peer, const QDomElement &payload, const QString &methodId,
-                                 std::function<bool()> allowed, std::function<void(bool)> completed)
+void PsiAccount::sendRttMessage(const Jid &peer, const XMPP::Rtt::Packet &packet, const QString &methodId,
+                                std::function<bool()> allowed, std::function<void(bool)> completed)
 {
     // RTT is ephemeral. Do not use Client::sendEncrypted: that sends its result
     // before the application can recheck consent after asynchronous key lookup.
@@ -5531,8 +5530,11 @@ void PsiAccount::sendRttMessage(const Jid &peer, const QDomElement &payload, con
         completed(false); return;
     }
     Message message(peer);
-    message.setRttPayload(payload);
-    if (message.rttPayload().isNull()) { completed(false); return; }
+    message.setRtt(packet.event, packet.sequence, packet.actions, packet.id);
+    if (!message.rtt()) {
+        completed(false);
+        return;
+    }
     message.setId(d->client->genUniqueId());
     message.setType(Message::Type::Chat);
     message.setProcessingHints(Message::NoStore | Message::NoCopy);
@@ -5544,6 +5546,7 @@ void PsiAccount::sendRttMessage(const Jid &peer, const QDomElement &payload, con
     }
     XMPP::EncryptionContext context;
     context.recipients = { peer };
+    context.requireFullContent = true;
     context.options.insert(QStringLiteral("omemoProtocol"), QStringLiteral("omemo2"));
     auto *session = d->client->encryptionManager()->startSession(methodId, XMPP::EncryptionMethod::XmppStanza, context);
     if (!session) { completed(false); return; }
@@ -5612,9 +5615,10 @@ void PsiAccount::sendMessageWithEncryptionContext(Message message, XMPP::Encrypt
 void PsiAccount::sendMessageInternal(Message &m, bool log, XMPP::EncryptedSession *session, const QString &methodId,
                                      bool allowTransientSession)
 {
-    if (!m.rttPayload().isNull()
+    if (m.rtt().has_value()
         && (!isConnected() || !methodId.isEmpty() || session
-            || (d->encryptionController && !d->encryptionController->selectedMethod(m.to()).isEmpty()))) return;
+            || (d->encryptionController && !d->encryptionController->selectedMethod(m.to()).isEmpty())))
+        return;
     UserListItem *u = findFirstRelevant(m.to());
 
     if (PsiOptions::instance()->getOption("options.messages.force-incoming-message-type").toString()

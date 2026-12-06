@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Line-delimited JSON test control; XML goes through the real Iris stream parser.
-#include "rtt/rttchatwidget.h"
 #include "../../iris/src/xmpp/xmpp-core/parser.h"
+#include "rtt/rttchatwidget.h"
+#include "rtt/rttxml.h"
 #include <QApplication>
 #include <QJsonArray>
 #include <QJsonDocument>

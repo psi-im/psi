@@ -11,8 +11,8 @@ a complete Psi executable has now been built and live-tested; see INTEGRATION.md
 
 ## Scope
 
-- Transport-independent sender/receiver state in `src/rtt/rttsession.h`.
-- Qt XML codec in `src/rtt/rttxml.h`, using APIs available in Qt 5 and Qt 6.4.
+- Transport-independent sender/receiver state in Iris `xmpp_rtt.h` / `xmpp_rtt.cpp`; Psi aliases these types.
+- A library-owned XML codec and shared token-to-DOM builder, compatible with Qt 5 and Qt 6.4.
 - An isolated Qt Widgets window with two independent test peers. Peers exchange
   serialized XMPP `<message type='chat'>` stanzas in memory, not shared draft objects.
   No XMPP server, network connection or credentials are used.
@@ -30,7 +30,8 @@ a complete Psi executable has now been built and live-tested; see INTEGRATION.md
 
 ## Build and run
 
-Use a C++17 compiler and CMake 3.16 or later. The protocol tests need no Qt:
+Use CMake 3.16 or later and the supported C++/Qt toolchain. The standalone
+protocol target now compiles the actual Iris sources and requires Qt Core/Xml:
 
 ```sh
 cmake -S tests/xep0301 -B build/rtt
@@ -82,31 +83,17 @@ numeric character reference to survive XML newline normalization. The tests
 include a CR/LF/tab round trip; using `QDomDocument::toString()` directly fails
 that round trip and can desynchronize subsequent code-point positions.
 Use `parseDocument()` to preserve whitespace-only insertions on Qt 5 / Qt 6.4;
-their default DOM parser drops such text nodes. The bounded stream-token adapter
-is only for this isolated proof. Verify Iris's existing stream reader preserves
+their default DOM parser drops such text nodes. The proof uses the shared Iris
+stream-token builder, with explicit resource limits. Iris's stream reader preserves
 these text nodes when integrating the typed payload, rather than adding a second
 parser to the account pipeline.
 
-## Native Psi integration follow-up
+## Native integration
 
-1. Move or expose the typed RTT payload through the existing Iris `Message`
-   parser/serializer. Do not send raw plaintext stanzas around Psi's encryption
-   controller. Include RTT in the bodyless-message acceptance policy.
-2. Connect `ChatEdit` document changes to a per-chat sender, with an explicit
-   user control and feature discovery. Recheck account, peer, resource and
-   encryption selection before each emission. Clear state on reconnect and
-   resource change. Never activate sharing merely because a peer sends RTT.
-3. Keep a transient accessible draft widget separate from committed history,
-   notifications and unread counts. Route each sender resource independently.
-   Do not replay drafts from MAM, carbons or delayed messages. Ignore groupchat
-   and message corrections until those contexts are explicitly implemented.
-4. Add account-pipeline regression tests for bodyless delivery, encryption
-   transitions and archive/forwarded traffic. Compile the complete Psi client
-   and test two accounts on a separate development XMPP server, followed by
-   an independently implemented XEP-0301 peer.
-
-The proof deliberately leaves these production integration changes out of the
-normal build until the account/encryption behavior can be tested end to end.
+The account pipeline, opt-in controller, transient native bubbles and encryption
+integration are now implemented; see [INTEGRATION.md](INTEGRATION.md). The isolated
+proof remains a development tool. It uses the library-owned protocol core and
+codec, not an independent implementation or a replacement for live XMPP testing.
 
 ## Sources and license
 
@@ -117,6 +104,7 @@ normal build until the account/encryption behavior can be tested end to end.
   and [account routing](https://github.com/psi-im/psi/blob/c68fe4ebebd6dbc74749c1ffe1657ed3d996429b/src/psiaccount.cpp).
 - [Qt QString Unicode API](https://doc.qt.io/qt-6/qstring.html#toUcs4).
 
-New source files use GPL-2.0-or-later, consistent with the surrounding Psi code.
+Psi UI/test adapters use GPL-2.0-or-later; the reusable Iris implementation uses
+LGPL-2.1-or-later, consistent with the respective surrounding code.
 No private project source was reused. Qt is an external build dependency and is
 not included in the source patch.

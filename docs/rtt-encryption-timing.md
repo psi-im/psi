@@ -13,6 +13,10 @@ SCE places the entire RTT extension inside the encrypted envelope, using the
 existing keys, trust storage, padding and cryptographic implementation. No new
 cipher or private protocol is introduced. Iris rejects legacy encryption of an
 RTT-bearing stanza and disables its usual legacy fallback for these stanzas.
+That policy is expressed through the common `requireFullContent` context, not
+RTT-specific branches inside the OMEMO sender. Other extensions can request the
+same requirement. Receive-side metadata distinguishes authenticated extension
+content from a decrypted body; legacy and protocol-only outer RTT is removed.
 
 Unlike an ordinary final message, an asynchronous draft must not be sent after
 its consent has expired. Psi serializes draft encryption operations and checks a
@@ -36,10 +40,14 @@ The new encrypted round-trip regression exposed a whitespace bug in envelope
 parsing: QDomDocument discarded a whitespace-only `<t> </t>` action. The decrypted
 SCE reader now preserves text tokens and namespace declarations on Qt 5 and Qt 6,
 and rejects DTDs/entities and malformed documents without retaining a partial DOM.
+The shared `XmlStreamDom` builder also serves the incremental Iris stream parser;
+Psi has no independent XML reader for RTT. The consistent token path retains the
+Qt 5 / Qt 6.4 restricted-XML checks even though Qt >= 6.5 also offers a native
+whitespace-preserving DOM option.
 
 ## Incoming playback
 
-Packet validation and sequence handling run immediately against a logical draft.
+Packet validation and sequence handling run in Iris immediately against a logical draft.
 Presentation uses a separate queue and a monotonic millisecond clock. Insert and
 erase operations following `<w n='…'/>` become visible at their scheduled times;
 later packets cannot overtake them. The native widget advances playback from its

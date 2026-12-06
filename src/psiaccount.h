@@ -34,6 +34,7 @@
 #include "mood.h"
 #include "psiactions.h"
 #include "psievent.h"
+#include <iris/xmpp_rtt.h>
 
 #include <QList>
 #include <QUrl>
@@ -391,7 +392,7 @@ public slots:
     // dj_ originally referred to 'direct jabber', if you care
     void dj_sendMessage(Message &, bool log = true);
     bool rttEncryptionAvailable(const Jid &peer) const;
-    void sendRttMessage(const Jid &peer, const QDomElement &payload, const QString &methodId,
+    void sendRttMessage(const Jid &peer, const XMPP::Rtt::Packet &packet, const QString &methodId,
                         std::function<bool()> allowed, std::function<void(bool)> completed);
     void dj_sendMessage(Message &, bool log, XMPP::EncryptedSession *session, const QString &methodId);
     void dj_newMessage(const Jid &jid, const QString &body, const QString &subject, const QString &thread);

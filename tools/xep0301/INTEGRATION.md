@@ -26,15 +26,32 @@ message history. This implements the requested text-first interaction without
 making a complete accessibility or XEP conformance claim.
 
 Iris owns XMPP Message parsing/serialization, so it must preserve the RTT payload
-and distinguish absent from explicitly empty bodies. Psi owns consent, sequence
-handling and presentation. Separate PRs keep that library/application boundary
+and distinguish absent from explicitly empty bodies. Iris also owns RTT XML,
+Unicode edits, sequencing, diff generation, recovery and timed playback. Psi
+owns consent, editor integration, resource selection and presentation. Separate
+PRs keep that library/application boundary
 reviewable and let the existing account/transport and theme renderer be reused.
 
 ## Implementation
 
-Iris Message retains one namespaced RTT payload and rejects duplicate children.
-`hasBody()` distinguishes absent and empty final bodies. DOM accessors clone their
-inputs/outputs; Message copies retain Iris's explicitly shared semantics.
+Iris Message stores a self-contained `Rtt::Packet` and rejects duplicate children.
+`setRtt(event, sequence, actions, optionalId)`, `rtt()` and `clearRtt()` expose
+values, not XML. Source documents and stanzas may be destroyed before Message
+access or serialization. `hasBody()` distinguishes absent and empty final bodies;
+Message copies retain Iris's explicitly shared semantics.
+
+The implementation lives in Iris's `xmpp_rtt.cpp` and internal XML codec. The Psi
+`rttsession.h` adapter aliases those types; it contains no protocol implementation.
+RTT XML and decrypted SCE documents use the same token-to-DOM builder as Iris's
+incremental stream parser, preserving whitespace and namespace declarations.
+
+The generic `EncryptionContext::requireFullContent` requirement prevents body-only
+profiles and fallback. Iris applies it automatically to RTT at the common stanza
+encryption boundary. OMEMO no longer makes outgoing RTT-specific decisions.
+Incoming legacy/protocol-only output drops unauthenticated outer RTT, and only
+SCE-authenticated extension content sets `fullContentAuthenticated`. Psi checks
+that contract before showing an encrypted live draft. Carbons-private remains
+visible to the server alongside processing hints.
 
 Psi advertises urn:xmpp:rtt:0. Existing direct chats have a transient preview and
 an unchecked sharing checkbox. Incoming RTT never enables sharing. Bare-JID
@@ -61,6 +78,11 @@ and recheck consent immediately before sending. See
 [encryption and playback design](../../docs/rtt-encryption-timing.md).
 
 ## Validation on Windows x64, 2026-12-06
+
+For the subsequent maintainer-review changes and their exact validation scope,
+see [RTT maintainer review](../../docs/rtt-maintainer-review.md). The historical
+live observations below describe the initial prototype, not a new live run of
+the refactored build.
 
 | Check | Result |
 | --- | --- |
@@ -123,7 +145,8 @@ Full application builds were not repeated on Qt 5, Qt 6.4, Linux or macOS; only
 RTT components cover the older Qt baselines. This does not establish compatibility
 with every desktop XMPP client. Encryption transitions, multiple resources and
 forbidden traffic have component policy coverage, not a complete live matrix.
-Timed typing playback is not implemented; timing actions do not delay display.
+Incoming timed playback and OMEMO 2 / SCE RTT are implemented. The outgoing
+sender still coalesces changes instead of preserving individual keypress timing.
 Native accessibility/localization have not received a full audit. The code is
 published in the review PRs above; no merge or release has been made.
 

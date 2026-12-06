@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #ifndef PSI_RTT_CHAT_WIDGET_H
 #define PSI_RTT_CHAT_WIDGET_H
-#include "rttxml.h"
+#include "rttsession.h"
 #include <QCheckBox>
 #include <QElapsedTimer>
 #include <QLabel>
@@ -73,7 +73,8 @@ public:
             updating_ = true; share_->setChecked(false); updating_ = false;
         }
         sending_ = false;
-        sender_.setPolicy(false, false, false); sender_.finish();
+        sender_.setEnabled(false);
+        sender_.finish();
         incoming_.clear(); observed_.clear(); preview_->clear(); preview_->hide();
         if (host_.preview) host_.preview({});
     }
@@ -139,7 +140,7 @@ public:
             else if (!available) status = tr("Sharing enabled; waiting for the contact's live text support.");
         }
         status_->setText(status);
-        sender_.setPolicy(share_->isChecked(), available, context.encrypted && !context.encryptedTransport);
+        sender_.setEnabled(share_->isChecked() && available && (!context.encrypted || context.encryptedTransport));
         if (available && share_->isChecked()) {
             // Same preprocessing as the host's final body. Normalize line ends
             // before computing code-point positions, as required by XEP-0301 4.8.

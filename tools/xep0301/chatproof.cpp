@@ -100,7 +100,7 @@ public:
         }
     }
 private:
-    void policy() { sender_.setPolicy(enabled_->isChecked(), true, encrypted_->isChecked()); }
+    void        policy() { sender_.setEnabled(enabled_->isChecked() && !encrypted_->isChecked()); }
     QDomElement envelope(QDomDocument &doc)
     {
         auto message = doc.createElementNS(QStringLiteral("jabber:client"), QStringLiteral("message"));
