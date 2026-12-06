@@ -114,6 +114,9 @@ FileSharingItem::FileSharingItem(const QUrl &url, const XMPP::Hash &identity, Ps
         if (verified && _manager->cacheItem(*verified, false, &cachedPath)) {
             _sums.append(*verified);
             _fileName = cachedPath;
+            const auto detected = QMimeDatabase().mimeTypeForFile(cachedPath, QMimeDatabase::MatchContent).name();
+            if (!detected.isEmpty() && detected != QLatin1String("application/octet-stream"))
+                _mimeType = detected;
             _fileSize = quint64(QFileInfo(cachedPath).size());
             _fileType = FileType::LocalFile;
         } else if (verified) {
@@ -492,6 +495,10 @@ void FileSharingItem::publish(const XMPP::Jid &myJid, PublicationMode mode, QObj
             [self, publication, guard, file, serveLocally, legacySourcesAllowed, finished = std::move(finished)]() {
                 const auto reference = publication->reference();
                 const auto error = publication->errorString();
+                // Keep the original available to the local timeline, without registering
+                // a plaintext publication or storing the encrypted URL in legacy sources.
+                if (self && !legacySourcesAllowed && reference.isValid())
+                    self->savePublishedFile();
                 if (self && legacySourcesAllowed) {
                     self->_uris = publication->sources();
                     self->_legacyPublication.clear();

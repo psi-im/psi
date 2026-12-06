@@ -11,6 +11,7 @@
  */
 
 #include "opt_security.h"
+#include "omemodevicedecision.h"
 
 #include "iris/xmpp_omemo.h"
 #include "psiaccount.h"
@@ -46,18 +47,9 @@ constexpr auto DeviceIdentityKeyRole       = Qt::UserRole + 1;
 constexpr auto OwnDeviceIdRole             = Qt::UserRole;
 constexpr auto OwnDeviceProtocolRole       = Qt::UserRole + 1;
 
-QString formatFingerprint(const QByteArray &fingerprint)
-{
-    const auto hex = fingerprint.toHex();
-    QString    out;
-    out.reserve(hex.size() + hex.size() / 8);
-    for (qsizetype i = 0; i < hex.size(); i += 8) {
-        if (!out.isEmpty())
-            out += QLatin1Char(' ');
-        out += QString::fromLatin1(hex.mid(i, 8));
-    }
-    return out;
-}
+#ifdef IRIS_ENABLE_OMEMO
+using PsiOmemo::formatFingerprint;
+#endif
 
 QString trustText(XMPP::EncryptionTrustLevel level)
 {
@@ -505,6 +497,7 @@ void OptionsTabSecurity::refreshOmemo()
 {
     ownDeviceId_->clear();
     ownFingerprint_->clear();
+    ownFingerprint_->setToolTip({});
     omemoProfiles_->clear();
     ownDeviceLabel_->clear();
     knownKeys_->clear();
@@ -528,6 +521,10 @@ void OptionsTabSecurity::refreshOmemo()
 
     ownDeviceId_->setText(omemo->isReady() ? QString::number(omemo->ownDeviceId()) : tr("Not set up"));
     ownFingerprint_->setText(formatFingerprint(omemo->ownIdentityKey()));
+    const auto legacyTooltip = [omemo](const QByteArray &identity) {
+        return PsiOmemo::legacyFingerprintTooltip(omemo, identity);
+    };
+    ownFingerprint_->setToolTip(legacyTooltip(omemo->ownIdentityKey()));
     ownDeviceLabel_->setEnabled(true);
     ownDeviceLabel_->setText(omemo->isReady() ? omemo->ownDeviceLabel() : QStringLiteral("Psi"));
     setUpOmemo_->setEnabled(true);
@@ -549,6 +546,7 @@ void OptionsTabSecurity::refreshOmemo()
         item->setText(2, omemoProtocolText(device.protocol));
         item->setText(3, trustText(device.trust));
         item->setText(4, formatFingerprint(device.identityKey));
+        item->setToolTip(4, legacyTooltip(device.identityKey));
         item->setData(0, DeviceOwnerRole, device.owner.bare());
         item->setData(0, DeviceIdentityKeyRole, device.identityKey);
     }
@@ -561,6 +559,7 @@ void OptionsTabSecurity::refreshOmemo()
         item->setText(1, QString::number(device.id));
         item->setText(2, omemoProtocolText(device.protocol));
         item->setText(3, formatFingerprint(device.identityKey));
+        item->setToolTip(3, legacyTooltip(device.identityKey));
         item->setData(0, OwnDeviceIdRole, device.id);
         item->setData(0, OwnDeviceProtocolRole, static_cast<quint32>(device.protocol));
     }
