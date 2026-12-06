@@ -2461,7 +2461,7 @@ void MamChatWidget::setLiveDrafts(const QList<LiveDraft> &drafts)
             if (auto *body = rowBody(row))
                 if (body->text()->toPlainText() != next.text) body->setPlainText(next.text);
             if (auto *state = row->findChild<QLabel *>(QStringLiteral("mamRttState")))
-                state->setText(next.synchronized ? tr("Typing · not sent") : tr("Waiting for refresh · not sent"));
+                state->setText(next.synchronized ? tr("Typing") : tr("Waiting for refresh"));
             if (auto *author = row->findChild<QLabel *>(QStringLiteral("mamAuthor"))) author->setText(next.nick);
             itemsChanged(visual, visual);
         }
@@ -2495,7 +2495,7 @@ QWidget *MamChatWidget::createLiveDraftWidget(int index)
     author->setObjectName(QStringLiteral("mamAuthor")); author->setTextFormat(Qt::PlainText);
     auto authorFont = font(); authorFont.setBold(row->options.boldAuthor); author->setFont(authorFont);
     canvas.add(NativeChatMessageCanvas::Author, author);
-    auto *state = new QLabel(draft.synchronized ? tr("Typing · not sent") : tr("Waiting for refresh · not sent"), row);
+    auto *state = new QLabel(draft.synchronized ? tr("Typing") : tr("Waiting for refresh"), row);
     state->setObjectName(QStringLiteral("mamRttState")); state->setTextFormat(Qt::PlainText);
     canvas.add(NativeChatMessageCanvas::Timestamp, state);
     auto *bodyPart = new MessageBodyPart(row);
