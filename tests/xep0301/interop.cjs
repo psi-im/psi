@@ -57,6 +57,25 @@ async function consume(response) {
     equal(response.preview, '');
     response = await command({ op: 'receive', xml: encode({ rtt: input.stop() }) });
     equal(response.sharing, true); // Peer stops only its own stream.
+    const timed = { event: 'new', seq: 100, actions: [
+        { type: 'insert', text: 'A' }, { type: 'wait', duration: 300 },
+        { type: 'insert', text: '😀' }, { type: 'wait', duration: 250 },
+        { type: 'insert', text: 'B' }
+    ] };
+    response = await command({ op: 'receive', xml: encode({ rtt: timed }) });
+    equal(response.preview, 'bob@example.test/stanza: A');
+    await sleep(350);
+    response = await command({ op: 'poll' });
+    equal(response.preview, 'bob@example.test/stanza: A😀');
+    await sleep(300);
+    response = await command({ op: 'poll' });
+    equal(response.preview, 'bob@example.test/stanza: A😀B');
+    await command({ op: 'receive', xml: encode({ rtt: timed }) });
+    response = await command({ op: 'receive', xml: encode({ body: 'authoritative' }) });
+    equal(response.preview, '');
+    await sleep(650);
+    response = await command({ op: 'poll' });
+    equal(response.preview, ''); // Pending playback must not resurrect a committed bubble.
     await command({ op: 'encrypted', value: true });
     response = await command({ op: 'enable', value: true });
     equal(response.sharing, true); equal(response.outgoing.length, 0);

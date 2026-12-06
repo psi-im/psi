@@ -11,6 +11,7 @@
 #include <QVBoxLayout>
 #include <functional>
 #include <map>
+#include <memory>
 #include <set>
 #include <vector>
 
@@ -26,6 +27,7 @@ struct ChatContext {
     bool encrypted = false;
     bool supported = false;
     bool eligible = false; // Direct chat, not MUC, correction or command input.
+    bool encryptedTransport = false; // Host guarantees OMEMO 2 / SCE, never legacy.
 };
 // Used by the actual ChatDlg, as well as the integration/interop test driver.
 // The host supplies account policy and the normal, guarded message send path.
@@ -36,6 +38,7 @@ public:
         std::function<QString()> draft;
         std::function<bool(const QString &, const Packet &)> send;
         std::function<void(const std::vector<Draft> &)> preview;
+        std::function<void()> invalidate;
     };
     explicit ChatWidget(Host host, QWidget *parent = nullptr) :
         QWidget(parent), host_(std::move(host)), sender_(QRandomGenerator::global()->generate())
@@ -45,7 +48,7 @@ public:
         share_ = new QCheckBox(tr("Share text while typing (RTT)"), this);
         share_->setToolTip(tr("When enabled, the other participant can read unfinished text. "
                              "You can enable this before the contact is ready. Sending waits for a connected, "
-                             "supported device and pauses in encrypted chats or message corrections."));
+                             "supported device. Encrypted sharing requires OMEMO 2; legacy OMEMO and OpenPGP pause sharing."));
         box->addWidget(share_);
         status_ = new QLabel(this); status_->setWordWrap(true); box->addWidget(status_);
         preview_ = new QPlainTextEdit(this); preview_->setReadOnly(true); preview_->setMaximumHeight(96);
@@ -54,6 +57,8 @@ public:
         clock_.start();
         connect(share_, &QCheckBox::toggled, this, [this](bool) {
             if (updating_) return;
+            transportFailed_ = false;
+            renewDelivery();
             poll();
         });
         timer_.setInterval(100);
@@ -62,6 +67,8 @@ public:
     }
     void reset(bool revokeConsent = true)
     {
+        renewDelivery();
+        transportFailed_ = false;
         if (revokeConsent) {
             updating_ = true; share_->setChecked(false); updating_ = false;
         }
@@ -70,7 +77,25 @@ public:
         incoming_.clear(); observed_.clear(); preview_->clear(); preview_->hide();
         if (host_.preview) host_.preview({});
     }
-    void committed() { sender_.finish(); render(false); }
+    void committed() { renewDelivery(); sender_.finish(); render(false); }
+    // Queued encryption is allowed only for this consent epoch, contact/resource
+    // and transport policy. Re-enabling sharing cannot revive an earlier draft.
+    std::function<bool()> deliveryGuard() const
+    {
+        const std::weak_ptr<bool> epoch = delivery_;
+        const auto expected = resolvedContext();
+        return [this, epoch, expected] {
+            if (epoch.expired()) return false;
+            const auto current = resolvedContext();
+            return canSend(current) && current.peer == expected.peer
+                && current.encrypted == expected.encrypted && !transportFailed_;
+        };
+    }
+    void deliveryFailed()
+    {
+        renewDelivery(); sender_.finish(); sending_ = false; transportFailed_ = true;
+        poll();
+    }
     void peerChanged(const QString &peer)
     {
         // The host may normalize bare/full addressing around a final message.
@@ -81,6 +106,10 @@ public:
     void poll()
     {
         const auto context = resolvedContext();
+        if (context.encrypted != encryptedPolicy_ || context.encryptedTransport != securePolicy_) {
+            renewDelivery(); sender_.finish(); sending_ = false;
+            encryptedPolicy_ = context.encrypted; securePolicy_ = context.encryptedTransport;
+        }
         if (context.peer != peer_) {
             // Learning the live resource of a bare conversation must preserve
             // the capability/draft that established it. Consent belongs to the contact.
@@ -90,8 +119,9 @@ public:
                 && peer_.section(QLatin1Char('/'), 0, 0) != context.peer.section(QLatin1Char('/'), 0, 0));
             peer_ = context.peer;
         }
-        const bool available = canSend(context);
+        const bool available = canSend(context) && !transportFailed_;
         const bool sendNow = available && share_->isChecked();
+        if (sendNow != sending_) renewDelivery();
         if (sendNow && !sending_) host_.send(peer_, { Event::Init, 0, {} });
         else if (!sendNow && sending_ && available) host_.send(peer_, { Event::Cancel, 0, {} });
         sending_ = sendNow;
@@ -100,13 +130,16 @@ public:
         if (share_->isChecked()) {
             status = tr("Sharing live text. The contact chooses separately whether to share back.");
             if (!context.connected) status = tr("Sharing enabled; waiting for the account to connect.");
-            else if (context.encrypted) status = tr("Sharing enabled; sending paused in this encrypted chat.");
+            else if (context.encrypted && !context.encryptedTransport)
+                status = tr("Sharing enabled; encrypted live text requires OMEMO 2.");
+            else if (transportFailed_)
+                status = tr("Live text delivery paused. Check encryption and trust, then switch sharing off and on to retry.");
             else if (!context.eligible) status = tr("Sharing enabled; sending paused in this conversation mode.");
             else if (!context.peer.contains(QLatin1Char('/'))) status = tr("Sharing enabled; waiting for the contact's active device.");
             else if (!available) status = tr("Sharing enabled; waiting for the contact's live text support.");
         }
         status_->setText(status);
-        sender_.setPolicy(share_->isChecked(), available, context.encrypted);
+        sender_.setPolicy(share_->isChecked(), available, context.encrypted && !context.encryptedTransport);
         if (available && share_->isChecked()) {
             // Same preprocessing as the host's final body. Normalize line ends
             // before computing code-point positions, as required by XEP-0301 4.8.
@@ -118,12 +151,13 @@ public:
         }
         for (auto it = incoming_.begin(); it != incoming_.end();) {
             if (clock_.elapsed() - it->second.updated > 30000) it = incoming_.erase(it);
-            else ++it;
+            else { it->second.receiver.advance(clock_.elapsed()); ++it; }
         }
         render();
     }
-    // Account routing has already excluded archive, delayed, encrypted, forwarded,
-    // MUC and self traffic. Each remote resource retains independent sequence state.
+    // Account routing has already authenticated encrypted payloads and excluded
+    // archive, delayed, forwarded, MUC and self traffic. Each remote resource
+    // retains independent sequence state.
     void receive(const QString &from, const std::optional<Packet> &packet, bool hasBody)
     {
         if (packet && packet->event != Event::Unknown) {
@@ -131,7 +165,7 @@ public:
             if (packet->event != Event::Unknown && observed_.size() < 8) observed_.insert(from);
             auto &state = incoming_[from];
             state.updated = clock_.elapsed();
-            state.receiver.receive(*packet);
+            state.receiver.receive(*packet, state.updated);
         }
         if (hasBody) incoming_.erase(from);
         render();
@@ -155,7 +189,7 @@ private:
     }
     bool canSend(const ChatContext &c) const
     {
-        return c.connected && c.eligible && !c.encrypted && c.peer.contains(QLatin1Char('/'))
+        return c.connected && c.eligible && (!c.encrypted || c.encryptedTransport) && c.peer.contains(QLatin1Char('/'))
             && (c.supported || observed_.count(c.peer));
     }
     void render(bool includeLocal = true)
@@ -184,7 +218,13 @@ private:
         if (text != preview_->toPlainText()) preview_->setPlainText(text);
         preview_->setVisible(!text.isEmpty());
     }
-    struct Incoming { Receiver receiver; std::int64_t updated = 0; };
+    struct Incoming { PlaybackReceiver receiver; std::int64_t updated = 0; };
+    void renewDelivery()
+    {
+        delivery_ = std::make_shared<bool>(true);
+        if (host_.invalidate) host_.invalidate();
+    }
+    std::shared_ptr<bool> delivery_ = std::make_shared<bool>(true);
     Host host_;
     Sender sender_;
     QString peer_;
@@ -197,6 +237,8 @@ private:
     QTimer timer_;
     bool updating_ = false;
     bool sending_ = false;
+    bool transportFailed_ = false;
+    bool encryptedPolicy_ = false, securePolicy_ = false;
 };
 } // namespace PsiRtt
 #endif

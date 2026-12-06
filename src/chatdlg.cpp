@@ -20,6 +20,7 @@
 #include "chatdlg.h"
 #include "chateditproxy.h"
 #include "rtt/rttchatwidget.h"
+#include "rtt/rttsendqueue.h"
 #include <QVBoxLayout>
 
 #include "avatars.h"
@@ -115,22 +116,31 @@ void ChatDlg::init()
 {
     initUi();
     rttWidget_ = new PsiRtt::ChatWidget({
-        [this] {
-            PsiRtt::ChatContext context;
-            const auto peer = rttPeer();
-            context.peer = peer.full();
-            context.connected = account()->isConnected();
-            context.encrypted = isPgpEncryptionEnabled() || !encryptionMethodId().isEmpty()
-                || !account()->encryptionController()->selectedMethod(jid()).isEmpty();
-            context.supported = account()->client()->capsManager()->features(peer).list().contains(PsiRtt::xmlNamespace());
-            context.eligible = !account()->findGCContact(jid()) && !account()->groupchats().contains(jid().bare())
-                && !chatEdit()->isCorrection() && !chatEdit()->getTextToSend().startsWith(QLatin1Char('/'));
-            return context;
-        },
+        [this] { return rttContext(); },
         [this] { return chatEdit()->getTextToSend(); },
         [this](const QString &peer, const PsiRtt::Packet &packet) {
-            QDomDocument document;
-            return account()->sendRttMessage(XMPP::Jid(peer), PsiRtt::toXml(document, packet));
+            if (!rttSendQueue_) {
+                const QPointer<ChatDlg> self(this);
+                auto clock = std::make_shared<QElapsedTimer>(); clock->start();
+                rttSendQueue_ = std::make_shared<PsiRtt::SendQueue>(
+                    [self](const QString &to, const PsiRtt::Packet &data, PsiRtt::SendQueue::Guard guard,
+                           PsiRtt::SendQueue::Done done) {
+                        if (!self) { done(false); return; }
+                        QDomDocument document;
+                        const auto context = self->rttContext();
+                        const auto method = context.encrypted ? QStringLiteral("omemo") : QString();
+                        self->account()->sendRttMessage(Jid(to), PsiRtt::toXml(document, data), method,
+                                                       std::move(guard), std::move(done));
+                    }, [clock] { return clock->elapsed(); }, [self] {
+                        if (self && self->rttWidget_) {
+                            const auto guard = self->rttWidget_->deliveryGuard();
+                            QTimer::singleShot(0, self.data(), [self, guard] {
+                                if (self && guard()) self->rttWidget_->deliveryFailed();
+                            });
+                        }
+                    });
+            }
+            return rttSendQueue_->enqueue(peer, packet, rttWidget_->deliveryGuard());
         },
         [this](const std::vector<PsiRtt::Draft> &drafts) {
             QList<MamChatWidget::LiveDraft> bubbles;
@@ -139,7 +149,8 @@ void ChatDlg::init()
                     whoNick(draft.local), draft.text, draft.local, draft.synchronized });
             }
             if (auto *timeline = chatTimeline()) timeline->setLiveDrafts(bubbles);
-        }
+        },
+        [this] { if (rttSendQueue_) rttSendQueue_->invalidate(); }
     }, this);
     if (auto *box = qobject_cast<QVBoxLayout *>(layout())) box->addWidget(rttWidget_);
     connect(account(), &PsiAccount::disconnected, this, [this] { rttWidget_->reset(false); });
@@ -212,7 +223,25 @@ Jid ChatDlg::rttPeer() const
     return jid();
 }
 
-void ChatDlg::incomingRttMessage(const Message &message)
+PsiRtt::ChatContext ChatDlg::rttContext() const
+{
+    PsiRtt::ChatContext context;
+    const auto peer = rttPeer();
+    const auto selected = account()->encryptionController()->selectedMethod(jid());
+    context.peer = peer.full();
+    context.connected = account()->isConnected();
+    context.encrypted = isPgpEncryptionEnabled() || !encryptionMethodId().isEmpty() || !selected.isEmpty();
+    context.encryptedTransport = !isPgpEncryptionEnabled()
+        && (encryptionMethodId().isEmpty() || encryptionMethodId() == QLatin1String("omemo"))
+        && (selected.isEmpty() || selected == QLatin1String("omemo"))
+        && account()->rttEncryptionAvailable(peer);
+    context.supported = account()->client()->capsManager()->features(peer).list().contains(PsiRtt::xmlNamespace());
+    context.eligible = !account()->findGCContact(jid()) && !account()->groupchats().contains(jid().bare())
+        && !chatEdit()->isCorrection() && !chatEdit()->getTextToSend().startsWith(QLatin1Char('/'));
+    return context;
+}
+
+void ChatDlg::incomingRttMessage(const Message &message, bool protectedRtt)
 {
     if (!rttWidget_ || message.forwarded().type() != Forwarding::ForwardedNone) return;
     const auto dm = message.displayMessage();
@@ -222,7 +251,8 @@ void ChatDlg::incomingRttMessage(const Message &message)
         || dm.from().bare() == account()->jid().bare()) return;
     if (!jid().resource().isEmpty() && dm.from().resource() != jid().resource()) return;
     std::optional<PsiRtt::Packet> packet;
-    if (!message.wasEncrypted() && !dm.wasEncrypted() && dm.replaceId().isEmpty()
+    if ((!message.wasEncrypted() || protectedRtt) && (!rttContext().encrypted || protectedRtt)
+        && dm.replaceId().isEmpty()
         && !dm.rttPayload().isNull() && dm.rttPayload().attribute(QStringLiteral("id")).isEmpty())
         packet = PsiRtt::fromXml(dm.rttPayload());
     if (dm.hasBody() && !dm.body().isEmpty() && dm.replaceId().isEmpty())

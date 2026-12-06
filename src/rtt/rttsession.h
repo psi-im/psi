@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <deque>
 #include <optional>
 #include <string>
 #include <vector>
@@ -78,8 +79,8 @@ public:
                 break;
             }
             case Kind::Wait:
-                // This first proof intentionally coalesces waits. XEP-0301 4.6.3.3
-                // permits shortening/ignoring waits to avoid presentation lag.
+                // Validation is immediate; PlaybackReceiver owns presentation
+                // deadlines separately from the sender's sequence state.
                 break;
             }
         }
@@ -98,6 +99,84 @@ private:
     std::u32string text_;
     std::uint32_t sequence_ = 0;
     bool synchronized_ = false;
+};
+
+// Validate the complete packet before exposing any of its actions. The logical
+// receiver runs ahead of presentation, so sequence checks never depend on a UI
+// timer. A monotonic millisecond clock is supplied by the host (and tests).
+class PlaybackReceiver {
+public:
+    Result receive(const Packet &packet, std::int64_t nowMs)
+    {
+        advance(nowMs);
+        const auto result = logical_.receive(packet);
+        if (result == Result::Ignored) return result;
+        if (result != Result::Applied) {
+            pending_.clear(); // Freeze the visible draft until a new baseline.
+            due_ = nowMs;
+            return result;
+        }
+        if (packet.event == Event::Cancel) { finish(); return result; }
+        if (packet.event == Event::Init) return result;
+        if (packet.event == Event::New || packet.event == Event::Reset) {
+            pending_.clear();
+            visible_.clear();
+            due_ = nowMs;
+        }
+        // XEP-0301 4.6.3.3 allows shortening waits to prevent congestion lag.
+        // Bound both queued actions and playback to one transmission interval.
+        // Coalescing on overflow preserves the validated result without keeping
+        // an attacker-controlled number of pending packets or text snapshots.
+        std::size_t queuedText = 0;
+        for (const auto &item : pending_) queuedText += item.action.text.size();
+        for (const auto &action : packet.actions) queuedText += action.text.size();
+        if (pending_.size() + packet.actions.size() > MaxActions || queuedText > MaxText * 2) {
+            pending_.clear();
+            visible_ = logical_.text();
+            due_ = nowMs;
+            return result;
+        }
+        due_ = std::max(due_, nowMs);
+        for (const auto &action : packet.actions) {
+            if (action.kind == Kind::Wait) {
+                const auto room = std::max(std::int64_t(0), SendInterval - (due_ - nowMs));
+                due_ += std::clamp(action.count, std::int64_t(0), room);
+            } else {
+                pending_.push_back({ due_, action });
+            }
+        }
+        advance(nowMs);
+        return result;
+    }
+
+    bool advance(std::int64_t nowMs)
+    {
+        bool changed = false;
+        while (!pending_.empty() && pending_.front().due <= nowMs) {
+            const auto &action = pending_.front().action;
+            const auto length = static_cast<std::int64_t>(visible_.size());
+            const auto position = std::clamp(action.position.value_or(length), std::int64_t(0), length);
+            if (action.kind == Kind::Insert)
+                visible_.insert(static_cast<std::size_t>(position), action.text);
+            else {
+                const auto removed = std::min(position, std::max(std::int64_t(0), action.count));
+                visible_.erase(static_cast<std::size_t>(position - removed), static_cast<std::size_t>(removed));
+            }
+            pending_.pop_front();
+            changed = true;
+        }
+        return changed;
+    }
+    void finish() { logical_.finish(); visible_.clear(); pending_.clear(); due_ = 0; }
+    const std::u32string &text() const { return visible_; }
+    bool synchronized() const { return logical_.synchronized(); }
+
+private:
+    struct Scheduled { std::int64_t due; Action action; };
+    Receiver logical_;
+    std::u32string visible_;
+    std::deque<Scheduled> pending_;
+    std::int64_t due_ = 0;
 };
 
 class Sender {

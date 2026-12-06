@@ -32,6 +32,7 @@
 #include <QResizeEvent>
 #include <QShowEvent>
 #include <QTextEdit>
+#include <memory>
 
 class ChatEdit;
 class MamChatWidget;
@@ -40,7 +41,7 @@ class PsiAccount;
 class QDragEnterEvent;
 class QDropEvent;
 class UserListItem;
-namespace PsiRtt { class ChatWidget; }
+namespace PsiRtt { class ChatWidget; class SendQueue; struct ChatContext; }
 
 namespace XMPP {
 class EncryptedSession;
@@ -97,7 +98,7 @@ public:
                                                             const QString &protocol);
     virtual XMPP::EncryptedSession *encryptionSession() const;
     virtual QString                 encryptionMethodId() const;
-    void                            incomingRttMessage(const XMPP::Message &message);
+    void                            incomingRttMessage(const XMPP::Message &message, bool protectedRtt = false);
     void applyDisplayedSyncUnreadCount(int count);
 
 signals:
@@ -197,7 +198,9 @@ protected:
     virtual void nicksChanged();
 
     XMPP::Jid rttPeer() const;
+    PsiRtt::ChatContext rttContext() const;
     PsiRtt::ChatWidget *rttWidget_ = nullptr;
+    std::shared_ptr<PsiRtt::SendQueue> rttSendQueue_;
 
     QString whoNick(bool local) const;
 

@@ -7,14 +7,14 @@ All testing used fictional accounts on an isolated loopback Prosody server.
 
 ## Review dependency
 
-The native Psi implementation is published as the draft [psi-im/psi#1208](https://github.com/psi-im/psi/pull/1208),
+The native Psi implementation is published in [psi-im/psi#1208](https://github.com/psi-im/psi/pull/1208),
 linked to [feature request #559](https://github.com/psi-im/psi/issues/559).
 The Iris changes are published in [psi-im/iris#207](https://github.com/psi-im/iris/pull/207).
 This review branch temporarily uses the public `edwtie/iris` submodule URL so a
 fresh recursive checkout can fetch the pinned dependency before it is merged
 upstream. Before merging Psi, merge the Iris prerequisite, restore the
-`psi-im/iris` URL and pin the accepted upstream commit. The Psi PR remains a
-draft while that dependency and the remaining platform validation are open.
+`psi-im/iris` URL and pin the accepted upstream commit. That dependency and the
+remaining platform validation must be resolved before merging.
 
 ## Why RTT and two pull requests
 
@@ -43,15 +43,22 @@ conversations can learn a full resource from an incoming RTT event.
 Bodyless RTT bypasses history/event queues and cannot change encryption selection.
 Ignore-contact policy applies. Archived, delayed, forwarded, MUC and self traffic
 are excluded. Sending uses the guarded account path with no-store/no-copy and
-carbons-private hints. Encryption, corrections and command composition block RTT.
-RTT encryption is not implemented.
+carbons-private hints. Corrections and command composition block RTT. Encrypted
+RTT uses the existing OMEMO 2 / SCE implementation; legacy OMEMO, OpenPGP and
+unsupported encryption methods pause RTT, with no plaintext fallback.
 
 Up to eight incoming resources retain separate sequence state. Drafts expire after
 30 seconds; final bodies clear their resource's draft. Disconnect clears transient
 state. The checkbox retains the user's choice for this contact while unavailable;
-sending pauses during encryption/correction or missing connection/capability. Sender text is normalized
+sending pauses during unsupported encryption/correction or missing connection/capability. Sender text is normalized
 to NFC and LF before computing code-point positions. Gaps freeze until new/reset.
 The bundled OMEMO-C include path is quoted for Windows workspaces containing spaces.
+
+Incoming wait actions now use monotonic playback deadlines with bounded lag,
+separate from packet validation/sequence state. New/reset/cancel/final bodies
+discard obsolete playback. Asynchronous encrypted sends are serialized, bounded
+and recheck consent immediately before sending. See
+[encryption and playback design](../../docs/rtt-encryption-timing.md).
 
 ## Validation on Windows x64, 2026-12-06
 
@@ -60,10 +67,12 @@ The bundled OMEMO-C include path is quoted for Windows workspaces containing spa
 | Full Psi Release build, MSVC 19.44 / Qt 6.12.0 | Passed |
 | Iris message_rtt CTest | Passed |
 | Existing account_message_receipt CTest | Passed |
-| Core / deterministic Unicode editing | 20,040 checks passed |
+| Core / deterministic Unicode editing and timed playback | 20,060 checks passed |
 | XML / Unicode codec, Qt 6.4.3 | 43 checks passed |
-| ChatWidget policy, Qt 5.15.2 and Qt 6.4.3 | 35 passed on each |
-| StanzaJS / ChatWidget + real Iris parser over stdio | 26 checks passed |
+| ChatWidget policy / asynchronous delivery, Qt 5.15.2 and Qt 6.4.3 | 58 passed on each |
+| StanzaJS / ChatWidget + real Iris parser over stdio, including waits | 31 checks passed |
+| OMEMO 2 / SCE RTT, two Iris clients and separate stores | Passed, both directions |
+| Whitespace-preserving SCE parsing, namespaces and malformed input | Passed |
 | Actual Psi + authenticated StanzaJS over Prosody | Passed, scenarios below |
 
 The live test used the actual composer, checkbox, PsiAccount, Iris Message and

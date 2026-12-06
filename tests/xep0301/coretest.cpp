@@ -56,6 +56,62 @@ int main()
         check(!validText(std::u32string(1, char32_t(0xd800))), "reject surrogate scalar");
         check(!validText(std::u32string(1, char32_t(0))), "reject XML null");
 
+        PlaybackReceiver playback;
+        const Packet timed { Event::New, 7, { { Kind::Insert, U"A", {}, 1 },
+            { Kind::Wait, {}, {}, 200 }, { Kind::Insert, U"\U0001f600", {}, 1 },
+            { Kind::Wait, {}, {}, 300 }, { Kind::Insert, U"B", {}, 1 } } };
+        check(playback.receive(timed, 1000) == Result::Applied && playback.text() == U"A", "timed first action");
+        check(!playback.advance(1199) && playback.text() == U"A", "wait before second action");
+        check(playback.advance(1200) && playback.text() == U"A\U0001f600", "wait boundary and Unicode");
+        check(!playback.advance(1499), "second wait remains pending");
+        check(playback.advance(1500) && playback.text() == U"A\U0001f600B", "complete timed packet");
+        playback.receive({ Event::Edit, 8, { { Kind::Wait, {}, {}, 200 }, { Kind::Erase, {}, 2, 1 } } }, 1500);
+        playback.receive(textPacket(Event::Edit, 9, U"!"), 1550);
+        check(playback.text() == U"A\U0001f600B", "later packet cannot overtake queued edit");
+        playback.advance(1700);
+        check(playback.text() == U"AB!", "queued edits retain order across packets");
+        playback.receive(timed, 2000);
+        check(playback.receive(textPacket(Event::Edit, 9, U"lost"), 2100) == Result::OutOfSync,
+              "gap detected before delayed playback completes");
+        playback.advance(3000);
+        check(playback.text() == U"A" && !playback.synchronized(), "gap freezes pending actions");
+        playback.receive(textPacket(Event::Reset, 99, U"recovered"), 3000);
+        check(playback.text() == U"recovered" && playback.synchronized(), "timed reset repairs gap");
+        playback.receive(timed, 4000);
+        playback.receive(textPacket(Event::Reset, 20, U"fresh"), 4100);
+        playback.advance(5000);
+        check(playback.text() == U"fresh", "reset discards prior playback");
+        playback.receive(timed, 6000);
+        playback.receive({ Event::Cancel, 0, {} }, 6100);
+        playback.advance(7000);
+        check(playback.text().empty() && !playback.synchronized(), "cancel discards playback");
+        playback.receive(timed, 8000); playback.finish(); playback.advance(9000);
+        check(playback.text().empty(), "ordinary body discards playback");
+        playback.receive({ Event::New, 0, { { Kind::Wait, {}, {}, INT64_MAX },
+            { Kind::Insert, U"bounded", {}, 1 }, { Kind::Wait, {}, {}, INT64_MAX },
+            { Kind::Insert, U"!", {}, 1 } } }, 10000);
+        check(playback.text().empty(), "hostile wait does not block caller");
+        playback.advance(10699);
+        check(playback.text().empty(), "bounded wait remains scheduled");
+        playback.advance(10700);
+        check(playback.text() == U"bounded!", "total lag limited to transmission interval without overflow");
+        playback.receive(timed, 11000);
+        Packet invalid { Event::Edit, 8, { { Kind::Insert, U"partial", {}, 1 },
+            { Kind::Insert, std::u32string(MaxText + 1, U'x'), {}, 1 } } };
+        check(playback.receive(invalid, 11001) == Result::Rejected, "validate whole packet before scheduling");
+        playback.advance(12000);
+        check(playback.text() == U"A", "invalid packet cannot expose partial text or continue pending playback");
+        playback.receive({ Event::New, 0, { { Kind::Wait, {}, {}, -10 },
+            { Kind::Insert, U"immediate", {}, 1 } } }, 13000);
+        check(playback.text() == U"immediate", "negative waits clipped to zero");
+        Packet many { Event::Edit, 1, {} };
+        many.actions.push_back({ Kind::Wait, {}, {}, 500 });
+        for (std::size_t i = 1; i < MaxActions; ++i) many.actions.push_back({ Kind::Erase, {}, 0, 0 });
+        playback.receive(many, 13000);
+        playback.receive(textPacket(Event::Edit, 2, U"!"), 13001);
+        playback.receive(textPacket(Event::Edit, 3, U"!"), 13002);
+        check(playback.text() == U"immediate!!", "queue overflow coalesces validated text");
+
         Sender a(123), b(456);
         Receiver atA, atB;
         check(!a.update(U"private", 0), "default opt out");

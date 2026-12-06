@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "rtt/rttchatwidget.h"
+#include "rtt/rttsendqueue.h"
 #include <QApplication>
 #include <iostream>
 #include <stdexcept>
@@ -112,6 +113,59 @@ int main(int argc, char **argv)
         draft.clear(); bubbleWidget.receive(live, {}, true);
         check(bubbles.empty(), "remote final body removes its bubble");
         check(bubbleWidget.findChild<QPlainTextEdit *>()->isHidden(), "native callback replaces the white preview");
-        std::cout << "PASS: " << checks << " native ChatWidget policy checks\n";
+        bubbleWidget.enableSharing(true); context.peer = live; context.supported = true;
+        context.encrypted = true; context.encryptedTransport = true; bubbleWidget.poll();
+        auto consent = bubbleWidget.deliveryGuard();
+        check(consent(), "OMEMO 2 transport permits encrypted sharing");
+        bubbleWidget.enableSharing(false);
+        check(!consent(), "unchecking revokes queued encryption");
+        bubbleWidget.enableSharing(true);
+        check(!consent(), "re-enabling cannot revive old consent");
+        consent = bubbleWidget.deliveryGuard(); bubbleWidget.committed();
+        check(!consent(), "final body revokes queued encryption");
+        consent = bubbleWidget.deliveryGuard(); context.encryptedTransport = false;
+        check(!consent(), "legacy or unavailable encryption invalidates delivery before poll");
+        context.encryptedTransport = true;
+        consent = bubbleWidget.deliveryGuard(); context.eligible = false;
+        check(!consent(), "correction mode invalidates queued delivery immediately");
+        context.eligible = true;
+        consent = bubbleWidget.deliveryGuard(); bubbleWidget.deliveryFailed();
+        check(!consent() && bubbleWidget.sharing(), "failure pauses delivery without revoking user's choice");
+
+        std::int64_t now = 0;
+        int failures = 0;
+        std::vector<std::uint32_t> started;
+        std::vector<SendQueue::Guard> guards;
+        std::vector<SendQueue::Done> completions;
+        auto queue = std::make_shared<SendQueue>(
+            [&](const QString &, const Packet &packet, SendQueue::Guard guard, SendQueue::Done done) {
+                started.push_back(packet.sequence); guards.push_back(std::move(guard)); completions.push_back(std::move(done));
+            }, [&] { return now; }, [&] { ++failures; });
+        const auto allowed = [] { return true; };
+        queue->enqueue(live, { Event::New, 1, {} }, allowed);
+        queue->enqueue(live, { Event::Edit, 2, {} }, allowed);
+        check(started.size() == 1 && guards[0](), "encryption jobs are serialized");
+        (SendQueue::Done { completions[0] })(true);
+        check(started.size() == 2 && started[1] == 2, "queued edit starts after preceding completion");
+        queue->invalidate();
+        check(!guards[1](), "invalidated in-flight ciphertext cannot be sent");
+        queue->enqueue(live, { Event::New, 3, {} }, allowed);
+        (SendQueue::Done { completions[1] })(false);
+        check(failures == 0 && started.back() == 3, "obsolete completion does not fail new consent epoch");
+        now = 2001;
+        check(!guards.back()(), "slow encryption cannot deliver an expired draft");
+        (SendQueue::Done { completions.back() })(false);
+        check(failures == 1, "current failure is reported once");
+        now = 3000;
+        queue->enqueue(live, { Event::New, 4, {} }, allowed);
+        for (int i = 0; i < 8; ++i)
+            check(queue->enqueue(live, { Event::Edit, static_cast<std::uint32_t>(i + 5), {} }, allowed), "bounded queue accepts eight waiting packets");
+        check(!queue->enqueue(live, { Event::Edit, 13, {} }, allowed) && !guards.back()(),
+              "queue overflow revokes all pending delivery rather than leaking partial edits");
+        (SendQueue::Done { completions.back() })(false);
+        queue->enqueue(live, { Event::New, 14, {} }, allowed);
+        const auto orphan = guards.back(); queue.reset();
+        check(!orphan(), "destroyed chat queue cannot send later ciphertext");
+        std::cout << "PASS: " << checks << " native ChatWidget and asynchronous delivery checks\n";
     } catch (const std::exception &error) { std::cerr << "FAIL: " << error.what() << '\n'; return 1; }
 }

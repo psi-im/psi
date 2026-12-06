@@ -24,6 +24,9 @@
  */
 
 #include "psiaccount.h"
+#ifdef IRIS_ENABLE_OMEMO
+#include "iris/xmpp_omemo.h"
+#endif
 #include "Certificates/CertificateDisplayDialog.h"
 #include "Certificates/CertificateHelpers.h"
 #include "accountconnectionguard.h"
@@ -3544,11 +3547,14 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
     // Transient RTT bypasses MessageEvent, EDB, popups and unread counts. Do not
     // let plaintext draft signalling change the selected encryption method.
     if ((!dm.rttPayload().isNull() && !dm.hasBody()) || (dm.hasBody() && dm.body().isEmpty())) {
-        if (!selfMessage && !incoming.encryption && !dm.spooled()
+        const auto *metadata = incoming.liveEncryption();
+        const bool protectedRtt = metadata && metadata->methodId == QLatin1String("omemo")
+            && metadata->details.value(QStringLiteral("omemoProtocol")).toString() == QLatin1String("omemo2");
+        if (!selfMessage && (!incoming.encryption || protectedRtt) && !dm.spooled()
             && _m.forwarded().type() == Forwarding::ForwardedNone
             && dm.type() == Message::Type::Chat && !dm.hasMUCUser() && !findGCContact(dm.from())
             && !groupchats().contains(dm.from().bare())) {
-            for (auto *chat : findChatDialogs(dm.from(), false)) chat->incomingRttMessage(_m);
+            for (auto *chat : findChatDialogs(dm.from(), false)) chat->incomingRttMessage(_m, protectedRtt);
         }
         return;
     }
@@ -5500,22 +5506,63 @@ void PsiAccount::dj_sendMessage(Message &m, bool log)
     sendMessageInternal(m, log, nullptr, methodId, true);
 }
 
-bool PsiAccount::sendRttMessage(const Jid &peer, const QDomElement &payload)
+bool PsiAccount::rttEncryptionAvailable(const Jid &peer) const
 {
-    // This first integration deliberately suppresses RTT under ANY encryption
-    // method, including legacy OpenPGP. Never fall back to plaintext drafts.
+#ifdef IRIS_ENABLE_OMEMO
+    const auto *omemo = d->encryptionController ? d->encryptionController->omemoEncryption() : nullptr;
+    return omemo && omemo->readyProtocols().testFlag(XMPP::OmemoProtocol::Omemo2)
+        && d->client->capsManager()->features(peer).list().contains(XMPP::OmemoEncryption::namespaceUri());
+#else
+    Q_UNUSED(peer);
+    return false;
+#endif
+}
+
+void PsiAccount::sendRttMessage(const Jid &peer, const QDomElement &payload, const QString &methodId,
+                                 std::function<bool()> allowed, std::function<void(bool)> completed)
+{
+    // RTT is ephemeral. Do not use Client::sendEncrypted: that sends its result
+    // before the application can recheck consent after asynchronous key lookup.
+    const auto selected = d->encryptionController ? d->encryptionController->selectedMethod(peer) : QString();
     if (!isConnected() || !loggedIn() || peer.resource().isEmpty() || peer.bare() == jid().bare()
-        || findGCContact(peer) || groupchats().contains(peer.bare())
-        || !d->encryptionController || !d->encryptionController->selectedMethod(peer).isEmpty()) return false;
+        || findGCContact(peer) || groupchats().contains(peer.bare()) || !allowed()
+        || (!selected.isEmpty() && selected != methodId)
+        || (!methodId.isEmpty() && (methodId != QLatin1String("omemo") || !rttEncryptionAvailable(peer)))) {
+        completed(false); return;
+    }
     Message message(peer);
     message.setRttPayload(payload);
-    if (message.rttPayload().isNull()) return false;
+    if (message.rttPayload().isNull()) { completed(false); return; }
     message.setId(d->client->genUniqueId());
     message.setType(Message::Type::Chat);
     message.setProcessingHints(Message::NoStore | Message::NoCopy);
     message.setCarbonsPrivate(true);
-    dj_sendMessage(message, false);
-    return true;
+    if (methodId.isEmpty()) {
+        dj_sendMessage(message, false);
+        completed(true);
+        return;
+    }
+    XMPP::EncryptionContext context;
+    context.recipients = { peer };
+    context.options.insert(QStringLiteral("omemoProtocol"), QStringLiteral("omemo2"));
+    auto *session = d->client->encryptionManager()->startSession(methodId, XMPP::EncryptionMethod::XmppStanza, context);
+    if (!session) { completed(false); return; }
+    const auto stanza = message.toStanza(&d->client->stream());
+    auto *job = session->encrypt(stanza.element(), context);
+    session->close();
+    const auto finish = [this, job, peer, selected, allowed = std::move(allowed), completed = std::move(completed)] {
+        const auto output = job->stanza();
+        const bool ok = job->success() && allowed() && isConnected() && loggedIn()
+            && d->encryptionController && d->encryptionController->selectedMethod(peer) == selected
+            && job->metadata().details.value(QStringLiteral("omemoProtocol")).toString() == QLatin1String("omemo2")
+            && output.elementsByTagNameNS(QStringLiteral("urn:xmpp:omemo:2"), QStringLiteral("encrypted")).size() == 1
+            && output.elementsByTagNameNS(QStringLiteral("urn:xmpp:rtt:0"), QStringLiteral("rtt")).isEmpty();
+        if (ok) d->client->send(output);
+        job->deleteLater();
+        completed(ok);
+    };
+    if (job->isFinished()) finish();
+    else connect(job, &XMPP::EncryptionJob::finished, this, finish);
 }
 
 void PsiAccount::dj_sendMessage(Message &m, bool log, XMPP::EncryptedSession *session, const QString &methodId)
