@@ -45,6 +45,7 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QScreen>
+#include <QShortcut>
 #include <QUrl>
 #include <QTextDocumentFragment>
 
@@ -82,6 +83,14 @@ FileShareDlg::FileShareDlg(PsiAccount *acc, const XMPP::Jid &myJid, const QList<
     shareBtn->setDefault(true);
     shareBtn->setText(tr("Share"));
     connect(shareBtn, &QPushButton::clicked, this, &FileShareDlg::publish);
+    // Keep Shift+Enter available for multiline captions. Attach shortcuts
+    // to the proxy so they survive replacement of the inner ChatEdit.
+    for (const auto key : { Qt::Key_Return, Qt::Key_Enter }) {
+        auto *shortcut = new QShortcut(QKeySequence(key), ui->composer);
+        shortcut->setContext(Qt::WidgetWithChildrenShortcut);
+        shortcut->setAutoRepeat(false);
+        connect(shortcut, &QShortcut::activated, shareBtn, &QPushButton::click);
+    }
 
     for (auto const &pi : items) {
         QFileInfo fi(pi->fileName());
