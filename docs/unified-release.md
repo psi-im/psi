@@ -31,8 +31,8 @@ exercises all platforms together.
 - [x] Gate publication on exact source and required published dependency assets.
 - [ ] Verify arm64 and x86_64 DMG jobs in the unified workflow.
 - [ ] Publish or select an approved Iris release at the pinned gitlink.
-- [ ] Publish the matching PsiMedia Windows SDK and set its release tag in
-  the dependency lock.
+- [x] Publish the matching PsiMedia Windows SDK and set its release tag in
+  the dependency lock (v1.2.3).
 - [ ] Verify all-platform build-only run and the exact master CI.
 - [ ] Obtain release authorization and create the release branch.
 - [ ] Verify the final release and its asset digests.

@@ -20,18 +20,15 @@
 #include "mucjoindlg.h"
 
 #include "accountscombobox.h"
-#include "avatars.h"
 #include "bookmarkmanager.h"
 #include "groupchatdlg.h"
 #include "iconset.h"
 #include "jidutil.h"
-#include "popupmanager.h"
 #include "psiaccount.h"
 #include "psicon.h"
 #include "psicontactlist.h"
 #include "psiiconset.h"
 
-#include <QMessageBox>
 #include <QString>
 #include <QStringList>
 
@@ -48,6 +45,7 @@ MUCJoinDlg::MUCJoinDlg(PsiCon *psi, PsiAccount *pa) : QDialog(nullptr), nickAlre
                    | Qt::CustomizeWindowHint);
     setModal(false);
     ui_.setupUi(this);
+    ui_.lb_error->hide();
 #ifndef Q_OS_MACOS
     setWindowIcon(IconsetFactory::icon("psi/groupChat").icon());
 #endif
@@ -298,6 +296,8 @@ void MUCJoinDlg::doJoin(MucJoinReason r)
     if (!account_ || !account_->checkConnected(this))
         return;
 
+    ui_.lb_error->clear();
+    ui_.lb_error->hide();
     reason_ = r;
 
     QString host = ui_.le_host->text();
@@ -306,13 +306,13 @@ void MUCJoinDlg::doJoin(MucJoinReason r)
     QString pass = ui_.le_pass->text();
 
     if (host.isEmpty() || room.isEmpty() || nick.isEmpty()) {
-        QMessageBox::information(this, tr("Error"), tr("You must fill out the fields in order to join."));
+        showError(tr("You must fill out the fields in order to join."));
         return;
     }
 
     Jid j = room + '@' + host + '/' + nick;
     if (!j.isValid()) {
-        QMessageBox::information(this, tr("Error"), tr("You entered an invalid room name."));
+        showError(tr("You entered an invalid room name."));
         return;
     }
 
@@ -340,7 +340,7 @@ void MUCJoinDlg::doJoin(MucJoinReason r)
                                     .arg(tr("You are in or joining this room already!"), tr("Account"),
                                          account_->jid().bare(), tr("Room"), j.bare());
 
-        QMessageBox::information(this, tr("Error"), dialogMessage);
+        showError(dialogMessage);
         return;
     }
 
@@ -389,15 +389,16 @@ void MUCJoinDlg::error(int error, const QString &str)
         return;
     }
 
+    nickAlreadyCompleted_ = false;
+    showError(tr("Unable to join groupchat.\nReason: %1").arg(str));
+}
+
+void MUCJoinDlg::showError(const QString &text)
+{
+    ui_.lb_error->setText(text);
+    ui_.lb_error->show();
     if (!isVisible())
         show();
-
-    nickAlreadyCompleted_ = false;
-
-    account_->psi()->popupManager()->doPopup(account_, jid_, IconsetFactory::iconPtr("status/error"), tr("Error"),
-                                             account_->avatarFactory()->getAvatar(jid_),
-                                             IconsetFactory::iconPtr("status/offline"),
-                                             tr("Unable to join groupchat.\nReason: %1").arg(str));
 }
 
 void MUCJoinDlg::setJid(const Jid &mucJid)

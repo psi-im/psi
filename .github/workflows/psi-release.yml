@@ -129,8 +129,9 @@ jobs:
   windows:
     needs: gate
     if: github.event_name != 'pull_request'
-    uses: ./.github/workflows/windows-msvc-qt6-packaging.yml
+    uses: ./.github/workflows/windows-msvc-qt6-profile.yml
     with:
+      package: true
       release_version: ${{ needs.gate.outputs.version }}
 
   linux:
