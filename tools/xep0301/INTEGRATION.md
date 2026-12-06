@@ -5,6 +5,15 @@ exercised as a logged-in Psi client against an independent StanzaJS client.
 This remains a prototype, not a release or complete XEP conformance claim.
 All testing used fictional accounts on an isolated loopback Prosody server.
 
+## Review dependency
+
+The Iris changes are published in [psi-im/iris#207](https://github.com/psi-im/iris/pull/207).
+This review branch temporarily uses the public `edwtie/iris` submodule URL so a
+fresh recursive checkout can fetch the pinned dependency before it is merged
+upstream. Before merging Psi, merge the Iris prerequisite, restore the
+`psi-im/iris` URL and pin the accepted upstream commit. The Psi PR remains a
+draft while that dependency and the remaining platform validation are open.
+
 ## Implementation
 
 Iris Message retains one namespaced RTT payload and rejects duplicate children.
