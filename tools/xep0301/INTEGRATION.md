@@ -7,12 +7,28 @@ All testing used fictional accounts on an isolated loopback Prosody server.
 
 ## Review dependency
 
+The native Psi implementation is published as the draft [psi-im/psi#1208](https://github.com/psi-im/psi/pull/1208),
+linked to [feature request #559](https://github.com/psi-im/psi/issues/559).
 The Iris changes are published in [psi-im/iris#207](https://github.com/psi-im/iris/pull/207).
 This review branch temporarily uses the public `edwtie/iris` submodule URL so a
 fresh recursive checkout can fetch the pinned dependency before it is merged
 upstream. Before merging Psi, merge the Iris prerequisite, restore the
 `psi-im/iris` URL and pin the accepted upstream commit. The Psi PR remains a
 draft while that dependency and the remaining platform validation are open.
+
+## Why RTT and two pull requests
+
+RTT lets a participant follow a message while it is being composed instead of
+waiting for a complete body. Sharing is a separate choice for each participant;
+receiving a peer's live text never opts the local user in. Stable draft-to-final
+bubbles retain conversational continuity without storing unfinished text as
+message history. This implements the requested text-first interaction without
+making a complete accessibility or XEP conformance claim.
+
+Iris owns XMPP Message parsing/serialization, so it must preserve the RTT payload
+and distinguish absent from explicitly empty bodies. Psi owns consent, sequence
+handling and presentation. Separate PRs keep that library/application boundary
+reviewable and let the existing account/transport and theme renderer be reused.
 
 ## Implementation
 
@@ -99,8 +115,8 @@ RTT components cover the older Qt baselines. This does not establish compatibili
 with every desktop XMPP client. Encryption transitions, multiple resources and
 forbidden traffic have component policy coverage, not a complete live matrix.
 Timed typing playback is not implemented; timing actions do not delay display.
-Native accessibility/localization have not received a full audit. No PR, release
-or publication has been made.
+Native accessibility/localization have not received a full audit. The code is
+published in the review PRs above; no merge or release has been made.
 
 Sources:
 
