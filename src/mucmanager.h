@@ -23,7 +23,6 @@
 #include "iris/xmpp_jid.h"
 #include "iris/xmpp_muc.h"
 
-#include <QDateTime>
 #include <QHash>
 #include <QMetaObject>
 #include <QObject>
@@ -31,7 +30,7 @@
 #include <QString>
 #include <functional>
 
-class PsiAccount;
+class MUCItemsTask;
 class QString;
 
 namespace XMPP {
@@ -63,7 +62,8 @@ public:
         SetAffiliation
     };
 
-    MUCManager(PsiAccount *account, const Jid &);
+    MUCManager(XMPP::Client *client, const Jid &);
+    ~MUCManager() override;
 
     const Jid &room() const;
 
@@ -81,11 +81,10 @@ public:
     // Lazy and opt-in: ordinary MUCs retain the original affiliation IQ path.
     // Enabling does not fetch anything; requests begin on the first encrypted send.
     void setMemberDiscoveryEnabled(bool enabled);
-    // A cached membership snapshot must not survive room reconnect or edits.
+    // Invalidate observed membership state and any pending recipient queries.
     void invalidateMemberCache();
     void          destroy(const QString &reason = QString(), const Jid &venue = Jid());
     XMPP::Client *client() const;
-    PsiAccount   *account() const;
 
     // Basic operations
     void kick(const QString &, const QString & = QString());
@@ -150,26 +149,19 @@ private:
         QPointer<QObject> receiver;
         MembersCallback completion;
     };
-    void startMemberAffiliationQuery(MUCItem::Affiliation affiliation, bool forUi);
-    void completeMemberRequests(const QString &error = {});
-    bool buildMemberSnapshot(QString *error);
-    bool memberListsFresh() const;
+    void memberAffiliationFinished();
+    void cancelMemberQueries(bool keepUi = true);
+    void completeMemberRequests(const QString &error = {}, bool invalidate = false);
 
-    PsiAccount *account_;
+    XMPP::Client *client_;
     Jid room_;
 
     // All of these are cold until a method requiring member discovery is selected.
     bool membershipDiscoveryEnabled_ = false;
-    quint64 membershipGeneration_ = 0;
-    QHash<int, QList<MUCItem>> membershipLists_;
-    QHash<int, QDateTime> membershipUpdated_;
-    QHash<int, XMPP::Task *> membershipInFlight_;
+    quint64 membershipRevision_ = 0;
+    QHash<int, QPointer<MUCItemsTask>> membershipInFlight_;
+    QHash<QString, int> pendingAffiliations_;
     QHash<QString, int> membershipAffiliations_;
-    QList<Jid> membershipRecipients_;
-    bool membershipSnapshotReady_ = false;
-    QString membershipSnapshotError_;
-    bool membershipBatchStarting_ = false;
-    QString membershipDeferredError_;
     QList<MemberRequest> membershipRequests_;
     QMetaObject::Connection membershipJoinedConnection_;
     QMetaObject::Connection membershipLeftConnection_;

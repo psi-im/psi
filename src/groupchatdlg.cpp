@@ -981,7 +981,7 @@ GCMainDlg::GCMainDlg(PsiAccount *pa, const Jid &j, TabManager *tabManager) :
     d->mucNameSource       = Private::TitleNone;
     account()->dialogRegister(this, jid());
     connect(account(), SIGNAL(updatedActivity()), SLOT(pa_updatedActivity()));
-    d->mucManager = new MUCManager(account(), jid());
+    d->mucManager = new MUCManager(account()->client(), jid());
 
     d->pending    = 0;
     d->hPending   = 0;
@@ -2028,7 +2028,7 @@ void GCMainDlg::configureRoom()
         auto                 c           = d->usersModel->selfContact();
         MUCItem::Role        role        = c ? c->status.mucItem().role() : MUCItem::UnknownRole;
         MUCItem::Affiliation affiliation = c ? c->status.mucItem().affiliation() : MUCItem::UnknownAffiliation;
-        d->configDlg                     = new MUCConfigDlg(d->mucManager, this);
+        d->configDlg                     = new MUCConfigDlg(account(), d->mucManager, this);
         d->configDlg->setRoleAffiliation(role, affiliation);
         d->configDlg->show();
     }
