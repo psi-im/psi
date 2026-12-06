@@ -19,7 +19,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: psi-release-${{ github.event_name == 'pull_request' && github.run_id || github.event_name == 'workflow_dispatch' && !inputs.publish && github.run_id || 'publication' }}
+  group: psi-release-${{ github.event_name == 'create' && github.event.ref || github.event_name == 'workflow_dispatch' && inputs.publish && inputs.release_version || github.run_id }}
   cancel-in-progress: false
 
 jobs:
@@ -62,7 +62,8 @@ jobs:
             if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
               test "$GITHUB_REF" = refs/heads/master
             fi
-            test -z "$(git ls-remote origin "refs/tags/$version")"
+            tag_ref="$(git ls-remote origin "refs/tags/$version")"
+            test -z "$tag_ref"
             # List releases to distinguish a missing release from a failed API request.
             existing="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[].tag_name")"
             if grep -Fxq "$version" <<< "$existing"; then
@@ -221,7 +222,8 @@ jobs:
               if any(n not in names for n in required):
                   raise SystemExit("Missing Windows release payload")
               info = z.read(names["BUILD-INFO.txt"]).decode("utf-8-sig")
-              if f"Psi version: {version}" not in info or "Chat rendering: BASIC" not in info:
+              if (f"Psi version: {version}" not in info or "Chat rendering: BASIC" not in info
+                      or f"Psi revision: {os.environ['GITHUB_SHA']}" not in info):
                   raise SystemExit("Unexpected Windows package version or renderer")
               if "Qt6WebEngineCore.dll" in names:
                   raise SystemExit("Unexpected Qt WebEngine payload")
@@ -234,11 +236,16 @@ jobs:
           # Recheck absence before publication. Do not amend existing releases.
           existing="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[].tag_name")"
           ! grep -Fxq "$VERSION" <<< "$existing" || exit 1
+          tag_ref="$(git ls-remote "https://github.com/$GITHUB_REPOSITORY.git" "refs/tags/$VERSION")"
+          test -z "$tag_ref"
           prerelease=()
           [[ "$VERSION" != *_* ]] || prerelease+=(--prerelease)
           gh release create "$VERSION" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Psi $VERSION" "${prerelease[@]}" --generate-notes release/*
+          tag_ref="$(git ls-remote "https://github.com/$GITHUB_REPOSITORY.git" "refs/tags/$VERSION" "refs/tags/$VERSION^{}")"
+          test "$(tail -n1 <<< "$tag_ref" | cut -f1)" = "$GITHUB_SHA"
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$VERSION" > "$RUNNER_TEMP/release.json"
+          jq -e '.draft == false' "$RUNNER_TEMP/release.json"
           for asset in release/*; do
             digest="sha256:$(sha256sum "$asset" | cut -d' ' -f1)"
             jq -e --arg name "$(basename "$asset")" --arg digest "$digest" \
