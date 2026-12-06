@@ -56,10 +56,10 @@ async function consume(response) {
     response = await command({ op: 'receive', xml: encode({ body: 'committed' }) });
     equal(response.preview, '');
     response = await command({ op: 'receive', xml: encode({ rtt: input.stop() }) });
-    equal(response.sharing, false);
+    equal(response.sharing, true); // Peer stops only its own stream.
     await command({ op: 'encrypted', value: true });
     response = await command({ op: 'enable', value: true });
-    equal(response.sharing, false); equal(response.outgoing.length, 0);
+    equal(response.sharing, true); equal(response.outgoing.length, 0);
     console.log(`PASS: ${checks} StanzaJS 12.22.1 / native ChatWidget + Iris parser interoperability checks`);
     console.log('Transport: two processes, XML over local stdio; no live Psi account or XMPP server.');
 })().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => { child.stdin.end(); child.kill(); });

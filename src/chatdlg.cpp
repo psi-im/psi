@@ -134,7 +134,7 @@ void ChatDlg::init()
         }
     }, this);
     if (auto *box = qobject_cast<QVBoxLayout *>(layout())) box->addWidget(rttWidget_);
-    connect(account(), &PsiAccount::disconnected, this, [this] { rttWidget_->reset(); });
+    connect(account(), &PsiAccount::disconnected, this, [this] { rttWidget_->reset(false); });
     initActions();
     setShortcuts();
 
@@ -428,7 +428,7 @@ void ChatDlg::dragEnterEvent(QDragEnterEvent *event)
 void ChatDlg::setJid(const Jid &j)
 {
     if (!j.compare(jid())) {
-        if (rttWidget_) rttWidget_->reset();
+        if (rttWidget_) rttWidget_->peerChanged(j.full());
         account()->dialogUnregister(this);
         TabbableWidget::setJid(j);
         updateRealJid();

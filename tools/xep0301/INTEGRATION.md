@@ -22,12 +22,13 @@ carbons-private hints. Encryption, corrections and command composition block RTT
 RTT encryption is not implemented.
 
 Up to eight incoming resources retain separate sequence state. Drafts expire after
-30 seconds; final bodies clear their resource's draft. Disconnect, resource switches
-and encryption/correction transitions revoke sharing. Sender text is normalized
+30 seconds; final bodies clear their resource's draft. Disconnect clears transient
+state. The checkbox retains the user's choice for this contact while unavailable;
+sending pauses during encryption/correction or missing connection/capability. Sender text is normalized
 to NFC and LF before computing code-point positions. Gaps freeze until new/reset.
 The bundled OMEMO-C include path is quoted for Windows workspaces containing spaces.
 
-## Validation on Windows x64, 2026-12-05
+## Validation on Windows x64, 2026-12-06
 
 | Check | Result |
 | --- | --- |
@@ -36,7 +37,7 @@ The bundled OMEMO-C include path is quoted for Windows workspaces containing spa
 | Existing account_message_receipt CTest | Passed |
 | Core / deterministic Unicode editing | 20,040 checks passed |
 | XML / Unicode codec, Qt 6.4.3 | 43 checks passed |
-| ChatWidget policy, Qt 5.15.2 and Qt 6.4.3 | 18 passed on each |
+| ChatWidget policy, Qt 5.15.2 and Qt 6.4.3 | 29 passed on each |
 | StanzaJS / ChatWidget + real Iris parser over stdio | 26 checks passed |
 | Actual Psi + authenticated StanzaJS over Prosody | Passed, scenarios below |
 
@@ -58,7 +59,8 @@ Live scenarios observed:
 - new(100) followed by edit(102) freezes `sync` with a waiting-for-refresh marker.
   reset(20) restores `hersteld` without the marker.
 - Unsequenced cancel removes the incoming preview.
-- Offline removes the draft. Reconnect waits for peer resource discovery again.
+- Offline removes the draft. Reconnect waits for peer resource discovery again
+  without changing the user's sharing choice.
 
 The initial live test exposed missing implicit resource resolution in bare-JID
 conversations. The included fix has a widget regression. StanzaJS omits seq on
@@ -97,3 +99,23 @@ Sources:
 - [StanzaJS source](https://github.com/legastero/stanza)
 - [StanzaJS 12.22.1](https://www.npmjs.com/package/stanza/v/12.22.1)
 - [Psi feature request #559](https://github.com/psi-im/psi/issues/559)
+
+## Always available local choice (2026-12-06)
+
+The sharing checkbox is always enabled and initially unchecked. Users can opt in
+before connecting or before the contact advertises RTT. The selection is retained
+while waiting; actual transmission requires a connected, eligible, unencrypted
+conversation and a supported full resource. Init is sent when that condition is
+met, followed by the current draft. Unchecking stops the local stream.
+
+Each participant controls their own stream independently. Remote init does not
+opt the local user in, and remote cancel does not turn local sharing off. A later
+init enables previously requested transmission without another click. A different
+bare contact starts without consent; device changes for the same contact preserve
+the choice. Closing the conversation does not persist the choice to disk.
+
+Bare/full addressing normalization around final bodies no longer clears implicit
+capability or the user's choice. Live verification confirmed that the control can
+be selected before peer init, an existing local selection starts transmitting when
+the peer becomes ready, and remote final-body/cancel leaves it checked. The
+independent peer received actual composer edits during that verification.

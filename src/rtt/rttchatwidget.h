@@ -36,51 +36,66 @@ public:
         auto *box = new QVBoxLayout(this); box->setContentsMargins(0, 0, 0, 0);
         share_ = new QCheckBox(tr("Share text while typing (RTT)"), this);
         share_->setToolTip(tr("When enabled, the other participant can read unfinished text. "
-                             "Not available for encrypted chats, group chats or message corrections."));
+                             "You can enable this before the contact is ready. Sending waits for a connected, "
+                             "supported device and pauses in encrypted chats or message corrections."));
         box->addWidget(share_);
         status_ = new QLabel(this); status_->setWordWrap(true); box->addWidget(status_);
         preview_ = new QPlainTextEdit(this); preview_->setReadOnly(true); preview_->setMaximumHeight(96);
         preview_->setAccessibleName(tr("Incoming live text, not yet sent"));
         preview_->hide(); box->addWidget(preview_);
         clock_.start();
-        connect(share_, &QCheckBox::toggled, this, [this](bool on) {
+        connect(share_, &QCheckBox::toggled, this, [this](bool) {
             if (updating_) return;
-            const auto context = resolvedContext();
-            if (context.peer != peer_ || !canSend(context)) { reset(); return; }
-            sender_.setPolicy(on, true, false);
-            host_.send(peer_, { on ? Event::Init : Event::Cancel, 0, {} });
+            poll();
         });
         timer_.setInterval(100);
         connect(&timer_, &QTimer::timeout, this, [this] { poll(); });
         timer_.start(); poll();
     }
-    void reset()
+    void reset(bool revokeConsent = true)
     {
-        updating_ = true; share_->setChecked(false); updating_ = false;
+        if (revokeConsent) {
+            updating_ = true; share_->setChecked(false); updating_ = false;
+        }
+        sending_ = false;
         sender_.setPolicy(false, false, false); sender_.finish();
         incoming_.clear(); observed_.clear(); preview_->clear(); preview_->hide();
     }
     void committed() { sender_.finish(); }
+    void peerChanged(const QString &peer)
+    {
+        // The host may normalize bare/full addressing around a final message.
+        // Keep consent/capability when the resolved destination stays the same.
+        if (peer == peer_ || peer == peer_.section(QLatin1Char('/'), 0, 0)) return;
+        reset(peer.section(QLatin1Char('/'), 0, 0) != peer_.section(QLatin1Char('/'), 0, 0));
+    }
     void poll()
     {
         const auto context = resolvedContext();
         if (context.peer != peer_) {
             // Learning the live resource of a bare conversation must preserve
-            // the capability/draft that established it. Other switches revoke consent.
+            // the capability/draft that established it. Consent belongs to the contact.
             const bool implicitPromotion = peer_ == context.peer.section(QLatin1Char('/'), 0, 0)
                 && observed_.count(context.peer);
-            if (!implicitPromotion) reset();
+            if (!implicitPromotion) reset(!peer_.isEmpty()
+                && peer_.section(QLatin1Char('/'), 0, 0) != context.peer.section(QLatin1Char('/'), 0, 0));
             peer_ = context.peer;
         }
         const bool available = canSend(context);
-        if (!available && share_->isChecked()) reset();
-        share_->setEnabled(available);
-        QString status = tr("Live text is optional. Only final messages enter history.");
-        if (!context.connected) status = tr("Connect the account to share live text.");
-        else if (context.encrypted) status = tr("Live text sharing is unavailable in encrypted chats.");
-        else if (!context.eligible) status = tr("Live text sharing is unavailable in this conversation mode.");
-        else if (!context.peer.contains(QLatin1Char('/'))) status = tr("Waiting for the contact's active device.");
-        else if (!available) status = tr("The contact's active device has not indicated live text support.");
+        const bool sendNow = available && share_->isChecked();
+        if (sendNow && !sending_) host_.send(peer_, { Event::Init, 0, {} });
+        else if (!sendNow && sending_ && available) host_.send(peer_, { Event::Cancel, 0, {} });
+        sending_ = sendNow;
+        // The checkbox is always a local choice, never a capability indicator.
+        QString status = tr("Live text sharing is off. You can enable it at any time.");
+        if (share_->isChecked()) {
+            status = tr("Sharing live text. The contact chooses separately whether to share back.");
+            if (!context.connected) status = tr("Sharing enabled; waiting for the account to connect.");
+            else if (context.encrypted) status = tr("Sharing enabled; sending paused in this encrypted chat.");
+            else if (!context.eligible) status = tr("Sharing enabled; sending paused in this conversation mode.");
+            else if (!context.peer.contains(QLatin1Char('/'))) status = tr("Sharing enabled; waiting for the contact's active device.");
+            else if (!available) status = tr("Sharing enabled; waiting for the contact's live text support.");
+        }
         status_->setText(status);
         sender_.setPolicy(share_->isChecked(), available, context.encrypted);
         if (available && share_->isChecked()) {
@@ -90,7 +105,7 @@ public:
             text.replace(QLatin1Char('\r'), QLatin1Char('\n'));
             text = text.normalized(QString::NormalizationForm_C);
             const auto packet = sender_.update(codePoints(text), clock_.elapsed());
-            if (packet && !host_.send(peer_, *packet)) reset();
+            if (packet && !host_.send(peer_, *packet)) reset(false);
         }
         for (auto it = incoming_.begin(); it != incoming_.end();) {
             if (clock_.elapsed() - it->second.updated > 30000) it = incoming_.erase(it);
@@ -108,10 +123,6 @@ public:
             auto &state = incoming_[from];
             state.updated = clock_.elapsed();
             state.receiver.receive(*packet);
-            if (packet->event == Event::Cancel && from == peer_) {
-                updating_ = true; share_->setChecked(false); updating_ = false;
-                sender_.setPolicy(false, false, false); sender_.finish();
-            }
         }
         if (hasBody) incoming_.erase(from);
         render();
@@ -119,6 +130,7 @@ public:
     void enableSharing(bool enabled) { if (enabled) poll(); share_->setChecked(enabled); }
     QString previewText() const { return preview_->toPlainText(); }
     bool sharing() const { return share_->isChecked(); }
+    bool sharingControlEnabled() const { return share_->isEnabled(); }
 private:
     ChatContext resolvedContext() const
     {
@@ -161,6 +173,7 @@ private:
     QElapsedTimer clock_;
     QTimer timer_;
     bool updating_ = false;
+    bool sending_ = false;
 };
 } // namespace PsiRtt
 #endif
