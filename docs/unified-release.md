@@ -20,8 +20,11 @@ are not replaced by this workflow. The original beta1 and beta2 entry
 points remain unchanged. Platform-specific rebuilds are separate from
 initial release publication.
 
-A pull request changing the unified workflow validates version selection and
-runs both macOS packaging jobs without publishing. The other platforms retain
+A pull request changing the unified workflow or macOS packaging validates
+version selection and runs both macOS packaging jobs without publishing.
+The unified workflow is the only automatic PR entry point for DMG packaging;
+the platform-specific workflow remains available for manual dispatch and
+reusable calls. This avoids two ARM64 builds for the same PR revision. The other platforms retain
 their existing packaging entry points; a build-only manual unified run
 exercises all platforms together.
 
@@ -29,7 +32,7 @@ exercises all platforms together.
 
 - [x] Reuse the existing Windows, AppImage, DMG and all-in-one source jobs.
 - [x] Gate publication on exact source and required published dependency assets.
-- [ ] Verify arm64 and x86_64 DMG jobs in the unified workflow.
+- [x] Verify arm64 and x86_64 DMG jobs in the unified workflow.
 - [ ] Publish or select an approved Iris release at the pinned gitlink.
 - [x] Publish the matching PsiMedia Windows SDK and set its release tag in
   the dependency lock (v1.2.3).
