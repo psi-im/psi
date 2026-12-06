@@ -77,6 +77,19 @@ install(CODE "set(bundle \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${bundle_name}
                       file(REMOVE \"\${driver}\")
                   endif()
               endforeach()
+              # macdeployqt does not necessarily sign pre-staged dylibs.
+              # Intel SDK binaries may have no signature at all; sign the
+              # actual library files after relocation, before the outer app.
+              file(GLOB qca_binaries \"\${bundle}/Contents/Frameworks/libqca3-qt6*.dylib\")
+              foreach(binary IN LISTS qca_binaries)
+                  if(NOT IS_SYMLINK \"\${binary}\")
+                      execute_process(COMMAND codesign --force --sign - \"\${binary}\"
+                                      RESULT_VARIABLE qca_sign_result)
+                      if(NOT qca_sign_result STREQUAL \"0\")
+                          message(FATAL_ERROR \"Cannot sign \${binary}: \${qca_sign_result}\")
+                      endif()
+                  endif()
+              endforeach()
               execute_process(COMMAND codesign --force --sign - \"\${bundle}\"
                               RESULT_VARIABLE sign_result)
               if(NOT sign_result STREQUAL \"0\")
