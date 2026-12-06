@@ -186,11 +186,13 @@ void FileShareDlg::finish()
 {
     QList<Reference> references;
     QString desc = ui->lineEdit->text();
+    if (desc.trimmed().isEmpty())
+        desc.clear();
 
-    const auto appendReference = [this, &references, &desc](Reference r, const QString &text) {
+    const auto appendReference = [&references, &desc](Reference r, const QString &text) {
         if (!r.isValid())
             return;
-        const QString refText = QStringLiteral(" ") + text;
+        const QString refText = desc.isEmpty() ? text : QStringLiteral(" ") + text;
         r.setRange(desc.size(), desc.size() + refText.size() - 1);
         desc += refText;
         references.append(r);
