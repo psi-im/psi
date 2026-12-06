@@ -19,7 +19,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: psi-release-${{ github.event_name == 'create' && github.event.ref || github.event_name == 'workflow_dispatch' && inputs.publish && inputs.release_version || github.run_id }}
+  group: psi-release-${{ github.event_name == 'create' && github.event.ref || github.event_name == 'workflow_dispatch' && inputs.publish && format('release/{0}', inputs.release_version) || github.run_id }}
   cancel-in-progress: false
 
 jobs:
@@ -221,15 +221,26 @@ jobs:
                           "gstreamer-runtime.txt")
               if any(n not in names for n in required):
                   raise SystemExit("Missing Windows release payload")
-              info = z.read(names["BUILD-INFO.txt"]).decode("utf-8-sig")
+              info = z.read(names["BUILD-INFO.txt"]).decode("utf-8-sig").splitlines()
               if (f"Psi version: {version}" not in info or "Chat rendering: BASIC" not in info
                       or f"Psi revision: {os.environ['GITHUB_SHA']}" not in info):
                   raise SystemExit("Unexpected Windows package version or renderer")
               if "Qt6WebEngineCore.dll" in names:
                   raise SystemExit("Unexpected Qt WebEngine payload")
           PY
-          sha256sum * > SHA256SUMS.txt.tmp
-          mv SHA256SUMS.txt.tmp SHA256SUMS.txt
+          # Keep the existing platform checksum contracts for later rebuilds.
+          sha256sum "psi-$VERSION-win10-x64.zip" "psi-$VERSION-win10-x64-setup.exe" > SHA256SUMS.txt
+          expected=(SHA256SUMS.txt SHA256SUMS-source.txt
+            "psi-$VERSION-win10-x64.zip" "psi-$VERSION-win10-x64-setup.exe"
+            "psi-$VERSION-all-in-one.tar.xz"
+            "psi-$VERSION-linux-x86_64.AppImage" "psi-$VERSION-linux-x86_64.AppImage.sha256"
+            "psi-$VERSION-linux-x86_64-build-info.txt")
+          for arch in arm64 x86_64; do
+            expected+=("psi-$VERSION-macos-$arch.dmg" "SHA256SUMS-macos-$arch.txt"
+              "psi-$VERSION-macos-$arch-build-info.txt" "psi-$VERSION-macos-$arch-source-manifest.json")
+          done
+          diff -u <(printf '%s\n' "${expected[@]}" | sort) <(printf '%s\n' * | sort)
+          for asset in "${expected[@]}"; do test -s "$asset"; done
       - name: Publish all verified assets
         run: |
           set -euo pipefail
