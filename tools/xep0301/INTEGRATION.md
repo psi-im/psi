@@ -177,3 +177,12 @@ Modern variants of `hoveredRowSurfaceFollowsPointerAndPreservesSelection`,
 quote/hover/animation/icon rendering assertions, not the new RTT cases. These have
 not been compared with an unchanged baseline, so no clean full-suite result or
 claim that they predate this change is made. They remain open validation findings.
+
+## UI follow-up: all five findings resolved (2026-12-06)
+
+The later Windows follow-up fixes all five previously recorded failures. The
+complete native widget suite now reports **221 passed, 0 failed, 0 skipped**.
+Quote/delivery rendering checks also pass at 100%, 125%, 150% and 200% configured
+scale. The full Psi executable was rebuilt. See
+[the diagnosis and validation](../../docs/ui-regressions-windows.md). The earlier
+216/5 result above is a historical observation, superseded by this run.
