@@ -77,6 +77,7 @@ private:
     void disableWidgets();
     void enableWidgets();
     void setWidgetsEnabled(bool enabled);
+    void showError(const QString &text);
     void updateFavorites();
 };
 
