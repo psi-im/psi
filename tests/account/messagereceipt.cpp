@@ -148,6 +148,8 @@ private slots:
         const Jid room("room@conference.example.test");
         MUCManager manager(nullptr, &f.client, room);
         manager.setMemberDiscoveryEnabled(true);
+        int invalidations = 0;
+        connect(&manager, &MUCManager::memberSnapshotInvalidated, this, [&] { ++invalidations; });
         int completed = 0;
         bool success = false;
         QList<Jid> recipients;
@@ -198,6 +200,7 @@ private slots:
         QTRY_COMPARE(completed, 3);
         QVERIFY(success);
         QVERIFY(recipients.isEmpty()); // offline member was revoked
+        QCOMPARE(invalidations, 1); // previous pending encryptions must be cancelled
 
         f.stream.written.clear();
         request();
@@ -208,6 +211,7 @@ private slots:
         emit f.client.groupChatPresence(Jid(room.bare() + "/Bob"), status);
         QTRY_COMPARE(completed, 4);
         QVERIFY(!success);
+        QCOMPARE(invalidations, 2);
         for (const auto &iq : third)
             reply(iq, true);
         QCOMPARE(completed, 4); // late replies from cancelled generation

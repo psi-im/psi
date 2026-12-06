@@ -472,12 +472,15 @@ void MUCManager::completeMemberRequests(const QString &error)
         membershipLists_.clear();
         membershipSnapshotReady_ = false;
     }
+    const bool membershipChanged = succeeded && !previous.isEmpty() && previous != membershipAffiliations_;
+    if (membershipChanged)
+        ++membershipGeneration_;
     const auto generation = membershipGeneration_;
     // Callbacks can synchronously destroy the manager or invalidate the room.
     auto requests = std::move(membershipRequests_);
     membershipRequests_.clear();
     QPointer<MUCManager> alive(this);
-    if (succeeded && !previous.isEmpty() && previous != membershipAffiliations_) {
+    if (membershipChanged) {
         // A newly fetched list may reveal a revocation for which the service
         // sent no notification. Cancel earlier pending encryptions.
         emit memberSnapshotInvalidated();
