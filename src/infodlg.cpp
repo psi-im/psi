@@ -386,19 +386,42 @@ InfoWidget::InfoWidget(int type, const Jid &j, const VCard4::VCard &vcard, PsiAc
                 keys->header()->setSectionResizeMode(column, QHeaderView::ResizeToContents);
             keys->header()->setStretchLastSection(true);
             layout->addWidget(keys);
+            auto *trust = new QPushButton(tr("Trust"), page);
+            auto *distrust = new QPushButton(tr("Do not trust"), page);
             auto *copy = new QPushButton(tr("Copy fingerprint"), page);
             auto *copyLegacy = new QPushButton(tr("Copy legacy fingerprint"), page);
             auto *buttons = new QHBoxLayout;
+            buttons->addWidget(trust);
+            buttons->addWidget(distrust);
             buttons->addStretch();
             buttons->addWidget(copy);
             buttons->addWidget(copyLegacy);
             layout->addLayout(buttons);
-            const auto updateButtons = [keys, copy, copyLegacy] {
+            constexpr int IdentityRole = Qt::UserRole + 1;
+            const auto updateButtons = [keys, trust, distrust, copy, copyLegacy] {
                 const auto *item = keys->currentItem();
+                const bool editable = item && !item->data(4, IdentityRole).toByteArray().isEmpty();
+                trust->setEnabled(editable);
+                distrust->setEnabled(editable);
                 copy->setEnabled(item != nullptr);
                 copyLegacy->setEnabled(item && !item->data(4, Qt::UserRole).toString().isEmpty());
             };
             connect(keys, &QTreeWidget::currentItemChanged, page, updateButtons);
+            const auto setTrust = [page, keys, owner, omemo = QPointer<XMPP::OmemoEncryption>(omemo)](bool trusted) {
+                const auto *item = keys->currentItem();
+                if (!omemo || !item)
+                    return;
+                // Keep an exact copy: setTrustLevel can synchronously rebuild the rows.
+                const auto identity = item->data(4, IdentityRole).toByteArray();
+                if (identity.isEmpty())
+                    return;
+                const auto level = trusted ? XMPP::EncryptionTrustLevel::ManuallyTrusted
+                                           : XMPP::EncryptionTrustLevel::Distrusted;
+                if (!omemo->setTrustLevel(owner, identity, level))
+                    QMessageBox::warning(page, tr("OMEMO"), tr("Could not save the trust decision."));
+            };
+            connect(trust, &QPushButton::clicked, page, [setTrust] { setTrust(true); });
+            connect(distrust, &QPushButton::clicked, page, [setTrust] { setTrust(false); });
             connect(copy, &QPushButton::clicked, page, [keys] {
                 if (const auto *item = keys->currentItem())
                     QApplication::clipboard()->setText(item->text(4));
@@ -409,9 +432,14 @@ InfoWidget::InfoWidget(int type, const Jid &j, const VCard4::VCard &vcard, PsiAc
             });
 
             const auto refresh = [this, page, keys, omemo, owner, updateButtons] {
+                const auto *selected = keys->currentItem();
+                const auto selectedId = selected ? selected->text(1) : QString();
+                const auto selectedProfile = selected ? selected->text(2) : QString();
+                const auto selectedFingerprint = selected ? selected->text(4) : QString();
                 keys->clear();
-                const auto addKey = [this, keys, omemo](QString name, quint32 id, const QString &profile,
-                                                       const QString &trust, const QByteArray &identity) {
+                const auto addKey = [keys, omemo, &selectedId, &selectedProfile, &selectedFingerprint](
+                                        const QString &name, quint32 id, const QString &profile,
+                                        const QString &trust, const QByteArray &identity, bool editable) {
                     if (identity.isEmpty())
                         return;
                     auto *item = new QTreeWidgetItem(keys);
@@ -422,26 +450,24 @@ InfoWidget::InfoWidget(int type, const Jid &j, const VCard4::VCard &vcard, PsiAc
                     item->setText(4, PsiOmemo::formatFingerprint(identity));
                     item->setToolTip(4, PsiOmemo::legacyFingerprintTooltip(omemo, identity));
                     item->setData(4, Qt::UserRole, PsiOmemo::formatFingerprint(omemo->legacyFingerprint(identity)).toUpper());
+                    if (editable)
+                        item->setData(4, IdentityRole, identity);
+                    if (item->text(1) == selectedId && profile == selectedProfile
+                        && item->text(4) == selectedFingerprint)
+                        keys->setCurrentItem(item);
                 };
                 const bool own = owner.bare() == d->pa->jid().bare();
                 if (own && omemo->isReady())
-                    addKey(tr("This device"), omemo->ownDeviceId(), tr("Local"), tr("Own key"), omemo->ownIdentityKey());
+                    addKey(tr("This device"), omemo->ownDeviceId(), tr("Local"), tr("Own key"), omemo->ownIdentityKey(), false);
                 for (const auto &device : omemo->devices(owner)) {
                     if (own && device.id == omemo->ownDeviceId() && device.identityKey == omemo->ownIdentityKey())
                         continue;
                     QString name = device.label.isEmpty() ? tr("Unnamed device") : device.label;
                     if (!device.active)
                         name += tr(" (inactive)");
-                    QString trust;
-                    switch (device.trust) {
-                    case XMPP::EncryptionTrustLevel::Distrusted: trust = tr("Distrusted"); break;
-                    case XMPP::EncryptionTrustLevel::Undecided:
-                    case XMPP::EncryptionTrustLevel::AutomaticallyTrusted: trust = tr("Undecided"); break;
-                    default: trust = tr("Trusted"); break;
-                    }
                     addKey(name, device.id,
                            device.protocol == XMPP::OmemoProtocol::Legacy ? tr("Legacy OMEMO") : QStringLiteral("OMEMO 2"),
-                           trust, device.identityKey);
+                           PsiOmemo::trustText(device.trust), device.identityKey, true);
                 }
                 const int index = m_ui.tabwidget->indexOf(page);
                 if (keys->topLevelItemCount() && index < 0)

@@ -5,6 +5,19 @@
 #include <algorithm>
 
 namespace PsiOmemo {
+QString trustText(XMPP::EncryptionTrustLevel level)
+{
+    switch (level) {
+    case XMPP::EncryptionTrustLevel::Distrusted:
+        return QObject::tr("Distrusted");
+    case XMPP::EncryptionTrustLevel::Undecided:
+    case XMPP::EncryptionTrustLevel::AutomaticallyTrusted:
+        return QObject::tr("Undecided");
+    default:
+        return QObject::tr("Trusted");
+    }
+}
+
 QString formatFingerprint(const QByteArray &fingerprint)
 {
     const auto hex = fingerprint.toHex();

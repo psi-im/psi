@@ -49,20 +49,9 @@ constexpr auto OwnDeviceProtocolRole       = Qt::UserRole + 1;
 
 #ifdef IRIS_ENABLE_OMEMO
 using PsiOmemo::formatFingerprint;
+using PsiOmemo::trustText;
 #endif
 
-QString trustText(XMPP::EncryptionTrustLevel level)
-{
-    switch (level) {
-    case XMPP::EncryptionTrustLevel::Distrusted:
-        return QObject::tr("Distrusted");
-    case XMPP::EncryptionTrustLevel::Undecided:
-    case XMPP::EncryptionTrustLevel::AutomaticallyTrusted:
-        return QObject::tr("Undecided");
-    default:
-        return QObject::tr("Trusted");
-    }
-}
 
 #ifdef IRIS_ENABLE_OMEMO
 QString omemoProtocolText(XMPP::OmemoProtocol protocol)
