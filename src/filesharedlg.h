@@ -83,6 +83,7 @@ private:
     QList<XMPP::Reference> readyReferences;
     EncryptionOptions encryptionOptions_;
     bool encryptedUpload_ = false;
+    bool closed_ = false;
     Callback                 publishedCallback;
     int                      inProgressCount = 0;
     bool                     hasFailures     = false;

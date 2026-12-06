@@ -151,6 +151,8 @@ void FileShareDlg::publish()
         const auto publisher = entry.first;
         const auto item = entry.second;
         auto done = [this, item](const XMPP::Reference &reference, const QString &error) {
+            if (closed_)
+                return;
             const bool success = reference.isValid() && reference.mediaSharing().isValid();
             if (success)
                 readyReferences.append(reference);
@@ -170,7 +172,7 @@ void FileShareDlg::publish()
                 finish();
         };
         auto start = [guard, publisher, item, mode, jid = myJid, done](QByteArray jpeg = {}) {
-            if (!guard)
+            if (!guard || guard->closed_)
                 return;
             if (!publisher) {
                 done({}, tr("The file is unavailable for sharing"));
@@ -190,7 +192,7 @@ void FileShareDlg::publish()
         else
             start();
     }
-    if (pending.isEmpty())
+    if (pending.isEmpty() && !closed_)
         finish();
 }
 
@@ -198,6 +200,9 @@ FileShareDlg::~FileShareDlg() { delete ui; }
 
 void FileShareDlg::done(int result)
 {
+    if (closed_)
+        return;
+    closed_ = true;
     if (result != QDialog::Accepted && originComposer_) {
         auto *caption = ui->composer->chatEdit();
         auto *target = originComposer_->chatEdit();
@@ -248,9 +253,11 @@ void FileShareDlg::finish()
     if (!references.isEmpty()) {
         // A partial success consumes the caption once, not again on retry or cancel.
         ui->composer->chatEdit()->clear();
+        if (originComposer_)
+            originComposer_->chatEdit()->resetCorrection();
         publishedCallback(std::move(references), desc, encryptedUpload_);
     }
-    if (!guard)
+    if (!guard || closed_)
         return;
     if (!hasFailures)
         accept();
