@@ -143,3 +143,37 @@ history overlap. Live Psi/StanzaJS showed both directions simultaneously in real
 speech bubbles, followed by a single normal incoming final bubble. This uses the
 existing [native renderer seam](../../docs/native-chat-renderers.md), not a new
 history or signaling pipeline.
+
+## Stable RTT-to-final transition (2026-12-06)
+
+Final-body delivery now prepares a synchronous handoff before the RTT controller
+clears its draft. The native timeline retains that one draft until appendMessage
+adopts its existing logical slot. The final row is rendered through LongListWidget's
+atomic replacement path; there is no remove/insert gap or duplicate timeline row.
+Draft avatars reserve the same space as final message avatars.
+
+A small presentation permutation maps RTT slots to history-source positions.
+Draft creation order remains stable when the other participant finishes first;
+new final messages do not push an active draft to the tail. The history source
+retains its normal chronological/source order. Navigation, materialization and
+row updates translate through the presentation mapping; drafts remain outside the
+stored/searchable history model. Removing a cancelled draft removes only its slot.
+
+The new regression checks both short and overflowing conversations: finalize the
+second draft first, assert unchanged item count and pixel Y coordinates for both
+slots, then finalize the first draft and verify chronological source IDs, visible
+content and searching. The existing transient-draft/history-mutation regression
+also checks that an unrelated final message leaves the active drafts in place.
+
+Validation of the stable transition: the new short/overflow regression and the
+transient/history regression pass. The rebuilt native Psi was exercised live with
+StanzaJS: the incoming draft became one final bubble at the same visible position.
+
+The full Windows/Qt 6.12 native chat widget suite completed with **216 passed and
+5 failed**. Failures concern `quotesWithinAMessageAreShownAsQuotes`, the light/dark
+Modern variants of `hoveredRowSurfaceFollowsPointerAndPreservesSelection`,
+`messageActionsRemainVisibleAcrossRowChildrenAndPadding`, and
+`deliveryAndDisplayedMarkersUpdateTimestampChecksAndNeverRegress`. They concern
+quote/hover/animation/icon rendering assertions, not the new RTT cases. These have
+not been compared with an unchanged baseline, so no clean full-suite result or
+claim that they predate this change is made. They remain open validation findings.

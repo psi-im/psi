@@ -544,7 +544,7 @@ bool MamChatWidget::updateDragSelection(const QPoint &where)
                 return false;
         }
     }
-    const int now = historySource_.knownIndex(indexAtViewportPosition(where.y()));
+    const int now = visualKnownIndex(indexAtViewportPosition(where.y()));
     if (now < 0)
         return false;
     if (!selectingByDrag_) {
@@ -571,13 +571,13 @@ void MamChatWidget::finishDragSelection()
 
 QWidget *MamChatWidget::rowWidget(int at) const
 {
-    return Mattermost::LongListWidget::itemWidget(historySource_.logicalIndex(at));
+    return Mattermost::LongListWidget::itemWidget(visualHistoryIndex(at));
 }
 QVector<int> MamChatWidget::materializedRows() const
 {
     QVector<int> result;
     for (int logical : Mattermost::LongListWidget::materializedIndices()) {
-        const int at = historySource_.knownIndex(logical);
+        const int at = visualKnownIndex(logical);
         if (at >= 0)
             result.append(at);
     }
@@ -588,10 +588,57 @@ Mattermost::LongListWidget::Range MamChatWidget::knownVisibleRange() const
     const auto visible = visibleRange();
     if (!visible.isValid())
         return {};
-    const auto &positions = historySource_.positions_;
-    const auto  first     = std::lower_bound(positions.cbegin(), positions.cend(), visible.first);
-    const auto  end       = std::upper_bound(first, positions.cend(), visible.last);
-    return first == end ? Range {} : Range { int(first - positions.cbegin()), int(end - positions.cbegin()) - 1 };
+    int first = -1, last = -1;
+    for (int visual = visible.first; visual <= visible.last; ++visual) {
+        const int known = visualKnownIndex(visual);
+        if (known < 0) continue;
+        if (first < 0 || known < first) first = known;
+        last = qMax(last, known);
+    }
+    return first < 0 ? Range {} : Range { first, last };
+}
+
+int MamChatWidget::visualIndex(int source) const { return rttSourceToVisual_.value(source, source); }
+int MamChatWidget::sourceIndex(int visual) const
+{
+    return rttVisualDrafts_.contains(visual) ? -1 : rttVisualToSource_.value(visual, visual);
+}
+int MamChatWidget::visualKnownIndex(int visual) const { return historySource_.knownIndex(sourceIndex(visual)); }
+int MamChatWidget::visualHistoryIndex(int known) const { return visualIndex(historySource_.logicalIndex(known)); }
+int MamChatWidget::draftVisualIndex(int draft) const
+{
+    return rttVisualKeys_.value(QStringLiteral("rtt:draft:") + liveDrafts_.at(draft).key, -1);
+}
+void MamChatWidget::rebuildRttPresentation()
+{
+    QHash<QString, int> sources, drafts;
+    for (int i = 0; i < liveDrafts_.size(); ++i) {
+        const auto key = QStringLiteral("rtt:draft:") + liveDrafts_.at(i).key;
+        drafts.insert(key, i);
+        if (!rttOrder_.contains(key)) rttOrder_.append(key);
+    }
+    QVector<int> occupied;
+    for (int i = 0; i < rttOrder_.size();) {
+        const auto key = rttOrder_.at(i);
+        if (drafts.contains(key)) { ++i; continue; }
+        const int source = historySource_.indexOfKey(key);
+        if (source < 0) { rttOrder_.removeAt(i); continue; }
+        sources.insert(key, source); occupied.append(source); ++i;
+    }
+    for (int i = 0; i < liveDrafts_.size(); ++i) occupied.append(historySource_.itemCount() + i);
+    std::sort(occupied.begin(), occupied.end());
+    rttVisualToSource_.clear(); rttSourceToVisual_.clear();
+    rttVisualDrafts_.clear(); rttVisualKeys_.clear();
+    for (int i = 0; i < rttOrder_.size(); ++i) {
+        const auto &key = rttOrder_.at(i);
+        const int visual = occupied.at(i);
+        rttVisualKeys_.insert(key, visual);
+        if (drafts.contains(key)) rttVisualDrafts_.insert(visual, drafts.value(key));
+        else {
+            rttVisualToSource_.insert(visual, sources.value(key));
+            rttSourceToVisual_.insert(sources.value(key), visual);
+        }
+    }
 }
 QString MamChatWidget::itemIdentity(const QWidget *widget) const
 {
@@ -601,23 +648,23 @@ int MamChatWidget::indexOfItemIdentity(const QString &key) const
 {
     for (int i = 0; i < liveDrafts_.size(); ++i)
         if (key == QStringLiteral("rtt:draft:") + liveDrafts_.at(i).key)
-            return historySource_.itemCount() + i;
-    return historySource_.indexOfKey(key);
+            return draftVisualIndex(i);
+    const int source = historySource_.indexOfKey(key);
+    return source < 0 ? -1 : visualIndex(source);
 }
 bool MamChatWidget::isModelItemAvailable(int index) const
 {
-    const int draft = index - historySource_.itemCount();
-    return (draft >= 0 && draft < liveDrafts_.size()) || historySource_.isAvailable(index);
+    return rttVisualDrafts_.contains(index) || historySource_.isAvailable(sourceIndex(index));
 }
 void MamChatWidget::replaceRow(int at)
 {
-    const int logical = historySource_.logicalIndex(at);
+    const int logical = visualHistoryIndex(at);
     if (logical >= 0)
         Mattermost::LongListWidget::replaceItem(logical);
 }
 void MamChatWidget::insertHistoryRows(int at, int count, InsertViewportPolicy policy)
 {
-    if (historySource_.isVirtual())
+    if (historySource_.isVirtual() || !rttOrder_.isEmpty())
         syncSourceLayout();
     else {
         historySource_.rebuild();
@@ -629,7 +676,7 @@ void MamChatWidget::insertHistoryRows(int at, int count, InsertViewportPolicy po
 }
 void MamChatWidget::removeHistoryRows(int at, int count)
 {
-    if (historySource_.isVirtual())
+    if (historySource_.isVirtual() || !rttOrder_.isEmpty())
         syncSourceLayout();
     else {
         historySource_.rebuild();
@@ -660,6 +707,7 @@ void MamChatWidget::syncSourceLayout(bool enableVirtual)
         historySource_.enableVirtual();
     } else
         historySource_.rebuild();
+    rebuildRttPresentation();
     const int count = historySource_.itemCount() + liveDrafts_.size();
     if (count > itemCount())
         setItemCount(count);
@@ -667,18 +715,19 @@ void MamChatWidget::syncSourceLayout(bool enableVirtual)
     // slot. Move the existing seek to the same event before setItemCount can
     // retire its generation. LongListWidget still owns all geometry/locks.
     if (archiveRangeActive_ && activeArchiveRange_.generation > 0 && count > 0)
-        resolveSeekTarget(historySource_.logicalPositionForEvent(historySource_.navigationTarget()),
+        resolveSeekTarget(visualIndex(historySource_.logicalPositionForEvent(historySource_.navigationTarget())),
                           activeArchiveRange_.generation);
     if (itemCount() > 0)
         reconcileItemLayout(0, qMin(1, itemCount() - 1));
     if (count < itemCount())
         setItemCount(count);
     for (int logical : previous)
-        if (logical < count && !historySource_.isAvailable(logical))
+        if (logical < count && !isModelItemAvailable(logical))
             setRangeAvailable(logical, logical, false);
     for (int logical : historySource_.positions_)
-        setRangeAvailable(logical, logical, true);
-    if (!liveDrafts_.isEmpty()) setRangeAvailable(historySource_.itemCount(), count - 1, true);
+        setRangeAvailable(visualIndex(logical), visualIndex(logical), true);
+    for (auto it = rttVisualDrafts_.cbegin(); it != rttVisualDrafts_.cend(); ++it)
+        setRangeAvailable(it.key(), it.key(), true);
     qCDebug(PsiMam::historyLog) << "source-layout known=" << items_.size() << "logical=" << count
                                 << "eventCount=" << historySource_.archiveCount()
                                 << "visibleRatio=" << historySource_.visibleRatio()
@@ -816,7 +865,7 @@ void MamChatWidget::completeArchiveRange(const MamHistorySource::Request &reques
 
 int MamChatWidget::estimatedItemHeight(int index) const
 {
-    const int at = historySource_.knownIndex(index);
+    const int at = visualKnownIndex(index);
     if (at >= 0) {
         const auto saved = measuredMessageHeights_.value(items_.at(at).key);
         if (saved.first == viewport()->width() && saved.second > 0)
@@ -1022,7 +1071,7 @@ bool MamChatWidget::findText(const QString &text, bool backward, bool caseSensit
         // The match is in a loaded model row; do not turn navigation into a
         // MAM network seek for history that is not resident.
         Mattermost::LongListWidget::scrollToIndex(
-            historySource_.logicalIndex(index), Mattermost::LongListWidget::Alignment::Center);
+            visualHistoryIndex(index), Mattermost::LongListWidget::Alignment::Center);
         updateTextSearchHighlight(index, rowWidget(index));
         return true;
     }
@@ -1063,7 +1112,7 @@ bool MamChatWidget::scrollToArchiveMessage(const QString &uid)
 {
     for (int i = 0; i < items_.size(); ++i) {
         if (items_.at(i).message.archiveId() == uid && !uid.isEmpty()) {
-            scrollToIndex(historySource_.logicalIndex(i), Alignment::Center);
+            scrollToIndex(visualHistoryIndex(i), Alignment::Center);
             return true;
         }
     }
@@ -1838,6 +1887,7 @@ void MamChatWidget::appendMessage(const MessageView &view)
         const int existing = findRelatedMessage(view, false);
         if (existing >= 0) {
             mergeMessage(existing, view);
+            if (view.isLocal() == pendingRttLocal_) pendingRttCommit_.clear();
             resolveDisplayedMarkers();
             if (sentNewMessage)
                 scrollToEnd();
@@ -1866,11 +1916,26 @@ void MamChatWidget::appendMessage(const MessageView &view)
     if (!view.replaceId().isEmpty())
         row.stanzaIds.insert(view.replaceId());
     const int at = items_.size();
+    int promoted = -1;
+    if (view.type() == MessageView::Message && !view.isSpooled() && view.replaceId().isEmpty()) {
+        for (int i = 0; i < liveDrafts_.size(); ++i) {
+            if (liveDrafts_.at(i).key == pendingRttCommit_ && view.isLocal() == pendingRttLocal_) {
+                promoted = draftVisualIndex(i);
+                if (auto *widget = itemWidget(promoted)) widget->setProperty("_psiMamRowKey", key);
+                const int order = rttOrder_.indexOf(QStringLiteral("rtt:draft:") + pendingRttCommit_);
+                if (order >= 0) rttOrder_[order] = key;
+                liveDrafts_.removeAt(i); pendingRttCommit_.clear();
+                break;
+            }
+        }
+    }
+    if (promoted < 0 && !rttOrder_.isEmpty()) rttOrder_.append(key);
     items_.append(row);
     unreadCountsDirty_ = true;
     insertHistoryRows(at, 1);
+    if (promoted >= 0) replaceItem(visualHistoryIndex(at));
     if (!historySource_.isVirtual())
-        setRangeAvailable(at, at, true);
+        setRangeAvailable(visualHistoryIndex(at), visualHistoryIndex(at), true);
     resolveDisplayedMarkers();
     if (followTail)
         scrollToEnd();
@@ -2038,7 +2103,8 @@ void MamChatWidget::removeLocallyDeleted(const QList<qint64> &events, const QStr
 
 void MamChatWidget::clearMessages()
 {
-    liveDrafts_.clear();
+    liveDrafts_.clear(); rttOrder_.clear(); pendingRttCommit_.clear();
+    rebuildRttPresentation();
     clearTextSearch();
     searchPlainTextCache_.clear();
     hideMessageActions();
@@ -2104,10 +2170,10 @@ void MamChatWidget::requestOlderMessages(const char *gesture)
         const int  first    = qMax(0, visible.first - margin);
         const int  last     = qMin(itemCount() - 1, visible.last);
         for (int at = first; at <= last; ++at) {
-            if (historySource_.isAvailable(at))
+            if (isModelItemAvailable(at))
                 continue;
             int end = at;
-            while (end < last && !historySource_.isAvailable(end + 1))
+            while (end < last && !isModelItemAvailable(end + 1))
                 ++end;
             requestArchiveRange(at, end, RequestReason::Scroll, 0);
             return;
@@ -2316,7 +2382,7 @@ void MamChatWidget::updateAdjacentDateDivider(int index)
     } else
         date->setVisible(now); // A description-theme slot may hold just the label.
     row->updateGeometry();
-    const int logical = historySource_.logicalIndex(index);
+    const int logical = visualHistoryIndex(index);
     if (logical >= 0)
         itemsChanged(logical, logical); // Remeasure without replacing the row.
 }
@@ -2334,6 +2400,17 @@ bool MamChatWidget::startsNewDate(int index) const
     return !before.isValid() || when.toLocalTime().date() != before.toLocalTime().date();
 }
 
+void MamChatWidget::prepareRttCommit(const QString &peer, bool local)
+{
+    const auto key = local ? QStringLiteral("local") : peer;
+    for (const auto &draft : liveDrafts_) {
+        if (draft.key == key && draft.local == local) {
+            pendingRttCommit_ = key; pendingRttLocal_ = local;
+            return;
+        }
+    }
+}
+
 void MamChatWidget::setLiveDrafts(const QList<LiveDraft> &drafts)
 {
     QList<LiveDraft> bounded;
@@ -2344,34 +2421,39 @@ void MamChatWidget::setLiveDrafts(const QList<LiveDraft> &drafts)
         bounded.append(draft); keys.insert(draft.key);
         if (bounded.size() == 9) break;
     }
-    bool sameKeys = bounded.size() == liveDrafts_.size();
-    for (int i = 0; sameKeys && i < bounded.size(); ++i)
-        sameKeys = bounded.at(i).key == liveDrafts_.at(i).key && bounded.at(i).local == liveDrafts_.at(i).local;
+    // Final-body delivery clears receiver state before the final MessageView
+    // reaches this widget. Hold that one draft across the synchronous handoff.
+    if (!pendingRttCommit_.isEmpty() && !keys.contains(pendingRttCommit_)) {
+        for (const auto &draft : liveDrafts_)
+            if (draft.key == pendingRttCommit_) { bounded.append(draft); break; }
+    }
+    QHash<QString, LiveDraft> previous;
+    for (const auto &draft : liveDrafts_) previous.insert(draft.key, draft);
+    bool changed = bounded.size() != liveDrafts_.size();
+    for (const auto &draft : bounded) {
+        const auto old = previous.constFind(draft.key);
+        if (old == previous.cend() || old->text != draft.text || old->nick != draft.nick
+            || old->local != draft.local || old->synchronized != draft.synchronized) changed = true;
+    }
+    if (!changed) return;
     const bool follow = isAtEnd();
-    const int first = historySource_.itemCount();
-    if (!sameKeys) {
-        const int oldCount = liveDrafts_.size();
-        liveDrafts_.clear();
-        if (oldCount) removeItems(first, oldCount);
-        liveDrafts_ = bounded;
-        if (!bounded.isEmpty()) {
-            insertItems(first, bounded.size());
-            setRangeAvailable(first, first + bounded.size() - 1, true);
-        }
-    } else {
-        for (int i = 0; i < bounded.size(); ++i) {
-            const auto &next = bounded.at(i);
-            const auto &old = liveDrafts_.at(i);
-            if (next.text == old.text && next.nick == old.nick && next.synchronized == old.synchronized) continue;
-            liveDrafts_[i] = next;
-            if (auto *row = itemWidget(first + i)) {
-                if (auto *body = row->findChild<ChatMessageText *>(QStringLiteral("mamRttBody")))
-                    body->setPlainMessage(next.text);
-                if (auto *state = row->findChild<QLabel *>(QStringLiteral("mamRttState")))
-                    state->setText(next.synchronized ? tr("Typing · not sent") : tr("Waiting for refresh · not sent"));
-                if (auto *author = row->findChild<QLabel *>(QStringLiteral("mamAuthor"))) author->setText(next.nick);
-                itemsChanged(first + i, first + i);
-            }
+    liveDrafts_ = bounded;
+    rebuildRttPresentation();
+    const int count = historySource_.itemCount() + liveDrafts_.size();
+    if (count > itemCount()) setItemCount(count);
+    if (itemCount() > 0) reconcileItemLayout(0, qMin(1, itemCount() - 1));
+    if (count < itemCount()) setItemCount(count);
+    for (int i = 0; i < liveDrafts_.size(); ++i) {
+        const auto &next = liveDrafts_.at(i);
+        const int visual = draftVisualIndex(i);
+        setRangeAvailable(visual, visual, true);
+        if (auto *row = itemWidget(visual)) {
+            if (auto *body = rowBody(row))
+                if (body->text()->toPlainText() != next.text) body->setPlainText(next.text);
+            if (auto *state = row->findChild<QLabel *>(QStringLiteral("mamRttState")))
+                state->setText(next.synchronized ? tr("Typing · not sent") : tr("Waiting for refresh · not sent"));
+            if (auto *author = row->findChild<QLabel *>(QStringLiteral("mamAuthor"))) author->setText(next.nick);
+            itemsChanged(visual, visual);
         }
     }
     if (follow && !bounded.isEmpty()) scrollToEnd();
@@ -2390,6 +2472,15 @@ QWidget *MamChatWidget::createLiveDraftWidget(int index)
     row->options = renderer_->partOptions(row->info);
     row->rendererGeneration = rendererGeneration_;
     RowCanvas canvas(row);
+    if (row->options.avatarSize > 0) {
+        auto *avatar = new QLabel(row);
+        avatar->setObjectName(QStringLiteral("mamAvatar"));
+        avatar->setFixedSize(row->options.avatarSize, row->options.avatarSize);
+        MessageView sender(MessageView::Message);
+        sender.setLocal(draft.local); sender.setNick(draft.nick); sender.setUserId(draft.key);
+        updateAvatar(avatar, sender);
+        canvas.add(NativeChatMessageCanvas::Avatar, avatar);
+    }
     auto *author = new QLabel(draft.nick, row);
     author->setObjectName(QStringLiteral("mamAuthor")); author->setTextFormat(Qt::PlainText);
     auto authorFont = font(); authorFont.setBold(row->options.boldAuthor); author->setFont(authorFont);
@@ -2397,11 +2488,14 @@ QWidget *MamChatWidget::createLiveDraftWidget(int index)
     auto *state = new QLabel(draft.synchronized ? tr("Typing · not sent") : tr("Waiting for refresh · not sent"), row);
     state->setObjectName(QStringLiteral("mamRttState")); state->setTextFormat(Qt::PlainText);
     canvas.add(NativeChatMessageCanvas::Timestamp, state);
-    auto *body = new ChatMessageText(row);
+    auto *bodyPart = new MessageBodyPart(row);
+    row->body = new ChatMessageBody(bodyPart);
+    auto *body = row->body->text();
     body->setObjectName(QStringLiteral("mamRttBody"));
     body->setAccessibleName(draft.local ? tr("Your live text") : tr("Contact's live text"));
-    body->setFont(font()); body->setPlainMessage(draft.text);
-    canvas.add(NativeChatMessageCanvas::Body, body);
+    row->body->synchronizeTextFont(font()); row->body->setPlainText(draft.text);
+    bodyPart->column()->addWidget(row->body);
+    canvas.add(NativeChatMessageCanvas::Body, bodyPart);
     renderer_->arrange(canvas, row->info); canvas.hideUntaken();
     if (row->bodyTextColor.isValid()) {
         auto colors = body->palette(); colors.setColor(QPalette::Text, row->bodyTextColor); body->setPalette(colors);
@@ -2412,9 +2506,9 @@ QWidget *MamChatWidget::createLiveDraftWidget(int index)
 
 QWidget *MamChatWidget::createItemWidget(int logicalIndex)
 {
-    const int draft = logicalIndex - historySource_.itemCount();
-    if (draft >= 0 && draft < liveDrafts_.size()) return createLiveDraftWidget(draft);
-    const int index = historySource_.knownIndex(logicalIndex);
+    const auto draft = rttVisualDrafts_.constFind(logicalIndex);
+    if (draft != rttVisualDrafts_.cend()) return createLiveDraftWidget(draft.value());
+    const int index = visualKnownIndex(logicalIndex);
     if (index < 0)
         return nullptr;
     const auto &mv  = items_.at(index).message;
@@ -2949,7 +3043,7 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
                     return;
                 const int at = self->indexOfKey(rowKey);
                 if (at >= 0) {
-                    const int logical = self->historySource_.logicalIndex(at);
+                    const int logical = self->visualHistoryIndex(at);
                     self->itemsChanged(logical, logical);
                 }
             };
@@ -3113,7 +3207,7 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
         connect(preview, &MessagePreview::heightChanged, this, [this, key = items_.at(index).key] {
             const int at = indexOfKey(key);
             if (at >= 0) {
-                const int logical = historySource_.logicalIndex(at);
+                const int logical = visualHistoryIndex(at);
                 itemsChanged(logical, logical);
             }
         });
@@ -3313,7 +3407,7 @@ void MamChatWidget::restyleRows()
         if (row->rendererGeneration == rendererGeneration_)
             renderer_->restyle(row, row->info);
     }
-    for (int i = 0; i < liveDrafts_.size(); ++i) replaceItem(historySource_.itemCount() + i);
+    for (int i = 0; i < liveDrafts_.size(); ++i) replaceItem(draftVisualIndex(i));
 }
 
 void MamChatWidget::updateTimestamps(bool forcePreferenceChange)
@@ -3456,7 +3550,7 @@ void MamChatWidget::changeEvent(QEvent *event)
         viewport()->update();
         if (!items_.isEmpty())
             for (int at : materializedRows()) {
-                const int logical = historySource_.logicalIndex(at);
+                const int logical = visualHistoryIndex(at);
                 itemsChanged(logical, logical);
             }
     } else if (event->type() == QEvent::PaletteChange) {
@@ -3532,7 +3626,7 @@ void MamChatWidget::setTheme(const NativeChatTheme &theme)
     applyLogLook();
     for (int index : materializedRows())
         replaceRow(index);
-    for (int i = 0; i < liveDrafts_.size(); ++i) replaceItem(historySource_.itemCount() + i);
+    for (int i = 0; i < liveDrafts_.size(); ++i) replaceItem(draftVisualIndex(i));
     updateTimestamps();
 }
 
@@ -4159,7 +4253,7 @@ void MamChatWidget::navigateToReply(const ChatReply &reply)
     const int at = replyTargetIndex(reply);
     if (at < 0)
         return; // Not loaded (or ambiguous): never jump to an unrelated row.
-    const int logical = historySource_.logicalIndex(at);
+    const int logical = visualHistoryIndex(at);
     if (logical < 0)
         return;
     scrollToIndex(logical, Alignment::Center);

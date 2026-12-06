@@ -171,6 +171,54 @@ public:
 class MamChatWidgetTest final : public QObject {
     Q_OBJECT
 private slots:
+    void rttFinalBodiesKeepTheOriginalTypingSlots()
+    {
+        for (bool overflow : { false, true }) {
+            MamChatWidget chat;
+            chat.resize(800, 400);
+            chat.setTheme(NativeChatThemes::instance()->theme(QStringLiteral("bubble")));
+            chat.show();
+            const int history = overflow ? 20 : 1;
+            for (int i = 0; i < history; ++i)
+                chat.appendMessage(message(QStringLiteral("old-%1").arg(i), QStringLiteral("Earlier message"), i));
+            const MamChatWidget::LiveDraft remote { QStringLiteral("peer@example.test/client"), QStringLiteral("Peer"), QStringLiteral("Remote draft"), false, true };
+            const MamChatWidget::LiveDraft local { QStringLiteral("local"), QStringLiteral("Me"), QStringLiteral("My draft"), true, true };
+            chat.setLiveDrafts({ remote, local });
+            chat.scrollToEnd();
+            QTRY_VERIFY(chat.itemWidget(history) && chat.itemWidget(history + 1));
+            QTest::qWait(50);
+            QPointer<QWidget> incoming = chat.itemWidget(history);
+            QPointer<QWidget> own = chat.itemWidget(history + 1);
+            const int incomingY = incoming->y(), ownY = own->y();
+            chat.prepareRttCommit({}, true);
+            chat.setLiveDrafts({ remote });
+            QCOMPARE(chat.itemCount(), history + 2); // No remove/insert gap during handoff.
+            QCOMPARE(chat.itemWidget(history + 1), own.data());
+            chat.appendMessage(message(QStringLiteral("own-final"), local.text, 30, true));
+            QTRY_VERIFY(chat.itemWidget(history + 1) && !chat.itemWidget(history + 1)->property("rttDraft").toBool());
+            QCOMPARE(chat.itemCount(), history + 2);
+            QCOMPARE(chat.itemWidget(history), incoming.data());
+            QCOMPARE(chat.itemWidget(history)->y(), incomingY);
+            QCOMPARE(chat.itemWidget(history + 1)->y(), ownY);
+            chat.prepareRttCommit(remote.key, false);
+            chat.setLiveDrafts({});
+            QCOMPARE(chat.itemWidget(history), incoming.data());
+            chat.appendMessage(message(QStringLiteral("peer-final"), remote.text, 31));
+            QTRY_VERIFY(chat.itemWidget(history) && !chat.itemWidget(history)->property("rttDraft").toBool());
+            QCOMPARE(chat.messageCount(), history + 2);
+            QCOMPARE(chat.itemCount(), history + 2);
+            QCOMPARE(chat.itemWidget(history)->y(), incomingY);
+            QCOMPARE(chat.itemWidget(history + 1)->y(), ownY);
+            QVERIFY(chat.itemWidget(history)->findChild<ChatMessageBody *>()->text()->toPlainText().contains(remote.text));
+            QVERIFY(chat.itemWidget(history + 1)->findChild<ChatMessageBody *>()->text()->toPlainText().contains(local.text));
+            QCOMPARE(chat.historySource().rows().at(history).message.messageId(), QStringLiteral("own-final"));
+            QCOMPARE(chat.historySource().rows().at(history + 1).message.messageId(), QStringLiteral("peer-final"));
+            chat.appendMessage(message(QStringLiteral("next-final"), QStringLiteral("Next message"), 32));
+            QCOMPARE(chat.itemCount(), history + 3);
+            QVERIFY(chat.findText(QStringLiteral("Remote draft")));
+        }
+    }
+
     void rttDraftBubblesStayTransientAndSurviveHistoryChanges()
     {
         MamChatWidget chat;
@@ -202,12 +250,12 @@ private slots:
         chat.appendMessage(message(QStringLiteral("final-other"), QStringLiteral("An unrelated final message")));
         QCOMPARE(chat.messageCount(), 1);
         QCOMPARE(chat.itemCount(), 3);
-        QTRY_VERIFY(chat.itemWidget(2));
-        QCOMPARE(chat.itemWidget(2), own.data());
+        QTRY_VERIFY(chat.itemWidget(1));
+        QCOMPARE(chat.itemWidget(1), own.data());
         chat.prependArchivePage({ qMakePair(QStringLiteral("older"), message(QStringLiteral("older-id"), QStringLiteral("Older message"), -10)) });
         QCOMPARE(chat.messageCount(), 2);
         QCOMPARE(chat.itemCount(), 4);
-        QTRY_COMPARE(chat.itemWidget(3), own.data());
+        QTRY_COMPARE(chat.itemWidget(2), own.data());
         drafts.removeFirst(); chat.setLiveDrafts(drafts);
         chat.appendMessage(message(QStringLiteral("remote-final"), QStringLiteral("AB")));
         QCOMPARE(chat.messageCount(), 3);

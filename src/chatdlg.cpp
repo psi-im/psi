@@ -225,6 +225,8 @@ void ChatDlg::incomingRttMessage(const Message &message)
     if (!message.wasEncrypted() && !dm.wasEncrypted() && dm.replaceId().isEmpty()
         && !dm.rttPayload().isNull() && dm.rttPayload().attribute(QStringLiteral("id")).isEmpty())
         packet = PsiRtt::fromXml(dm.rttPayload());
+    if (dm.hasBody() && !dm.body().isEmpty() && dm.replaceId().isEmpty())
+        if (auto *timeline = chatTimeline()) timeline->prepareRttCommit(dm.from().full(), false);
     rttWidget_->receive(dm.from().full(), packet, dm.hasBody());
 }
 
@@ -846,6 +848,8 @@ void ChatDlg::doSend()
 
 void ChatDlg::doneSend()
 {
+    if (m_.replaceId().isEmpty())
+        if (auto *timeline = chatTimeline()) timeline->prepareRttCommit({}, true);
     if (rttWidget_) rttWidget_->committed();
     if (auto *composer = qobject_cast<ChatEditProxy *>(chatEdit()->parentWidget()))
         composer->clearReply();
