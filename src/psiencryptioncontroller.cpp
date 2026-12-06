@@ -370,6 +370,9 @@ private:
                                ? tr("Your account (%1)").arg(address) : address);
         row.item->setText(2, omemoProtocolText(device.protocols));
         row.item->setText(3, formatFingerprint(device.identityKey));
+        const auto legacy = controller_->omemoEncryption()->legacyFingerprint(device.identityKey);
+        row.item->setToolTip(3, legacy.isEmpty() ? QString()
+            : tr("Legacy fingerprint (Curve25519): %1").arg(formatFingerprint(legacy).toUpper()));
         row.item->setText(4, row.repair ? (needsManualTrustDecision(device.trust) ? tr("Trust and repair")
                                                                                : tr("Repair session"))
                                         : tr("Verify identity"));

@@ -505,6 +505,7 @@ void OptionsTabSecurity::refreshOmemo()
 {
     ownDeviceId_->clear();
     ownFingerprint_->clear();
+    ownFingerprint_->setToolTip({});
     omemoProfiles_->clear();
     ownDeviceLabel_->clear();
     knownKeys_->clear();
@@ -528,6 +529,12 @@ void OptionsTabSecurity::refreshOmemo()
 
     ownDeviceId_->setText(omemo->isReady() ? QString::number(omemo->ownDeviceId()) : tr("Not set up"));
     ownFingerprint_->setText(formatFingerprint(omemo->ownIdentityKey()));
+    const auto legacyTooltip = [this, omemo](const QByteArray &identity) {
+        const auto legacy = omemo->legacyFingerprint(identity);
+        return legacy.isEmpty() ? QString()
+                                : tr("Legacy fingerprint (Curve25519): %1").arg(formatFingerprint(legacy).toUpper());
+    };
+    ownFingerprint_->setToolTip(legacyTooltip(omemo->ownIdentityKey()));
     ownDeviceLabel_->setEnabled(true);
     ownDeviceLabel_->setText(omemo->isReady() ? omemo->ownDeviceLabel() : QStringLiteral("Psi"));
     setUpOmemo_->setEnabled(true);
@@ -549,6 +556,7 @@ void OptionsTabSecurity::refreshOmemo()
         item->setText(2, omemoProtocolText(device.protocol));
         item->setText(3, trustText(device.trust));
         item->setText(4, formatFingerprint(device.identityKey));
+        item->setToolTip(4, legacyTooltip(device.identityKey));
         item->setData(0, DeviceOwnerRole, device.owner.bare());
         item->setData(0, DeviceIdentityKeyRole, device.identityKey);
     }
@@ -561,6 +569,7 @@ void OptionsTabSecurity::refreshOmemo()
         item->setText(1, QString::number(device.id));
         item->setText(2, omemoProtocolText(device.protocol));
         item->setText(3, formatFingerprint(device.identityKey));
+        item->setToolTip(3, legacyTooltip(device.identityKey));
         item->setData(0, OwnDeviceIdRole, device.id);
         item->setData(0, OwnDeviceProtocolRole, static_cast<quint32>(device.protocol));
     }
