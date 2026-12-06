@@ -52,7 +52,7 @@
     </layout>
    </item>
    <item>
-    <widget class="QLineEdit" name="lineEdit"/>
+    <widget class="ChatEditProxy" name="composer" native="true"/>
    </item>
    <item>
     <widget class="QCheckBox" name="cb_encrypt">
@@ -77,6 +77,12 @@
   </layout>
  </widget>
  <customwidgets>
+  <customwidget>
+   <class>ChatEditProxy</class>
+   <extends>QWidget</extends>
+   <header>chateditproxy.h</header>
+   <container>1</container>
+  </customwidget>
   <customwidget>
    <class>PixmapRatioLabel</class>
    <extends>QLabel</extends>
