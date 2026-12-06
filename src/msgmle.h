@@ -76,6 +76,7 @@ public:
     bool                      hasSoundRecButton() const { return !recButton_.isNull(); }
     int                       recButtonHeigth() const;
     void                      removeSoundRecButton();
+    void                      setFileSharingEnabled(bool enabled);
 
 public slots:
     void appendMessageHistory(const QString &text);
@@ -118,6 +119,7 @@ private:
     void setRecButtonIcon();
 
 private:
+    bool                      fileSharingEnabled_ = true;
     QWidget                  *dialog_           = nullptr;
     bool                      check_spelling_   = false;
     SpellHighlighter         *spellhighlighter_ = nullptr;

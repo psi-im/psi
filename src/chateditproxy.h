@@ -40,6 +40,7 @@ public:
      */
     ChatEdit *chatEdit() const { return textEdit_; }
     void      optionsChanged(const QString &option);
+    void      setFileSharingEnabled(bool enabled);
     void setReply(const ChatReply &);
     void clearReply();
     void applyReply(XMPP::Message &);
@@ -64,6 +65,7 @@ private:
     void              updateLayout();
     void              refreshReplyTimestamp();
 
+    bool      fileSharingEnabled_ = true;
     bool      lineEditEnabled_;
     ChatEdit *textEdit_;
     QLayout  *layout_;

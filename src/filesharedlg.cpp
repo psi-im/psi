@@ -20,6 +20,8 @@
 #include "filesharedlg.h"
 
 
+#include "chateditproxy.h"
+#include "msgmle.h"
 #include "filesharingmanager.h"
 #include "fileutil.h"
 #include "iris/httpfileupload.h"
@@ -31,29 +33,43 @@
 #include "multifiletransfermodel.h"
 #include "psiaccount.h"
 #include "psicon.h"
+#include "psioptions.h"
+#include "shortcutmanager.h"
 #include "textutil.h"
 #include "ui_filesharedlg.h"
 #include "videothumbnailgenerator.h"
 
+#include <QAction>
 #include <QApplication>
 #include <QCheckBox>
 #include <QFileIconProvider>
 #include <QFileInfo>
 #include <QMimeData>
-#include <QPainter>
 #include <QPointer>
 #include <QPushButton>
 #include <QScreen>
 #include <QUrl>
+#include <QTextDocumentFragment>
 
 
 FileShareDlg::FileShareDlg(PsiAccount *acc, const XMPP::Jid &myJid, const QList<FileSharingItem *> &items,
-                           const Callback &callback, QWidget *parent, EncryptionOptions encryption) :
-    QDialog(parent), ui(new Ui::FileShareDlg), account(acc), myJid(myJid), publishedCallback(callback),
+                           const Callback &callback, QWidget *parent, EncryptionOptions encryption, ChatEditProxy *composer) :
+    QDialog(parent), originComposer_(composer), ui(new Ui::FileShareDlg), account(acc), myJid(myJid), publishedCallback(callback),
     encryptionOptions_(encryption)
 {
     setAttribute(Qt::WA_DeleteOnClose);
     ui->setupUi(this);
+    ui->composer->setFileSharingEnabled(false);
+    if (originComposer_) {
+        // Prevent a second send from consuming the draft while this dialog owns it.
+        setWindowModality(Qt::WindowModal);
+        auto *source = originComposer_->chatEdit();
+        QTextCursor cursor(source->document());
+        cursor.select(QTextCursor::Document);
+        ui->composer->chatEdit()->textCursor().insertFragment(QTextDocumentFragment(cursor));
+        source->clear();
+    }
+    ui->composer->chatEdit()->setFocus();
     // Missing cipher support must not hide a selected protection requirement
     // and accidentally route the file through the plaintext publisher.
     ui->cb_encrypt->setVisible(encryptionOptions_.available || encryptionOptions_.selected);
@@ -69,6 +85,20 @@ FileShareDlg::FileShareDlg(PsiAccount *acc, const XMPP::Jid &myJid, const QList<
     shareBtn->setDefault(true);
     shareBtn->setText(tr("Share"));
     connect(shareBtn, &QPushButton::clicked, this, &FileShareDlg::publish);
+    // Use the same configurable send action as personal and group chats.
+    auto *send = new QAction(ui->composer);
+    ui->composer->addAction(send);
+    send->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+    send->setAutoRepeat(false);
+    const auto updateShortcuts = [send] {
+        send->setShortcuts(ShortcutManager::instance()->shortcuts("chat.send"));
+    };
+    updateShortcuts();
+    connect(PsiOptions::instance(), &PsiOptions::optionChanged, send, [updateShortcuts](const QString &option) {
+        if (option == QLatin1String("options.shortcuts.chat.send"))
+            updateShortcuts();
+    });
+    connect(send, &QAction::triggered, shareBtn, &QPushButton::click);
 
     for (auto const &pi : items) {
         QFileInfo fi(pi->fileName());
@@ -89,17 +119,19 @@ FileShareDlg::FileShareDlg(PsiAccount *acc, const XMPP::Jid &myJid, const QList<
 void FileShareDlg::showImage(const QImage &img)
 {
     auto pix = QPixmap::fromImage(img);
+    const auto maximum = screen()->availableGeometry().size() / 2;
+    if (pix.size().boundedTo(maximum) != pix.size())
+        pix = pix.scaled(maximum, Qt::KeepAspectRatio, Qt::SmoothTransformation);
 
-    const auto sg = this->screen()->geometry();
-    if (pix.size().boundedTo(sg.size() / 2) != pix.size()) {
-        pix = pix.scaled(sg.size() / 2, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-    }
     ui->pixmapRatioLabel->setPixmap(pix);
-    QRect r(0, 0, pix.width(), pix.height());
-    r.moveCenter(ui->pixmapRatioLabel->geometry().center());
-    ui->pixmapRatioLabel->setGeometry(r);
     ui->lv_files->hide();
     ui->pixmapRatioLabel->show();
+
+    // Let the preview and caption determine the initial dialog size rather
+    // than keeping the large file-list geometry for a small image.
+    layout()->activate();
+    const auto preferred = sizeHint();
+    resize(qMax(360, preferred.width()), preferred.height());
 }
 
 void FileShareDlg::publish()
@@ -137,6 +169,8 @@ void FileShareDlg::publish()
         const auto publisher = entry.first;
         const auto item = entry.second;
         auto done = [this, item](const XMPP::Reference &reference, const QString &error) {
+            if (closed_)
+                return;
             const bool success = reference.isValid() && reference.mediaSharing().isValid();
             if (success)
                 readyReferences.append(reference);
@@ -156,7 +190,7 @@ void FileShareDlg::publish()
                 finish();
         };
         auto start = [guard, publisher, item, mode, jid = myJid, done](QByteArray jpeg = {}) {
-            if (!guard)
+            if (!guard || guard->closed_)
                 return;
             if (!publisher) {
                 done({}, tr("The file is unavailable for sharing"));
@@ -176,21 +210,45 @@ void FileShareDlg::publish()
         else
             start();
     }
-    if (pending.isEmpty())
+    if (pending.isEmpty() && !closed_)
         finish();
 }
 
 FileShareDlg::~FileShareDlg() { delete ui; }
 
+void FileShareDlg::done(int result)
+{
+    if (closed_)
+        return;
+    closed_ = true;
+    if (result != QDialog::Accepted && originComposer_) {
+        auto *caption = ui->composer->chatEdit();
+        auto *target = originComposer_->chatEdit();
+        if (!caption->document()->isEmpty()) {
+            QTextCursor source(caption->document());
+            source.select(QTextCursor::Document);
+            QTextCursor destination(target->document());
+            destination.movePosition(QTextCursor::End);
+            if (!target->document()->isEmpty())
+                destination.insertBlock();
+            destination.insertFragment(QTextDocumentFragment(source));
+            target->setTextCursor(destination);
+            caption->clear();
+        }
+        target->setFocus();
+    }
+    QDialog::done(result);
+}
+
 void FileShareDlg::finish()
 {
     QList<Reference> references;
-    QString desc = ui->lineEdit->text();
+    QString desc = ui->composer->chatEdit()->getTextToSend();
 
-    const auto appendReference = [this, &references, &desc](Reference r, const QString &text) {
+    const auto appendReference = [&references, &desc](Reference r, const QString &text) {
         if (!r.isValid())
             return;
-        const QString refText = QStringLiteral(" ") + text;
+        const QString refText = desc.isEmpty() ? text : QStringLiteral(" ") + text;
         r.setRange(desc.size(), desc.size() + refText.size() - 1);
         desc += refText;
         references.append(r);
@@ -210,12 +268,17 @@ void FileShareDlg::finish()
     }
     readyReferences.clear();
     const QPointer<FileShareDlg> guard(this);
-    if (!references.isEmpty())
+    if (!references.isEmpty()) {
+        // A partial success consumes the caption once, not again on retry or cancel.
+        ui->composer->chatEdit()->clear();
+        if (originComposer_)
+            originComposer_->chatEdit()->resetCorrection();
         publishedCallback(std::move(references), desc, encryptedUpload_);
-    if (!guard)
+    }
+    if (!guard || closed_)
         return;
     if (!hasFailures)
-        close();
+        accept();
     else {
         ui->buttonBox->button(QDialogButtonBox::Apply)->setEnabled(true);
         hasFailures = false;
@@ -223,23 +286,23 @@ void FileShareDlg::finish()
 }
 
 void FileShareDlg::shareFiles(PsiAccount *acc, const XMPP::Jid &myJid, const Callback &callback, QWidget *parent,
-                             EncryptionOptions encryption)
+                             EncryptionOptions encryption, ChatEditProxy *composer)
 {
     QStringList files  = FileUtil::getOpenFileNames(parent, QObject::tr("Open Files For Sharing"));
     auto        itList = acc->psi()->fileSharingManager()->fromFilesList(files, acc);
     if (!itList.count())
         return;
 
-    auto dlg = new FileShareDlg(acc, myJid, itList, callback, parent, encryption);
+    auto dlg = new FileShareDlg(acc, myJid, itList, callback, parent, encryption, composer);
     dlg->show();
 }
 
 void FileShareDlg::shareFiles(PsiAccount *acc, const Jid &myJid, const QMimeData *data, const Callback &callback,
-                              QWidget *parent, EncryptionOptions encryption)
+                              QWidget *parent, EncryptionOptions encryption, ChatEditProxy *composer)
 {
     auto items = acc->psi()->fileSharingManager()->createFromMimeData(data, acc);
     if (items.isEmpty())
         return;
-    auto dlg = new FileShareDlg(acc, myJid, items, callback, parent, encryption);
+    auto dlg = new FileShareDlg(acc, myJid, items, callback, parent, encryption, composer);
     dlg->show();
 }

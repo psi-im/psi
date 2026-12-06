@@ -2,6 +2,7 @@
 #include "accountincomingmessage.h"
 #include "accountoutgoingmessage.h"
 #include "conferencebookmark.h"
+#include "mucmanager.h"
 
 #include <QHash>
 #include <QPointer>
@@ -11,6 +12,8 @@
 #include <iris/xmpp.h>
 #include <iris/xmpp_client.h>
 #include <iris/xmpp_clientstream.h>
+#include <iris/xmpp_task.h>
+#include <iris/xmpp_status.h>
 
 using namespace XMPP;
 
@@ -139,6 +142,137 @@ struct Fixture {
 class MessageReceiptTest : public QObject {
     Q_OBJECT
 private slots:
+    void mucMembershipUsesFreshBatchesAndRejectsStaleReplies()
+    {
+        Fixture f;
+        const Jid room("room@conference.example.test");
+        MUCManager manager(&f.client, room);
+        manager.setMemberDiscoveryEnabled(true);
+        int invalidations = 0;
+        connect(&manager, &MUCManager::memberSnapshotInvalidated, this, [&] { ++invalidations; });
+        int completed = 0;
+        bool success = false;
+        QList<Jid> recipients;
+        auto request = [&] {
+            manager.requestMemberJids(this, [&](bool ok, const QList<Jid> &members, const QString &) {
+                ++completed;
+                success = ok;
+                recipients = members;
+            });
+        };
+        auto reply = [&](const QDomElement &iq, bool includeMember, bool valid = true) {
+            QDomDocument doc;
+            auto result = doc.createElementNS("jabber:client", "iq");
+            result.setAttribute("type", "result");
+            result.setAttribute("from", room.bare());
+            result.setAttribute("id", iq.attribute("id"));
+            if (valid) {
+                auto query = doc.createElementNS("http://jabber.org/protocol/muc#admin", "query");
+                const auto affiliation = iq.firstChildElement("query").firstChildElement("item").attribute("affiliation");
+                if (affiliation == QLatin1String("member") && includeMember) {
+                    auto item = doc.createElementNS("http://jabber.org/protocol/muc#admin", "item");
+                    item.setAttribute("affiliation", affiliation);
+                    item.setAttribute("jid", "bob@example.test");
+                    query.appendChild(item);
+                }
+                result.appendChild(query);
+            }
+            return f.client.rootTask()->take(result);
+        };
+        auto taskFor = [&](const QDomElement &iq) -> QPointer<Task> {
+            for (auto *child : f.client.rootTask()->children()) {
+                if (auto *task = qobject_cast<Task *>(child); task && task->id() == iq.attribute("id"))
+                    return task;
+            }
+            return {};
+        };
+        f.stream.written.clear();
+        request();
+        request(); // concurrent sends share exactly one batch
+        QTRY_COMPARE(f.stream.written.size(), 3);
+        const auto first = f.stream.written;
+        for (const auto &iq : first)
+            reply(iq, true);
+        QTRY_COMPARE(completed, 2);
+        QVERIFY(success);
+        QCOMPARE(recipients.size(), 1);
+        QCOMPARE(recipients.first().bare(), QStringLiteral("bob@example.test"));
+
+        f.stream.written.clear();
+        request();
+        QTRY_COMPARE(f.stream.written.size(), 3); // no reuse after batch completion
+        const auto second = f.stream.written;
+        for (const auto &iq : second)
+            reply(iq, false);
+        QTRY_COMPARE(completed, 3);
+        QVERIFY(success);
+        QVERIFY(recipients.isEmpty()); // offline member was revoked
+        QCOMPARE(invalidations, 1); // previous pending encryptions must be cancelled
+
+        f.stream.written.clear();
+        request();
+        QTRY_COMPARE(f.stream.written.size(), 3);
+        const auto third = f.stream.written;
+        QList<QPointer<Task>> cancelled;
+        QPointer<Task> shared;
+        QDomElement sharedIq;
+        for (const auto &iq : third) {
+            auto task = taskFor(iq);
+            QVERIFY(task);
+            if (iq.firstChildElement("query").firstChildElement("item").attribute("affiliation") == QLatin1String("member")) {
+                shared = task;
+                sharedIq = iq;
+            } else {
+                cancelled.append(task);
+            }
+        }
+        QVERIFY(shared);
+        int uiReplies = 0;
+        connect(&manager, &MUCManager::getItemsByAffiliation_success, this,
+                [&](MUCItem::Affiliation affiliation, const QList<MUCItem> &) {
+                    QCOMPARE(affiliation, MUCItem::Member);
+                    ++uiReplies;
+                });
+        manager.getItemsByAffiliation(MUCItem::Member);
+        QCOMPARE(f.stream.written.size(), 3); // shared administrative request
+        Status status;
+        status.addMUCStatus(321);
+        emit f.client.groupChatPresence(Jid(room.bare() + "/Bob"), status);
+        QTRY_COMPARE(completed, 4);
+        QVERIFY(!success);
+        QCOMPARE(invalidations, 2);
+        for (const auto &task : cancelled)
+            QTRY_VERIFY(task.isNull()); // cancellation actually destroys the Task
+        QVERIFY(shared);
+        for (const auto &iq : third) {
+            if (iq != sharedIq)
+                QVERIFY(!taskFor(iq));
+        }
+        QVERIFY(reply(sharedIq, true));
+        QTRY_COMPARE(uiReplies, 1);
+        QTRY_VERIFY(shared.isNull());
+        QCOMPARE(completed, 4); // administrative reply cannot revive encryption
+
+        f.stream.written.clear();
+        request();
+        QTRY_COMPARE(f.stream.written.size(), 3);
+        const auto fourth = f.stream.written;
+        QList<QPointer<Task>> failedBatch;
+        for (const auto &iq : fourth) {
+            auto task = taskFor(iq);
+            QVERIFY(task);
+            failedBatch.append(task);
+        }
+        QVERIFY(reply(fourth.first(), false, false));
+        QTRY_COMPARE(completed, 5);
+        QVERIFY(!success); // missing query cannot be accepted as an empty list
+        for (const auto &task : failedBatch)
+            QTRY_VERIFY(task.isNull());
+        for (int i = 1; i < fourth.size(); ++i)
+            QVERIFY(!taskFor(fourth.at(i)));
+        QCOMPARE(completed, 5);
+    }
+
     void bookmarkHistoryIsLocalAndOffByDefault()
     {
         ConferenceBookmark bookmark(QStringLiteral("Room"), Jid("room@conference.example.test"),

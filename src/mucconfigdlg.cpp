@@ -36,7 +36,8 @@
 
 using namespace XMPP;
 
-MUCConfigDlg::MUCConfigDlg(MUCManager *manager, QWidget *parent) : QDialog(parent), manager_(manager)
+MUCConfigDlg::MUCConfigDlg(PsiAccount *account, MUCManager *manager, QWidget *parent) :
+    QDialog(parent), account_(account), manager_(manager)
 {
     setAttribute(Qt::WA_DeleteOnClose);
     ui_.setupUi(this);
@@ -159,7 +160,7 @@ void MUCConfigDlg::refreshVcard()
         QVBoxLayout *layout = new QVBoxLayout;
 
         const auto vcard = VCardFactory::instance()->vcard(manager_->room());
-        vcard_           = new InfoWidget(InfoWidget::MucAdm, manager_->room(), vcard, manager_->account());
+        vcard_           = new InfoWidget(InfoWidget::MucAdm, manager_->room(), vcard, account_);
         layout->addWidget(vcard_);
         ui_.tab_vcard->setLayout(layout);
         connect(vcard_, SIGNAL(busy()), ui_.busy, SLOT(start()));
@@ -250,7 +251,7 @@ void MUCConfigDlg::getConfiguration_success(const XData &d)
     if (affiliation_ == MUCItem::Owner) {
         ui_.busy->stop();
         delete data_;
-        data_ = new XDataWidget(manager_->account()->psi(), ui_.pg_general_data, manager_->client(), manager_->room());
+        data_ = new XDataWidget(account_->psi(), ui_.pg_general_data, manager_->client(), manager_->room());
         data_->setForm(d, false);
         data_container_->setWidget(data_);
         data_container_->updateGeometry();

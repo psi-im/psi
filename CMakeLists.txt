@@ -189,6 +189,11 @@ if(ONLY_PLUGINS AND NOT ENABLE_PLUGINS)
 endif()
 
 if(BUILD_PSIMEDIA)
+    # Enable both languages in the common parent of the media targets.
+    # Otherwise CMake treats existing Objective-C (.m) sources as Objective-C++.
+    if(APPLE)
+        enable_language(OBJC OBJCXX)
+    endif()
     if(PSI_PLUS)
         option(USE_PSI "Build the Psi media plugin rather than Psi+" OFF)
     else()

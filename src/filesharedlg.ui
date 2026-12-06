@@ -13,46 +13,32 @@
   <property name="windowTitle">
    <string>Share Files</string>
   </property>
-  <layout class="QVBoxLayout" name="verticalLayout_2">
+  <layout class="QVBoxLayout" name="verticalLayout_2" stretch="1,1,0,0,0">
    <item>
-    <layout class="QHBoxLayout" name="horizontalLayout">
-     <property name="spacing">
-      <number>0</number>
+    <widget class="QLabel" name="pixmapRatioLabel">
+     <property name="sizePolicy">
+      <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
+       <horstretch>0</horstretch>
+       <verstretch>0</verstretch>
+      </sizepolicy>
      </property>
-     <item>
-      <spacer name="verticalSpacer">
-       <property name="orientation">
-        <enum>Qt::Vertical</enum>
-       </property>
-       <property name="sizeHint" stdset="0">
-        <size>
-         <width>0</width>
-         <height>0</height>
-        </size>
-       </property>
-      </spacer>
-     </item>
-     <item>
-      <layout class="QVBoxLayout" name="verticalLayout">
-       <item>
-        <widget class="PixmapRatioLabel" name="pixmapRatioLabel">
-         <property name="sizePolicy">
-          <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
-           <horstretch>0</horstretch>
-           <verstretch>0</verstretch>
-          </sizepolicy>
-         </property>
-        </widget>
-       </item>
-       <item>
-        <widget class="QListView" name="lv_files"/>
-       </item>
-      </layout>
-     </item>
-    </layout>
+     <property name="alignment">
+      <set>Qt::AlignCenter</set>
+     </property>
+    </widget>
    </item>
    <item>
-    <widget class="QLineEdit" name="lineEdit"/>
+    <widget class="QListView" name="lv_files"/>
+   </item>
+   <item>
+    <widget class="ChatEditProxy" name="composer" native="true">
+     <property name="sizePolicy">
+      <sizepolicy hsizetype="Expanding" vsizetype="Maximum">
+       <horstretch>0</horstretch>
+       <verstretch>0</verstretch>
+      </sizepolicy>
+     </property>
+    </widget>
    </item>
    <item>
     <widget class="QCheckBox" name="cb_encrypt">
@@ -78,9 +64,10 @@
  </widget>
  <customwidgets>
   <customwidget>
-   <class>PixmapRatioLabel</class>
-   <extends>QLabel</extends>
-   <header>pixmapratiolabel.h</header>
+   <class>ChatEditProxy</class>
+   <extends>QWidget</extends>
+   <header>chateditproxy.h</header>
+   <container>1</container>
   </customwidget>
  </customwidgets>
  <resources/>
