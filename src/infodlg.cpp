@@ -36,6 +36,7 @@
 #include "msgmle.h"
 #include "pepmanager.h"
 #include "psiaccount.h"
+#include "psiencryptioncontroller.h"
 #include "psioptions.h"
 #include "psirichtext.h"
 #include "textutil.h"
@@ -44,6 +45,12 @@
 #include "vcardphotodlg.h"
 
 #include <QAction>
+#ifdef IRIS_ENABLE_OMEMO
+#include <QApplication>
+#include <QClipboard>
+#include <QHeaderView>
+#include <QTreeWidget>
+#endif
 #include <QCalendarWidget>
 #include <QCompleter>
 #include <QDialogButtonBox>
@@ -363,6 +370,110 @@ InfoWidget::InfoWidget(int type, const Jid &j, const VCard4::VCard &vcard, PsiAc
     }
 
     setData(d->vcard);
+#ifdef IRIS_ENABLE_OMEMO
+    // A room/occupant JID is not an OMEMO account identity.
+    if ((type == Contact || type == Self) && !gcc && !j.node().isEmpty()) {
+        auto *controller = pa->encryptionController();
+        auto *omemo = controller ? controller->omemoEncryption() : nullptr;
+        if (omemo) {
+            const Jid owner(j.bare());
+            auto *page = new QWidget(m_ui.tabwidget);
+            auto *layout = new QVBoxLayout(page);
+            auto *keys = new QTreeWidget(page);
+            keys->setRootIsDecorated(false);
+            keys->setHeaderLabels({ tr("Device"), tr("ID"), tr("Profile"), tr("Trust"), tr("Fingerprint") });
+            for (int column = 0; column < 4; ++column)
+                keys->header()->setSectionResizeMode(column, QHeaderView::ResizeToContents);
+            keys->header()->setStretchLastSection(true);
+            layout->addWidget(keys);
+            auto *copy = new QPushButton(tr("Copy fingerprint"), page);
+            auto *copyLegacy = new QPushButton(tr("Copy legacy fingerprint"), page);
+            auto *buttons = new QHBoxLayout;
+            buttons->addStretch();
+            buttons->addWidget(copy);
+            buttons->addWidget(copyLegacy);
+            layout->addLayout(buttons);
+            const auto updateButtons = [keys, copy, copyLegacy] {
+                const auto *item = keys->currentItem();
+                copy->setEnabled(item != nullptr);
+                copyLegacy->setEnabled(item && !item->data(4, Qt::UserRole).toString().isEmpty());
+            };
+            connect(keys, &QTreeWidget::currentItemChanged, page, updateButtons);
+            connect(copy, &QPushButton::clicked, page, [keys] {
+                if (const auto *item = keys->currentItem())
+                    QApplication::clipboard()->setText(item->text(4));
+            });
+            connect(copyLegacy, &QPushButton::clicked, page, [keys] {
+                if (const auto *item = keys->currentItem())
+                    QApplication::clipboard()->setText(item->data(4, Qt::UserRole).toString());
+            });
+
+            const auto refresh = [this, page, keys, omemo, owner, updateButtons] {
+                keys->clear();
+                const auto addKey = [this, keys, omemo](QString name, quint32 id, const QString &profile,
+                                                       const QString &trust, const QByteArray &identity) {
+                    if (identity.isEmpty())
+                        return;
+                    auto *item = new QTreeWidgetItem(keys);
+                    item->setText(0, name);
+                    item->setText(1, QString::number(id));
+                    item->setText(2, profile);
+                    item->setText(3, trust);
+                    item->setText(4, PsiOmemo::formatFingerprint(identity));
+                    item->setToolTip(4, PsiOmemo::legacyFingerprintTooltip(omemo, identity));
+                    item->setData(4, Qt::UserRole, PsiOmemo::formatFingerprint(omemo->legacyFingerprint(identity)).toUpper());
+                };
+                const bool own = owner.bare() == d->pa->jid().bare();
+                if (own && omemo->isReady())
+                    addKey(tr("This device"), omemo->ownDeviceId(), tr("Local"), tr("Own key"), omemo->ownIdentityKey());
+                for (const auto &device : omemo->devices(owner)) {
+                    if (own && device.id == omemo->ownDeviceId() && device.identityKey == omemo->ownIdentityKey())
+                        continue;
+                    QString name = device.label.isEmpty() ? tr("Unnamed device") : device.label;
+                    if (!device.active)
+                        name += tr(" (inactive)");
+                    QString trust;
+                    switch (device.trust) {
+                    case XMPP::EncryptionTrustLevel::Distrusted: trust = tr("Distrusted"); break;
+                    case XMPP::EncryptionTrustLevel::Undecided:
+                    case XMPP::EncryptionTrustLevel::AutomaticallyTrusted: trust = tr("Undecided"); break;
+                    default: trust = tr("Trusted"); break;
+                    }
+                    addKey(name, device.id,
+                           device.protocol == XMPP::OmemoProtocol::Legacy ? tr("Legacy OMEMO") : QStringLiteral("OMEMO 2"),
+                           trust, device.identityKey);
+                }
+                const int index = m_ui.tabwidget->indexOf(page);
+                if (keys->topLevelItemCount() && index < 0)
+                    m_ui.tabwidget->addTab(page, tr("Security"));
+                else if (!keys->topLevelItemCount() && index >= 0)
+                    m_ui.tabwidget->removeTab(index);
+                updateButtons();
+            };
+            page->hide();
+            connect(omemo, &XMPP::OmemoEncryption::deviceChanged, page, [owner, refresh](const Jid &changed) {
+                if (changed.bare() == owner.bare())
+                    refresh();
+            });
+            connect(omemo, &XMPP::OmemoEncryption::deviceRemoved, page, [owner, refresh](const Jid &changed) {
+                if (changed.bare() == owner.bare())
+                    refresh();
+            });
+            connect(omemo, &XMPP::OmemoEncryption::trustChanged, page, [owner, refresh](const Jid &changed) {
+                if (changed.bare() == owner.bare())
+                    refresh();
+            });
+            connect(omemo, &XMPP::OmemoEncryption::readyChanged, page, refresh);
+            connect(omemo, &QObject::destroyed, page, [this, page] {
+                const int index = m_ui.tabwidget->indexOf(page);
+                if (index >= 0)
+                    m_ui.tabwidget->removeTab(index);
+                page->deleteLater();
+            });
+            refresh();
+        }
+    }
+#endif
 }
 
 InfoWidget::~InfoWidget()
