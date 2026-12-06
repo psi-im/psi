@@ -219,10 +219,7 @@ private:
 
 // -----------------------------------------------------------------------------
 
-MUCManager::MUCManager(PsiAccount *account, Client *client, const Jid &room) :
-    account_(account), client_(client), room_(room)
-{
-}
+MUCManager::MUCManager(Client *client, const Jid &room) : client_(client), room_(room) { }
 
 MUCManager::~MUCManager() { cancelMemberQueries(false); }
 
@@ -311,8 +308,6 @@ void MUCManager::destroy(const QString &reason, const Jid &venue)
 }
 
 XMPP::Client *MUCManager::client() const { return client_; }
-
-PsiAccount *MUCManager::account() const { return account_; }
 
 void MUCManager::setItems(const QList<MUCItem> &items)
 {

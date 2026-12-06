@@ -146,7 +146,7 @@ private slots:
     {
         Fixture f;
         const Jid room("room@conference.example.test");
-        MUCManager manager(nullptr, &f.client, room);
+        MUCManager manager(&f.client, room);
         manager.setMemberDiscoveryEnabled(true);
         int invalidations = 0;
         connect(&manager, &MUCManager::memberSnapshotInvalidated, this, [&] { ++invalidations; });

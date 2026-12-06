@@ -37,11 +37,13 @@ class XData;
 }
 using namespace XMPP;
 
+class PsiAccount;
+
 class MUCConfigDlg : public QDialog {
     Q_OBJECT
 
 public:
-    MUCConfigDlg(MUCManager *, QWidget *);
+    MUCConfigDlg(PsiAccount *, MUCManager *, QWidget *);
     ~MUCConfigDlg();
 
     void setRoleAffiliation(MUCItem::Role, MUCItem::Affiliation);
@@ -76,6 +78,7 @@ private:
     Ui::MUCConfig               ui_;
     MUCItem::Role               role_;
     MUCItem::Affiliation        affiliation_;
+    PsiAccount                 *account_;
     MUCManager                 *manager_;
     QScrollArea                *data_container_;
     XDataWidget                *data_;

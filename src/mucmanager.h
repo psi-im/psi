@@ -30,7 +30,6 @@
 #include <QString>
 #include <functional>
 
-class PsiAccount;
 class MUCItemsTask;
 class QString;
 
@@ -63,7 +62,7 @@ public:
         SetAffiliation
     };
 
-    MUCManager(PsiAccount *account, XMPP::Client *client, const Jid &);
+    MUCManager(XMPP::Client *client, const Jid &);
     ~MUCManager() override;
 
     const Jid &room() const;
@@ -86,7 +85,6 @@ public:
     void invalidateMemberCache();
     void          destroy(const QString &reason = QString(), const Jid &venue = Jid());
     XMPP::Client *client() const;
-    PsiAccount   *account() const;
 
     // Basic operations
     void kick(const QString &, const QString & = QString());
@@ -155,7 +153,6 @@ private:
     void cancelMemberQueries(bool keepUi = true);
     void completeMemberRequests(const QString &error = {}, bool invalidate = false);
 
-    PsiAccount *account_;
     XMPP::Client *client_;
     Jid room_;
 
