@@ -479,7 +479,7 @@ void ChatEdit::optionsChanged(const QString &option)
     if (option == capOption)
         capitalizer_->setEnabled(PsiOptions::instance()->getOption(capOption).toBool());
     if (option == audioMessage) {
-        bool isEnabled = PsiOptions::instance()->getOption(audioMessage).toBool();
+        bool isEnabled = fileSharingEnabled_ && PsiOptions::instance()->getOption(audioMessage).toBool();
         if (!recButton_ && isEnabled) {
             addSoundRecButton();
         } else if (recButton_ && !isEnabled) {
@@ -567,6 +567,12 @@ void ChatEdit::setEditText(const QString &text)
     moveCursor(QTextCursor::End);
 }
 
+void ChatEdit::setFileSharingEnabled(bool enabled)
+{
+    fileSharingEnabled_ = enabled;
+    optionsChanged(audioMessage);
+}
+
 void ChatEdit::insertFromMimeData(const QMimeData *source)
 {
     auto obtainSourceText = [source]() {
@@ -586,7 +592,8 @@ void ChatEdit::insertFromMimeData(const QMimeData *source)
             textCursor().insertText(obtainSourceText());
             return;
         }
-        emit fileSharingRequested(source);
+        if (fileSharingEnabled_)
+            emit fileSharingRequested(source);
         return;
     }
 // dirty hacks to make text drag-n-drop work in OS Linux with Qt>=5.11
@@ -605,6 +612,8 @@ void ChatEdit::insertFromMimeData(const QMimeData *source)
 
 bool ChatEdit::canInsertFromMimeData(const QMimeData *source) const
 {
+    if (!fileSharingEnabled_ && !source->hasText() && !source->hasHtml())
+        return false;
     return (source->hasText() || source->hasHtml() || source->hasUrls() || source->hasImage()
             || QTextEdit::canInsertFromMimeData(source));
 }
@@ -799,7 +808,8 @@ void ChatEdit::removeSoundRecButton()
     delete recButton_;
     delete overlay_;
     delete layout_;
-    disconnect(recorder_.get());
+    if (recorder_)
+        disconnect(recorder_.get());
     recorder_.reset();
     disconnect(document(), &QTextDocument::contentsChanged, this, &ChatEdit::setRigthMargin);
     setRigthMargin();

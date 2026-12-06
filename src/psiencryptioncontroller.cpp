@@ -150,18 +150,7 @@ XMPP::EncryptionMethod::Capabilities toIrisCapabilities(EncryptionMethodProvider
 #ifdef IRIS_ENABLE_OMEMO
 using PsiOmemo::needsManualTrustDecision;
 
-QString formatFingerprint(const QByteArray &fingerprint)
-{
-    const auto hex = fingerprint.toHex();
-    QString    out;
-    out.reserve(hex.size() + hex.size() / 8);
-    for (qsizetype i = 0; i < hex.size(); i += 8) {
-        if (!out.isEmpty())
-            out += QLatin1Char(' ');
-        out += QString::fromLatin1(hex.mid(i, 8));
-    }
-    return out;
-}
+using PsiOmemo::formatFingerprint;
 
 QString omemoProtocolText(XMPP::OmemoProtocols protocols)
 {
@@ -370,6 +359,7 @@ private:
                                ? tr("Your account (%1)").arg(address) : address);
         row.item->setText(2, omemoProtocolText(device.protocols));
         row.item->setText(3, formatFingerprint(device.identityKey));
+        row.item->setToolTip(3, PsiOmemo::legacyFingerprintTooltip(controller_->omemoEncryption(), device.identityKey));
         row.item->setText(4, row.repair ? (needsManualTrustDecision(device.trust) ? tr("Trust and repair")
                                                                                : tr("Repair session"))
                                         : tr("Verify identity"));

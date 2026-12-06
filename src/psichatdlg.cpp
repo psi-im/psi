@@ -577,9 +577,9 @@ void PsiChatDlg::shareFiles(const QMimeData *data)
         doFileShare(std::move(refs), description);
     };
     if (data) {
-        FileShareDlg::shareFiles(account(), account()->selfContact()->jid(), data, finished, this, security);
+        FileShareDlg::shareFiles(account(), account()->selfContact()->jid(), data, finished, this, security, ui_.mle);
     } else {
-        FileShareDlg::shareFiles(account(), account()->selfContact()->jid(), finished, this, security);
+        FileShareDlg::shareFiles(account(), account()->selfContact()->jid(), finished, this, security, ui_.mle);
     }
 }
 

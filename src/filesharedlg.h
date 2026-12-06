@@ -24,7 +24,9 @@
 #include "iris/xmpp_reference.h"
 
 #include <QDialog>
+#include <QPointer>
 
+class ChatEditProxy;
 class FileSharingItem;
 class MultiFileTransferModel;
 class PsiAccount;
@@ -55,13 +57,16 @@ public:
 
     explicit FileShareDlg(PsiAccount *acc, const XMPP::Jid &myJid, const QList<FileSharingItem *> &items,
                           const Callback &callback, QWidget *parent = nullptr,
-                          EncryptionOptions encryption = {});
+                          EncryptionOptions encryption = {}, ChatEditProxy *composer = nullptr);
     ~FileShareDlg();
 
     static void shareFiles(PsiAccount *acc, const XMPP::Jid &myJid, const Callback &callback, QWidget *parent,
-                           EncryptionOptions encryption = {});
+                           EncryptionOptions encryption = {}, ChatEditProxy *composer = nullptr);
     static void shareFiles(PsiAccount *acc, const XMPP::Jid &myJid, const QMimeData *data, const Callback &callback,
-                           QWidget *parent, EncryptionOptions encryption = {});
+                           QWidget *parent, EncryptionOptions encryption = {}, ChatEditProxy *composer = nullptr);
+protected:
+    void done(int result) override;
+
 private slots:
     void publish();
 
@@ -69,6 +74,7 @@ private:
     void showImage(const QImage &img);
     void finish();
 
+    QPointer<ChatEditProxy> originComposer_;
     Ui::FileShareDlg        *ui;
     PsiAccount              *account;
     XMPP::Jid                myJid;
@@ -77,6 +83,7 @@ private:
     QList<XMPP::Reference> readyReferences;
     EncryptionOptions encryptionOptions_;
     bool encryptedUpload_ = false;
+    bool closed_ = false;
     Callback                 publishedCallback;
     int                      inProgressCount = 0;
     bool                     hasFailures     = false;

@@ -154,6 +154,7 @@ void ChatEditProxy::moveData(QTextEdit *newTextEdit, QTextEdit *oldTextEdit) con
 void ChatEditProxy::updateLayout()
 {
     ChatEdit *newEdit = createTextEdit();
+    newEdit->setFileSharingEnabled(fileSharingEnabled_);
 
     if (textEdit_) {
         // all syntaxhighlighters should be removed while we move
@@ -175,6 +176,12 @@ void ChatEditProxy::updateLayout()
 /**
  * Update ChatEdit widget according to current options.
  */
+void ChatEditProxy::setFileSharingEnabled(bool enabled)
+{
+    fileSharingEnabled_ = enabled;
+    textEdit_->setFileSharingEnabled(enabled);
+}
+
 void ChatEditProxy::optionsChanged(const QString &option)
 {
     if (option == QLatin1String(ChatTimestamp::OptionKey))

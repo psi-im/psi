@@ -3236,9 +3236,9 @@ void GCMainDlg::shareFiles(const QMimeData *data)
         d->doFileShare(std::move(refs), description);
     };
     if (data)
-        FileShareDlg::shareFiles(account(), jid().withResource(d->self), data, finished, this, security);
+        FileShareDlg::shareFiles(account(), jid().withResource(d->self), data, finished, this, security, ui_.mle);
     else
-        FileShareDlg::shareFiles(account(), jid().withResource(d->self), finished, this, security);
+        FileShareDlg::shareFiles(account(), jid().withResource(d->self), finished, this, security, ui_.mle);
 }
 
 void GCMainDlg::cancelPendingEncryptedMessages()

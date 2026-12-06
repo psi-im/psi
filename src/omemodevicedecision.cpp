@@ -5,6 +5,39 @@
 #include <algorithm>
 
 namespace PsiOmemo {
+QString trustText(XMPP::EncryptionTrustLevel level)
+{
+    switch (level) {
+    case XMPP::EncryptionTrustLevel::Distrusted:
+        return QObject::tr("Distrusted");
+    case XMPP::EncryptionTrustLevel::Undecided:
+    case XMPP::EncryptionTrustLevel::AutomaticallyTrusted:
+        return QObject::tr("Undecided");
+    default:
+        return QObject::tr("Trusted");
+    }
+}
+
+QString formatFingerprint(const QByteArray &fingerprint)
+{
+    const auto hex = fingerprint.toHex();
+    QString    out;
+    out.reserve(hex.size() + hex.size() / 8);
+    for (qsizetype i = 0; i < hex.size(); i += 8) {
+        if (!out.isEmpty())
+            out += QLatin1Char(' ');
+        out += QString::fromLatin1(hex.mid(i, 8));
+    }
+    return out;
+}
+
+QString legacyFingerprintTooltip(const XMPP::OmemoEncryption *omemo, const QByteArray &identity)
+{
+    const auto legacy = omemo->legacyFingerprint(identity);
+    return legacy.isEmpty() ? QString()
+                            : QObject::tr("Legacy fingerprint (Curve25519): %1").arg(formatFingerprint(legacy).toUpper());
+}
+
 bool needsManualTrustDecision(XMPP::EncryptionTrustLevel level)
 {
     return level == XMPP::EncryptionTrustLevel::Undecided || level == XMPP::EncryptionTrustLevel::AutomaticallyTrusted;
