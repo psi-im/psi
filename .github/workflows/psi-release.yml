@@ -1,0 +1,270 @@
+name: Psi unified release
+on:
+  create:
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: New public release version
+        type: string
+        required: true
+        default: 1.6_rc1
+      publish:
+        description: Publish a new release after all platform checks
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - '.github/workflows/psi-release.yml'
+      - '.github/workflows/macos*.yml'
+      - 'admin/psibuild-macos.sh'
+      - 'mac/**'
+      - 'src/CMakeLists.txt'
+      - 'src/main.cpp'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: psi-release-${{ github.event_name == 'create' && github.event.ref || github.event_name == 'workflow_dispatch' && inputs.publish && format('release/{0}', inputs.release_version) || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    if: >-
+      github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'create' && github.event.ref_type == 'branch' &&
+       startsWith(github.event.ref, 'release/') &&
+       github.event.ref != 'release/1.6_b1' && github.event.ref != 'release/1.6_b2')
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.verify.outputs.version }}
+      publish: ${{ steps.verify.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate release version and immutable source
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ inputs.release_version }}
+          INPUT_PUBLISH: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          publish=false
+          case "$GITHUB_EVENT_NAME" in
+            create) version="${GITHUB_REF_NAME#release/}"; publish=true ;;
+            workflow_dispatch) version="$INPUT_VERSION"; publish="$INPUT_PUBLISH" ;;
+            pull_request) version=1.6_rc1 ;;
+          esac
+          cmake "-DPSI_RELEASE_VERSION=$version" -P cmake/modules/psi-release-version.cmake
+          if [[ "$version" == 1.6_b1 || "$version" == 1.6_b2 ]]; then
+            echo "::error::Historical beta releases use their original workflows"
+            exit 1
+          fi
+          if [[ "$publish" == true ]]; then
+            master_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq '.object.sha')"
+            test "$GITHUB_SHA" = "$master_sha"
+            if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+              test "$GITHUB_REF" = refs/heads/master
+            fi
+            tag_ref="$(git ls-remote origin "refs/tags/$version")"
+            test -z "$tag_ref"
+            # List releases to distinguish a missing release from a failed API request.
+            existing="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[].tag_name")"
+            if grep -Fxq "$version" <<< "$existing"; then
+              echo "::error::Release already exists: $version"
+              exit 1
+            fi
+          fi
+          printf 'version=%s\npublish=%s\n' "$version" "$publish" >> "$GITHUB_OUTPUT"
+
+      - name: Require successful master CI and published dependencies
+        if: steps.verify.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?branch=master&head_sha=$GITHUB_SHA&per_page=100")"
+          for workflow in ubuntu.yml fedora.yml macos-arm64.yml windows-msvc-qt6.yml windows-msys2-qt5.yml dependency-lock.yml; do
+            status="$(jq -r --arg path ".github/workflows/$workflow" '
+              [.workflow_runs[] | select(.path == $path)] | max_by(.id) |
+              if . == null then "missing" elif .status != "completed" then .status else .conclusion end
+            ' <<< "$runs")"
+            [[ "$status" == success ]] || { echo "::error::$workflow: $status"; exit 1; }
+          done
+          git submodule update --init --depth 1 iris
+          iris_tag="$(python3 .github/scripts/resolve-dependencies.py --require-iris --resolve-iris-release | sed -n 's/^IRIS_RELEASE_TAG=//p')"
+          [[ -n "$iris_tag" ]] || { echo "::error::Pinned Iris commit has no release tag"; exit 1; }
+          release_asset() {
+            local repo="$1" tag="$2" asset="$3"
+            gh release view "$tag" --repo "$repo" --json isDraft,assets |
+              jq -e --arg asset "$asset" '.isDraft == false and any(.assets[]; .name == $asset and .size > 0)' >/dev/null ||
+              { echo "::error::Missing published asset $repo $tag $asset"; exit 1; }
+          }
+          verify_tag() {
+            local repo="$1" tag="$2" expected="$3" actual
+            actual="$(git ls-remote "https://github.com/$repo.git" "refs/tags/$tag" "refs/tags/$tag^{}" | tail -n1 | cut -f1)"
+            [[ "$actual" == "$expected" ]] || { echo "::error::$repo $tag: $actual != $expected"; exit 1; }
+          }
+          qca_tag="$(jq -r .qca.tag iris/dependencies.lock.json)"
+          qca_sha="$(jq -r .qca.commit iris/dependencies.lock.json)"
+          jdns_tag="$(jq -r .jdns.tag iris/dependencies.lock.json)"
+          jdns_sha="$(jq -r .jdns.commit iris/dependencies.lock.json)"
+          media_tag="$(jq -er '.psimedia.release_tag // empty' dependencies.lock.json)" || { echo "::error::Pinned PsiMedia has no release tag"; exit 1; }
+          media_sha="$(jq -r .psimedia.commit dependencies.lock.json)"
+          plugins_tag="$(jq -r .plugins.release_tag dependencies.lock.json)"
+          verify_tag psi-im/qca "$qca_tag" "$qca_sha"
+          verify_tag psi-im/jdns "$jdns_tag" "$jdns_sha"
+          verify_tag psi-im/psimedia "$media_tag" "$media_sha"
+          verify_tag frankosterfeld/qtkeychain "$(jq -r .qtkeychain.tag dependencies.lock.json)" "$(jq -r .qtkeychain.commit dependencies.lock.json)"
+          gh release view "$(jq -r .qtkeychain.tag dependencies.lock.json)" --repo frankosterfeld/qtkeychain --json isDraft | jq -e '.isDraft == false' >/dev/null
+          release_asset psi-im/qca "$qca_tag" qca3-qt6-windows-x64.zip
+          for arch in arm64 x86_64; do
+            release_asset psi-im/qca "$qca_tag" "qca3-qt6-macos-$arch.zip"
+          done
+          release_asset psi-im/iris "$iris_tag" iris-qt6-windows-x64.zip
+          release_asset psi-im/jdns "$jdns_tag" "jdns-${jdns_tag#v}-windows-msvc-x64-qt6.zip"
+          release_asset psi-im/psimedia "$media_tag" psimedia-windows-msvc-modern.zip
+          release_asset psi-im/plugins "$plugins_tag" "psi-plugins-$plugins_tag-qt612-windows-x64.zip"
+          for key in msvc_qt6 msys2_qt5; do
+            release_asset "$GITHUB_REPOSITORY" "$(jq -r --arg key "$key" '.windows_sdks[$key].tag' dependencies.lock.json)" "$(jq -r --arg key "$key" '.windows_sdks[$key].archive' dependencies.lock.json)"
+          done
+
+  windows:
+    needs: gate
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/windows-msvc-qt6-profile.yml
+    with:
+      package: true
+      release_version: ${{ needs.gate.outputs.version }}
+
+  linux:
+    needs: gate
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/appimage-packaging.yml
+    with:
+      release_version: ${{ needs.gate.outputs.version }}
+      source_sha: ${{ github.sha }}
+
+  macos:
+    needs: gate
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, x86_64]
+    uses: ./.github/workflows/macos-packaging.yml
+    with:
+      release_version: ${{ needs.gate.outputs.version }}
+      source_sha: ${{ github.sha }}
+      architecture: ${{ matrix.arch }}
+
+  source:
+    needs: gate
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/source-packaging.yml
+    with:
+      release_version: ${{ needs.gate.outputs.version }}
+
+  publish:
+    needs: [gate, windows, linux, macos, source]
+    if: needs.gate.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.gate.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: psi-windows-msvc-qt612-BASIC-x64
+          path: windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: psi-linux-x86_64-appimage
+          path: release
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: psi-macos-*-dmg
+          merge-multiple: true
+          path: release
+      - uses: actions/download-artifact@v4
+        with:
+          name: psi-all-in-one-source
+          path: release
+      - name: Verify release payloads and checksums
+        run: |
+          set -euo pipefail
+          for asset in "psi-$VERSION-win10-x64.zip" "psi-$VERSION-win10-x64-setup.exe"; do
+            test -s "windows/$asset"
+            mv "windows/$asset" release/
+          done
+          cd release
+          test -s "psi-$VERSION-linux-x86_64.AppImage"
+          test -s "psi-$VERSION-all-in-one.tar.xz"
+          grep -Fx "Psi: $GITHUB_SHA" "psi-$VERSION-linux-x86_64-build-info.txt"
+          grep -Fx "Release tag commit: $GITHUB_SHA" "psi-$VERSION-linux-x86_64-build-info.txt"
+          sha256sum --check "psi-$VERSION-linux-x86_64.AppImage.sha256"
+          sha256sum --check SHA256SUMS-source.txt
+          for arch in arm64 x86_64; do
+            test -s "psi-$VERSION-macos-$arch.dmg"
+            grep -Fx "Psi: $GITHUB_SHA" "psi-$VERSION-macos-$arch-build-info.txt"
+            jq -e --arg sha "$GITHUB_SHA" --arg version "$VERSION" \
+              '.version == $version and .revisions["."] == $sha' "psi-$VERSION-macos-$arch-source-manifest.json"
+            sha256sum --check "SHA256SUMS-macos-$arch.txt"
+          done
+          tar -xOf "psi-$VERSION-all-in-one.tar.xz" "psi-$VERSION-all-in-one/SOURCE-MANIFEST.json" |
+            jq -e --arg sha "$GITHUB_SHA" --arg version "$VERSION" '.version == $version and .revisions["."] == $sha'
+          python3 - <<'PY'
+          import os
+          import zipfile
+          version = os.environ["VERSION"]
+          with zipfile.ZipFile(f"psi-{version}-win10-x64.zip") as z:
+              names = {name.removeprefix("./"): name for name in z.namelist()}
+              required = ("BUILD-INFO.txt", "psi.exe", "Qt6Core.dll",
+                          "PLUGINS-MANIFEST.json", "PSIMEDIA-SOURCE.json",
+                          "gstreamer-runtime.txt")
+              if any(n not in names for n in required):
+                  raise SystemExit("Missing Windows release payload")
+              info = z.read(names["BUILD-INFO.txt"]).decode("utf-8-sig").splitlines()
+              if (f"Psi version: {version}" not in info or "Chat rendering: BASIC" not in info
+                      or f"Psi revision: {os.environ['GITHUB_SHA']}" not in info):
+                  raise SystemExit("Unexpected Windows package version or renderer")
+              if "Qt6WebEngineCore.dll" in names:
+                  raise SystemExit("Unexpected Qt WebEngine payload")
+          PY
+          # Keep the existing platform checksum contracts for later rebuilds.
+          sha256sum "psi-$VERSION-win10-x64.zip" "psi-$VERSION-win10-x64-setup.exe" > SHA256SUMS.txt
+          expected=(SHA256SUMS.txt SHA256SUMS-source.txt
+            "psi-$VERSION-win10-x64.zip" "psi-$VERSION-win10-x64-setup.exe"
+            "psi-$VERSION-all-in-one.tar.xz"
+            "psi-$VERSION-linux-x86_64.AppImage" "psi-$VERSION-linux-x86_64.AppImage.sha256"
+            "psi-$VERSION-linux-x86_64-build-info.txt")
+          for arch in arm64 x86_64; do
+            expected+=("psi-$VERSION-macos-$arch.dmg" "SHA256SUMS-macos-$arch.txt"
+              "psi-$VERSION-macos-$arch-build-info.txt" "psi-$VERSION-macos-$arch-source-manifest.json")
+          done
+          diff -u <(printf '%s\n' "${expected[@]}" | sort) <(printf '%s\n' * | sort)
+          for asset in "${expected[@]}"; do test -s "$asset"; done
+      - name: Publish all verified assets
+        run: |
+          set -euo pipefail
+          # Recheck absence before publication. Do not amend existing releases.
+          existing="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[].tag_name")"
+          ! grep -Fxq "$VERSION" <<< "$existing" || exit 1
+          tag_ref="$(git ls-remote "https://github.com/$GITHUB_REPOSITORY.git" "refs/tags/$VERSION")"
+          test -z "$tag_ref"
+          prerelease=()
+          [[ "$VERSION" != *_* ]] || prerelease+=(--prerelease)
+          gh release create "$VERSION" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Psi $VERSION" "${prerelease[@]}" --generate-notes release/*
+          tag_ref="$(git ls-remote "https://github.com/$GITHUB_REPOSITORY.git" "refs/tags/$VERSION" "refs/tags/$VERSION^{}")"
+          test "$(tail -n1 <<< "$tag_ref" | cut -f1)" = "$GITHUB_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$VERSION" > "$RUNNER_TEMP/release.json"
+          jq -e '.draft == false' "$RUNNER_TEMP/release.json"
+          for asset in release/*; do
+            digest="sha256:$(sha256sum "$asset" | cut -d' ' -f1)"
+            jq -e --arg name "$(basename "$asset")" --arg digest "$digest" \
+              'any(.assets[]; .name == $name and .digest == $digest)' "$RUNNER_TEMP/release.json" >/dev/null
+          done

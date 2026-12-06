@@ -1,12 +1,6 @@
 name: macOS DMG packaging
 on:
-  pull_request:
-    paths:
-      - '.github/workflows/macos*.yml'
-      - 'admin/psibuild-macos.sh'
-      - 'mac/**'
-      - 'src/CMakeLists.txt'
-      - 'src/main.cpp'
+  # PR packaging is owned by psi-release.yml to avoid duplicate builds.
   workflow_dispatch:
     inputs:
       release_version:
