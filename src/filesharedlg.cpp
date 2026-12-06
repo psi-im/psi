@@ -42,7 +42,6 @@
 #include <QFileIconProvider>
 #include <QFileInfo>
 #include <QMimeData>
-#include <QPainter>
 #include <QPointer>
 #include <QPushButton>
 #include <QScreen>
@@ -103,17 +102,19 @@ FileShareDlg::FileShareDlg(PsiAccount *acc, const XMPP::Jid &myJid, const QList<
 void FileShareDlg::showImage(const QImage &img)
 {
     auto pix = QPixmap::fromImage(img);
+    const auto maximum = screen()->availableGeometry().size() / 2;
+    if (pix.size().boundedTo(maximum) != pix.size())
+        pix = pix.scaled(maximum, Qt::KeepAspectRatio, Qt::SmoothTransformation);
 
-    const auto sg = this->screen()->geometry();
-    if (pix.size().boundedTo(sg.size() / 2) != pix.size()) {
-        pix = pix.scaled(sg.size() / 2, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-    }
     ui->pixmapRatioLabel->setPixmap(pix);
-    QRect r(0, 0, pix.width(), pix.height());
-    r.moveCenter(ui->pixmapRatioLabel->geometry().center());
-    ui->pixmapRatioLabel->setGeometry(r);
     ui->lv_files->hide();
     ui->pixmapRatioLabel->show();
+
+    // Let the preview and caption determine the initial dialog size rather
+    // than keeping the large file-list geometry for a small image.
+    layout()->activate();
+    const auto preferred = sizeHint();
+    resize(qMax(360, preferred.width()), preferred.height());
 }
 
 void FileShareDlg::publish()
