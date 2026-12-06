@@ -23,7 +23,6 @@
 #include "iris/xmpp_jid.h"
 #include "iris/xmpp_muc.h"
 
-#include <QDateTime>
 #include <QHash>
 #include <QMetaObject>
 #include <QObject>
@@ -63,7 +62,7 @@ public:
         SetAffiliation
     };
 
-    MUCManager(PsiAccount *account, const Jid &);
+    MUCManager(PsiAccount *account, XMPP::Client *client, const Jid &);
 
     const Jid &room() const;
 
@@ -81,7 +80,7 @@ public:
     // Lazy and opt-in: ordinary MUCs retain the original affiliation IQ path.
     // Enabling does not fetch anything; requests begin on the first encrypted send.
     void setMemberDiscoveryEnabled(bool enabled);
-    // A cached membership snapshot must not survive room reconnect or edits.
+    // Invalidate observed membership state and any pending recipient queries.
     void invalidateMemberCache();
     void          destroy(const QString &reason = QString(), const Jid &venue = Jid());
     XMPP::Client *client() const;
@@ -153,16 +152,16 @@ private:
     void startMemberAffiliationQuery(MUCItem::Affiliation affiliation, bool forUi);
     void completeMemberRequests(const QString &error = {});
     bool buildMemberSnapshot(QString *error);
-    bool memberListsFresh() const;
+    bool memberListsComplete() const;
 
     PsiAccount *account_;
+    XMPP::Client *client_;
     Jid room_;
 
     // All of these are cold until a method requiring member discovery is selected.
     bool membershipDiscoveryEnabled_ = false;
     quint64 membershipGeneration_ = 0;
     QHash<int, QList<MUCItem>> membershipLists_;
-    QHash<int, QDateTime> membershipUpdated_;
     QHash<int, XMPP::Task *> membershipInFlight_;
     QHash<QString, int> membershipAffiliations_;
     QList<Jid> membershipRecipients_;
