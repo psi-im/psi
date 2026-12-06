@@ -131,6 +131,14 @@ void ChatDlg::init()
         [this](const QString &peer, const PsiRtt::Packet &packet) {
             QDomDocument document;
             return account()->sendRttMessage(XMPP::Jid(peer), PsiRtt::toXml(document, packet));
+        },
+        [this](const std::vector<PsiRtt::Draft> &drafts) {
+            QList<MamChatWidget::LiveDraft> bubbles;
+            for (const auto &draft : drafts) {
+                bubbles.append({ draft.local ? QStringLiteral("local") : draft.peer,
+                    whoNick(draft.local), draft.text, draft.local, draft.synchronized });
+            }
+            if (auto *timeline = chatTimeline()) timeline->setLiveDrafts(bubbles);
         }
     }, this);
     if (auto *box = qobject_cast<QVBoxLayout *>(layout())) box->addWidget(rttWidget_);

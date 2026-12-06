@@ -12,8 +12,14 @@
 #include <functional>
 #include <map>
 #include <set>
+#include <vector>
 
 namespace PsiRtt {
+struct Draft {
+    QString peer, text;
+    bool local = false;
+    bool synchronized = true;
+};
 struct ChatContext {
     QString peer; // Preferred full JID, or bare JID until implicit discovery.
     bool connected = false;
@@ -29,10 +35,12 @@ public:
         std::function<ChatContext()> context;
         std::function<QString()> draft;
         std::function<bool(const QString &, const Packet &)> send;
+        std::function<void(const std::vector<Draft> &)> preview;
     };
     explicit ChatWidget(Host host, QWidget *parent = nullptr) :
         QWidget(parent), host_(std::move(host)), sender_(QRandomGenerator::global()->generate())
     {
+        setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
         auto *box = new QVBoxLayout(this); box->setContentsMargins(0, 0, 0, 0);
         share_ = new QCheckBox(tr("Share text while typing (RTT)"), this);
         share_->setToolTip(tr("When enabled, the other participant can read unfinished text. "
@@ -60,8 +68,9 @@ public:
         sending_ = false;
         sender_.setPolicy(false, false, false); sender_.finish();
         incoming_.clear(); observed_.clear(); preview_->clear(); preview_->hide();
+        if (host_.preview) host_.preview({});
     }
-    void committed() { sender_.finish(); }
+    void committed() { sender_.finish(); render(false); }
     void peerChanged(const QString &peer)
     {
         // The host may normalize bare/full addressing around a final message.
@@ -149,13 +158,27 @@ private:
         return c.connected && c.eligible && !c.encrypted && c.peer.contains(QLatin1Char('/'))
             && (c.supported || observed_.count(c.peer));
     }
-    void render()
+    void render(bool includeLocal = true)
     {
         QStringList lines;
+        std::vector<Draft> drafts;
         for (const auto &item : incoming_) {
-            if (!item.second.receiver.text().empty())
+            if (!item.second.receiver.text().empty()) {
                 lines << item.first + QStringLiteral(": ") + qString(item.second.receiver.text())
                     + (item.second.receiver.synchronized() ? QString() : tr(" (waiting for refresh)"));
+                drafts.push_back({ item.first, qString(item.second.receiver.text()), false,
+                                   item.second.receiver.synchronized() });
+            }
+        }
+        if (includeLocal && share_->isChecked()) {
+            const auto context = host_.context();
+            const auto text = host_.draft().left(32768);
+            if (context.eligible && !text.isEmpty()) drafts.push_back({ {}, text, true, true });
+        }
+        if (host_.preview) {
+            preview_->hide();
+            host_.preview(drafts);
+            return;
         }
         const auto text = lines.join(QLatin1Char('\n'));
         if (text != preview_->toPlainText()) preview_->setPlainText(text);

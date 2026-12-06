@@ -52,6 +52,12 @@ public:
     void appendMessage(const MessageView &view);
     int  prependArchivePage(const QList<QPair<QString, MessageView>> &page);
     void clearMessages();
+    // Transient visual tail: never enters the history/search/unread model.
+    struct LiveDraft {
+        QString key, nick, text;
+        bool local = false, synchronized = true;
+    };
+    void setLiveDrafts(const QList<LiveDraft> &drafts);
     // Search loaded model rows, including rows whose QWidget has been evicted.
     bool findText(const QString &text, bool backward = false, bool caseSensitive = false, bool restart = false,
                   bool fromEdge = false, bool wrap = true);
@@ -351,6 +357,8 @@ private:
     QFrame                                       *eventRow(QObject *target) const;
 
     MamHistorySource historySource_;
+    QList<LiveDraft> liveDrafts_;
+    QWidget *createLiveDraftWidget(int index);
     QList<Row>      &items_ = historySource_.rows_;
     QWidget         *rowWidget(int knownIndex) const;
     bool             updateDragSelection(const QPoint &viewportPos);

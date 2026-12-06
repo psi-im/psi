@@ -94,6 +94,24 @@ int main(int argc, char **argv)
         widget.peerChanged(QStringLiteral("carol@example.test/device"));
         context.peer = QStringLiteral("carol@example.test/device"); widget.poll();
         check(!widget.sharing(), "different contact starts without consent");
+        std::vector<Draft> bubbles;
+        context = { QStringLiteral("bob@example.test"), true, false, false, true };
+        draft = QStringLiteral("My unfinished text");
+        ChatWidget bubbleWidget({ [&] { return context; }, [&] { return draft; },
+            [](const QString &, const Packet &) { return true; },
+            [&](const std::vector<Draft> &current) { bubbles = current; } });
+        check(bubbles.empty(), "unchecked sharing has no local RTT bubble");
+        bubbleWidget.enableSharing(true); bubbleWidget.poll();
+        check(bubbles.size() == 1 && bubbles[0].local && bubbles[0].text == draft,
+              "local draft bubble appears before peer readiness");
+        bubbleWidget.receive(live, Packet { Event::New, 20, { { Kind::Insert, U"Remote draft", {}, 1 } } }, false);
+        bubbleWidget.poll();
+        check(bubbles.size() == 2 && !bubbles[0].local && bubbles[1].local, "both sides have distinct live bubbles");
+        bubbleWidget.committed();
+        check(bubbles.size() == 1 && !bubbles[0].local, "local commit removes only the local bubble");
+        draft.clear(); bubbleWidget.receive(live, {}, true);
+        check(bubbles.empty(), "remote final body removes its bubble");
+        check(bubbleWidget.findChild<QPlainTextEdit *>()->isHidden(), "native callback replaces the white preview");
         std::cout << "PASS: " << checks << " native ChatWidget policy checks\n";
     } catch (const std::exception &error) { std::cerr << "FAIL: " << error.what() << '\n'; return 1; }
 }

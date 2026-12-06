@@ -37,7 +37,7 @@ The bundled OMEMO-C include path is quoted for Windows workspaces containing spa
 | Existing account_message_receipt CTest | Passed |
 | Core / deterministic Unicode editing | 20,040 checks passed |
 | XML / Unicode codec, Qt 6.4.3 | 43 checks passed |
-| ChatWidget policy, Qt 5.15.2 and Qt 6.4.3 | 29 passed on each |
+| ChatWidget policy, Qt 5.15.2 and Qt 6.4.3 | 35 passed on each |
 | StanzaJS / ChatWidget + real Iris parser over stdio | 26 checks passed |
 | Actual Psi + authenticated StanzaJS over Prosody | Passed, scenarios below |
 
@@ -119,3 +119,27 @@ capability or the user's choice. Live verification confirmed that the control ca
 be selected before peer init, an existing local selection starts transmitting when
 the peer becomes ready, and remote final-body/cancel leaves it checked. The
 independent peer received actual composer edits during that verification.
+
+## Live draft bubbles (2026-12-06)
+
+Native ChatDlg supplies a preview callback to the shared RTT controller. The
+controller publishes independent local/remote drafts; the native chat uses the
+existing theme renderer to place incoming bubbles on the left and local ones on
+the right (Bubble theme). The former separate white preview is hidden in this
+native path; the standalone protocol proof retains its fallback preview.
+
+MamChatWidget owns a bounded transient tail outside MamHistorySource. Drafts are
+not MessageViews in the history model and are excluded from archive/search/unread,
+selection and message actions. Updates reuse an existing text widget. Final body,
+commit, cancel or expiry remove the relevant draft before the normal final-message
+path supplies its one persisted row. Local previews require the user's RTT choice;
+they can appear while waiting for peer capability without sending any data.
+
+Validation: full Psi rebuilt; 35 controller checks on Qt 5.15.2 and Qt 6.4.3;
+26 StanzaJS component checks. Five native widget cases passed (plus QtTest setup
+and teardown): the new transient-bubble/history-mutation regression, archive
+prepend at the tail, opening while hidden, Bubble alignment/width, and legacy
+history overlap. Live Psi/StanzaJS showed both directions simultaneously in real
+speech bubbles, followed by a single normal incoming final bubble. This uses the
+existing [native renderer seam](../../docs/native-chat-renderers.md), not a new
+history or signaling pipeline.

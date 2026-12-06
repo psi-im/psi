@@ -171,6 +171,54 @@ public:
 class MamChatWidgetTest final : public QObject {
     Q_OBJECT
 private slots:
+    void rttDraftBubblesStayTransientAndSurviveHistoryChanges()
+    {
+        MamChatWidget chat;
+        chat.resize(800, 500);
+        chat.setTheme(NativeChatThemes::instance()->theme(QStringLiteral("bubble")));
+        chat.show();
+        QList<MamChatWidget::LiveDraft> drafts {
+            { QStringLiteral("remote"), QStringLiteral("Peer"), QStringLiteral("A😀B <>&"), false, true },
+            { QStringLiteral("local"), QStringLiteral("Me"), QStringLiteral("My draft"), true, true }
+        };
+        chat.setLiveDrafts(drafts);
+        QCOMPARE(chat.messageCount(), 0);
+        QCOMPARE(chat.historySource().knownCount(), 0);
+        QCOMPARE(chat.itemCount(), 2);
+        QTRY_VERIFY(chat.itemWidget(0) && chat.itemWidget(1));
+        QPointer<QWidget> incoming = chat.itemWidget(0);
+        QPointer<QWidget> own = chat.itemWidget(1);
+        QCOMPARE(incoming->findChild<QWidget *>(QStringLiteral("mamBubble"))->property("tailSide").toString(), QStringLiteral("left"));
+        QCOMPARE(own->findChild<QWidget *>(QStringLiteral("mamBubble"))->property("tailSide").toString(), QStringLiteral("right"));
+        QCOMPARE(incoming->findChild<ChatMessageText *>(QStringLiteral("mamRttBody"))->toPlainText(), drafts[0].text);
+        QVERIFY(!chat.findText(QStringLiteral("My draft")));
+        QCOMPARE(chat.unreadIncomingCount(), 0);
+        drafts[0].text = QStringLiteral("AB"); drafts[0].synchronized = false;
+        chat.setLiveDrafts(drafts);
+        QCOMPARE(chat.itemWidget(0), incoming.data());
+        QCOMPARE(chat.itemWidget(1), own.data());
+        QCOMPARE(incoming->findChild<ChatMessageText *>(QStringLiteral("mamRttBody"))->toPlainText(), QStringLiteral("AB"));
+        QVERIFY(incoming->findChild<QLabel *>(QStringLiteral("mamRttState"))->text().contains(QStringLiteral("refresh")));
+        chat.appendMessage(message(QStringLiteral("final-other"), QStringLiteral("An unrelated final message")));
+        QCOMPARE(chat.messageCount(), 1);
+        QCOMPARE(chat.itemCount(), 3);
+        QTRY_VERIFY(chat.itemWidget(2));
+        QCOMPARE(chat.itemWidget(2), own.data());
+        chat.prependArchivePage({ qMakePair(QStringLiteral("older"), message(QStringLiteral("older-id"), QStringLiteral("Older message"), -10)) });
+        QCOMPARE(chat.messageCount(), 2);
+        QCOMPARE(chat.itemCount(), 4);
+        QTRY_COMPARE(chat.itemWidget(3), own.data());
+        drafts.removeFirst(); chat.setLiveDrafts(drafts);
+        chat.appendMessage(message(QStringLiteral("remote-final"), QStringLiteral("AB")));
+        QCOMPARE(chat.messageCount(), 3);
+        QCOMPARE(chat.itemCount(), 4); // Three final rows and one local draft.
+        chat.setLiveDrafts({});
+        QCOMPARE(chat.itemCount(), chat.messageCount());
+        QCOMPARE(chat.historySource().knownCount(), 3);
+        chat.clearMessages();
+        QCOMPARE(chat.itemCount(), 0);
+    }
+
     void xep0393StyledTextSurvivesBubbleFontAndQuotes()
     {
         ChatMessageText body;
