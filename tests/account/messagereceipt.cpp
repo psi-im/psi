@@ -177,7 +177,14 @@ private slots:
                 }
                 result.appendChild(query);
             }
-            f.client.rootTask()->take(result);
+            return f.client.rootTask()->take(result);
+        };
+        auto taskFor = [&](const QDomElement &iq) -> QPointer<Task> {
+            for (auto *child : f.client.rootTask()->children()) {
+                if (auto *task = qobject_cast<Task *>(child); task && task->id() == iq.attribute("id"))
+                    return task;
+            }
+            return {};
         };
         f.stream.written.clear();
         request();
@@ -206,25 +213,63 @@ private slots:
         request();
         QTRY_COMPARE(f.stream.written.size(), 3);
         const auto third = f.stream.written;
+        QList<QPointer<Task>> cancelled;
+        QPointer<Task> shared;
+        QDomElement sharedIq;
+        for (const auto &iq : third) {
+            auto task = taskFor(iq);
+            QVERIFY(task);
+            if (iq.firstChildElement("query").firstChildElement("item").attribute("affiliation") == QLatin1String("member")) {
+                shared = task;
+                sharedIq = iq;
+            } else {
+                cancelled.append(task);
+            }
+        }
+        QVERIFY(shared);
+        int uiReplies = 0;
+        connect(&manager, &MUCManager::getItemsByAffiliation_success, this,
+                [&](MUCItem::Affiliation affiliation, const QList<MUCItem> &) {
+                    QCOMPARE(affiliation, MUCItem::Member);
+                    ++uiReplies;
+                });
+        manager.getItemsByAffiliation(MUCItem::Member);
+        QCOMPARE(f.stream.written.size(), 3); // shared administrative request
         Status status;
         status.addMUCStatus(321);
         emit f.client.groupChatPresence(Jid(room.bare() + "/Bob"), status);
         QTRY_COMPARE(completed, 4);
         QVERIFY(!success);
         QCOMPARE(invalidations, 2);
-        for (const auto &iq : third)
-            reply(iq, true);
-        QCOMPARE(completed, 4); // late replies from cancelled generation
+        for (const auto &task : cancelled)
+            QTRY_VERIFY(task.isNull()); // cancellation actually destroys the Task
+        QVERIFY(shared);
+        for (const auto &iq : third) {
+            if (iq != sharedIq)
+                QVERIFY(!taskFor(iq));
+        }
+        QVERIFY(reply(sharedIq, true));
+        QTRY_COMPARE(uiReplies, 1);
+        QTRY_VERIFY(shared.isNull());
+        QCOMPARE(completed, 4); // administrative reply cannot revive encryption
 
         f.stream.written.clear();
         request();
         QTRY_COMPARE(f.stream.written.size(), 3);
         const auto fourth = f.stream.written;
-        reply(fourth.first(), false, false);
+        QList<QPointer<Task>> failedBatch;
+        for (const auto &iq : fourth) {
+            auto task = taskFor(iq);
+            QVERIFY(task);
+            failedBatch.append(task);
+        }
+        QVERIFY(reply(fourth.first(), false, false));
         QTRY_COMPARE(completed, 5);
         QVERIFY(!success); // missing query cannot be accepted as an empty list
+        for (const auto &task : failedBatch)
+            QTRY_VERIFY(task.isNull());
         for (int i = 1; i < fourth.size(); ++i)
-            reply(fourth.at(i), true);
+            QVERIFY(!taskFor(fourth.at(i)));
         QCOMPARE(completed, 5);
     }
 
