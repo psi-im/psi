@@ -4,8 +4,8 @@
   },
   "psimedia": {
     "repository": "psi-im/psimedia",
-    "commit": "4055d4a01a0619c792400a9a23bca863605b4908",
-    "release_tag": "v1.2.2"
+    "commit": "e04182e3fa59d41209209b724cd65370bf39655d",
+    "release_tag": null
   },
   "qtkeychain": {
     "tag": "0.17.0",
@@ -39,6 +39,22 @@
       "sources_archive": "gstreamer-extra-ubuntu-24.04-x86_64-sources.tar.xz",
       "sources_sha256": "c7aa10dc6152ba2e3e2dadc7751aadfea9f6220a69bd39cf49fc76265c6ef454",
       "gstreamer_version": "1.24.2"
+    }
+  },
+  "macos_sdks": {
+    "gstreamer": {
+      "version": "1.28.9",
+      "architecture": "universal",
+      "sha256": {
+        "gstreamer-1.0": "05d27c8e9b4374bbcf1788cf1604bb4b1a4bdcbdc13bc37b67d3a225c8aa86a6",
+        "gstreamer-1.0-devel": "54e27ccc9af096f7f12cff32b6111b7f1b867d968cb8888e80719ad46a97c777"
+      }
+    },
+    "libsrtp": {
+      "version": "2.8.2",
+      "repository": "https://github.com/cisco/libsrtp.git",
+      "commit": "448c27f9d976330f42f000000d6a0719b63dd073",
+      "crypto_backend": "openssl"
     }
   }
 }

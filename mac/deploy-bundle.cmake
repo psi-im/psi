@@ -27,12 +27,48 @@ elseif(HOMEBREW AND NOT IRIS_BUNDLED_QCA)
     install(DIRECTORY "${HOMEBREW}/opt/qca/lib/Qt${QT_DEFAULT_MAJOR_VERSION}/plugins/crypto"
             DESTINATION "${bundle_name}/Contents/PlugIns")
 endif()
+set(deploy_gstreamer_helpers OFF)
+if(BUILD_PSIMEDIA AND NOT ONLY_BINARY)
+    set(deploy_gstreamer_helpers ON)
+    include("${CMAKE_CURRENT_LIST_DIR}/gstreamer-runtime.cmake")
+    # These helpers need their own executable-relative Frameworks path.
+    list(APPEND deploy_options
+        "-libpath=${gst_lib_dir}"
+        "-executable=\${bundle}/Contents/MacOS/gst-plugin-scanner"
+        "-executable=\${bundle}/Contents/MacOS/gst-inspect-1.0")
+endif()
 string(REPLACE ";" "\" \"" deploy_arguments "${deploy_options}")
 install(CODE "set(bundle \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${bundle_name}\")
               execute_process(COMMAND \"${MACDEPLOYQT}\" \"\${bundle}\" \"${deploy_arguments}\"
                               RESULT_VARIABLE deploy_result)
               if(NOT deploy_result STREQUAL \"0\")
                   message(FATAL_ERROR \"macdeployqt failed: \${deploy_result}\")
+              endif()
+              # macdeployqt may leave the original LC_RPATH in non-Qt helpers
+              # when their @rpath libraries are already staged in Frameworks.
+              if(\"${deploy_gstreamer_helpers}\" STREQUAL \"ON\")
+                  foreach(helper gst-inspect-1.0 gst-plugin-scanner)
+                      set(binary \"\${bundle}/Contents/MacOS/\${helper}\")
+                      execute_process(COMMAND otool -l \"\${binary}\"
+                                      OUTPUT_VARIABLE load_commands RESULT_VARIABLE inspect_result)
+                      if(NOT inspect_result STREQUAL \"0\")
+                          message(FATAL_ERROR \"Cannot inspect \${binary}: \${inspect_result}\")
+                      endif()
+                      string(FIND \"\${load_commands}\" \"path @executable_path/../Frameworks (offset\" rpath_position)
+                      if(rpath_position EQUAL -1)
+                          execute_process(COMMAND install_name_tool -add_rpath
+                                          \"@executable_path/../Frameworks\" \"\${binary}\"
+                                          RESULT_VARIABLE rpath_result)
+                          if(NOT rpath_result STREQUAL \"0\")
+                              message(FATAL_ERROR \"Cannot relocate \${binary}: \${rpath_result}\")
+                          endif()
+                          execute_process(COMMAND codesign --force --sign - \"\${binary}\"
+                                          RESULT_VARIABLE helper_sign_result)
+                          if(NOT helper_sign_result STREQUAL \"0\")
+                              message(FATAL_ERROR \"Cannot sign \${binary}: \${helper_sign_result}\")
+                          endif()
+                      endif()
+                  endforeach()
               endif()
               # Psi only uses SQLite.
               file(GLOB drivers \"\${bundle}/Contents/PlugIns/sqldrivers/*.dylib\")
