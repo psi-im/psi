@@ -2645,7 +2645,7 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
     };
     if (!retracted && mediaOpener_) {
         static const QRegularExpression tagRx(QStringLiteral(R"(<share\s+([^<>]*?)/>)"));
-        static const QRegularExpression attrRx(QStringLiteral(R"attr((id|account|auto)\s*=\s*"([^"]*)")attr"));
+        static const QRegularExpression attrRx(QStringLiteral(R"attr((id|account|auto|preview)\s*=\s*"([^"]*)")attr"));
         auto matches = tagRx.globalMatch(richText);
         QString stripped;
         int consumed = 0;
@@ -2653,6 +2653,7 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
             const auto match = matches.next();
             QString id, account;
             quint64 autoLimit = 0;
+            bool previews = true;
             auto attributes = attrRx.globalMatch(match.captured(1));
             while (attributes.hasNext()) {
                 const auto attr = attributes.next();
@@ -2662,7 +2663,11 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
                     account = attr.captured(2);
                 else if (attr.captured(1) == QLatin1String("auto"))
                     autoLimit = attr.captured(2).toULongLong();
+                else if (attr.captured(1) == QLatin1String("preview"))
+                    previews = attr.captured(2) != QLatin1String("false");
             }
+            if (!previews)
+                autoLimit = 0;
             FileSharingDeviceOpener *opener = id.isEmpty() ? nullptr : mediaOpener_->forAccount(account);
             FileSharingItem *item = opener ? opener->sharedItem(id) : nullptr;
             if (!item)
@@ -2671,8 +2676,8 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
             // there once cached, or while it downloads by itself.
             const QString mime = item->mimeType();
             const bool image = mime.startsWith(QLatin1String("image/"));
-            if (mime.startsWith(QLatin1String("audio/")) || mime.startsWith(QLatin1String("video/"))
-                || (image && (item->isCached() || item->downloadsItself(autoLimit)))) {
+            if (previews && (mime.startsWith(QLatin1String("audio/")) || mime.startsWith(QLatin1String("video/"))
+                             || (image && (item->isCached() || item->downloadsItself(autoLimit))))) {
                 if (image && !item->isCached()) {
                     // The text draws the image once downloaded. A file that
                     // turns out too large, or fails, becomes a card instead.

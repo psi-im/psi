@@ -66,15 +66,18 @@ QWidget *OptionsTabMsgCommon::widget()
         });
     });
     d->ck_tabChats->setToolTip(tr("Makes Psi open chats in a tabbed window."));
-    d->ck_showPreviews->setToolTip(tr("Show previews below links to media content."
-                                      " Audio and video can also be played directly in the chat."));
+    const QString previewHint = tr("Show images and inline audio and video players."
+                                   " When disabled, media is shown as file cards and downloaded only on request.");
+    d->ck_showPreviews->setToolTip(previewHint);
+    d->ck_showGroupchatPreviews->setToolTip(previewHint);
     for (auto *combo : { d->cb_autoDownloadChats, d->cb_autoDownloadGroupchats }) {
         for (const quint64 size : MediaDownloadPolicy::choices())
             combo->addItem(autoDownloadText(size), qulonglong(size));
-        connect(d->ck_showPreviews, &QCheckBox::toggled, combo, &QComboBox::setEnabled);
     }
+    connect(d->ck_showPreviews, &QCheckBox::toggled, d->cb_autoDownloadChats, &QComboBox::setEnabled);
     connect(d->ck_showPreviews, &QCheckBox::toggled, d->lb_autoDownloadChats, &QLabel::setEnabled);
-    connect(d->ck_showPreviews, &QCheckBox::toggled, d->lb_autoDownloadGroupchats, &QLabel::setEnabled);
+    connect(d->ck_showGroupchatPreviews, &QCheckBox::toggled, d->cb_autoDownloadGroupchats, &QComboBox::setEnabled);
+    connect(d->ck_showGroupchatPreviews, &QCheckBox::toggled, d->lb_autoDownloadGroupchats, &QLabel::setEnabled);
     d->cb_autoDownloadChats->setToolTip(
         tr("Pictures, voice messages and other media from contacts in your roster, and from your other"
            " devices, are downloaded and shown right away up to this size. Larger files and files from"
@@ -145,10 +148,11 @@ void OptionsTabMsgCommon::applyOptions()
     if (d->ck_tabShortcuts->isEnabled())
         o->setOption("options.ui.tabs.use-tab-shortcuts", d->ck_tabShortcuts->isChecked());
     o->setOption("options.media.incomplete-max-age-days", d->sb_partialDays->value());
+    o->setOption("options.ui.muc.show-previews", d->ck_showGroupchatPreviews->isChecked());
     o->setOption("options.ui.chat.show-previews", d->ck_showPreviews->isChecked());
     // The options tree stores these as int, as declared in default.xml
     o->setOption("options.ui.chat.auto-download-size", d->cb_autoDownloadChats->currentData().toInt());
-    o->setOption("options.ui.chat.groupchat-auto-download-size", d->cb_autoDownloadGroupchats->currentData().toInt());
+    o->setOption("options.ui.muc.auto-download-size", d->cb_autoDownloadGroupchats->currentData().toInt());
     if (d->cb_tabMdlClick->isEnabled())
         o->setOption("options.ui.tabs.mouse-middle-button", d->cb_tabMdlClick->currentText());
     if (d->cb_tabDblClick->isEnabled())
@@ -196,6 +200,7 @@ void OptionsTabMsgCommon::restoreOptions()
     }
     d->ck_tabShortcuts->setChecked(o->getOption("options.ui.tabs.use-tab-shortcuts").toBool());
     d->ck_showPreviews->setChecked(o->getOption("options.ui.chat.show-previews").toBool());
+    d->ck_showGroupchatPreviews->setChecked(o->getOption("options.ui.muc.show-previews").toBool());
     const auto selectSize = [](QComboBox *combo, qulonglong size) {
         int at = combo->findData(size);
         if (at < 0) { // a size set by hand in the options tree
@@ -206,12 +211,13 @@ void OptionsTabMsgCommon::restoreOptions()
     };
     selectSize(d->cb_autoDownloadChats, o->getOption("options.ui.chat.auto-download-size").toULongLong());
     selectSize(d->cb_autoDownloadGroupchats,
-               o->getOption("options.ui.chat.groupchat-auto-download-size").toULongLong());
+               o->getOption("options.ui.muc.auto-download-size").toULongLong());
     const bool previews = d->ck_showPreviews->isChecked();
     d->lb_autoDownloadChats->setEnabled(previews);
     d->cb_autoDownloadChats->setEnabled(previews);
-    d->lb_autoDownloadGroupchats->setEnabled(previews);
-    d->cb_autoDownloadGroupchats->setEnabled(previews);
+    const bool groupchatPreviews = d->ck_showGroupchatPreviews->isChecked();
+    d->lb_autoDownloadGroupchats->setEnabled(groupchatPreviews);
+    d->cb_autoDownloadGroupchats->setEnabled(groupchatPreviews);
 
     QString clickAct = o->getOption("options.ui.tabs.mouse-middle-button").toString();
     if (clickActList.contains(clickAct))

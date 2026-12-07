@@ -42,8 +42,25 @@ private slots:
     {
         auto withoutPreviews     = settings();
         withoutPreviews.previews = false;
+        withoutPreviews.groupchatPreviews = false;
         QCOMPARE(MediaDownloadPolicy::limit(withoutPreviews, false, true), quint64(0));
         QCOMPARE(MediaDownloadPolicy::limit(withoutPreviews, true, true), quint64(0));
+    }
+
+    void chatAndGroupchatPreviewsAreIndependent()
+    {
+        auto policy = settings();
+        policy.groupchatPreviews = false;
+        QVERIFY(MediaDownloadPolicy::previewsEnabled(policy, false));
+        QVERIFY(!MediaDownloadPolicy::previewsEnabled(policy, true));
+        QCOMPARE(MediaDownloadPolicy::limit(policy, false, true), policy.chatLimit);
+        QCOMPARE(MediaDownloadPolicy::limit(policy, true, false), quint64(0));
+        policy.previews = false;
+        policy.groupchatPreviews = true;
+        QVERIFY(!MediaDownloadPolicy::previewsEnabled(policy, false));
+        QVERIFY(MediaDownloadPolicy::previewsEnabled(policy, true));
+        QCOMPARE(MediaDownloadPolicy::limit(policy, false, true), quint64(0));
+        QCOMPARE(MediaDownloadPolicy::limit(policy, true, false), policy.groupchatLimit);
     }
 
     void choicesStartWithNeverAndGrow()
