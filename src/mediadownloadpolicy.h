@@ -13,12 +13,18 @@ struct Settings {
     bool    previews       = true; // options.ui.chat.show-previews
     quint64 chatLimit      = 0;    // options.ui.chat.auto-download-size, 0 for never
     quint64 groupchatLimit = 0;    // options.ui.chat.groupchat-auto-download-size, 0 for never
+    int     groupchatPreviews = -1; // -1 inherits the former shared setting until explicitly chosen
 };
+
+inline bool previewsEnabled(const Settings &settings, bool groupchat)
+{
+    return groupchat && settings.groupchatPreviews >= 0 ? settings.groupchatPreviews != 0 : settings.previews;
+}
 
 // The largest file the view may download by itself, 0 for none.
 inline quint64 limit(const Settings &settings, bool groupchat, bool trustedSender)
 {
-    if (!settings.previews)
+    if (!previewsEnabled(settings, groupchat))
         return 0;
     if (groupchat)
         return settings.groupchatLimit;

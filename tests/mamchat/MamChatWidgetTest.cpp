@@ -1857,6 +1857,41 @@ private slots:
         QCOMPARE(chat.itemWidget(1)->findChildren<CodeBlockWidget *>().size(), 1);
     }
 
+    void mediaWithoutPreviewsUsesExistingFileCards()
+    {
+        FileSharingDeviceOpener opener;
+        FileSharingItem image(QStringLiteral("image/png"));
+        image.preview_ = QImage(120, 80, QImage::Format_RGB32);
+        image.preview_.fill(Qt::blue);
+        FileSharingItem audio(QStringLiteral("audio/ogg"));
+        audio.cached_ = false;
+        audio.urlOnly_ = true;
+        FileSharingItem video(QStringLiteral("video/mp4"));
+        video.cached_ = false;
+        video.urlOnly_ = true;
+        opener.items.insert(QStringLiteral("image"), &image);
+        opener.items.insert(QStringLiteral("audio"), &audio);
+        opener.items.insert(QStringLiteral("video"), &video);
+        MamChatWidget chat;
+        chat.resize(620, 620);
+        chat.setGroupChat(true);
+        chat.setHistoryLoading(true);
+        chat.setMediaOpener(&opener);
+        chat.appendMessage(message(QStringLiteral("media"),
+            QStringLiteral("<share id=\"image\" preview=\"false\"/>"
+                           "<share id=\"audio\" preview=\"false\"/>"
+                           "<share id=\"video\" preview=\"false\"/>")));
+        chat.show();
+        QTRY_VERIFY(chat.itemWidget(0));
+        QCOMPARE(chat.itemWidget(0)->findChildren<MessagePreview *>(QStringLiteral("mamFilePreview")).size(), 3);
+        QVERIFY(chat.itemWidget(0)->findChild<ChatMessageBody *>()->isHidden());
+        for (const auto *item : { &image, &audio, &video }) {
+            QVERIFY(item->autoLimits_.isEmpty());
+            QCOMPARE(item->remoteChecks_, 0);
+        }
+        QCOMPARE(opener.opens, 0);
+    }
+
     void fileCardContextMenuCopiesRemoteLinkAndSavedPath()
     {
         FileSharingDeviceOpener opener;
