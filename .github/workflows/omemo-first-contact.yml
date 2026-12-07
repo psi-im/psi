@@ -1,0 +1,116 @@
+name: OMEMO first-contact UI
+
+on:
+  pull_request:
+    paths:
+      - 'tests/serverless/**'
+      - 'qa/integration/mam-live/muc_runtime.py'
+      - '.github/workflows/omemo-first-contact.yml'
+      - 'src/psiaccount*'
+      - 'src/psiencryptioncontroller*'
+      - 'src/omemodevicedecision*'
+      - 'src/psiomemostorage*'
+      - 'src/chatdlg*'
+      - 'iris'
+      - 'dependencies.lock.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: omemo-first-contact-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Qt6 / real Psi first-contact OMEMO
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+      - name: Restore compiler cache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: psi-ubuntu2404-qt6-gcc-${{ github.sha }}
+          restore-keys: |
+            psi-ubuntu2404-qt6-gcc-
+      - name: Install Qt6 and build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ccache cmake ninja-build g++ pkg-config dbus gdb \
+            qt6-base-dev qt6-multimedia-dev qt6-svg-dev libqt6sql6-sqlite \
+            gstreamer1.0-plugins-good gstreamer1.0-libav \
+            libhttp-parser-dev libhunspell-dev libminizip-dev libomemo-c-dev \
+            libprotobuf-c-dev libsm-dev libssl-dev \
+            libsrtp2-dev libtidy-dev libusrsctp-dev libxss-dev zlib1g-dev
+      - name: Initialize pinned sources
+        run: |
+          git submodule update --init --depth 1 \
+            3rdparty/http-parser 3rdparty/qhttp 3rdparty/qite 3rdparty/qsourcehighlite
+          git submodule update --init --depth 1 iris
+      - name: Validate dependency locks
+        uses: ./.github/actions/load-dependencies
+        with:
+          require-iris: 'true'
+      - name: Configure compiler cache
+        run: |
+          ccache --max-size=1G
+          ccache --zero-stats
+      - name: Configure and build Psi with bundled QCA
+        run: |
+          echo "Testing bundled QCA $QCA_TAG ($QCA_COMMIT) from Iris dependency lock"
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DUSE_QT6=ON -DQT_DEFAULT_MAJOR_VERSION=6 \
+            -DBUNDLED_IRIS=ON \
+            -DIRIS_BUNDLED_QCA=ON -DIRIS_SYSTEM_QCA=3 \
+            -DIRIS_BUNDLED_USRSCTP=OFF -DIRIS_BUNDLED_OMEMO_C=OFF \
+            -DENABLE_PLUGINS=OFF -DBUILD_PSIMEDIA=OFF \
+            -DUSE_KEYCHAIN=OFF -DUSE_HUNSPELL=ON \
+            -DENABLE_OMEMO=ON -DBUILD_TESTING=ON -DPSI_ENABLE_SERVERLESS_UI_TEST=ON
+          cmake --build build --target psi serverless_ui_probe --parallel 4
+      - name: Run both wire profiles against fresh Prosody servers
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -x build/psi/psi
+          test -f build/tests/serverless/styles/libserverless_ui_probe.so
+          failed=0
+          for profile in legacy omemo2; do
+            output="$RUNNER_TEMP/omemo-ui/$profile"
+            mkdir -p "$output"
+            docker run -d --name omemo-ui-prosody -p 127.0.0.1:55323:5222 \
+              -e OMEMO_TEST_PROFILE="$profile" \
+              -v "$GITHUB_WORKSPACE/tests/serverless/omemo-prosody.cfg.lua:/etc/prosody/prosody.cfg.lua:ro" \
+              -v "$GITHUB_WORKSPACE/tests/serverless/omemo-modules:/opt/omemo-test:ro" \
+              prosodyim/prosody:13.0
+            trap 'docker logs omemo-ui-prosody || true; docker rm -f omemo-ui-prosody || true' EXIT
+            docker exec omemo-ui-prosody prosodyctl register user01 localhost ci-pass-01
+            docker exec omemo-ui-prosody prosodyctl register user02 localhost ci-pass-02
+            python3 tests/serverless/omemo_prosody.py --psi build/psi/psi \
+              --probe build/tests/serverless --output "$output" --profile "$profile" || failed=1
+            docker logs omemo-ui-prosody > "$output/prosody.log" 2>&1
+            cat "$output/prosody.log"
+            ns=urn:xmpp:omemo:2
+            if [[ "$profile" == legacy ]]; then ns=eu.siacs.conversations.axolotl; fi
+            grep -F "OMEMO_UI_WIRE user01@localhost user02@localhost $ns" "$output/prosody.log" || failed=1
+            grep -F "OMEMO_UI_WIRE user02@localhost user01@localhost $ns" "$output/prosody.log" || failed=1
+            if grep -E 'OMEMO_UI_(PLAINTEXT|WRONG_PROFILE)' "$output/prosody.log"; then failed=1; fi
+            docker rm -f omemo-ui-prosody
+            trap - EXIT
+          done
+          exit "$failed"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: omemo-first-contact-logs
+          path: ${{ runner.temp }}/omemo-ui/**/*.log

@@ -7,6 +7,11 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QElapsedTimer>
+#include <QDesktopServices>
+#include <QDialog>
+#include <QMessageBox>
+#include <QTreeWidget>
+#include <QUrl>
 #include <QFile>
 #include <QLabel>
 #include <QLineEdit>
@@ -186,8 +191,192 @@ public:
         stage = 6;
     }
     bool prosody() const { return qEnvironmentVariableIsSet("PSI_UI_OTR_PROSODY"); }
+
+    bool omemoBarrier(const QString &name) const
+    {
+        return QFile::exists(qEnvironmentVariable("PSI_UI_OMEMO_BARRIERS") + QLatin1Char('/') + name);
+    }
+
+    bool approveOmemo(const QString &peer)
+    {
+        for (auto *widget : QApplication::topLevelWidgets()) {
+            if (!widget->isVisible() || !widget->windowTitle().startsWith("Review OMEMO devices"))
+                continue;
+            auto *tree = widget->findChild<QTreeWidget *>();
+            if (!tree || !tree->topLevelItemCount())
+                return false;
+            const auto expected = qEnvironmentVariable("PSI_UI_OMEMO_PROFILE") == "legacy"
+                ? QStringLiteral("Legacy OMEMO") : QStringLiteral("OMEMO 2");
+            bool found = false;
+            for (int i = 0; i < tree->topLevelItemCount(); ++i) {
+                auto *item = tree->topLevelItem(i);
+                if (item->text(1) != peer || !item->text(2).contains(expected)
+                    || item->text(3).isEmpty() || item->text(4) != "Verify identity") {
+                    fail("Unexpected owner, protocol, fingerprint or repair in first-contact trust dialog");
+                    return false;
+                }
+                item->setCheckState(0, Qt::Checked);
+                found = true;
+            }
+            if (!found)
+                return false;
+            for (auto *button : widget->findChildren<QPushButton *>()) {
+                if (button->text() == "Trust / approve selected" && button->isEnabled()) {
+                    qInfo().noquote() << "UI-PROBE OMEMO TRUST" << peer << expected;
+                    button->click();
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    void omemoStep()
+    {
+        if (elapsed.elapsed() > 120000) {
+            qCritical().noquote() << "UI-PROBE OMEMO RENDERED:" << otrRenderedMessages();
+            fail("First-contact OMEMO timed out");
+            return;
+        }
+        const bool alice = qEnvironmentVariable("PSI_UI_OMEMO_ROLE") == "alice";
+        const QString peer = alice ? QStringLiteral("user02@localhost") : QStringLiteral("user01@localhost");
+        const QString first = QStringLiteral("omemo-ui-first-contact-alice");
+        const QString reply = QStringLiteral("omemo-ui-first-contact-bob");
+        const QString ack = QStringLiteral("omemo-ui-first-contact-ack");
+        // AddUserDlg displays a modal success message inside its Add slot.
+        for (auto *widget : QApplication::topLevelWidgets()) {
+            auto *box = qobject_cast<QMessageBox *>(widget);
+            if (box && box->isVisible() && box->text().contains("Added " + peer + " to your roster.")) {
+                box->accept();
+                return;
+            }
+        }
+        if (stage == 0) {
+            if (!omemoBarrier("add"))
+                return;
+            for (auto *widget : QApplication::topLevelWidgets()) {
+                if (widget->inherits("MainWin")) {
+                    stage = 1;
+                    if (!QDesktopServices::openUrl(QUrl("xmpp:" + peer + "?roster")))
+                        fail("Could not open Add Contact");
+                    return;
+                }
+            }
+        } else if (stage == 1) {
+            for (auto *widget : QApplication::topLevelWidgets()) {
+                if (!widget->inherits("AddUserDlg") || !widget->isVisible())
+                    continue;
+                auto *jid = widget->findChild<QLineEdit *>("le_jid");
+                auto *nick = widget->findChild<QLineEdit *>("le_nick");
+                auto *auth = widget->findChild<QCheckBox *>("ck_authreq");
+                auto *add = widget->findChild<QPushButton *>("pb_add");
+                if (!jid || !nick || !auth || !add) {
+                    fail("Add Contact fields missing");
+                    return;
+                }
+                jid->setText(peer);
+                nick->setText(peer);
+                auth->setChecked(true);
+                stage = 2;
+                qInfo("UI-PROBE OMEMO ADD READY");
+                return;
+            }
+        } else if (stage == 2) {
+            if (!omemoBarrier("submit"))
+                return;
+            for (auto *widget : QApplication::topLevelWidgets()) {
+                if (!widget->inherits("AddUserDlg") || !widget->isVisible())
+                    continue;
+                auto *add = widget->findChild<QPushButton *>("pb_add");
+                if (!add)
+                    return;
+                stage = 3;
+                // AddUserDlg::ok runs a nested event loop for the success
+                // message box. Leave the timer callback before clicking so
+                // the same timer can dismiss that modal dialog.
+                QTimer::singleShot(0, add, [add] {
+                    add->click();
+                    qInfo("UI-PROBE OMEMO ADDED");
+                });
+                return;
+            }
+        } else if (stage == 3) {
+            if (!omemoBarrier("chat"))
+                return;
+            stage = 4;
+            if (!QDesktopServices::openUrl(QUrl("xmpp:" + peer + "?message;type=chat")))
+                fail("Could not open new contact's chat");
+        } else if (stage == 4) {
+            for (auto *widget : QApplication::allWidgets()) {
+                if (!widget->inherits("ChatDlg"))
+                    continue;
+                chat = widget;
+                auto *menu = encryptionMenu(chat);
+                if (!menu || !QMetaObject::invokeMethod(menu, "aboutToShow", Qt::DirectConnection))
+                    return;
+                if (!hasEncryptionSelection(menu, {})) {
+                    fail("Fresh contact already has encryption selected");
+                    return;
+                }
+                if (alice) {
+                    for (auto *action : menu->actions()) {
+                        if (action->data().toString() == "omemo" && action->isEnabled()) {
+                            action->trigger();
+                            break;
+                        }
+                    }
+                    if (!hasEncryptionSelection(menu, QStringLiteral("omemo")))
+                        return;
+                }
+                stage = 5;
+                qInfo("UI-PROBE OMEMO CHAT READY");
+                return;
+            }
+        } else if (stage == 5) {
+            if (!omemoBarrier("send"))
+                return;
+            stage = 6;
+            if (alice && !sendChatMessage(chat, first))
+                fail("Could not send initial OMEMO message");
+        } else if (stage == 6) {
+            if (approveOmemo(peer))
+                stage = 7;
+        } else if (stage == 7) {
+            if (!chat) {
+                fail("Chat disappeared");
+                return;
+            }
+            if (!otrRenderedMessages().contains(alice ? reply : first))
+                return;
+            auto *menu = encryptionMenu(chat);
+            if (!menu || !QMetaObject::invokeMethod(menu, "aboutToShow", Qt::DirectConnection)
+                || !hasEncryptionSelection(menu, QStringLiteral("omemo"))) {
+                fail("Incoming OMEMO did not select the encryption method");
+                return;
+            }
+            stage = 8;
+            if (!sendChatMessage(chat, alice ? ack : reply))
+                fail("Could not send encrypted reply");
+        } else if (stage == 8) {
+            if (!alice && !otrRenderedMessages().contains(ack))
+                return;
+            qInfo("UI-PROBE OMEMO ROUNDTRIP");
+            stage = 9;
+        } else if (stage == 9 && omemoBarrier("finish")) {
+            timer.stop();
+            qInfo("UI-PROBE PASS: first-contact OMEMO");
+            for (auto *widget : QApplication::topLevelWidgets())
+                if (widget->inherits("MainWin"))
+                    QMetaObject::invokeMethod(widget, "closeProgram", Qt::QueuedConnection);
+        }
+    }
+
     void step()
     {
+        if (qEnvironmentVariableIsSet("PSI_UI_OMEMO_ROLE")) {
+            omemoStep();
+            return;
+        }
         if (elapsed.elapsed() > (qEnvironmentVariableIsSet("PSI_UI_DELETE_TEST") ? 55000 : 40000)) {
             fail("Timed out");
             return;
