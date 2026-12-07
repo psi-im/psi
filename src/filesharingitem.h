@@ -91,7 +91,7 @@ public:
     using PublicationMode = FileSharingPublication::Mode;
     using PublicationCompletion = std::function<void(const XMPP::Reference &, const QString &)>;
     // An encrypted attempt returns its own reference. Its key material must
-    // be delivered inside OMEMO 2 SCE, never through the legacy source cache.
+    // be delivered through an end-to-end encrypted message, never the unprotected source cache.
     void publish(const XMPP::Jid &myJid, PublicationMode mode, QObject *receiver,
                  PublicationCompletion finished, std::function<void(size_t)> progress = {});
 

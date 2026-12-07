@@ -124,7 +124,7 @@ protected:
     void dropEvent(QDropEvent *event) override;
     void dragEnterEvent(QDragEnterEvent *event) override;
     bool eventFilter(QObject *obj, QEvent *event) override;
-    void doFileShare(const QList<Reference> &&references, const QString &desc);
+    void sendComposedMessage(Message message);
 
 public slots:
     // reimplemented
@@ -240,8 +240,6 @@ private:
     ChatState           lastChatState_;
     QList<MessageView> *delayedMessages;
 
-    QList<Reference> fileShareReferences_;
-    QString          fileShareDesc_;
 };
 
 #endif // CHATDLG_H

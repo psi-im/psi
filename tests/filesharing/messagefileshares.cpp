@@ -53,6 +53,7 @@ private slots:
         Message       incoming;
         incoming.setBody(address);
         QVERIFY(MessageFileShares::hasFileShares(incoming));
+        QVERIFY(MessageFileShares::requiresEncryption(incoming));
         const auto result = MessageFileShares::collect(incoming);
         QCOMPARE(result.files.size(), 1);
         QCOMPARE(result.files.first().url(), QUrl(address));
@@ -456,6 +457,17 @@ private slots:
         Message fileSharing;
         fileSharing.addFileSharing(sharing({ "https://example.org/a.png" }));
         QVERIFY(MessageFileShares::hasFileShares(fileSharing));
+    }
+
+    void encryptedReferencesRequireEncryptionEvenWithoutBody()
+    {
+        const QString address = "aesgcm://files.example.org/file#" + QString(88, 'a');
+        Message incoming;
+        incoming.setReferences({ XMPP::Reference(XMPP::Reference::Data, address) });
+        QVERIFY(MessageFileShares::requiresEncryption(incoming));
+        Message plain;
+        plain.setBody("https://files.example.org/file");
+        QVERIFY(!MessageFileShares::requiresEncryption(plain));
     }
 
     void attachmentsTellFilesFromUrls()

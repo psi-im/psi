@@ -355,8 +355,10 @@ void ChatDlg::dropEvent(QDropEvent *event)
     }
     FileShareDlg::shareFiles(
         account(), account()->client()->jid(), event->mimeData(),
-        [this](const QList<XMPP::Reference> &&rl, const QString &desc, bool) {
-            doFileShare(std::move(rl), desc);
+        [this](const QList<XMPP::Message> &messages, bool encrypted) {
+            if (!encrypted)
+                for (const auto &message : messages)
+                    sendComposedMessage(message);
         }, this);
 }
 
@@ -654,15 +656,6 @@ Jid ChatDlg::realJid() const { return realJid_; }
 
 bool ChatDlg::isPgpEncryptionEnabled() const { return false; }
 
-void ChatDlg::doFileShare(const QList<Reference> &&references, const QString &desc)
-{
-    fileShareReferences_ = std::move(references);
-    fileShareDesc_       = desc;
-    ChatDlg::doSend(); // FIXME PsiChatDlg does some weird things, so direct call
-    fileShareReferences_.clear();
-    fileShareDesc_ = QString();
-}
-
 void ChatDlg::doSend()
 {
     if (!chatEdit()->isEnabled()) {
@@ -670,7 +663,7 @@ void ChatDlg::doSend()
     }
 
     auto textToSend = chatEdit()->getTextToSend();
-    if (textToSend.isEmpty() && !fileShareReferences_.count()) {
+    if (textToSend.isEmpty()) {
         return;
     }
 
@@ -684,9 +677,20 @@ void ChatDlg::doSend()
         return;
     }
 
-    if (!account()->loggedIn()) {
-        return;
+    Message message;
+    message.setBody(textToSend);
+    if (PsiOptions::instance()->getOption("options.html.chat.send", true).toBool()) {
+        HTMLElement html = chatEdit()->toHTMLElement();
+        if (!html.body().isNull())
+            message.setHTML(html);
     }
+    sendComposedMessage(message);
+}
+
+void ChatDlg::sendComposedMessage(Message m)
+{
+    if (!chatEdit()->isEnabled() || !account()->loggedIn())
+        return;
 
     // Preserve the draft when the selected method cannot attempt encryption.
     auto *controller = account()->encryptionController();
@@ -707,25 +711,12 @@ void ChatDlg::doSend()
         }
     }
 
-    Message m(jid());
+    m.setTo(jid());
     m.setType(Message::Type::Chat);
     m.setTimeStamp(QDateTime::currentDateTime());
     if (isPgpEncryptionEnabled()) {
         m.setWasEncrypted(true);
         m.setEncryptionProtocol("Legacy OpenPGP");
-    }
-
-    if (fileShareReferences_.count()) {
-        m.setReferences(fileShareReferences_);
-        m.setUrlList(fileSharingHttpUrls(fileShareReferences_));
-        m.setBody(fileShareDesc_);
-    } else {
-        m.setBody(textToSend);
-        if (PsiOptions::instance()->getOption("options.html.chat.send", true).toBool()) {
-            HTMLElement html = chatEdit()->toHTMLElement();
-            if (!html.body().isNull())
-                m.setHTML(html);
-        }
     }
 
     QString id = account()->client()->genUniqueId();
@@ -755,7 +746,7 @@ void ChatDlg::doSend()
     if (auto *composer = qobject_cast<ChatEditProxy *>(chatEdit()->parentWidget()))
         composer->applyReply(m);
     m_ = m;
-    chatEdit()->appendMessageHistory(fileShareReferences_.isEmpty() ? textToSend : fileShareDesc_);
+    chatEdit()->appendMessageHistory(m.body());
 
     // Request events
     if (PsiOptions::instance()->getOption("options.messages.send-composing-events").toBool()) {
