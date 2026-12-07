@@ -673,7 +673,7 @@ void PsiChatDlg::rebuildEncryptionSession()
     chatOwnedEncryptionSession_.clear();
     encryptionSession_.clear();
 
-    if (selectedEncryptionMethod_.isEmpty() || selectedEncryptionMethod_ == QLatin1String("openpgp"))
+    if (selectedEncryptionMethod_.isEmpty() || isPgpEncryptionEnabled())
         return;
 
     auto *controller = account()->encryptionController();
@@ -1572,7 +1572,7 @@ void PsiChatDlg::updateEncryption()
         return;
     }
 
-    if (!selectedEncryptionMethod_.isEmpty() && selectedEncryptionMethod_ != QLatin1String("openpgp")) {
+    if (!selectedEncryptionMethod_.isEmpty() && !isPgpEncryptionEnabled()) {
         const auto peer           = controller->capabilityJid(jid());
         const bool contextChanged = encryptionSession_
             && (encryptionSession_->context().recipients.size() != 1
@@ -1743,7 +1743,14 @@ void PsiChatDlg::buildMenu()
 
 void PsiChatDlg::updateCounter() { ui_.lb_count->setNum(int(chatEdit()->toPlainText().length())); }
 
-bool PsiChatDlg::isPgpEncryptionEnabled() const { return selectedEncryptionMethod_ == QLatin1String("openpgp"); }
+bool PsiChatDlg::isPgpEncryptionEnabled() const
+{
+    // Only the old plugin still needs ChatDlg's direct GnuPG path. A
+    // registered OpenPGP provider owns a normal Iris encryption session.
+    return selectedEncryptionMethod_ == QLatin1String("openpgp")
+        && account()->encryptionController()->hasMethod(selectedEncryptionMethod_)
+        && !account()->client()->encryptionManager()->method(selectedEncryptionMethod_);
+}
 
 void PsiChatDlg::appendSysMsg(const QString &str)
 {
