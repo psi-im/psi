@@ -216,16 +216,20 @@ class DependencyLockTests(unittest.TestCase):
 
     def test_live_encryption_ci_is_targeted_and_release_lock_is_unconditional(self):
         root = ROOT / ".github/workflows"
-        for name in ("otr-prosody.yml", "omemo-first-contact.yml"):
-            content = (root / name).read_text()
-            triggers = content.split("\npermissions:", 1)[0]
-            self.assertIn("pull_request:", triggers)
-            self.assertIn("'src/psiencryptioncontroller.*'", triggers)
-            self.assertIn("workflow_dispatch:", triggers)
-            self.assertNotIn("  push:", triggers)
-            for unrelated in ("src/psiaccount", "src/chatdlg", "dependencies.lock.json",
-                              "'iris'", "'tests/serverless/**'"):
-                self.assertNotIn(unrelated, triggers, name)
+        content = (root / "encryption-prosody.yml").read_text()
+        triggers = content.split("\npermissions:", 1)[0]
+        self.assertIn("pull_request:", triggers)
+        self.assertIn("'src/psiencryptioncontroller.*'", triggers)
+        self.assertIn("workflow_dispatch:", triggers)
+        self.assertIn("options: [all, otr, omemo, openpgp]", triggers)
+        self.assertNotIn("  push:", triggers)
+        for unrelated in ("src/psiaccount", "src/chatdlg", "dependencies.lock.json",
+                          "'iris'", "'tests/serverless/**'"):
+            self.assertNotIn(unrelated, triggers)
+        self.assertEqual(content.count("cmake --build build --target"), 1)
+        self.assertIn("env.PLUGINS_RELEASE_TAG", content)
+        for old in ("otr-prosody.yml", "omemo-first-contact.yml"):
+            self.assertFalse((root / old).exists())
         lock = (root / "dependency-lock.yml").read_text()
         push = lock.split("  push:", 1)[1].split("  pull_request:", 1)[0]
         self.assertIn("- master", push)

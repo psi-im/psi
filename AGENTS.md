@@ -17,7 +17,7 @@ These rules apply to automated/AI-assisted changes in this repository.
 ## CI workflow policy
 
 - Keep the five ordinary platform builds and the lightweight dependency lock check on pull requests and every master commit required by the release gate. Do not filter master release-gate checks by path.
-- Run expensive live OTR and OMEMO tests on pull requests changing `src/psiencryptioncontroller.*` or their own/shared test infrastructure, and on manual dispatch. Do not trigger them for general account/chat changes or every dependency update. Other expensive live integration suites are manual unless there is an explicitly reviewed narrower policy.
+- Run live OTR, OMEMO and OpenPGP in one shared Psi build on pull requests changing `src/psiencryptioncontroller.*`, the OpenPGP/GnuPG implementation, or the relevant test infrastructure, and on manual dispatch. Do not trigger them for general account/chat changes or every dependency update. Other expensive live integration suites are manual unless there is an explicitly reviewed narrower policy.
 - Cancel superseded automatic builds for the same PR or branch, not unrelated PRs or explicit manual runs. Keep manual runs independent from automatic builds.
 - See [CI workflow inventory](docs/ci-workflows.md) for the trigger policy and release/packaging entry points.
 

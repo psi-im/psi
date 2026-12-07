@@ -1,10 +1,11 @@
 # Live OTR through Prosody
 
 Automatically runs on pull requests changing the encryption controller or
-its own/shared runtime test infrastructure. Otherwise use Actions → OTR
-Prosody runtime → Run workflow. Select the plugins commit to test (the same
-pinned revision is used for automatic runs by default). Ordinary platform CI
-does not run this live suite.
+its own/shared runtime test infrastructure. Otherwise use Actions → Encryption
+Prosody runtime → Run workflow, with suite otr or all. The plugins release
+from the dependency lock is used by default, with an optional revision
+override. OTR shares one Psi build with OMEMO and OpenPGP. Ordinary platform
+CI does not run this live suite.
 
 The real Psi executable loads the real plugin. Alice uses a disposable
 profile and the existing GUI probe. Bob is an independent Iris XMPP

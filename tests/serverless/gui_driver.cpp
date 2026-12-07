@@ -239,6 +239,8 @@ public:
             return;
         }
         const bool alice = qEnvironmentVariable("PSI_UI_OMEMO_ROLE") == "alice";
+        const bool pgp = qEnvironmentVariable("PSI_UI_OMEMO_PROFILE") == "openpgp";
+        const QString method = pgp ? QStringLiteral("openpgp") : QStringLiteral("omemo");
         const QString peer = alice ? QStringLiteral("user02@localhost") : QStringLiteral("user01@localhost");
         const QString first = QStringLiteral("omemo-ui-first-contact-alice");
         const QString reply = QStringLiteral("omemo-ui-first-contact-bob");
@@ -318,14 +320,29 @@ public:
                     fail("Fresh contact already has encryption selected");
                     return;
                 }
-                if (alice) {
+                if (pgp) {
+                    // Only the real signed presence verification can assign
+                    // the already imported peer key to this fresh contact.
+                    bool assigned = false;
                     for (auto *action : menu->actions()) {
-                        if (action->data().toString() == "omemo" && action->isEnabled()) {
+                        if (!action->menu() || action->menu()->title() != "OpenPGP management")
+                            continue;
+                        for (auto *keyAction : action->menu()->actions())
+                            if (keyAction->text() == "Unassign Open&PGP Key" && keyAction->isVisible())
+                                assigned = true;
+                    }
+                    if (!assigned)
+                        return;
+                    qInfo("UI-PROBE OPENPGP SIGNED PRESENCE");
+                }
+                if (alice || pgp) {
+                    for (auto *action : menu->actions()) {
+                        if (action->data().toString() == method && action->isEnabled()) {
                             action->trigger();
                             break;
                         }
                     }
-                    if (!hasEncryptionSelection(menu, QStringLiteral("omemo")))
+                    if (!hasEncryptionSelection(menu, method))
                         return;
                 }
                 stage = 5;
@@ -335,7 +352,7 @@ public:
         } else if (stage == 5) {
             if (!omemoBarrier("send"))
                 return;
-            stage = 6;
+            stage = pgp ? 7 : 6;
             if (alice && !sendChatMessage(chat, first))
                 fail("Could not send initial OMEMO message");
         } else if (stage == 6) {
@@ -350,8 +367,8 @@ public:
                 return;
             auto *menu = encryptionMenu(chat);
             if (!menu || !QMetaObject::invokeMethod(menu, "aboutToShow", Qt::DirectConnection)
-                || !hasEncryptionSelection(menu, QStringLiteral("omemo"))) {
-                fail("Incoming OMEMO did not select the encryption method");
+                || !hasEncryptionSelection(menu, method)) {
+                fail("Encrypted chat did not retain/select the encryption method");
                 return;
             }
             stage = 8;

@@ -22,8 +22,7 @@ and manual dispatch:
 
 | Workflow | Automatic trigger | Manual |
 | --- | --- | --- |
-| `omemo-first-contact.yml` | PR: encryption controller or relevant test infrastructure | Yes |
-| `otr-prosody.yml` | PR: encryption controller or relevant test infrastructure | Yes |
+| `encryption-prosody.yml` | PR: encryption controller, GnuPG implementation or relevant test infrastructure | All or individual suite |
 | `mam-native-widgets.yml` | PR and master: native widgets/history and listed tests | Yes |
 | `overlay-widget-qt5.yml` | PR: overlay, tabs, SQLite/history regression paths | Yes |
 | `avatar-vcard-foundation.yml` | PR: avatar/vCard implementation and tests | Yes |
@@ -34,16 +33,17 @@ and manual dispatch:
 | `psimedia-integration.yml` | None | Yes |
 | `ai-jmi-prosody.yml` | None | Yes |
 
-OTR and OMEMO are full real-Psi builds, not ordinary unit tests. Both
-automatically run when `src/psiencryptioncontroller.*` changes. Their own
-workflow and test files also trigger them so test maintenance is validated.
-Shared GUI probe/fixture changes legitimately trigger both. General changes to
-PsiAccount, ChatDlg, unrelated serverless tests, Iris or dependency locks
-do not automatically trigger either live suite. Run the relevant suite
-manually for suspected regressions in these areas, including updates to Iris
-or QCA. OTR uses its pinned plugins commit automatically, with an optional
-manual override. Both suites run independently; they have different build
-targets and are not a shared build job.
+OTR, OMEMO and OpenPGP share one real Psi/Qt6/bundled-QCA build and
+GUI probe. Automatic PR runs execute all three suites, each scenario
+against a fresh Prosody server and independent profile/key state.
+Changes to `src/psiencryptioncontroller.*`, the GnuPG implementation,
+or relevant test infrastructure trigger the workflow. General account
+and chat changes, unrelated serverless tests, Iris and dependency lock
+updates do not automatically trigger it. Run the relevant suite manually
+for suspected regressions, including Iris/QCA updates. Manual dispatch
+can select all, otr, omemo or openpgp; it builds only the selected
+extra plugin/peer targets. Plugins use the release tag from the dependency
+lock unless a manual revision override is supplied.
 
 ## Packaging and release
 

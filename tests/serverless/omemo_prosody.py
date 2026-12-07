@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Two real Psi GUI clients; fresh accounts and keys, real PEP and trust UI."""
+"""Two real Psi GUI clients; fresh accounts and keys, OMEMO or OpenPGP."""
 import argparse
 import os
 from pathlib import Path
@@ -35,6 +35,16 @@ def devices_ready(client, wire_profile):
     return any(element.tag.endswith("}device") for element in response.iter())
 
 
+def app_ready(client, user):
+    client.send(f"<iq to='{user}@localhost/psi-runtime' type='get' id='app-ready'>"
+                "<query xmlns='http://jabber.org/protocol/disco#info'/></iq>")
+    try:
+        response = ET.fromstring(client.iq("app-ready"))
+    except RuntimeError:
+        return False
+    return response.find("{http://jabber.org/protocol/disco#info}query") is not None
+
+
 def wait_for(predicate, label, processes, timeout=45):
     deadline = time.monotonic() + timeout
     while not predicate():
@@ -45,6 +55,21 @@ def wait_for(predicate, label, processes, timeout=45):
         time.sleep(.1)
 
 
+def gpg(home, *args, data=None, check=True):
+    return subprocess.run(["gpg", "--homedir", str(home), "--batch", *args],
+                          input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          check=check, timeout=30)
+
+
+def generate_key(home, identity):
+    home.mkdir(parents=True, mode=0o700)
+    gpg(home, "--pinentry-mode", "loopback", "--passphrase", "",
+        "--quick-generate-key", identity, "rsa2048", "sign,encrypt", "0")
+    listing = gpg(home, "--with-colons", "--list-secret-keys").stdout.decode()
+    key_id = next(line.split(":")[4] for line in listing.splitlines() if line.startswith("sec:"))
+    return key_id, gpg(home, "--armor", "--export", key_id).stdout
+
+
 def run(args, base):
     logs = args.output
     logs.mkdir(parents=True, exist_ok=True)
@@ -53,7 +78,20 @@ def run(args, base):
     roles = {"alice": "user01", "bob": "user02"}
     processes = []
     clients = []
+    keyrings = {}
+    pgp = args.profile == "openpgp"
     try:
+        if pgp:
+            if not args.plugin:
+                raise RuntimeError("OpenPGP requires the real plugin library")
+            keys = {}
+            for role, user in roles.items():
+                keyrings[role] = base / role / ".gnupg"
+                keys[role] = generate_key(keyrings[role], f"{role} <{user}@localhost>")
+            for role, other in (("alice", "bob"), ("bob", "alice")):
+                gpg(keyrings[role], "--import", data=keys[other][1])
+            keyrings["import"] = base / "import-key"
+            import_id, import_key = generate_key(keyrings["import"], "Import probe <import@localhost>")
         for user in roles.values():
             clients.append(fixture(args.port, user))
         if not all(roster_empty(client) for client in clients):
@@ -69,6 +107,19 @@ def run(args, base):
             subscriptions = ET.SubElement(options, ns + "subscriptions")
             ET.SubElement(subscriptions, ns + "automatically-allow-authorization", type="bool").text = "true"
             ET.register_namespace("", "http://psi-im.org/options")
+            if pgp:
+                plugins = home / "plugins"
+                plugins.mkdir()
+                (plugins / args.plugin.name).symlink_to(args.plugin.resolve(strict=True))
+                autoload = ET.SubElement(ET.SubElement(xml, ns + "plugins"), ns + "auto-load")
+                ET.SubElement(autoload, ns + "openpgp", type="bool").text = "true"
+                pgp_options = ET.SubElement(options, ns + "pgp")
+                ET.SubElement(pgp_options, ns + "auto-assign", type="bool").text = "true"
+                account_path = home / "profiles/default/accounts.xml"
+                accounts = ET.fromstring(account_path.read_text())
+                account = accounts.find(ns + "accounts/" + ns + "a0")
+                ET.SubElement(account, ns + "pgp-secret-key-id", type="QString").text = keys[role][0]
+                account_path.write_text(ET.tostring(accounts, encoding="unicode"))
             path.write_text(ET.tostring(xml, encoding="unicode"))
             env = dict(os.environ, HOME=str(home), PSIDATADIR=str(home),
                        XDG_CONFIG_HOME=str(home / "xdg/config"), XDG_DATA_HOME=str(home / "xdg/data"),
@@ -77,6 +128,8 @@ def run(args, base):
                        LANG="C.UTF-8", PSI_UI_OMEMO_ROLE=role,
                        PSI_UI_OMEMO_PROFILE=args.profile, PSI_UI_OMEMO_BARRIERS=str(barriers),
                        QT_LOGGING_RULES="psi.omemo.trust.debug=true")
+            if pgp:
+                env["GNUPGHOME"] = str(keyrings[role])
             with (logs / (role + ".log")).open("w") as output:
                 processes.append(subprocess.Popen(
                     ["dbus-run-session", "--", str(args.psi.resolve()), "--profile=default"],
@@ -85,8 +138,12 @@ def run(args, base):
         def marker(text):
             return all(text in (logs / (role + ".log")).read_text() for role in roles)
 
-        wait_for(lambda: all(devices_ready(client, args.profile) for client in clients),
-                 "real PEP device lists", processes, 60)
+        if pgp:
+            wait_for(lambda: all(app_ready(client, user) for client, user in zip(clients, roles.values())),
+                     "both live Psi resources", processes, 60)
+        else:
+            wait_for(lambda: all(devices_ready(client, args.profile) for client in clients),
+                     "real PEP device lists", processes, 60)
         (barriers / "add").touch()
         wait_for(lambda: marker("UI-PROBE OMEMO ADD READY"), "both Add Contact dialogs", processes)
         (barriers / "submit").touch()
@@ -94,6 +151,19 @@ def run(args, base):
         wait_for(lambda: roster_subscription(clients[0], "user02@localhost") == "both"
                  and roster_subscription(clients[1], "user01@localhost") == "both",
                  "mutual presence authorization", processes)
+        if pgp:
+            # Neither client has this third public key. The real plugin must
+            # import it from an incoming chat stanza into each isolated keyring.
+            for role in roles:
+                if gpg(keyrings[role], "--list-keys", import_id, check=False).returncode == 0:
+                    raise RuntimeError(f"{role}: unexpected preexisting import probe key")
+            from xml.sax.saxutils import escape
+            for client, user in zip(clients, ("user02", "user01")):
+                client.send(f"<message to='{user}@localhost/psi-runtime' type='chat'>"
+                            f"<body>{escape(import_key.decode())}</body></message>")
+            wait_for(lambda: all(gpg(keyrings[role], "--list-keys", import_id, check=False).returncode == 0
+                                 for role in roles), "OpenPGP plugin automatic public key import", processes)
+            print("OPENPGP_UI_IMPORT_PASS", flush=True)
         for client in clients:
             client.close()
         clients.clear()
@@ -103,7 +173,10 @@ def run(args, base):
         wait_for(lambda: marker("UI-PROBE OMEMO ROUNDTRIP"), "trust approval and encrypted replies", processes, 75)
         for role in roles:
             log = (logs / (role + ".log")).read_text()
-            if log.count("UI-PROBE OMEMO TRUST") != 1:
+            if pgp:
+                if "UI-PROBE OPENPGP SIGNED PRESENCE" not in log:
+                    raise RuntimeError(f"{role}: signed presence did not assign the peer key")
+            elif log.count("UI-PROBE OMEMO TRUST") != 1:
                 raise RuntimeError(f"{role}: expected exactly one explicit identity approval")
         (barriers / "finish").touch()
         for process in processes:
@@ -111,12 +184,15 @@ def run(args, base):
                 raise RuntimeError("Psi exited unsuccessfully")
         if not marker("UI-PROBE PASS: first-contact OMEMO"):
             raise RuntimeError("Missing GUI pass marker")
-        print(f"OMEMO_UI_PASS={args.profile}", flush=True)
+        print(f"{'OPENPGP' if pgp else 'OMEMO'}_UI_PASS={args.profile}", flush=True)
     finally:
         for process in processes:
             stop(process)
         for client in clients:
             client.close()
+        for keyring in keyrings.values():
+            subprocess.run(["gpgconf", "--homedir", str(keyring), "--kill", "all"],
+                           check=False, timeout=10)
         for log in logs.glob("*.log"):
             print(f"--- {log} ---\n{log.read_text()}", flush=True)
 
@@ -126,7 +202,8 @@ def main():
     for name in ("psi", "probe", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--port", type=int, default=55323)
-    parser.add_argument("--profile", choices=("legacy", "omemo2"), required=True)
+    parser.add_argument("--profile", choices=("legacy", "omemo2", "openpgp"), required=True)
+    parser.add_argument("--plugin", type=Path, help="Real OpenPGP plugin library for the openpgp case")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="psi-omemo-ui-") as temporary:
         run(args, Path(temporary))
