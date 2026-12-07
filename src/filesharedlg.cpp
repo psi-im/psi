@@ -23,6 +23,7 @@
 #include "chateditproxy.h"
 #include "msgmle.h"
 #include "filesharingmanager.h"
+#include "filesharingpublication.h"
 #include "fileutil.h"
 #include "iris/httpfileupload.h"
 #include "iris/xmpp_client.h"
@@ -243,7 +244,8 @@ void FileShareDlg::done(int result)
 void FileShareDlg::finish()
 {
     QList<Reference> references;
-    QString desc = ui->composer->chatEdit()->getTextToSend();
+    const auto caption = ui->composer->chatEdit()->getTextToSend();
+    QString desc = caption;
 
     const auto appendReference = [&references, &desc](Reference r, const QString &text) {
         if (!r.isValid())
@@ -273,7 +275,31 @@ void FileShareDlg::finish()
         ui->composer->chatEdit()->clear();
         if (originComposer_)
             originComposer_->chatEdit()->resetCorrection();
-        publishedCallback(std::move(references), desc, encryptedUpload_);
+        QList<Message> messages;
+        if (encryptedUpload_ && encryptionOptions_.standaloneEncryptedUrls) {
+            // XEP-0454 receivers may require exactly one encrypted URL per
+            // message. The caption is a separate ordinary encrypted message.
+            if (!caption.isEmpty()) {
+                Message text;
+                text.setBody(caption);
+                messages.append(text);
+            }
+            for (auto ref : std::as_const(references)) {
+                Message file;
+                const auto url = ref.uri();
+                ref.setRange(0, url.size() - 1);
+                file.setBody(url);
+                file.setReferences({ ref });
+                messages.append(file);
+            }
+        } else {
+            Message message;
+            message.setBody(desc);
+            message.setReferences(references);
+            message.setUrlList(fileSharingHttpUrls(references));
+            messages.append(message);
+        }
+        publishedCallback(messages, encryptedUpload_);
     }
     if (!guard || closed_)
         return;

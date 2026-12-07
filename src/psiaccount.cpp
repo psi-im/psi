@@ -5491,48 +5491,15 @@ void PsiAccount::dj_sendMessage(Message &m, bool log, XMPP::EncryptedSession *se
     sendMessageInternal(m, log, session, methodId, false);
 }
 
-void PsiAccount::sendMessageWithEncryptionContext(Message message, XMPP::EncryptedSession *session,
-                                                  const XMPP::EncryptionContext &context,
-                                                  ExplicitEncryptionCompletion completed)
-{
-    if (!d->client || !d->client->hasStream() || !session || session->isClosing() || context.recipients.isEmpty()) {
-        completed(false, false, tr("Secure file delivery is unavailable"));
-        return;
-    }
-    auto *method = d->client->encryptionManager()->method(session->methodId());
-    if (!method || !method->capabilities().testFlag(XMPP::EncryptionMethod::XmppStanza)) {
-        completed(false, false, tr("The selected encryption method cannot protect an XMPP message"));
-        return;
-    }
-    if (message.id().isEmpty())
-        message.setId(d->client->genUniqueId());
-    const auto stanza = message.toStanza(&d->client->stream());
-    message.setWasEncrypted(true);
-    message.setEncryptionProtocol(session->methodId());
-    auto *job = d->client->sendEncrypted(stanza.element(), session, context);
-    if (!job) {
-        completed(false, false, tr("Failed to start encrypted message delivery"));
-        return;
-    }
-    const auto finished = [this, job, message = std::move(message), completed = std::move(completed)]() {
-        const bool success = job->success();
-        const auto error = job->errorString();
-        const bool untrusted = job->error() == XMPP::EncryptionJob::Error::UntrustedIdentity;
-        if (success)
-            finishSentMessage(message, true,
-                              job->metadata().details.value(QStringLiteral("omemoCiphertextFingerprint")).toString());
-        job->deleteLater();
-        completed(success, untrusted, error);
-    };
-    if (job->isFinished())
-        finished();
-    else
-        connect(job, &XMPP::EncryptionJob::finished, this, finished);
-}
-
 void PsiAccount::sendMessageInternal(Message &m, bool log, XMPP::EncryptedSession *session, const QString &methodId,
                                      bool allowTransientSession)
 {
+    const bool protectedShare = MessageFileShares::requiresEncryption(m);
+    if (protectedShare && methodId.isEmpty()) {
+        if (d->encryptionController)
+            d->encryptionController->reportError(m.to(), tr("The encrypted file key was not sent without encryption."));
+        return;
+    }
     UserListItem *u = findFirstRelevant(m.to());
 
     if (PsiOptions::instance()->getOption("options.messages.force-incoming-message-type").toString()
@@ -5550,7 +5517,8 @@ void PsiAccount::sendMessageInternal(Message &m, bool log, XMPP::EncryptedSessio
     }
 
 #ifdef PSI_PLUGINS
-    if (!m.body().isEmpty()) {
+    // A text transformation must not invalidate the complete encrypted URL fallback.
+    if (!protectedShare && !m.body().isEmpty()) {
         QString body    = m.body();
         QString subject = m.subject();
 
@@ -5647,13 +5615,16 @@ void PsiAccount::sendEncryptedMessage(const Message &message, bool log, const QS
     QPointer<XMPP::EncryptedSession> sessionGuard(session);
     QPointer<XMPP::EncryptedSession> oneShotSession;
     Message                          sent = message;
+    XMPP::EncryptionContext operation;
+    if (MessageFileShares::requiresEncryption(sent))
+        operation.setBodyOnlyFallback();
     XMPP::EncryptionJob             *job  = nullptr;
     if (session) {
         if (session->methodId() != methodId || session->isClosing()) {
             d->encryptionController->reportError(message.to(), tr("The selected encryption session is unavailable."));
             return;
         }
-        job = d->client->sendMessageEncrypted(sent, session);
+        job = d->client->sendMessageEncrypted(sent, session, operation);
     } else if (allowTransientSession) {
         XMPP::EncryptionContext context;
         const auto              peer = d->encryptionController->capabilityJid(message.to());
@@ -5670,7 +5641,7 @@ void PsiAccount::sendEncryptedMessage(const Message &message, bool log, const QS
             d->encryptionController->reportError(message.to(), tr("The encryption session could not be created."));
             return;
         }
-        job = d->client->sendMessageEncrypted(sent, selected);
+        job = d->client->sendMessageEncrypted(sent, selected, operation);
         if (oneShotSession)
             connect(job, &QObject::destroyed, oneShotSession.data(), &EncryptedSession::close);
     } else {

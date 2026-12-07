@@ -1,6 +1,6 @@
 {
   "iris": {
-    "minimum_version": "1.6.2"
+    "minimum_version": "1.6.3"
   },
   "psimedia": {
     "repository": "psi-im/psimedia",

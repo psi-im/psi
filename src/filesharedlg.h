@@ -22,6 +22,7 @@
 
 #include "iris/jid/jid.h"
 #include "iris/xmpp_reference.h"
+#include "iris/xmpp_message.h"
 
 #include <QDialog>
 #include <QPointer>
@@ -44,15 +45,15 @@ class FileShareDlg : public QDialog {
     Q_OBJECT
 
 public:
-    // The receiving chat must send the callback's encrypted=true result
-    // inside an end-to-end encrypted XMPP stanza. Never leak aesgcm: keys in
-    // plaintext messages, logs or an ordinary OOB URL.
-    using Callback = std::function<void(const QList<XMPP::Reference> &&, const QString &, bool encrypted)>;
+    // Publication builds ordinary messages. An encrypted result requires
+    // end-to-end message encryption even if the chat selection has changed.
+    using Callback = std::function<void(const QList<XMPP::Message> &, bool encrypted)>;
     struct EncryptionOptions {
         bool available;
         bool selected;
-        constexpr EncryptionOptions(bool available = false, bool selected = false) :
-            available(available), selected(selected) { }
+        bool standaloneEncryptedUrls;
+        constexpr EncryptionOptions(bool available = false, bool selected = false, bool standaloneEncryptedUrls = false) :
+            available(available), selected(selected), standaloneEncryptedUrls(standaloneEncryptedUrls) { }
     };
 
     explicit FileShareDlg(PsiAccount *acc, const XMPP::Jid &myJid, const QList<FileSharingItem *> &items,

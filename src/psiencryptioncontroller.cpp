@@ -400,6 +400,17 @@ public:
 
         XMPP::EncryptionJob *doEncrypt(const QDomElement &xml, const XMPP::EncryptionContext &context) override
         {
+            // The current plugin API does not promise full extension protection.
+            // A complete body fallback is safe with any stanza-encrypting plugin.
+            if (context.bodyOnlyFallback()) {
+                const auto fallback = bodyOnlyMessage(xml);
+                if (fallback.isNull()) {
+                    auto *job = new XMPP::EncryptionJob(this);
+                    job->fail(XMPP::EncryptionJob::Error::InvalidInput, QStringLiteral("Missing encrypted body fallback"));
+                    return job;
+                }
+                return runStanza(true, fallback.documentElement(), context);
+            }
             return runStanza(true, xml, context);
         }
 

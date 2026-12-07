@@ -579,21 +579,6 @@ public:
         trackBar = false;
         dlg->nativeTimeline_->markUnreadBoundary();
     }
-    void doFileShare(const QList<Reference> &refs, const QString &desc, const QString &encryptionMethod = {})
-    {
-        Message m(dlg->jid());
-        m.setType(Message::Type::Groupchat);
-        m.setReferences(refs);
-        m.setUrlList(fileSharingHttpUrls(refs));
-        m.setBody(desc);
-        dlg->ui_.mle->applyReply(m);
-        if (encryptionMethod.isEmpty())
-            emit dlg->aSend(m);
-        else
-            dlg->prepareEncryptedGroupchat(m, encryptionMethod, true);
-        dlg->ui_.mle->clearReply();
-    }
-
 public:
     QString lastReferrer; // contains nick of last person, who have said "yourNick: ..."
 
@@ -3195,8 +3180,7 @@ void GCMainDlg::shareFiles(const QMimeData *data)
         appendSysMsg(tr("Cannot share files: the selected room encryption method is unavailable."), true);
         return;
     }
-    const auto finished = [this, initialMethod](const QList<XMPP::Reference> &&refs, const QString &description,
-                                                bool encryptedFile) {
+    const auto finished = [this, initialMethod](const QList<Message> &messages, bool encryptedFile) {
         if (encryptedFile) {
             auto *controller = account()->encryptionController();
             QString method = controller->explicitlySelectedMethod(jid());
@@ -3230,10 +3214,14 @@ void GCMainDlg::shareFiles(const QMimeData *data)
                                 " Its key was not sent."), true);
                 return;
             }
-            d->doFileShare(std::move(refs), description, method);
-            return;
         }
-        d->doFileShare(std::move(refs), description);
+        for (auto message : messages) {
+            message.setTo(jid());
+            message.setType(Message::Type::Groupchat);
+            ui_.mle->applyReply(message);
+            sendMessage(message);
+            ui_.mle->clearReply();
+        }
     };
     if (data)
         FileShareDlg::shareFiles(account(), jid().withResource(d->self), data, finished, this, security, ui_.mle);
@@ -3410,6 +3398,8 @@ void GCMainDlg::sendEncryptedGroupchat(const Message &message, const QString &me
     }
     XMPP::EncryptionContext context;
     context.recipients = members;
+    if (MessageFileShares::requiresEncryption(message))
+        context.setBodyOnlyFallback();
     // Keep the full affiliation list. The method may tolerate a confirmed
     // empty device list only for members currently absent from the room.
     if (roomNonAnonymous_ && controller->groupchatRequirements(methodId).testFlag(Method::MemberJids)) {

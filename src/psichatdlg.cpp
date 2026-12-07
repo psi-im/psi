@@ -78,8 +78,8 @@
 #include "textutil.h"
 #include "userlist.h"
 #include "widgets/pixmapratiolabel.h"
-#ifdef PSI_PLUGINS
 #include "filesharedlg.h"
+#ifdef PSI_PLUGINS
 #include "pluginmanager.h"
 #endif
 
@@ -549,107 +549,78 @@ QString PsiChatDlg::encryptionMethodId() const { return selectedEncryptionMethod
 
 void PsiChatDlg::shareFiles(const QMimeData *data)
 {
-    FileShareDlg::EncryptionOptions security;
-#ifdef IRIS_ENABLE_OMEMO
     auto *controller = account()->encryptionController();
-    const auto method = XMPP::OmemoEncryption::methodId();
-    security.available = !roomOccupantChat_ && controller && controller->hasMethod(method);
-    security.selected = security.available && selectedEncryptionMethod_ == method;
-#endif
-    const auto finished = [this](const QList<XMPP::Reference> &&refs, const QString &description, bool encryptFile) {
-        if (encryptFile) {
-#ifdef IRIS_ENABLE_OMEMO
-            auto *controller = account()->encryptionController();
-            const auto method = XMPP::OmemoEncryption::methodId();
-            if (!controller || !controller->hasMethod(method)) {
-                appendSysMsg(tr("The encrypted file was uploaded, but OMEMO is no longer available. "
-                                "Its key was not sent."));
-                return;
-            }
-            // The operation pins OMEMO 2 without changing the chat's ordinary wire profile.
-            sendEncryptedFileShare(refs, description, true);
-            return;
-#else
-            appendSysMsg(tr("This build cannot send an encrypted file key."));
-            return;
-#endif
-        }
-        doFileShare(std::move(refs), description);
+    const QString initialMethod = selectedEncryptionMethod_;
+    const QString peer = jid().bare();
+    using Method = XMPP::EncryptionMethod;
+    const auto canEncrypt = [this, controller](const QString &id) {
+        return !id.isEmpty() && account()->client()->encryptionManager()->method(id)
+            && controller->checkMessageSend(id, jid()).isEmpty();
     };
-    if (data) {
-        FileShareDlg::shareFiles(account(), account()->selfContact()->jid(), data, finished, this, security, ui_.mle);
-    } else {
-        FileShareDlg::shareFiles(account(), account()->selfContact()->jid(), finished, this, security, ui_.mle);
-    }
-}
-
-
-
-void PsiChatDlg::sendEncryptedFileShare(const QList<XMPP::Reference> &refs, const QString &description,
-                                           bool allowTrustPrompt)
-{
-#ifdef IRIS_ENABLE_OMEMO
-    auto *controller = account()->encryptionController();
-    auto *client = account()->client();
-    const QString method = XMPP::OmemoEncryption::methodId();
-    if (!controller || !controller->hasMethod(method) || !client || !client->hasStream()) {
-        appendSysMsg(tr("The encrypted file key was not sent: OMEMO is unavailable."));
+    FileShareDlg::EncryptionOptions security;
+    security.standaloneEncryptedUrls = true;
+    security.selected = !initialMethod.isEmpty();
+    for (const auto &info : controller->methods(Method::XmppStanza))
+        security.available = security.available || canEncrypt(info.id);
+    if (security.selected && !canEncrypt(initialMethod)) {
+        appendSysMsg(tr("Cannot share files: the selected encryption method is unavailable."));
         return;
     }
-
-    Message message(jid());
-    message.setType(Message::Type::Chat);
-    message.setId(client->genUniqueId());
-    message.setTimeStamp(QDateTime::currentDateTime());
-    message.setBody(description);
-    message.setReferences(refs);
-    message.setWasEncrypted(true);
-    message.setEncryptionProtocol(method);
-
-    XMPP::EncryptionContext context;
-    context.recipients.append(controller->capabilityJid(jid()));
-    context.options.insert(QStringLiteral("omemoProtocol"), QStringLiteral("omemo2"));
-    auto *session = account()->encryptionSession(method, context.recipients.constFirst());
-    if (!session && encryptionSession_ && encryptionSession_->methodId() == method && !encryptionSession_->isClosing()
-        && encryptionSession_->context().recipients == context.recipients)
-        session = encryptionSession_;
-    // A non-roster plaintext chat may still explicitly encrypt an attachment.
-    QPointer<XMPP::EncryptedSession> transient;
-    if (!session) {
-        session = client->encryptionManager()->startSession(method, XMPP::EncryptionMethod::XmppStanza, context);
-        transient = session;
-    }
-    QPointer<PsiChatDlg> guard(this);
-    account()->sendMessageWithEncryptionContext(
-        message, session, context,
-        [guard, transient, refs, description, message, allowTrustPrompt](bool success, bool untrusted, const QString &error) {
-            if (transient)
-                transient->close();
-            if (!guard)
-                return;
-            if (success) {
-                guard->appendMessage(message, true);
+    const auto finished = [this, initialMethod, peer](const QList<Message> &messages, bool encrypted) {
+        if (jid().bare() != peer)
+            return;
+        auto *controller = account()->encryptionController();
+        const auto canEncrypt = [this, controller](const QString &id) {
+            return !id.isEmpty() && account()->client()->encryptionManager()->method(id)
+                && controller->checkMessageSend(id, jid()).isEmpty();
+        };
+        QString method = selectedEncryptionMethod_;
+        QPointer<PsiChatDlg> guard(this);
+        if (encrypted) {
+            if (!initialMethod.isEmpty() && initialMethod != method) {
+                appendSysMsg(tr("Encryption changed while uploading the file. Its key was not sent."));
                 return;
             }
-            auto *controller = guard->account()->encryptionController();
-            if (untrusted && allowTrustPrompt && controller) {
-                const bool reviewing = controller->requestTrustDecision(
-                    XMPP::OmemoEncryption::methodId(), guard->jid(), true, guard,
-                    [guard, refs, description](bool retry) {
-                        if (guard && retry)
-                            guard->sendEncryptedFileShare(refs, description, false);
-                    }, 0, QStringLiteral("omemo2"));
-                if (reviewing)
+            if (method.isEmpty()) {
+                QMenu choices;
+                for (const auto &info : controller->methods(XMPP::EncryptionMethod::XmppStanza)) {
+                    if (canEncrypt(info.id))
+                        choices.addAction(info.icon, info.name)->setData(info.id);
+                }
+                const auto actions = choices.actions();
+                if (actions.size() == 1)
+                    method = actions.constFirst()->data().toString();
+                else if (!actions.isEmpty()) {
+                    choices.setTitle(tr("Select encryption method"));
+                    if (auto *choice = choices.exec(QCursor::pos()))
+                        method = choice->data().toString();
+                    if (!guard)
+                        return;
+                }
+                if (canEncrypt(method))
+                    setEncryptionMethod(method, true);
+                if (!guard)
                     return;
             }
-            guard->appendSysMsg(guard->tr("The encrypted file key was NOT sent: %1").arg(error));
-        });
-#else
-    Q_UNUSED(refs)
-    Q_UNUSED(description)
-    Q_UNUSED(allowTrustPrompt)
-    appendSysMsg(tr("OMEMO 2 is not available for encrypted file sharing."));
-#endif
+            if (!canEncrypt(method) || selectedEncryptionMethod_ != method || !encryptionSession_) {
+                appendSysMsg(tr("The encrypted file was uploaded, but secure delivery is unavailable. Its key was not sent."));
+                return;
+            }
+        }
+        for (const auto &message : messages) {
+            if (!guard)
+                return;
+            if (jid().bare() != peer || (encrypted && selectedEncryptionMethod_ != method)) {
+                appendSysMsg(tr("The chat changed while sending the file. Remaining messages were not sent."));
+                return;
+            }
+            sendComposedMessage(message);
+        }
+    };
+    if (data)
+        FileShareDlg::shareFiles(account(), account()->selfContact()->jid(), data, finished, this, security, ui_.mle);
+    else
+        FileShareDlg::shareFiles(account(), account()->selfContact()->jid(), finished, this, security, ui_.mle);
 }
 
 void PsiChatDlg::setEncryptionMethod(const QString &methodId, bool persist)

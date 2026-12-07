@@ -14,6 +14,9 @@
 // values own no transfers, cache entries or publication lifetime. They are
 // unrelated to attaching one message to another (XEP-0367).
 namespace MessageFileShares {
+// An aesgcm URL contains the decryption key and must never be sent in clear.
+bool requiresEncryption(const XMPP::Message &message);
+
 // A cheap, conservative payload check, including unsupported references/URLs.
 inline bool hasFileShares(const XMPP::Message &message)
 {
