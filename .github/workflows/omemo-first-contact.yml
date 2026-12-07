@@ -3,24 +3,23 @@ name: OMEMO first-contact UI
 on:
   pull_request:
     paths:
-      - 'tests/serverless/**'
+      - 'src/psiencryptioncontroller.*'
+      - 'tests/serverless/gui_driver.cpp'
+      - 'tests/serverless/probe.json'
+      - 'tests/serverless/CMakeLists.txt'
+      - 'tests/serverless/omemo_prosody.py'
+      - 'tests/serverless/omemo-prosody.cfg.lua'
+      - 'tests/serverless/omemo-modules/**'
       - 'qa/integration/mam-live/muc_runtime.py'
       - '.github/workflows/omemo-first-contact.yml'
-      - 'src/psiaccount*'
-      - 'src/psiencryptioncontroller*'
-      - 'src/omemodevicedecision*'
-      - 'src/psiomemostorage*'
-      - 'src/chatdlg*'
-      - 'iris'
-      - 'dependencies.lock.json'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: omemo-first-contact-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: omemo-first-contact-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
   build:

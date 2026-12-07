@@ -1,8 +1,10 @@
 # Live OTR through Prosody
 
-Opt-in only: Actions → OTR Prosody runtime → Run workflow. Select the plugins
-commit to test (default pinned to the current QCA-OTR plugin). Ordinary CI
-does not build or run this test.
+Automatically runs on pull requests changing the encryption controller or
+its own/shared runtime test infrastructure. Otherwise use Actions → OTR
+Prosody runtime → Run workflow. Select the plugins commit to test (the same
+pinned revision is used for automatic runs by default). Ordinary platform CI
+does not run this live suite.
 
 The real Psi executable loads the real plugin. Alice uses a disposable
 profile and the existing GUI probe. Bob is an independent Iris XMPP

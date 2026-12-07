@@ -15,7 +15,8 @@ on:
   pull_request:
     paths:
       - '.github/workflows/psi-release.yml'
-      - '.github/workflows/macos*.yml'
+      - '.github/workflows/macos-packaging.yml'
+      - '.github/workflows/macos-profile.yml'
       - 'admin/psibuild-macos.sh'
       - 'mac/**'
       - 'src/CMakeLists.txt'

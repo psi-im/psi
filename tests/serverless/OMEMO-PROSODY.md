@@ -22,7 +22,10 @@ case, and checks the actual encrypted stanza namespace and absence of
 test plaintext on the wire in both directions. A silent fallback to the
 other profile is a failure. Logs are retained for both clients and the server.
 
-Run Actions → OMEMO first-contact UI, or build with
+The workflow runs automatically on pull requests changing the encryption
+controller or its own/shared runtime test infrastructure, and never on
+ordinary master pushes. For Iris updates or unrelated production changes,
+run it explicitly. Run Actions → OMEMO first-contact UI, or build with
 `ENABLE_OMEMO=ON`, `BUILD_TESTING=ON`, and
 `PSI_ENABLE_SERVERLESS_UI_TEST=ON`, targets `psi` and
 `serverless_ui_probe`. Start fresh Prosody using the supplied config and

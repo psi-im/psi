@@ -214,6 +214,24 @@ class DependencyLockTests(unittest.TestCase):
             self.assertNotIn("pull_request:", content)
             self.assertNotIn("  push:", content)
 
+    def test_live_encryption_ci_is_targeted_and_release_lock_is_unconditional(self):
+        root = ROOT / ".github/workflows"
+        for name in ("otr-prosody.yml", "omemo-first-contact.yml"):
+            content = (root / name).read_text()
+            triggers = content.split("\npermissions:", 1)[0]
+            self.assertIn("pull_request:", triggers)
+            self.assertIn("'src/psiencryptioncontroller.*'", triggers)
+            self.assertIn("workflow_dispatch:", triggers)
+            self.assertNotIn("  push:", triggers)
+            for unrelated in ("src/psiaccount", "src/chatdlg", "dependencies.lock.json",
+                              "'iris'", "'tests/serverless/**'"):
+                self.assertNotIn(unrelated, triggers, name)
+        lock = (root / "dependency-lock.yml").read_text()
+        push = lock.split("  push:", 1)[1].split("  pull_request:", 1)[0]
+        self.assertIn("- master", push)
+        self.assertNotIn("paths:", push)
+        self.assertNotIn("ai/**", push)
+
     def test_iris_revision_and_release_come_only_from_the_gitlink(self):
         self.assertEqual(set(self.lock["iris"]), {"minimum_version"})
         for field in ("commit", "release_tag"):
