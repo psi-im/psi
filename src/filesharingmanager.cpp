@@ -724,10 +724,10 @@ static MediaDownloadPolicy::Settings mediaDownloadSettings()
     auto *o = PsiOptions::instance();
     MediaDownloadPolicy::Settings settings;
     settings.previews = o->getOption("options.ui.chat.show-previews").toBool();
-    settings.groupchatPreviews = o->getOption("options.ui.chat.groupchat-show-previews").toInt();
+    settings.groupchatPreviews = o->getOption("options.ui.muc.show-previews").toBool();
     settings.chatLimit = quint64(qMax<qlonglong>(0, o->getOption("options.ui.chat.auto-download-size").toLongLong()));
     settings.groupchatLimit
-        = quint64(qMax<qlonglong>(0, o->getOption("options.ui.chat.groupchat-auto-download-size").toLongLong()));
+        = quint64(qMax<qlonglong>(0, o->getOption("options.ui.muc.auto-download-size").toLongLong()));
     return settings;
 }
 

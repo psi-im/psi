@@ -42,6 +42,7 @@ private slots:
     {
         auto withoutPreviews     = settings();
         withoutPreviews.previews = false;
+        withoutPreviews.groupchatPreviews = false;
         QCOMPARE(MediaDownloadPolicy::limit(withoutPreviews, false, true), quint64(0));
         QCOMPARE(MediaDownloadPolicy::limit(withoutPreviews, true, true), quint64(0));
     }
@@ -49,13 +50,13 @@ private slots:
     void chatAndGroupchatPreviewsAreIndependent()
     {
         auto policy = settings();
-        policy.groupchatPreviews = 0;
+        policy.groupchatPreviews = false;
         QVERIFY(MediaDownloadPolicy::previewsEnabled(policy, false));
         QVERIFY(!MediaDownloadPolicy::previewsEnabled(policy, true));
         QCOMPARE(MediaDownloadPolicy::limit(policy, false, true), policy.chatLimit);
         QCOMPARE(MediaDownloadPolicy::limit(policy, true, false), quint64(0));
         policy.previews = false;
-        policy.groupchatPreviews = 1;
+        policy.groupchatPreviews = true;
         QVERIFY(!MediaDownloadPolicy::previewsEnabled(policy, false));
         QVERIFY(MediaDownloadPolicy::previewsEnabled(policy, true));
         QCOMPARE(MediaDownloadPolicy::limit(policy, false, true), quint64(0));

@@ -148,11 +148,11 @@ void OptionsTabMsgCommon::applyOptions()
     if (d->ck_tabShortcuts->isEnabled())
         o->setOption("options.ui.tabs.use-tab-shortcuts", d->ck_tabShortcuts->isChecked());
     o->setOption("options.media.incomplete-max-age-days", d->sb_partialDays->value());
-    o->setOption("options.ui.chat.groupchat-show-previews", int(d->ck_showGroupchatPreviews->isChecked()));
+    o->setOption("options.ui.muc.show-previews", d->ck_showGroupchatPreviews->isChecked());
     o->setOption("options.ui.chat.show-previews", d->ck_showPreviews->isChecked());
     // The options tree stores these as int, as declared in default.xml
     o->setOption("options.ui.chat.auto-download-size", d->cb_autoDownloadChats->currentData().toInt());
-    o->setOption("options.ui.chat.groupchat-auto-download-size", d->cb_autoDownloadGroupchats->currentData().toInt());
+    o->setOption("options.ui.muc.auto-download-size", d->cb_autoDownloadGroupchats->currentData().toInt());
     if (d->cb_tabMdlClick->isEnabled())
         o->setOption("options.ui.tabs.mouse-middle-button", d->cb_tabMdlClick->currentText());
     if (d->cb_tabDblClick->isEnabled())
@@ -199,11 +199,8 @@ void OptionsTabMsgCommon::restoreOptions()
         d->cb_tabGrouping->removeItem(5);
     }
     d->ck_tabShortcuts->setChecked(o->getOption("options.ui.tabs.use-tab-shortcuts").toBool());
-    MediaDownloadPolicy::Settings media;
-    media.previews = o->getOption("options.ui.chat.show-previews").toBool();
-    media.groupchatPreviews = o->getOption("options.ui.chat.groupchat-show-previews").toInt();
-    d->ck_showPreviews->setChecked(media.previews);
-    d->ck_showGroupchatPreviews->setChecked(MediaDownloadPolicy::previewsEnabled(media, true));
+    d->ck_showPreviews->setChecked(o->getOption("options.ui.chat.show-previews").toBool());
+    d->ck_showGroupchatPreviews->setChecked(o->getOption("options.ui.muc.show-previews").toBool());
     const auto selectSize = [](QComboBox *combo, qulonglong size) {
         int at = combo->findData(size);
         if (at < 0) { // a size set by hand in the options tree
@@ -214,7 +211,7 @@ void OptionsTabMsgCommon::restoreOptions()
     };
     selectSize(d->cb_autoDownloadChats, o->getOption("options.ui.chat.auto-download-size").toULongLong());
     selectSize(d->cb_autoDownloadGroupchats,
-               o->getOption("options.ui.chat.groupchat-auto-download-size").toULongLong());
+               o->getOption("options.ui.muc.auto-download-size").toULongLong());
     const bool previews = d->ck_showPreviews->isChecked();
     d->lb_autoDownloadChats->setEnabled(previews);
     d->cb_autoDownloadChats->setEnabled(previews);

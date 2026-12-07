@@ -10,15 +10,15 @@
 // the user asks for is never limited.
 namespace MediaDownloadPolicy {
 struct Settings {
-    bool    previews       = true; // options.ui.chat.show-previews
-    quint64 chatLimit      = 0;    // options.ui.chat.auto-download-size, 0 for never
-    quint64 groupchatLimit = 0;    // options.ui.chat.groupchat-auto-download-size, 0 for never
-    int     groupchatPreviews = -1; // -1 inherits the former shared setting until explicitly chosen
+    bool    previews          = true; // options.ui.chat.show-previews
+    bool    groupchatPreviews = true; // options.ui.muc.show-previews
+    quint64 chatLimit         = 0;    // options.ui.chat.auto-download-size, 0 for never
+    quint64 groupchatLimit    = 0;    // options.ui.muc.auto-download-size, 0 for never
 };
 
 inline bool previewsEnabled(const Settings &settings, bool groupchat)
 {
-    return groupchat && settings.groupchatPreviews >= 0 ? settings.groupchatPreviews != 0 : settings.previews;
+    return groupchat ? settings.groupchatPreviews : settings.previews;
 }
 
 // The largest file the view may download by itself, 0 for none.

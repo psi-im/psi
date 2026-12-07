@@ -20,6 +20,7 @@
 #include "psioptions.h"
 
 #include "applicationinfo.h"
+#include "atomicxmlfile/atomicxmlfile.h"
 #include "common.h"
 #ifdef PSI_PLUGINS
 #include "pluginmanager.h"
@@ -32,6 +33,7 @@
 #include "statuspreset.h"
 
 #include <QCoreApplication>
+#include <QDomDocument>
 #include <QTimer>
 
 using namespace XMPP;
@@ -212,7 +214,46 @@ bool PsiOptions::exists(QString fileName) { return OptionsTree::exists(fileName)
  * \param file Name of the xml config file to load
  * \return Success
  */
-bool PsiOptions::load(QString file) { return loadOptions(file, "options", ApplicationInfo::optionsNS()); }
+// Migrate each loaded layer before merging it with defaults, so explicit new
+// keys win and an old profile can still override the system defaults.
+static void migrateMediaOptions(QDomElement root)
+{
+    auto ui = root.firstChildElement("options").firstChildElement("ui");
+    auto chat = ui.firstChildElement("chat");
+    if (chat.isNull())
+        return;
+
+    auto oldSize = chat.firstChildElement("groupchat-auto-download-size");
+    auto oldPreviews = chat.firstChildElement("show-previews");
+    if (oldSize.isNull() && oldPreviews.isNull())
+        return;
+
+    auto muc = ui.firstChildElement("muc");
+    if (muc.isNull()) {
+        muc = root.ownerDocument().createElement("muc");
+        ui.appendChild(muc);
+    }
+    if (!oldSize.isNull()) {
+        if (muc.firstChildElement("auto-download-size").isNull()) {
+            oldSize.setTagName("auto-download-size");
+            muc.appendChild(oldSize);
+        } else {
+            chat.removeChild(oldSize);
+        }
+    }
+    if (!oldPreviews.isNull() && muc.firstChildElement("show-previews").isNull())
+        muc.appendChild(oldPreviews.cloneNode(true));
+}
+
+bool PsiOptions::load(QString file)
+{
+    QDomDocument doc;
+    if (!AtomicXmlFile(file).loadDocument(&doc))
+        return false;
+    auto root = doc.documentElement();
+    migrateMediaOptions(root);
+    return loadOptions(root, "options", ApplicationInfo::optionsNS());
+}
 
 /**
  * Loads the options stored in the private storage of
@@ -305,6 +346,7 @@ void PsiOptions::getOptionsStorage_finished()
     if (t->success()) {
         QDomElement e = t->options();
         e.setAttribute("xmlns", ApplicationInfo::optionsNS());
+        migrateMediaOptions(e);
         loadOptions(e, "options", ApplicationInfo::optionsNS());
     }
 }
