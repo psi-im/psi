@@ -248,10 +248,17 @@ public:
         // AddUserDlg displays a modal success message inside its Add slot.
         for (auto *widget : QApplication::topLevelWidgets()) {
             auto *box = qobject_cast<QMessageBox *>(widget);
-            if (box && box->isVisible() && box->text().contains("Added " + peer + " to your roster.")) {
+            if (!box || !box->isVisible())
+                continue;
+            if (box->text().contains("Added " + peer + " to your roster.")) {
                 box->accept();
                 return;
             }
+            qCritical().noquote() << "UI-PROBE UNEXPECTED MESSAGE BOX:" << box->windowTitle()
+                                  << box->text() << box->informativeText() << box->detailedText();
+            box->reject();
+            fail("Unexpected modal dialog in encryption scenario");
+            return;
         }
         if (stage == 0) {
             if (!omemoBarrier("add"))
@@ -296,9 +303,10 @@ public:
                 // AddUserDlg::ok runs a nested event loop for the success
                 // message box. Leave the timer callback before clicking so
                 // the same timer can dismiss that modal dialog.
-                QTimer::singleShot(0, add, [add] {
+                QTimer::singleShot(0, add, [this, add] {
                     add->click();
-                    qInfo("UI-PROBE OMEMO ADDED");
+                    if (timer.isActive())
+                        qInfo("UI-PROBE OMEMO ADDED");
                 });
                 return;
             }

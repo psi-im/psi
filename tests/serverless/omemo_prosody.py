@@ -3,6 +3,7 @@
 import argparse
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -35,14 +36,34 @@ def devices_ready(client, wire_profile):
     return any(element.tag.endswith("}device") for element in response.iter())
 
 
-def app_ready(client, user):
-    client.send(f"<iq to='{user}@localhost/psi-runtime' type='get' id='app-ready'>"
-                "<query xmlns='http://jabber.org/protocol/disco#info'/></iq>")
+def signed_presence_ready(client, user):
+    # The resource must have sent initial available presence, not merely
+    # answered disco after binding. The latter can precede account readiness.
+    expected = f"{user}@localhost/psi-runtime".encode()
+    pattern = re.compile(rb"<presence\b[^>]*(?:/>|>[\s\S]*?</presence>)")
+    deadline = time.monotonic() + 20
+    old_timeout = client.socket.gettimeout()
     try:
-        response = ET.fromstring(client.iq("app-ready"))
-    except RuntimeError:
-        return False
-    return response.find("{http://jabber.org/protocol/disco#info}query") is not None
+        while time.monotonic() < deadline:
+            match = pattern.search(client.buffer)
+            if match:
+                raw = match.group()
+                client.buffer = client.buffer[match.end():]
+                presence = ET.fromstring(raw)
+                if (presence.get("from", "").encode() == expected
+                        and presence.get("type", "available") == "available"):
+                    if presence.find("{jabber:x:signed}x") is None:
+                        raise RuntimeError(f"{user}: initial presence was not signed by OpenPGP")
+                    return True
+                continue
+            client.socket.settimeout(max(.1, deadline - time.monotonic()))
+            data = client.socket.recv(65536)
+            if not data:
+                raise RuntimeError(f"{user}: fixture disconnected while waiting for signed presence")
+            client.buffer += data
+        raise RuntimeError(f"{user}: initial signed presence not received")
+    finally:
+        client.socket.settimeout(old_timeout)
 
 
 def wait_for(predicate, label, processes, timeout=45):
@@ -130,6 +151,10 @@ def run(args, base):
                        QT_LOGGING_RULES="psi.omemo.trust.debug=true")
             if pgp:
                 env["GNUPGHOME"] = str(keyrings[role])
+                # Independent temp files as well as independent keyrings.
+                temp = home / "tmp"
+                temp.mkdir()
+                env["TMPDIR"] = str(temp)
             with (logs / (role + ".log")).open("w") as output:
                 processes.append(subprocess.Popen(
                     ["dbus-run-session", "--", str(args.psi.resolve()), "--profile=default"],
@@ -139,8 +164,9 @@ def run(args, base):
             return all(text in (logs / (role + ".log")).read_text() for role in roles)
 
         if pgp:
-            wait_for(lambda: all(app_ready(client, user) for client, user in zip(clients, roles.values())),
-                     "both live Psi resources", processes, 60)
+            for client, user in zip(clients, roles.values()):
+                signed_presence_ready(client, user)
+            print("OPENPGP_UI_SIGNED_PRESENCE_READY", flush=True)
         else:
             wait_for(lambda: all(devices_ready(client, args.profile) for client in clients),
                      "real PEP device lists", processes, 60)
