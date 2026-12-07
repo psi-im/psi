@@ -48,6 +48,9 @@ jobs:
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       ENCRYPTION_SUITE: ${{ inputs.suite || 'all' }}
+      # Temporary cross-repository validation pin; remove after the provider
+      # has been released and dependencies.lock.json updated.
+      OPENPGP_PROVIDER_TEST_REF: 8cec8306b95d1df32723184c853b4ebb5d96b931
     steps:
       - uses: actions/checkout@v4
         with:
@@ -82,7 +85,7 @@ jobs:
         if: env.ENCRYPTION_SUITE != 'omemo'
         with:
           repository: psi-im/plugins
-          ref: ${{ inputs.plugins_ref || env.PLUGINS_RELEASE_TAG }}
+          ref: ${{ inputs.plugins_ref || env.OPENPGP_PROVIDER_TEST_REF || env.PLUGINS_RELEASE_TAG }}
           path: encryption-plugins
       - name: Configure compiler cache
         run: |

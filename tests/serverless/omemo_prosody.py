@@ -76,10 +76,17 @@ def wait_for(predicate, label, processes, timeout=45):
         time.sleep(.1)
 
 
+def gpg_env(home):
+    runtime = home.parent / ("runtime-" + home.name)
+    runtime.mkdir(mode=0o700, exist_ok=True)
+    return dict(os.environ, HOME=str(home.parent), GNUPGHOME=str(home),
+                XDG_RUNTIME_DIR=str(runtime))
+
+
 def gpg(home, *args, data=None, check=True):
     return subprocess.run(["gpg", "--homedir", str(home), "--batch", *args],
                           input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                          check=check, timeout=30)
+                          env=gpg_env(home), check=check, timeout=30)
 
 
 def generate_key(home, identity):
@@ -150,7 +157,18 @@ def run(args, base):
                        PSI_UI_OMEMO_PROFILE=args.profile, PSI_UI_OMEMO_BARRIERS=str(barriers),
                        QT_LOGGING_RULES="psi.omemo.trust.debug=true")
             if pgp:
-                env["GNUPGHOME"] = str(keyrings[role])
+                env.update({key: gpg_env(keyrings[role])[key]
+                            for key in ("HOME", "GNUPGHOME", "XDG_RUNTIME_DIR")})
+                env["QT_LOGGING_RULES"] += ";psi.openpgp.provider.debug=true"
+                # Sign using exactly the environment inherited by the plugin,
+                # not just a separately invoked gpg --homedir command.
+                probe = subprocess.run(
+                    ["dbus-run-session", "--", "gpg", "--no-tty", "--armor",
+                     "--always-trust", "--detach-sign", "--default-key", "0x" + keys[role][0]],
+                    input=b"OpenPGP signing preflight", env=env, capture_output=True, timeout=30)
+                if probe.returncode or b"-----BEGIN PGP SIGNATURE-----" not in probe.stdout:
+                    raise RuntimeError(f"{role}: GnuPG signing preflight failed: {probe.stderr.decode(errors='replace')}")
+                print(f"OPENPGP_UI_SIGNING_PREFLIGHT={role}", flush=True)
                 # Independent temp files as well as independent keyrings.
                 temp = home / "tmp"
                 temp.mkdir()
@@ -202,6 +220,8 @@ def run(args, base):
             if pgp:
                 if "UI-PROBE OPENPGP SIGNED PRESENCE" not in log:
                     raise RuntimeError(f"{role}: signed presence did not assign the peer key")
+                if "encrypted body through provider" not in log or "decrypted body through provider" not in log:
+                    raise RuntimeError(f"{role}: native OpenPGP provider path was not exercised")
             elif log.count("UI-PROBE OMEMO TRUST") != 1:
                 raise RuntimeError(f"{role}: expected exactly one explicit identity approval")
         (barriers / "finish").touch()
@@ -218,7 +238,7 @@ def run(args, base):
             client.close()
         for keyring in keyrings.values():
             subprocess.run(["gpgconf", "--homedir", str(keyring), "--kill", "all"],
-                           check=False, timeout=10)
+                           env=gpg_env(keyring), check=False, timeout=10)
         for log in logs.glob("*.log"):
             print(f"--- {log} ---\n{log.read_text()}", flush=True)
 
