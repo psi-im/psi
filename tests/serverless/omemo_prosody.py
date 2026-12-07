@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""Two real Psi GUI clients; fresh accounts and keys, real PEP and trust UI."""
+import argparse
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+import xml.etree.ElementTree as ET
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "qa/integration/mam-live"))
+from muc_runtime import FixtureClient, profile
+from otr_prosody import roster_subscription, stop
+
+
+def fixture(port, user):
+    return FixtureClient(port, user, "ci-pass-" + user[-2:], "omemo-fixture")
+
+
+def roster_empty(client):
+    client.send("<iq type='get' id='empty-roster'><query xmlns='jabber:iq:roster'/></iq>")
+    return not ET.fromstring(client.iq("empty-roster")).findall(".//{jabber:iq:roster}item")
+
+
+def devices_ready(client, wire_profile):
+    node = ("eu.siacs.conversations.axolotl.devicelist" if wire_profile == "legacy"
+            else "urn:xmpp:omemo:2:devices")
+    client.send(f"<iq type='get' id='devices-check'><pubsub xmlns='http://jabber.org/protocol/pubsub'>"
+                f"<items node='{node}'/></pubsub></iq>")
+    try:
+        response = ET.fromstring(client.iq("devices-check"))
+    except RuntimeError:
+        return False
+    return any(element.tag.endswith("}device") for element in response.iter())
+
+
+def wait_for(predicate, label, processes, timeout=45):
+    deadline = time.monotonic() + timeout
+    while not predicate():
+        if any(process.poll() is not None for process in processes):
+            raise RuntimeError(f"Psi exited while waiting for {label}")
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f"Timed out waiting for {label}")
+        time.sleep(.1)
+
+
+def run(args, base):
+    logs = args.output
+    logs.mkdir(parents=True, exist_ok=True)
+    barriers = base / "barriers"
+    barriers.mkdir()
+    roles = {"alice": "user01", "bob": "user02"}
+    processes = []
+    clients = []
+    try:
+        for user in roles.values():
+            clients.append(fixture(args.port, user))
+        if not all(roster_empty(client) for client in clients):
+            raise RuntimeError("Expected two strangers with empty rosters")
+        for role, user in roles.items():
+            home = base / role
+            profile(home, args.port, "default", user, "ci-pass-" + user[-2:])
+            (home / "psirc").write_text("[General]\nlast_profile=default\nauto_open=true\nlast_lang=en\n")
+            path = home / "profiles/default/options.xml"
+            xml = ET.fromstring(path.read_text())
+            ns = "{http://psi-im.org/options}"
+            options = xml.find(ns + "options")
+            subscriptions = ET.SubElement(options, ns + "subscriptions")
+            ET.SubElement(subscriptions, ns + "automatically-allow-authorization", type="bool").text = "true"
+            ET.register_namespace("", "http://psi-im.org/options")
+            path.write_text(ET.tostring(xml, encoding="unicode"))
+            env = dict(os.environ, HOME=str(home), PSIDATADIR=str(home),
+                       XDG_CONFIG_HOME=str(home / "xdg/config"), XDG_DATA_HOME=str(home / "xdg/data"),
+                       XDG_CACHE_HOME=str(home / "xdg/cache"), QT_QPA_PLATFORM="offscreen",
+                       QT_STYLE_OVERRIDE="serverless-ui-probe", QT_PLUGIN_PATH=str(args.probe.resolve()),
+                       LANG="C.UTF-8", PSI_UI_OMEMO_ROLE=role,
+                       PSI_UI_OMEMO_PROFILE=args.profile, PSI_UI_OMEMO_BARRIERS=str(barriers),
+                       QT_LOGGING_RULES="psi.omemo.trust.debug=true")
+            with (logs / (role + ".log")).open("w") as output:
+                processes.append(subprocess.Popen(
+                    ["dbus-run-session", "--", str(args.psi.resolve()), "--profile=default"],
+                    env=env, stdout=output, stderr=subprocess.STDOUT, start_new_session=True))
+
+        def marker(text):
+            return all(text in (logs / (role + ".log")).read_text() for role in roles)
+
+        wait_for(lambda: all(devices_ready(client, args.profile) for client in clients),
+                 "real PEP device lists", processes, 60)
+        (barriers / "add").touch()
+        wait_for(lambda: marker("UI-PROBE OMEMO ADD READY"), "both Add Contact dialogs", processes)
+        (barriers / "submit").touch()
+        wait_for(lambda: marker("UI-PROBE OMEMO ADDED"), "both add actions", processes)
+        wait_for(lambda: roster_subscription(clients[0], "user02@localhost") == "both"
+                 and roster_subscription(clients[1], "user01@localhost") == "both",
+                 "mutual presence authorization", processes)
+        for client in clients:
+            client.close()
+        clients.clear()
+        (barriers / "chat").touch()
+        wait_for(lambda: marker("UI-PROBE OMEMO CHAT READY"), "both new chats", processes)
+        (barriers / "send").touch()
+        wait_for(lambda: marker("UI-PROBE OMEMO ROUNDTRIP"), "trust approval and encrypted replies", processes, 75)
+        for role in roles:
+            log = (logs / (role + ".log")).read_text()
+            if log.count("UI-PROBE OMEMO TRUST") != 1:
+                raise RuntimeError(f"{role}: expected exactly one explicit identity approval")
+        (barriers / "finish").touch()
+        for process in processes:
+            if process.wait(timeout=15):
+                raise RuntimeError("Psi exited unsuccessfully")
+        if not marker("UI-PROBE PASS: first-contact OMEMO"):
+            raise RuntimeError("Missing GUI pass marker")
+        print(f"OMEMO_UI_PASS={args.profile}", flush=True)
+    finally:
+        for process in processes:
+            stop(process)
+        for client in clients:
+            client.close()
+        for log in logs.glob("*.log"):
+            print(f"--- {log} ---\n{log.read_text()}", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("psi", "probe", "output"):
+        parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--port", type=int, default=55323)
+    parser.add_argument("--profile", choices=("legacy", "omemo2"), required=True)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="psi-omemo-ui-") as temporary:
+        run(args, Path(temporary))
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,51 @@
+-- SPDX-License-Identifier: GPL-2.0-or-later
+-- Test-only Prosody policy: isolate the requested profile and audit wire traffic.
+local st = require "util.stanza"
+local jid = require "util.jid"
+local profile = assert(os.getenv("OMEMO_TEST_PROFILE"))
+assert(profile == "legacy" or profile == "omemo2")
+local modern = "urn:xmpp:omemo:2"
+local legacy = "eu.siacs.conversations.axolotl"
+local expected = profile == "legacy" and legacy or modern
+
+local function restrict_pep(event)
+    local stanza = event.stanza
+    if stanza.attr.type ~= "get" and stanza.attr.type ~= "set" then return end
+    local pubsub = stanza:get_child("pubsub", "http://jabber.org/protocol/pubsub")
+        or stanza:get_child("pubsub", "http://jabber.org/protocol/pubsub#owner")
+    if not pubsub then return end
+    for child in pubsub:childtags() do
+        local node = child.attr.node or ""
+        if profile == "legacy" and node:sub(1, #modern) == modern then
+            event.origin.send(st.error_reply(stanza, "cancel", "feature-not-implemented"))
+            return true
+        end
+    end
+end
+
+-- A PEP IQ addressed to the local account may use the /self route.
+for _, route in ipairs({ "pre-iq/bare", "pre-iq/full", "pre-iq/host", "iq/self" }) do
+    module:hook(route, restrict_pep, 1000)
+end
+
+local function audit_message(event)
+    local stanza = event.stanza
+    local from, to = jid.bare(stanza.attr.from), jid.bare(stanza.attr.to)
+    if not ((from == "user01@localhost" and to == "user02@localhost")
+        or (from == "user02@localhost" and to == "user01@localhost")) then return end
+    local body = stanza:get_child_text("body") or ""
+    if body:find("omemo-ui-first-contact-", 1, true) then
+        module:log("error", "OMEMO_UI_PLAINTEXT %s %s", from, to)
+    end
+    for _, ns in ipairs({ modern, legacy }) do
+        if stanza:get_child("encrypted", ns) then
+            module:log("info", "OMEMO_UI_WIRE %s %s %s", from, to, ns)
+            if ns ~= expected then
+                module:log("error", "OMEMO_UI_WRONG_PROFILE %s", ns)
+            end
+        end
+    end
+end
+
+module:hook("pre-message/bare", audit_message, 1000)
+module:hook("pre-message/full", audit_message, 1000)
