@@ -291,8 +291,13 @@ public:
                 if (!add)
                     return;
                 stage = 3;
-                add->click();
-                qInfo("UI-PROBE OMEMO ADDED");
+                // AddUserDlg::ok runs a nested event loop for the success
+                // message box. Leave the timer callback before clicking so
+                // the same timer can dismiss that modal dialog.
+                QTimer::singleShot(0, add, [add] {
+                    add->click();
+                    qInfo("UI-PROBE OMEMO ADDED");
+                });
                 return;
             }
         } else if (stage == 3) {
