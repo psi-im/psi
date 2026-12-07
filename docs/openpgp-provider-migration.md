@@ -11,7 +11,7 @@ format and existing key bindings. Do not confuse it with XEP-0373/0374.
 - Preserve the existing account and contact key bindings and signed presence
   verification during the transition. The provider queries the existing
   account information host; no new persistent key store is introduced.
-- Keep the released old plugin working until the locked plugin release
+- Keep the released old plugin working until the locked binary plugin release
   includes the new provider. Never route an explicitly selected method
   to plaintext.
 - Run the real OpenPGP integration scenario against the provider-enabled
@@ -19,7 +19,7 @@ format and existing key bindings. Do not confuse it with XEP-0373/0374.
 
 ## Stage 2: remove legacy implementation
 
-After the new plugin release and integration test are validated, move
+After the new binary plugin release and integration test are validated, move
 remaining presence verification and key management to the plugin, preserve
 the existing key settings through the migration, and remove the old
 OpenPGP message queue, direct GnuPG send/decrypt path, duplicated utilities,

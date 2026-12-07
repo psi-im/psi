@@ -9,8 +9,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: psimedia-integration-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: psimedia-integration-${{ github.run_id }}
+  cancel-in-progress: false
 
 jobs:
   linux-qt6:

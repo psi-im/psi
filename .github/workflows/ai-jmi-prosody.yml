@@ -1,24 +1,15 @@
 name: AI JMI Prosody CI
 
+# The former development branch is no longer a CI entry point.
 on:
-  push:
-    branches:
-      - ai/xep-0353-jmi
-    paths:
-      - 'iris'
-      - 'qa/integration/jingle-live/**'
-      - 'dependencies.lock.json'
-      - '.github/actions/load-dependencies/**'
-      - '.github/scripts/resolve-dependencies.py'
-      - '.github/workflows/ai-jmi-prosody.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ai-jmi-prosody-${{ github.ref }}
-  cancel-in-progress: true
+  group: ai-jmi-prosody-${{ github.run_id }}
+  cancel-in-progress: false
 
 jobs:
   xmpp-prosody-jmi:

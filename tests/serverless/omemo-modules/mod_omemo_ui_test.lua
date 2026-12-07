@@ -3,10 +3,11 @@
 local st = require "util.stanza"
 local jid = require "util.jid"
 local profile = assert(os.getenv("OMEMO_TEST_PROFILE"))
-assert(profile == "legacy" or profile == "omemo2")
+assert(profile == "legacy" or profile == "omemo2" or profile == "openpgp")
 local modern = "urn:xmpp:omemo:2"
 local legacy = "eu.siacs.conversations.axolotl"
-local expected = profile == "legacy" and legacy or modern
+local pgp = "jabber:x:encrypted"
+local expected = profile == "legacy" and legacy or (profile == "openpgp" and pgp or modern)
 
 local function restrict_pep(event)
     local stanza = event.stanza
@@ -37,8 +38,8 @@ local function audit_message(event)
     if body:find("omemo-ui-first-contact-", 1, true) then
         module:log("error", "OMEMO_UI_PLAINTEXT %s %s", from, to)
     end
-    for _, ns in ipairs({ modern, legacy }) do
-        if stanza:get_child("encrypted", ns) then
+    for _, ns in ipairs({ modern, legacy, pgp }) do
+        if stanza:get_child(ns == pgp and "x" or "encrypted", ns) then
             module:log("info", "OMEMO_UI_WIRE %s %s %s", from, to, ns)
             if ns ~= expected then
                 module:log("error", "OMEMO_UI_WRONG_PROFILE %s", ns)

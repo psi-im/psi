@@ -22,7 +22,11 @@ case, and checks the actual encrypted stanza namespace and absence of
 test plaintext on the wire in both directions. A silent fallback to the
 other profile is a failure. Logs are retained for both clients and the server.
 
-Run Actions → OMEMO first-contact UI, or build with
+The shared workflow runs automatically on pull requests changing the encryption
+controller, GnuPG implementation or relevant runtime test infrastructure,
+and never on ordinary master pushes. For Iris updates or unrelated production
+changes, run it explicitly. Run Actions → Encryption Prosody runtime, choose
+suite omemo or all, or build with
 `ENABLE_OMEMO=ON`, `BUILD_TESTING=ON`, and
 `PSI_ENABLE_SERVERLESS_UI_TEST=ON`, targets `psi` and
 `serverless_ui_probe`. Start fresh Prosody using the supplied config and
@@ -33,3 +37,18 @@ Use fresh server state for the other profile.
 
 This covers the current Psi-to-Psi first-contact workflow, not yet
 interoperability with the historical OMEMO plugin or other clients.
+
+## OpenPGP scenario
+
+The same driver also runs with `--profile openpgp --plugin /path/to/libopenpgpplugin.so`.
+Use a fresh Prosody instance with OMEMO_TEST_PROFILE=openpgp. The harness
+creates independent GnuPG keyrings, generates disposable signing/encryption
+keys, imports only the peer public keys, and configures each account's own
+secret key. The real OpenPGP plugin must import a previously unknown third
+public key from an incoming chat message. Signed presence must automatically
+associate the already imported peer key with each fresh contact. Both clients
+select OpenPGP in the real chat menu and exchange encrypted messages; the
+server verifies the legacy `jabber:x:encrypted` stanza namespace and rejects
+plaintext test payloads. This is a runtime smoke test, not a test of manual
+key creation, password prompts or interoperability with another implementation.
+No developer keyring is used; temporary agents are stopped on cleanup.

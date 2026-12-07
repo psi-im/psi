@@ -13,8 +13,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: windows-legacy-msys2-qt5-${{ github.ref }}
-  cancel-in-progress: true
+  group: windows-legacy-msys2-qt5-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
   check-sdk:
