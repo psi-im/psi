@@ -5574,7 +5574,9 @@ void PsiAccount::sendMessageInternal(Message &m, bool log, XMPP::EncryptedSessio
         }
     }
 
-    if (!methodId.isEmpty() && methodId != QLatin1String("openpgp")) {
+    if (!methodId.isEmpty()) {
+        // The legacy OpenPGP chat path submits an already wrapped message
+        // with no method ID. Never send plaintext for an explicit method.
         sendEncryptedMessage(m, log, methodId, session, allowTransientSession);
         return;
     }

@@ -773,7 +773,9 @@ PsiEncryptionController::methods(XMPP::EncryptionMethod::Capabilities capabiliti
 
     if ((capabilities == XMPP::EncryptionMethod::Capabilities {}
          || capabilities == XMPP::EncryptionMethod::Capabilities(XMPP::EncryptionMethod::XmppStanza))
+        && !client_->encryptionManager()->method(QString::fromLatin1(OpenPgpMethodId))
         && account_->hasPgp() && PsiOptions::instance()->getOption("plugins.auto-load.openpgp", false).toBool()) {
+        // Compatibility with the previously released OpenPGP plugin only.
         MethodInfo pgp;
         pgp.id             = QString::fromLatin1(OpenPgpMethodId);
         pgp.name           = QStringLiteral("OpenPGP");
@@ -818,9 +820,11 @@ bool PsiEncryptionController::hasMethod(const QString &methodId) const
     // still support separately registered encryption methods such as OTR.
     if (account_->isServerless() && methodId == QLatin1String("omemo"))
         return false;
+    if (client_->encryptionManager()->method(methodId))
+        return true;
     if (methodId == QLatin1String(OpenPgpMethodId))
         return account_->hasPgp() && PsiOptions::instance()->getOption("plugins.auto-load.openpgp", false).toBool();
-    return client_->encryptionManager()->method(methodId) != nullptr;
+    return false;
 }
 
 PsiEncryptionController::MethodInfo PsiEncryptionController::methodInfo(const QString &methodId) const
@@ -1127,9 +1131,9 @@ PsiEncryptionController::Availability PsiEncryptionController::availability(cons
     if (!hasMethod(methodId))
         return Availability::Unavailable;
 
-    // OpenPGP is a legacy Psi-only method; native and plugin methods are
-    // registered with Iris and report their own availability.
-    if (methodId == QLatin1String(OpenPgpMethodId))
+    // The previous OpenPGP plugin is supported until the dependency pin
+    // moves to a provider-enabled release. Registered methods use Iris.
+    if (methodId == QLatin1String(OpenPgpMethodId) && !client_->encryptionManager()->method(methodId))
         return Availability::Available;
 
     switch (client_->encryptionManager()->availability(methodId, capabilityJid(jid))) {
@@ -1145,11 +1149,12 @@ PsiEncryptionController::Availability PsiEncryptionController::availability(cons
 
 QString PsiEncryptionController::checkMessageSend(const QString &methodId, const XMPP::Jid &jid) const
 {
-    // Legacy OpenPGP still uses the existing Psi-only sending path.
-    if (methodId == QLatin1String(OpenPgpMethodId))
-        return {};
     if (!hasMethod(methodId))
         return tr("The selected encryption method is unavailable.");
+    // Compatibility for the previous plugin; registered OpenPGP goes through
+    // the same availability checks as every other native method.
+    if (methodId == QLatin1String(OpenPgpMethodId) && !client_->encryptionManager()->method(methodId))
+        return {};
     return client_->encryptionManager()->checkMessageSend(methodId, capabilityJid(jid));
 }
 
@@ -1266,7 +1271,7 @@ bool PsiEncryptionController::registerPluginMethod(int accountId, EncryptionMeth
 {
     if (!provider || provider->id().isEmpty() || pluginMethods_.contains(provider))
         return false;
-    if (provider->id() == QLatin1String(OpenPgpMethodId) || client_->encryptionManager()->method(provider->id()))
+    if (client_->encryptionManager()->method(provider->id()))
         return false;
 
     auto *registration      = new PluginRegistration;
