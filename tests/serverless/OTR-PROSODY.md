@@ -2,7 +2,7 @@
 
 Automatically runs on pull requests changing the encryption controller or
 its own/shared runtime test infrastructure. Otherwise use Actions → Encryption
-Prosody runtime → Run workflow, with suite otr or all. The plugins release
+Prosody runtime → Run workflow, with suite otr or all. The plugins source commit
 from the dependency lock is used by default, with an optional revision
 override. OTR shares one Psi build with OMEMO and OpenPGP. Ordinary platform
 CI does not run this live suite.

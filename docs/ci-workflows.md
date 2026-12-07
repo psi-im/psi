@@ -42,7 +42,7 @@ and chat changes, unrelated serverless tests, Iris and dependency lock
 updates do not automatically trigger it. Run the relevant suite manually
 for suspected regressions, including Iris/QCA updates. Manual dispatch
 can select all, otr, omemo or openpgp; it builds only the selected
-extra plugin/peer targets. Plugins use the release tag from the dependency
+extra plugin/peer targets. Plugins use the exact source commit from the dependency
 lock unless a manual revision override is supplied.
 
 ## Packaging and release

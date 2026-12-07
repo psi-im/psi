@@ -66,7 +66,7 @@ def main():
     lock = json.loads(git(source, "show", f"{commit}:dependencies.lock.json"))
     extensions = [
         ("plugins", "https://github.com/psi-im/plugins.git",
-         "refs/tags/" + lock["plugins"]["release_tag"]),
+         lock["plugins"]["commit"]),
         ("plugins/generic/psimedia", "https://github.com/psi-im/psimedia.git",
          lock["psimedia"]["commit"]),
         ("translations", "https://github.com/psi-im/psi-l10n.git",

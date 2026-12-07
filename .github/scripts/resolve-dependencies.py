@@ -42,13 +42,15 @@ def read_dependencies(root, require_iris=False):
             and isinstance(psimedia, str) and HEX_SHA.fullmatch(psimedia),
             "Invalid psimedia source pin")
     plugins_entry = lock["plugins"]
-    # Official plugins are consumed only by all-in-one release packaging.
-    # The release tag selects the archive; do not pin its mutable source SHA.
+    # Source builds and runtime tests use an exact commit. Published binary
+    # archives retain their independent release selector.
     require(isinstance(plugins_entry, dict)
-            and set(plugins_entry) == {"release_tag"}
+            and set(plugins_entry) == {"commit", "release_tag"}
             and isinstance(plugins_entry["release_tag"], str)
             and TAG.fullmatch(plugins_entry["release_tag"]),
             "Invalid official plugin release tag")
+    require(isinstance(plugins_entry["commit"], str) and HEX_SHA.fullmatch(plugins_entry["commit"]),
+            "Invalid plugins source pin")
     tag = psimedia_entry.get("release_tag")
     require(tag is None or isinstance(tag, str) and TAG.fullmatch(tag),
             "Invalid release tag for psimedia")
@@ -67,6 +69,7 @@ def read_dependencies(root, require_iris=False):
     values = {
         "PSIMEDIA_SRTP_REF": psimedia,
         "PSIMEDIA_RELEASE_TAG": psimedia_entry["release_tag"] or "",
+        "PLUGINS_REF": plugins_entry["commit"],
         "PLUGINS_RELEASE_TAG": plugins_entry["release_tag"] or "",
         "PSI_L10N_REF": translations["commit"],
         "QT6_RELEASE_VERSION": qt["windows_msvc_qt6"],

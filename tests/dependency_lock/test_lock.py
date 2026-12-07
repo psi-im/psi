@@ -41,7 +41,7 @@ class DependencyLockTests(unittest.TestCase):
         self.assertNotIn("QCA_TAG", values)
         self.assertNotIn("IRIS_RELEASE_TAG", values)
         self.assertEqual(values["PLUGINS_RELEASE_TAG"], self.lock["plugins"]["release_tag"])
-        self.assertNotIn("PLUGINS_REF", values)
+        self.assertEqual(values["PLUGINS_REF"], self.lock["plugins"]["commit"])
 
     def test_qca_comes_only_from_the_pinned_iris(self):
         self.assertNotIn("qca", self.lock)
@@ -69,8 +69,8 @@ class DependencyLockTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             resolver.read_dependencies(self.root)
 
-    def test_plugins_use_a_release_tag_without_source_commit_pins(self):
-        self.assertEqual(set(self.lock["plugins"]), {"release_tag"})
+    def test_plugins_source_commit_and_binary_release_are_independent(self):
+        self.assertEqual(set(self.lock["plugins"]), {"commit", "release_tag"})
         for tag in ("", None, "../1.6", "1.6^{commit}"):
             with self.subTest(tag=tag):
                 self.lock["plugins"]["release_tag"] = tag
@@ -78,10 +78,17 @@ class DependencyLockTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Invalid official plugin release tag"):
                     resolver.read_dependencies(self.root)
         self.lock["plugins"]["release_tag"] = "1.6"
+        for commit in ("master", "", None, "a" * 39):
+            with self.subTest(commit=commit):
+                self.lock["plugins"]["commit"] = commit
+                (self.root / "dependencies.lock.json").write_text(json.dumps(self.lock))
+                with self.assertRaisesRegex(ValueError, "Invalid plugins source pin"):
+                    resolver.read_dependencies(self.root)
         self.lock["plugins"]["commit"] = "a" * 40
         (self.root / "dependencies.lock.json").write_text(json.dumps(self.lock))
-        with self.assertRaisesRegex(ValueError, "Invalid official plugin release tag"):
-            resolver.read_dependencies(self.root)
+        values = resolver.read_dependencies(self.root)
+        self.assertEqual(values["PLUGINS_REF"], "a" * 40)
+        self.assertEqual(values["PLUGINS_RELEASE_TAG"], "1.6")
 
     def test_release_only_stages_external_extensions(self):
         profile = (ROOT / ".github/workflows/windows-msvc-qt6-profile.yml").read_text()
@@ -227,7 +234,8 @@ class DependencyLockTests(unittest.TestCase):
                           "'iris'", "'tests/serverless/**'"):
             self.assertNotIn(unrelated, triggers)
         self.assertEqual(content.count("cmake --build build --target"), 1)
-        self.assertIn("env.PLUGINS_RELEASE_TAG", content)
+        self.assertIn("env.PLUGINS_REF", content)
+        self.assertNotIn("OPENPGP_PROVIDER_TEST_REF", content)
         for old in ("otr-prosody.yml", "omemo-first-contact.yml"):
             self.assertFalse((root / old).exists())
         lock = (root / "dependency-lock.yml").read_text()
