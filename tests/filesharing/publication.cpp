@@ -437,6 +437,8 @@ private slots:
         QVERIFY(reference.isValid());
         QCOMPARE(reference.mediaSharing().sources, publication.sources());
         QCOMPARE(reference.mediaSharing().file.computedHashes(), f.file.computedHashes());
+        QCOMPARE(reference.mediaSharing().file.mediaType(), f.file.mediaType());
+        QCOMPARE(reference.mediaSharing().file.name(), f.file.name());
         const auto encrypted = AesGcmUrl::parse(QUrl(reference.uri()));
         QVERIFY(encrypted);
         const auto plaintext = S::decrypt(S::Cipher::Aes256Gcm, f.nam.uploaded, encrypted->key, encrypted->iv);
