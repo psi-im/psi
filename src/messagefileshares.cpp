@@ -111,6 +111,11 @@ namespace {
             || (media.file.size() && other.file.size() && media.file.size() != other.file.size())
             || !media.file.merge(other.file))
             return false;
+        // Older SIMS descriptors may carry the HTTP ciphertext's generic MIME.
+        // Prefer the original metadata supplied by the matching SFS descriptor.
+        if ((media.file.mediaType().isEmpty() || media.file.mediaType() == QLatin1String("application/octet-stream"))
+            && !other.file.mediaType().isEmpty())
+            media.file.setMediaType(other.file.mediaType());
         media.sources += other.sources;
         media.sources.removeDuplicates();
         target.reference.setMediaSharing(media);
