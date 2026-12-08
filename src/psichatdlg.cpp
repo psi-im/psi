@@ -1695,6 +1695,10 @@ void PsiChatDlg::buildMenu()
     encryptionMenu_->setIcon(actions_->action("chat_pgp")->icon());
     encryptionMenu_->menuAction()->setEnabled(actions_->action("chat_pgp")->isEnabled());
     pm_settings_->addMenu(encryptionMenu_);
+    if (rttController_) {
+        pm_settings_->addAction(rttController_->action());
+        pm_settings_->setToolTipsVisible(true);
+    }
     pm_settings_->addSeparator();
 
     pm_settings_->addAction(actions_->action("chat_info"));

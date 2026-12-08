@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Two real Psi GUI clients; fresh accounts and keys, OMEMO or OpenPGP."""
 import argparse
+import base64
+from datetime import datetime, timezone
 import os
 from pathlib import Path
 import re
@@ -107,7 +109,8 @@ def run(args, base):
     processes = []
     clients = []
     keyrings = {}
-    pgp = args.profile == "openpgp"
+    ox = args.profile == "openpgp-ox"
+    pgp = ox or args.profile == "openpgp"
     try:
         if pgp:
             if not args.plugin:
@@ -116,6 +119,10 @@ def run(args, base):
             for role, user in roles.items():
                 keyrings[role] = base / role / ".gnupg"
                 keys[role] = generate_key(keyrings[role], f"{role} <{user}@localhost>")
+                if ox:
+                    gpg(keyrings[role], "--pinentry-mode", "loopback", "--passphrase", "",
+                        "--allow-freeform-uid", "--quick-add-uid", keys[role][0], f"xmpp:{user}@localhost")
+                    keys[role] = (keys[role][0], gpg(keyrings[role], "--armor", "--export", keys[role][0]).stdout)
             for role, other in (("alice", "bob"), ("bob", "alice")):
                 gpg(keyrings[role], "--import", data=keys[other][1])
             keyrings["import"] = base / "import-key"
@@ -159,7 +166,7 @@ def run(args, base):
             if pgp:
                 env.update({key: gpg_env(keyrings[role])[key]
                             for key in ("HOME", "GNUPGHOME", "XDG_RUNTIME_DIR")})
-                env["QT_LOGGING_RULES"] += ";psi.openpgp.provider.debug=true"
+                env["QT_LOGGING_RULES"] += ";psi.openpgp.provider.debug=true;psi.rtt.delivery.debug=true"
                 # Sign using exactly the environment inherited by the plugin,
                 # not just a separately invoked gpg --homedir command.
                 probe = subprocess.run(
@@ -214,16 +221,46 @@ def run(args, base):
         (barriers / "chat").touch()
         wait_for(lambda: marker("UI-PROBE OMEMO CHAT READY"), "both new chats", processes)
         (barriers / "send").touch()
+        if ox:
+            wait_for(lambda: marker("UI-PROBE OX RTT DRAFT RECEIVED BEFORE SEND"),
+                     "both authenticated drafts before Send", processes, 45)
+            (barriers / "commit-rtt").touch()
         wait_for(lambda: marker("UI-PROBE OMEMO ROUNDTRIP"), "trust approval and encrypted replies", processes, 75)
         for role in roles:
             log = (logs / (role + ".log")).read_text()
             if pgp:
+                if not ox and "UI-PROBE RTT BODY-ONLY PAUSED" not in log:
+                    raise RuntimeError("OpenPGP live-text pause was not tested")
                 if "UI-PROBE OPENPGP SIGNED PRESENCE" not in log:
                     raise RuntimeError(f"{role}: signed presence did not assign the peer key")
-                if "encrypted body through provider" not in log or "decrypted body through provider" not in log:
+                content = "full content" if ox else "body"
+                if f"encrypted {content} through provider" not in log or f"decrypted {content} through provider" not in log:
                     raise RuntimeError(f"{role}: native OpenPGP provider path was not exercised")
             elif log.count("UI-PROBE OMEMO TRUST") != 1:
                 raise RuntimeError(f"{role}: expected exactly one explicit identity approval")
+        if ox:
+            # Send valid OpenPGP signatures under the wrong key, and an old
+            # correctly signed draft. Both must be rejected by the receiver.
+            gpg(keyrings["import"], "--import", data=keys["bob"][1])
+            probe = fixture(args.port, roles["alice"])
+            clients.append(probe)
+            for home, signer, stamp, reason in (
+                (keyrings["import"], import_id, datetime.now(timezone.utc).isoformat(),
+                 "The signing key does not match the assigned OpenPGP key and XMPP user ID"),
+                (keyrings["alice"], keys["alice"][0], "2000-01-01T00:00:00Z",
+                 "Invalid OpenPGP signcrypt payload or recipient"),
+            ):
+                payload = (f'<signcrypt xmlns="urn:xmpp:openpgp:0"><to jid="user02@localhost"/>'
+                           f'<time stamp="{stamp}"/><payload>'
+                           '<rtt xmlns="urn:xmpp:rtt:0" event="new" seq="42"><t>rejected draft</t></rtt>'
+                           '</payload></signcrypt>').encode()
+                cipher = gpg(home, "--no-armor", "--always-trust", "--local-user", signer,
+                             "--sign", "--encrypt", "--recipient", keys["bob"][0], data=payload).stdout
+                wire = base64.b64encode(cipher).decode("ascii")
+                probe.send(f"<message to='user02@localhost/psi-runtime' type='chat'>"
+                           f"<openpgp xmlns='urn:xmpp:openpgp:0'>{wire}</openpgp></message>")
+                wait_for(lambda: reason in (logs / "bob.log").read_text(), reason, processes, 15)
+            print("OPENPGP_OX_REJECTED_WRONG_SIGNER_AND_STALE_RTT", flush=True)
         (barriers / "finish").touch()
         for process in processes:
             if process.wait(timeout=15):
@@ -248,7 +285,7 @@ def main():
     for name in ("psi", "probe", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--port", type=int, default=55323)
-    parser.add_argument("--profile", choices=("legacy", "omemo2", "openpgp"), required=True)
+    parser.add_argument("--profile", choices=("legacy", "omemo2", "openpgp", "openpgp-ox"), required=True)
     parser.add_argument("--plugin", type=Path, help="Real OpenPGP plugin library for the openpgp case")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="psi-omemo-ui-") as temporary:

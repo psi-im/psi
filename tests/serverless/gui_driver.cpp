@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Test-only style plugin: exercises the real application without production test hooks.
 #include <QApplication>
+#include <QAbstractScrollArea>
+#include <QScrollBar>
 #include <QAction>
 #include <QContextMenuEvent>
 #include <QMenu>
 #include <QCheckBox>
+#include <QSignalBlocker>
 #include <QComboBox>
 #include <QElapsedTimer>
 #include <QDesktopServices>
@@ -36,6 +39,8 @@ public:
     bool              bounced = false;
     bool              checkedOtrSettings = false;
     bool              sentOtrReply = false;
+    bool              tracedOxDraft = false;
+    qint64            oxDraftStarted = -1;
     QString           lastRestartUiStatus;
     qint64            deletionStarted = -1;
     qint64            restartOnlineSince = -1;
@@ -161,6 +166,31 @@ public:
         }
         return checked == 1;
     }
+    bool checkPausedRtt(QWidget *widget)
+    {
+        auto *action = widget->findChild<QAction *>(QStringLiteral("chat_rtt"));
+        if (!action || !action->isCheckable())
+            return false;
+        for (auto *editor : widget->findChildren<QTextEdit *>()) {
+            if (editor->isReadOnly())
+                continue;
+            action->setChecked(true);
+            editor->setPlainText(QStringLiteral("private RTT probe must never reach the wire"));
+            {
+                const QSignalBlocker blocker(&timer);
+                QTest::qWait(800); // Longer than one RTT send interval.
+            }
+            const bool paused = action->isChecked()
+                && action->statusTip().contains(QStringLiteral("must protect extension content"));
+            editor->clear();
+            action->setChecked(false);
+            if (paused)
+                qInfo("UI-PROBE RTT BODY-ONLY PAUSED");
+            return paused;
+        }
+        return false;
+    }
+
     bool sendChatMessage(QWidget *widget, const QString &body)
     {
         auto *send = widget->findChild<QPushButton *>("pb_send");
@@ -239,8 +269,10 @@ public:
             return;
         }
         const bool alice = qEnvironmentVariable("PSI_UI_OMEMO_ROLE") == "alice";
-        const bool pgp = qEnvironmentVariable("PSI_UI_OMEMO_PROFILE") == "openpgp";
-        const QString method = pgp ? QStringLiteral("openpgp") : QStringLiteral("omemo");
+        const auto profile = qEnvironmentVariable("PSI_UI_OMEMO_PROFILE");
+        const bool ox = profile == "openpgp-ox";
+        const bool pgp = ox || profile == "openpgp";
+        const QString method = pgp ? profile : QStringLiteral("omemo");
         const QString peer = alice ? QStringLiteral("user02@localhost") : QStringLiteral("user01@localhost");
         const QString first = QStringLiteral("omemo-ui-first-contact-alice");
         const QString reply = QStringLiteral("omemo-ui-first-contact-bob");
@@ -353,6 +385,10 @@ public:
                     if (!hasEncryptionSelection(menu, method))
                         return;
                 }
+                if (pgp && !ox && !checkPausedRtt(chat)) {
+                    fail("OpenPGP must pause live text instead of exposing an unencrypted draft");
+                    return;
+                }
                 stage = 5;
                 qInfo("UI-PROBE OMEMO CHAT READY");
                 return;
@@ -360,9 +396,75 @@ public:
         } else if (stage == 5) {
             if (!omemoBarrier("send"))
                 return;
+            if (ox) {
+                auto *action = chat->findChild<QAction *>(QStringLiteral("chat_rtt"));
+                if (!action) {
+                    fail("OpenPGP RTT action missing");
+                    return;
+                }
+                action->setChecked(true);
+                if (!action->statusTip().startsWith(QStringLiteral("Sharing live text.")))
+                    return; // Wait for the peer's resource and advertised capabilities.
+                // Start at the live tail, not at an archived message selected
+                // by initial history restoration.
+                for (auto *area : chat->findChildren<QAbstractScrollArea *>()) {
+                    if (area->inherits("MamChatWidget")) {
+                        area->verticalScrollBar()->triggerAction(QAbstractSlider::SliderToMaximum);
+                        break;
+                    }
+                }
+                for (auto *editor : chat->findChildren<QTextEdit *>()) {
+                    if (!editor->isReadOnly()) {
+                        editor->setPlainText(alice ? QStringLiteral("private RTT alice") : QStringLiteral("private RTT bob"));
+                        oxDraftStarted = elapsed.elapsed();
+                        stage = 10;
+                        return;
+                    }
+                }
+                fail("OpenPGP composer missing");
+                return;
+            }
             stage = pgp ? 7 : 6;
             if (alice && !sendChatMessage(chat, first))
                 fail("Could not send initial OMEMO message");
+        } else if (stage == 10) {
+            const auto expected = alice ? QStringLiteral("private RTT bob") : QStringLiteral("private RTT alice");
+            const auto drafts = chat->findChildren<QTextEdit *>(QStringLiteral("mamRttBody"));
+            for (auto *body : drafts) {
+                if (!body->isReadOnly() || !body->isVisible() || !body->toPlainText().contains(expected))
+                    continue;
+                qInfo("UI-PROBE OX RTT DRAFT RECEIVED BEFORE SEND");
+                stage = 11;
+                return;
+            }
+            if (!tracedOxDraft && elapsed.elapsed() - oxDraftStarted > 2000) {
+                tracedOxDraft = true;
+                for (auto *area : chat->findChildren<QAbstractScrollArea *>()) {
+                    if (area->inherits("MamChatWidget"))
+                        qInfo() << "UI-PROBE OX timeline" << area->viewport()->size()
+                                << area->verticalScrollBar()->value() << area->verticalScrollBar()->maximum();
+                }
+                qInfo() << "UI-PROBE OX materialized drafts" << drafts.size();
+                for (auto *body : drafts)
+                    qInfo() << "UI-PROBE OX draft widget" << body->isVisible() << body->isReadOnly()
+                            << body->toPlainText().size() << body->geometry();
+            }
+            return;
+        } else if (stage == 11) {
+            if (!omemoBarrier("commit-rtt"))
+                return;
+            if (!sendChatMessage(chat, alice ? first : reply)) {
+                fail("Could not commit OpenPGP live draft");
+                return;
+            }
+            stage = 12;
+        } else if (stage == 12) {
+            if (!otrRenderedMessages().contains(alice ? reply : first))
+                return;
+            if (otrRenderedMessages().contains(alice ? "private RTT bob" : "private RTT alice"))
+                return; // The received final message must replace the temporary draft.
+            qInfo("UI-PROBE OMEMO ROUNDTRIP");
+            stage = 9;
         } else if (stage == 6) {
             if (approveOmemo(peer))
                 stage = 7;
@@ -547,6 +649,10 @@ public:
                             fail("Selecting OTR did not update the checked encryption method");
                             return;
                         }
+                        if (!checkPausedRtt(widget)) {
+                            fail("OTR must pause live text instead of exposing an unencrypted draft");
+                            return;
+                        }
                     }
                 }
                 const auto first = incoming ? QStringLiteral("serverless-otr-start")
@@ -589,6 +695,7 @@ public:
                     }
                     QMetaObject::invokeMethod(menu, "aboutToShow", Qt::DirectConnection);
                     if (!hasEncryptionSelection(menu, QStringLiteral("otr"))
+                        || !checkPausedRtt(chat)
                         || !sendChatMessage(chat, QStringLiteral("serverless-ui-test"))) {
                         fail("Could not reply using the auto-selected OTR method");
                         return;

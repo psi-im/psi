@@ -248,6 +248,7 @@ list(APPEND SOURCES
 list(APPEND HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/omemodevicedecision.h
     ${CMAKE_CURRENT_SOURCE_DIR}/psiencryptioncontroller.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/pluginmethodadapter.h
 )
 
 if(ENABLE_OMEMO)

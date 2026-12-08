@@ -169,15 +169,15 @@ QString PluginEvent::description() const { return descr_; }
 
 MessageEvent::MessageEvent(PsiAccount *acc) : PsiEvent(acc) { v_sentToChatWindow = false; }
 
-MessageEvent::MessageEvent(const XMPP::Message &m, PsiAccount *acc, const QString &omemoCiphertext) :
-    PsiEvent(acc), omemoCiphertext_(omemoCiphertext)
+MessageEvent::MessageEvent(const XMPP::Message &m, PsiAccount *acc, const QString &ciphertextIdentity) :
+    PsiEvent(acc), ciphertextIdentity_(ciphertextIdentity)
 {
     v_sentToChatWindow = false;
     setMessage(m);
 }
 
 MessageEvent::MessageEvent(const MessageEvent &from) :
-    PsiEvent(from), v_m(from.v_m), v_sentToChatWindow(from.v_sentToChatWindow), omemoCiphertext_(from.omemoCiphertext_)
+    PsiEvent(from), v_m(from.v_m), v_sentToChatWindow(from.v_sentToChatWindow), ciphertextIdentity_(from.ciphertextIdentity_)
 {
 }
 

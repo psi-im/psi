@@ -3,6 +3,9 @@
 #include "accountoutgoingmessage.h"
 #include "conferencebookmark.h"
 #include "mucmanager.h"
+#include "pluginmethodadapter.h"
+
+#include <QCryptographicHash>
 
 #include <QHash>
 #include <QPointer>
@@ -13,6 +16,7 @@
 #include <iris/xmpp_client.h>
 #include <iris/xmpp_clientstream.h>
 #include <iris/xmpp_task.h>
+#include <iris/xmpp_reference.h>
 #include <iris/xmpp_status.h>
 
 using namespace XMPP;
@@ -30,6 +34,15 @@ public:
     explicit RecordingStream(Connector *connector) : ClientStream(connector) { }
     void write(const Stanza &stanza) override { written.append(stanza.element().cloneNode(true).toElement()); }
     QList<QDomElement> written;
+    bool stanzaAvailable() const override { return !incoming.isEmpty(); }
+    Stanza read() override { return incoming.takeFirst(); }
+    void inject(const QDomElement &xml)
+    {
+        incoming.append(createStanza(xml));
+        emit readyRead();
+    }
+private:
+    QList<Stanza> incoming;
 };
 
 class RecordingMethod final : public EncryptionMethod {
@@ -90,14 +103,131 @@ public:
     }
 };
 
+// Test-only pre-shared-key AEAD provider, through the actual plugin adapter.
+// The envelope is intentionally not an interoperable XMPP encryption profile.
+class AeadPlugin final : public EncryptionMethodProvider {
+public:
+    explicit AeadPlugin(const QCA::SymmetricKey &key, bool full) : key_(key), full_(full) { }
+    QString id() const override { return full_ ? QStringLiteral("test-aead-full") : QStringLiteral("test-aead-body"); }
+    QString name() const override { return id(); }
+    Capabilities capabilities() const override { return XmppStanza | (full_ ? FullContent : TextBodyOnly); }
+    QStringList features() const override { return {}; }
+    bool canDecrypt(int, const QDomElement &stanza) const override { return !payload(stanza).isEmpty(); }
+    bool fullContentAvailable(int account, const QString &peer) const override
+    {
+        return full_ && account == 7 && peer.endsWith(QStringLiteral("/device"));
+    }
+    QString stanzaFingerprint(int, const QDomElement &stanza) const override
+    {
+        const auto data = payload(stanza);
+        return data.isEmpty() ? QString() : QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex());
+    }
+    bool lastRequired = false;
+    int encryptions = 0;
+    bool claimFull = false;
+
+private:
+    QString wireNamespace() const
+    {
+        return full_ ? QStringLiteral("urn:psi:test:aead:full") : QStringLiteral("urn:psi:test:aead:body");
+    }
+    QByteArray payload(const QDomElement &stanza) const
+    {
+        const auto encrypted = stanza.firstChildElement(QStringLiteral("encrypted"));
+        if (encrypted.namespaceURI() != wireNamespace())
+            return {};
+        return QByteArray::fromBase64(encrypted.text().toLatin1());
+    }
+    class Session final : public EncryptionMethodProvider::Session {
+    public:
+        explicit Session(AeadPlugin *plugin) : plugin_(plugin) { }
+        void encryptStanza(const QDomElement &stanza, const Context &operation, QObject *, Completion done) override
+        {
+            ++plugin_->encryptions;
+            plugin_->lastRequired = operation.requireFullContent;
+            Result result;
+            if (operation.requireFullContent && !plugin_->full_) {
+                result.error = Error::Unsupported;
+                done(std::move(result));
+                return;
+            }
+            QDomDocument doc;
+            doc.appendChild(doc.importNode(stanza, plugin_->full_));
+            if (!plugin_->full_) {
+                const auto body = stanza.firstChildElement(QStringLiteral("body"));
+                if (!body.isNull())
+                    doc.documentElement().appendChild(doc.importNode(body, true));
+            }
+            const QCA::InitializationVector iv(12);
+            QCA::Cipher cipher(QStringLiteral("aes256"), QCA::Cipher::GCM, QCA::Cipher::NoPadding, QCA::Encode,
+                               plugin_->key_, iv, QCA::AuthTag(16));
+            const auto ciphertext = cipher.process(QCA::SecureArray(doc.toByteArray(-1)));
+            if (!cipher.ok()) {
+                result.error = Error::CryptoError;
+                done(std::move(result));
+                return;
+            }
+            QDomDocument outer;
+            auto message = outer.importNode(stanza, false).toElement();
+            outer.appendChild(message);
+            auto encrypted = outer.createElementNS(plugin_->wireNamespace(), QStringLiteral("encrypted"));
+            encrypted.appendChild(outer.createTextNode(QString::fromLatin1(
+                (iv.toByteArray() + ciphertext.toByteArray() + cipher.tag().toByteArray()).toBase64())));
+            message.appendChild(encrypted);
+            result.success = true;
+            result.stanza = message;
+            result.metadata.ciphertextFingerprint = plugin_->stanzaFingerprint(7, message);
+            done(std::move(result));
+        }
+        void decryptStanza(const QDomElement &stanza, const Context &, QObject *, Completion done) override
+        {
+            Result result;
+            const auto wire = plugin_->payload(stanza);
+            if (wire.size() <= 28) {
+                result.error = Error::InvalidInput;
+                done(std::move(result));
+                return;
+            }
+            QCA::Cipher cipher(QStringLiteral("aes256"), QCA::Cipher::GCM, QCA::Cipher::NoPadding, QCA::Decode,
+                               plugin_->key_, QCA::InitializationVector(wire.left(12)), QCA::AuthTag(wire.right(16)));
+            const auto plain = cipher.process(QCA::SecureArray(wire.mid(12, wire.size() - 28)));
+            QDomDocument doc;
+            if (!cipher.ok() || !doc.setContent(plain.toByteArray(), true)) {
+                result.error = Error::AuthenticationFailed;
+                done(std::move(result));
+                return;
+            }
+            result.success = true;
+            result.stanza = doc.documentElement();
+            if (!plugin_->full_) {
+                // Simulate a body-only provider retaining unrelated outer extensions.
+                const auto outerRtt = stanza.firstChildElement(QStringLiteral("rtt"));
+                if (!outerRtt.isNull())
+                    result.stanza.appendChild(doc.importNode(outerRtt, true));
+            }
+            // Even an erroneous claim by a body-only provider must not grant
+            // authentication to extension elements.
+            result.metadata.fullContentAuthenticated = plugin_->full_ || plugin_->claimFull;
+            result.metadata.ciphertextFingerprint = plugin_->stanzaFingerprint(7, stanza);
+            result.metadata.sender = result.stanza.attribute(QStringLiteral("from"));
+            done(std::move(result));
+        }
+    private:
+        AeadPlugin *plugin_;
+    };
+    Session *startSession(int, const Context &) override { return new Session(this); }
+    QCA::SymmetricKey key_;
+    bool full_;
+};
+
 struct Fixture {
     NoNetworkConnector connector;
     RecordingStream    stream { &connector };
     Client             client;
     QHash<QString, QPointer<EncryptedSession>> sessions;
-    Fixture()
+    explicit Fixture(const QString &user = QStringLiteral("alice"))
     {
-        client.start("example.test", "alice", {}, "device");
+        client.start("example.test", user, {}, "device");
         client.setIncomingEncryptedStanzaHandler([this](const QDomElement &stanza, const QString &methodId,
                                                         const EncryptionContext         &operation,
                                                         Client::EncryptionSessionPurpose purpose) -> EncryptionJob * {
@@ -119,7 +249,7 @@ struct Fixture {
             }
             return session->decrypt(stanza, operation);
         });
-        client.connectToServer(&stream, Jid("alice@example.test/device"));
+        client.connectToServer(&stream, Jid(user + QStringLiteral("@example.test/device")));
     }
     ~Fixture()
     {
@@ -142,6 +272,281 @@ struct Fixture {
 class MessageReceiptTest : public QObject {
     Q_OBJECT
 private slots:
+    void pluginRttRoundTrip()
+    {
+        if (!QCA::isSupported(QStringList { QCA::Cipher::withAlgorithms(QStringLiteral("aes256"),
+                                                                       QCA::Cipher::GCM, QCA::Cipher::NoPadding) }))
+            QSKIP("An AES-GCM provider is required for the plugin encryption integration");
+        const QCA::SymmetricKey key(32);
+        AeadPlugin aliceFull(key, true), bobFull(key, true), aliceBody(key, false), bobBody(key, false);
+        Fixture alice, bob(QStringLiteral("bob"));
+        using PsiPluginEncryption::PluginMethodAdapter;
+        auto registerProvider = [](Fixture &fixture, AeadPlugin &plugin) {
+            auto *adapter = new PluginMethodAdapter(7, &plugin, &fixture.client);
+            return fixture.client.encryptionManager()->registerMethod(adapter) ? adapter : nullptr;
+        };
+        auto *a = registerProvider(alice, aliceFull);
+        auto *b = registerProvider(bob, bobFull);
+        auto *bodyA = registerProvider(alice, aliceBody);
+        auto *bodyB = registerProvider(bob, bobBody);
+        QVERIFY(a && b && bodyA && bodyB);
+        QVERIFY(a->fullContentAvailable(bob.client.jid()));
+        QVERIFY(!a->fullContentAvailable(Jid("bob@example.test/other")));
+        QVERIFY(!bodyA->fullContentAvailable(bob.client.jid()));
+
+        const auto exercise = [&](Fixture &sender, Fixture &recipient, AeadPlugin &plugin,
+                                  PluginMethodAdapter *method) {
+            EncryptionContext context;
+            context.recipients = { recipient.client.jid() };
+            // Even with a supplied body fallback, full content must not be discarded.
+            context.setBodyOnlyFallback();
+            Message draft(recipient.client.jid());
+            draft.setFrom(sender.client.jid());
+            draft.setType(Message::Type::Chat);
+            draft.setRtt(Rtt::Event::New, 7, { { Rtt::Kind::Insert, U"private draft \U0001f600", {}, 1 } });
+            auto *job = sender.client.sendMessageEncrypted(draft, method->id(), context);
+            QTRY_VERIFY(job->isFinished());
+            QVERIFY(job->success());
+            QVERIFY(plugin.lastRequired);
+            QCOMPARE(sender.stream.written.size(), 1);
+            const auto wire = sender.stream.written.takeLast();
+            QVERIFY(wire.elementsByTagNameNS(QStringLiteral("urn:xmpp:rtt:0"), QStringLiteral("rtt")).isEmpty());
+            QVERIFY(!job->metadata().ciphertextFingerprint.isEmpty());
+            QCOMPARE(method->stanzaFingerprint(wire), job->metadata().ciphertextFingerprint);
+            const auto expectedFingerprint = job->metadata().ciphertextFingerprint;
+
+            QObject observer;
+            int received = 0;
+            int failed = 0;
+            connect(&recipient.client, &Client::stanzaDecryptionFailed, &observer, [&] { ++failed; });
+            connect(&recipient.client, &Client::messageReceived, &observer, [&](const Message &m) {
+                const auto *metadata = recipient.client.currentEncryptionMetadata();
+                if (!metadata)
+                    return;
+                QCOMPARE(metadata->methodId, method->id());
+                QCOMPARE(metadata->ciphertextFingerprint, expectedFingerprint);
+                QVERIFY(metadata->fullContentAuthenticated);
+                QCOMPARE(AccountIncomingMessage(m, metadata).rttDelivery(), RttDelivery::Protected);
+                QVERIFY(m.rtt());
+                QCOMPARE(m.rtt()->sequence, std::uint32_t(7));
+                QVERIFY(m.rtt()->actions.front().text == U"private draft \U0001f600");
+                ++received;
+            });
+            // The provider restores only authenticated XML, never outer RTT.
+            QDomDocument hostile;
+            auto outer = hostile.importNode(wire, true).toElement();
+            hostile.appendChild(outer);
+            auto forged = hostile.createElementNS(QStringLiteral("urn:xmpp:rtt:0"), QStringLiteral("rtt"));
+            forged.setAttribute(QStringLiteral("seq"), QStringLiteral("999"));
+            outer.appendChild(forged);
+            recipient.stream.inject(outer);
+            QTRY_COMPARE(received, 1);
+
+            // Corrupted AEAD tag cannot reach the authenticated message path.
+            auto encrypted = outer.firstChildElement(QStringLiteral("encrypted"));
+            auto data = QByteArray::fromBase64(encrypted.text().toLatin1());
+            data[data.size() - 1] = char(data.at(data.size() - 1) ^ 1);
+            encrypted.firstChild().setNodeValue(QString::fromLatin1(data.toBase64()));
+            recipient.stream.inject(outer);
+            QTRY_COMPARE(failed, 1);
+            QCOMPARE(received, 1);
+            job->deleteLater();
+        };
+        exercise(alice, bob, aliceFull, a);
+        exercise(bob, alice, bobFull, b);
+
+        EncryptionContext context;
+        context.recipients = { bob.client.jid() };
+        Message draft(bob.client.jid());
+        draft.setFrom(alice.client.jid());
+        draft.setType(Message::Type::Chat);
+        draft.setRtt(Rtt::Event::New, 8, { { Rtt::Kind::Insert, U"must not leak", {}, 1 } });
+        auto *rejected = alice.client.sendMessageEncrypted(draft, bodyA->id(), context);
+        QTRY_VERIFY(rejected->isFinished());
+        QVERIFY(!rejected->success());
+        QCOMPARE(rejected->error(), EncryptionJob::Error::Unsupported);
+        QCOMPARE(aliceBody.encryptions, 0);
+        QVERIFY(alice.stream.written.isEmpty());
+        rejected->deleteLater();
+
+        Message final(bob.client.jid());
+        final.setFrom(alice.client.jid());
+        final.setType(Message::Type::Chat);
+        final.setBody(QStringLiteral("ordinary body"));
+        auto *sent = alice.client.sendMessageEncrypted(final, bodyA->id(), context);
+        QTRY_VERIFY(sent->isFinished());
+        QVERIFY(sent->success());
+        QCOMPARE(alice.stream.written.size(), 1);
+        const auto wire = alice.stream.written.takeLast();
+        bobBody.claimFull = true;
+        bool received = false;
+        QObject observer;
+        connect(&bob.client, &Client::messageReceived, &observer, [&](const Message &m) {
+            const auto *metadata = bob.client.currentEncryptionMetadata();
+            if (!metadata)
+                return;
+            QCOMPARE(m.body(), final.body());
+            QVERIFY(!m.rtt());
+            QVERIFY(!metadata->fullContentAuthenticated);
+            QCOMPARE(AccountIncomingMessage(m, metadata).rttDelivery(), RttDelivery::Final);
+            received = true;
+        });
+        QDomDocument hostile;
+        auto outer = hostile.importNode(wire, true).toElement();
+        hostile.appendChild(outer);
+        const auto forged = draft.toStanza(&alice.stream);
+        outer.appendChild(hostile.importNode(forged.element().firstChildElement(QStringLiteral("rtt")), true));
+        bob.stream.inject(outer);
+        QTRY_VERIFY(received);
+        sent->deleteLater();
+    }
+
+    void liveRttDoesNotSwallowMessageExtensions()
+    {
+        Message draft;
+        draft.setType(Message::Type::Chat);
+        draft.setRtt(Rtt::Event::New, 8, { { Rtt::Kind::Insert, U"Typing", {}, 1 } });
+        const auto classify = [](const Message &message) {
+            return AccountIncomingMessage(message).content();
+        };
+        const AccountIncomingMessage incoming(draft);
+        QVERIFY(incoming.content().liveRtt);
+        QVERIFY(!incoming.content().normal);
+
+        draft.setMessageReceipt(ReceiptReceived);
+        // The original classification travels with queued copies even when
+        // the explicitly shared Message is changed by subsequent processing.
+        const auto queued = incoming;
+        QVERIFY(queued.content().liveRtt);
+        QVERIFY(!queued.content().normal);
+        QCOMPARE(queued.rttDelivery(), RttDelivery::Plain);
+        draft.setType(Message::Type::Normal);
+        QCOMPARE(queued.rttDelivery(), RttDelivery::Plain);
+        QCOMPARE(AccountIncomingMessage(draft).rttDelivery(), RttDelivery::None);
+        draft.setType(Message::Type::Chat);
+        QVERIFY(classify(draft).liveRtt);
+        QVERIFY(classify(draft).normal);
+
+        draft.setMessageReceipt(ReceiptNone);
+        draft.setRetraction(QStringLiteral("other-message"));
+        QVERIFY(classify(draft).liveRtt);
+        QVERIFY(classify(draft).normal);
+
+        draft.setRetraction({});
+        draft.setReactions({ QStringLiteral("other-message"), { QStringLiteral("+1") } });
+        QVERIFY(classify(draft).liveRtt);
+        QVERIFY(classify(draft).normal);
+        draft.setReactions({});
+        draft.setReferences({ Reference(Reference::Data, QStringLiteral("https://example.test/attachment")) });
+        QVERIFY(classify(draft).liveRtt);
+        QVERIFY(classify(draft).normal);
+        draft.setReferences({});
+        draft.clearRtt();
+        QVERIFY(!classify(draft).liveRtt);
+        draft.setBody(QStringLiteral(""));
+        QVERIFY(classify(draft).liveRtt);
+        QVERIFY(!classify(draft).normal);
+        draft.setSubject(QStringLiteral("A subject"));
+        QVERIFY(classify(draft).liveRtt);
+        QVERIFY(classify(draft).normal);
+        draft.setBody(QStringLiteral("Final message"));
+        QVERIFY(!classify(draft).liveRtt);
+        QVERIFY(classify(draft).normal);
+    }
+
+    void authenticatedEmptyFinalBodyFinishesOnlyItsLiveDraft()
+    {
+        Fixture f;
+        const Jid desktop("bob@example.test/desktop");
+        const Jid phone("bob@example.test/phone");
+        QHash<QString, Rtt::Receiver> drafts;
+        const auto route = [&drafts](const Message &message, const EncryptionMetadata *metadata) {
+            AccountIncomingMessage incoming(message, metadata);
+            const auto delivery = incoming.rttDelivery();
+            if (delivery == RttDelivery::Final)
+                drafts[message.from().full()].finish();
+            else if (delivery == RttDelivery::Protected && message.rtt())
+                drafts[message.from().full()].receive(*message.rtt());
+        };
+        EncryptionMetadata full;
+        full.methodId = QStringLiteral("omemo");
+        full.fullContentAuthenticated = true;
+        Message draft;
+        draft.setType(Message::Type::Chat);
+        draft.setWasEncrypted(true);
+        draft.setRtt(Rtt::Event::New, 8, { { Rtt::Kind::Insert, U"Typing", {}, 1 } });
+        draft.setFrom(desktop);
+        route(draft, &full);
+        draft.setFrom(phone);
+        route(draft, &full);
+        QVERIFY(drafts[desktop.full()].text() == U"Typing");
+        QVERIFY(drafts[phone.full()].text() == U"Typing");
+
+        auto bodyOnly = full;
+        bodyOnly.fullContentAuthenticated = false;
+        auto finalStanza = f.stream.createStanza(Stanza::Kind::Message, {}, QStringLiteral("chat"));
+        auto element = finalStanza.element();
+        element.setAttribute(QStringLiteral("from"), desktop.full());
+        element.appendChild(element.ownerDocument().createElementNS(finalStanza.baseNS(), QStringLiteral("body")));
+        Message final;
+        QVERIFY(final.fromStanza(finalStanza));
+        final.setWasEncrypted(true);
+        route(final, nullptr);
+        QVERIFY(drafts[desktop.full()].text() == U"Typing");
+
+        final.setMessageReceipt(ReceiptReceived);
+        const auto mixed = AccountIncomingMessage(final, &bodyOnly).content();
+        QVERIFY(mixed.normal);
+        QVERIFY(mixed.liveRtt);
+        route(final, &bodyOnly);
+        QVERIFY(drafts[desktop.full()].text().empty());
+        QVERIFY(drafts[phone.full()].text() == U"Typing");
+
+        draft.setFrom(desktop);
+        route(draft, &full);
+        draft.setRtt(Rtt::Event::Cancel, 9, {});
+        route(draft, &bodyOnly);
+        QVERIFY(drafts[desktop.full()].text() == U"Typing");
+    }
+
+    void encryptedRttRechecksAuthorizationAfterKeyLookup()
+    {
+        Fixture f;
+        RecordingMethod method(QStringLiteral("full-stanza"));
+        method.asynchronous = true;
+        method.methodCapabilities |= EncryptionMethod::FullContent;
+        auto *manager = f.client.encryptionManager();
+        QVERIFY(manager->registerMethod(&method));
+        const Jid peer("bob@example.test/desktop");
+        EncryptionContext operation;
+        operation.recipients = { peer };
+        auto *session = manager->startSession(method.id(), EncryptionMethod::XmppStanza, operation);
+        QVERIFY(session);
+        operation.requireFullContent = true;
+
+        for (const bool revoke : { true, false }) {
+            bool allowed = true;
+            Message draft(peer);
+            draft.setType(Message::Type::Chat);
+            draft.setRtt(Rtt::Event::New, 8, { { Rtt::Kind::Insert, U"Private draft", {}, 1 } });
+            const auto stanza = draft.toStanza(&f.stream);
+            QVERIFY(!stanza.isNull());
+            auto *job = session->encrypt(stanza.element(), operation);
+            QVERIFY(!job->isFinished());
+            QVERIFY(method.lastContext.requireFullContent);
+            allowed = !revoke;
+            QTRY_VERIFY(job->isFinished());
+            QVERIFY(job->success());
+            QVERIFY(f.stream.written.isEmpty());
+            QCOMPARE(allowed && f.client.sendStanza(job->stanza()), !revoke);
+            QCOMPARE(f.stream.written.size(), revoke ? 0 : 1);
+            job->deleteLater();
+        }
+        QCOMPARE(f.stream.written.first().elementsByTagNameNS(QStringLiteral("urn:xmpp:rtt:0"),
+                                                               QStringLiteral("rtt")).size(), 0);
+        session->close();
+    }
+
     void mucMembershipUsesFreshBatchesAndRejectsStaleReplies()
     {
         Fixture f;

@@ -40,7 +40,7 @@ if(ACCOUNT_IRIS_TARGET)
     add_executable(account_message_receipt_test messagereceipt.cpp ../../src/accountincomingmessage.cpp
         ../../src/conferencebookmark.cpp ../../src/mucmanager.cpp)
     set_target_properties(account_message_receipt_test PROPERTIES AUTOMOC ON)
-    target_include_directories(account_message_receipt_test PRIVATE ../../src)
+    target_include_directories(account_message_receipt_test PRIVATE ../../src ../../plugins/include)
     target_link_libraries(account_message_receipt_test PRIVATE ${ACCOUNT_IRIS_TARGET}
         Qt${QT_DEFAULT_MAJOR_VERSION}::Test)
     add_test(NAME account_message_receipt COMMAND account_message_receipt_test)

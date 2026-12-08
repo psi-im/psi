@@ -82,6 +82,7 @@ public:
     // Persistent per-contact preference. An open chat copies this value when
     // it is created and then owns an independent active method/session.
     QString selectedMethod(const XMPP::Jid &jid) const;
+    bool fullContentAvailable(const XMPP::Jid &peer, const QString &methodId) const;
     // Explicit room selection only; never apply private-chat legacy defaults
     // or global always-enabled options to a MUC.
     QString explicitlySelectedMethod(const XMPP::Jid &jid) const;
@@ -150,7 +151,6 @@ private:
                             PsiOmemo::DeviceDecision purpose, QWidget *parent,
                             std::function<void(bool)> completion);
 #endif
-    class PluginMethodAdapter;
     struct PluginRegistration;
 
     EncryptionMethodProvider *pluginProvider(const QString &methodId) const;

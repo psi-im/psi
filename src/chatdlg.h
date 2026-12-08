@@ -20,8 +20,10 @@
 #ifndef CHATDLG_H
 #define CHATDLG_H
 
+#include "accountincomingmessage.h"
 #include "advwidget.h"
 #include "messageview.h"
+#include "rtt/rttcontroller.h"
 #include "tabbablewidget.h"
 
 #include <QCloseEvent>
@@ -32,6 +34,7 @@
 #include <QResizeEvent>
 #include <QShowEvent>
 #include <QTextEdit>
+#include <memory>
 
 class ChatEdit;
 class MamChatWidget;
@@ -40,6 +43,7 @@ class PsiAccount;
 class QDragEnterEvent;
 class QDropEvent;
 class UserListItem;
+namespace PsiRtt { class SendQueue; }
 
 namespace XMPP {
 class EncryptedSession;
@@ -133,7 +137,7 @@ public slots:
 
     virtual void optionsUpdate();
     void         updateContact(const XMPP::Jid &, bool);
-    void         incomingMessage(const XMPP::Message &);
+    void         incomingMessage(const XMPP::Message &, RttDelivery rtt = RttDelivery::None);
     virtual void updateAvatar() = 0;
     // AvatarFactory change handler; acts only on the peer and our own account.
     virtual void updateAvatar(const XMPP::Jid &);
@@ -193,6 +197,13 @@ protected:
 
 protected:
     virtual void nicksChanged();
+
+    void refreshRttContext();
+    PsiRtt::ChatContext rttContext() const;
+    PsiRtt::ChatContext rttContext_;
+    PsiRtt::Controller *rttController_ = nullptr;
+    bool rttCommitting_ = false;
+    std::shared_ptr<PsiRtt::SendQueue> rttSendQueue_;
 
     QString whoNick(bool local) const;
 

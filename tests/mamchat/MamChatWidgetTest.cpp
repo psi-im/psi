@@ -171,6 +171,94 @@ public:
 class MamChatWidgetTest final : public QObject {
     Q_OBJECT
 private slots:
+    void rttDraftsFollowChronologicalHistory()
+    {
+        for (bool overflow : { false, true }) {
+            MamChatWidget chat;
+            chat.resize(800, 400);
+            chat.setTheme(NativeChatThemes::instance()->theme(QStringLiteral("bubble")));
+            chat.show();
+            const int history = overflow ? 20 : 1;
+            for (int i = 0; i < history; ++i)
+                chat.appendMessage(message(QStringLiteral("old-%1").arg(i), QStringLiteral("Earlier message"), i));
+            const MamChatWidget::LiveDraft remote { QStringLiteral("peer@example.test/client"), QStringLiteral("Peer"),
+                                                   QStringLiteral("Remote draft"), false, true };
+            const MamChatWidget::LiveDraft local { QStringLiteral("local"), QStringLiteral("Me"),
+                                                  QStringLiteral("My draft"), true, true };
+            chat.setLiveDrafts({ local });
+            QTRY_VERIFY(chat.itemWidget(history));
+            chat.setLiveDrafts({ remote, local });
+            QTRY_VERIFY(chat.itemWidget(history) && chat.itemWidget(history + 1));
+            QTRY_VERIFY(chat.isAtEnd());
+            QCOMPARE(chat.itemWidget(history)->findChild<ChatMessageText *>(QStringLiteral("mamRttBody"))->toPlainText(),
+                     remote.text);
+            chat.appendMessage(message(QStringLiteral("own-final"), local.text, 30, true));
+            chat.setLiveDrafts({ remote });
+            QTRY_VERIFY(chat.itemWidget(history + 1) && chat.itemWidget(history + 1)->property("rttDraft").toBool());
+            QTRY_VERIFY(chat.itemWidget(history) && !chat.itemWidget(history)->property("rttDraft").toBool());
+            QCOMPARE(chat.itemCount(), history + 2);
+
+            chat.appendMessage(message(QStringLiteral("peer-final"), remote.text, 31));
+            chat.setLiveDrafts({});
+            chat.appendMessage(message(QStringLiteral("next-final"), QStringLiteral("Next message"), 32));
+            QTRY_VERIFY(chat.itemWidget(history + 1) && !chat.itemWidget(history + 1)->property("rttDraft").toBool());
+            QCOMPARE(chat.itemCount(), history + 3);
+            QCOMPARE(chat.historySource().rows().at(history).message.messageId(), QStringLiteral("own-final"));
+            QCOMPARE(chat.historySource().rows().at(history + 1).message.messageId(), QStringLiteral("peer-final"));
+            QCOMPARE(chat.historySource().rows().at(history + 2).message.messageId(), QStringLiteral("next-final"));
+            QVERIFY(chat.findText(remote.text));
+        }
+    }
+
+    void rttDraftBubblesStayTransientAndSurviveHistoryChanges()
+    {
+        MamChatWidget chat;
+        chat.resize(800, 500);
+        chat.setTheme(NativeChatThemes::instance()->theme(QStringLiteral("bubble")));
+        chat.show();
+        QList<MamChatWidget::LiveDraft> drafts {
+            { QStringLiteral("remote"), QStringLiteral("Peer"), QStringLiteral("A😀B <>&"), false, true },
+            { QStringLiteral("local"), QStringLiteral("Me"), QStringLiteral("My draft"), true, true }
+        };
+        chat.setLiveDrafts(drafts);
+        QCOMPARE(chat.messageCount(), 0);
+        QCOMPARE(chat.historySource().knownCount(), 0);
+        QCOMPARE(chat.itemCount(), 2);
+        QTRY_VERIFY(chat.itemWidget(0) && chat.itemWidget(1));
+        QPointer<QWidget> incoming = chat.itemWidget(0);
+        QPointer<QWidget> own = chat.itemWidget(1);
+        QCOMPARE(incoming->findChild<QWidget *>(QStringLiteral("mamBubble"))->property("tailSide").toString(), QStringLiteral("left"));
+        QCOMPARE(own->findChild<QWidget *>(QStringLiteral("mamBubble"))->property("tailSide").toString(), QStringLiteral("right"));
+        QCOMPARE(incoming->findChild<ChatMessageText *>(QStringLiteral("mamRttBody"))->toPlainText(), drafts[0].text);
+        QVERIFY(!chat.findText(QStringLiteral("My draft")));
+        QCOMPARE(chat.unreadIncomingCount(), 0);
+        drafts[0].text = QStringLiteral("AB"); drafts[0].synchronized = false;
+        chat.setLiveDrafts(drafts);
+        QCOMPARE(chat.itemWidget(0), incoming.data());
+        QCOMPARE(chat.itemWidget(1), own.data());
+        QCOMPARE(incoming->findChild<ChatMessageText *>(QStringLiteral("mamRttBody"))->toPlainText(), QStringLiteral("AB"));
+        QVERIFY(incoming->findChild<QLabel *>(QStringLiteral("mamRttState"))->toolTip().contains(QStringLiteral("refresh")));
+        chat.appendMessage(message(QStringLiteral("final-other"), QStringLiteral("An unrelated final message")));
+        QCOMPARE(chat.messageCount(), 1);
+        QCOMPARE(chat.itemCount(), 3);
+        QTRY_COMPARE(chat.itemWidget(1), incoming.data());
+        QTRY_COMPARE(chat.itemWidget(2), own.data());
+        chat.prependArchivePage({ qMakePair(QStringLiteral("older"), message(QStringLiteral("older-id"), QStringLiteral("Older message"), -10)) });
+        QCOMPARE(chat.messageCount(), 2);
+        QCOMPARE(chat.itemCount(), 4);
+        QTRY_COMPARE(chat.itemWidget(2), incoming.data());
+        QTRY_COMPARE(chat.itemWidget(3), own.data());
+        drafts.removeFirst(); chat.setLiveDrafts(drafts);
+        chat.appendMessage(message(QStringLiteral("remote-final"), QStringLiteral("AB")));
+        QCOMPARE(chat.messageCount(), 3);
+        QCOMPARE(chat.itemCount(), 4); // Three final rows and one local draft.
+        chat.setLiveDrafts({});
+        QCOMPARE(chat.itemCount(), chat.messageCount());
+        QCOMPARE(chat.historySource().knownCount(), 3);
+        chat.clearMessages();
+        QCOMPARE(chat.itemCount(), 0);
+    }
+
     void xep0393StyledTextSurvivesBubbleFontAndQuotes()
     {
         ChatMessageText body;
@@ -6940,6 +7028,12 @@ private slots:
         QCOMPARE(chat.messageCount(), 14);
         QVERIFY(chat.itemCount() >= 999990);
         QVERIFY(chat.isAtEnd());
+        const MamChatWidget::LiveDraft draft { QStringLiteral("peer@example.test/client"), QStringLiteral("Peer"),
+                                               QStringLiteral("Typing during archive seek"), false, true };
+        const MamChatWidget::LiveDraft ownDraft { QStringLiteral("local"), QStringLiteral("Me"),
+                                                  QStringLiteral("My unsent text"), true, true };
+        chat.setLiveDrafts({ draft, ownDraft });
+        QCOMPARE(chat.itemCount(), chat.historySource().itemCount() + 2);
         QSignalSpy requests(&chat, &MamChatWidget::archiveRangeRequested);
         auto      *bar = chat.verticalScrollBar();
         bar->setSliderDown(true);
@@ -6970,6 +7064,22 @@ private slots:
         chat.appendMessage(message("live-at-tail", "Live while reading middle", 100));
         QVERIFY(!chat.isAtEnd());
         QCOMPARE(chat.historySource().rows().last().message.messageId(), QString("live-at-tail"));
+        chat.removeLocallyDeleted({}, { QStringLiteral("live-at-tail") }, {});
+        QVERIFY(!chat.isAtEnd());
+        chat.appendMessage(message("later-at-tail", "Later message", 101));
+        QCOMPARE(chat.historySource().rows().last().message.messageId(), QStringLiteral("later-at-tail"));
+        QCOMPARE(chat.itemCount(), chat.historySource().itemCount() + 2);
+        chat.scrollToEnd();
+        const int draftIndex = chat.historySource().itemCount();
+        QTRY_VERIFY(chat.itemWidget(draftIndex) && chat.itemWidget(draftIndex)->property("rttDraft").toBool());
+        QTRY_VERIFY(chat.itemWidget(draftIndex + 1) && chat.itemWidget(draftIndex + 1)->property("rttDraft").toBool());
+        chat.appendMessage(message("peer-final", draft.text, 102));
+        chat.setLiveDrafts({ ownDraft });
+        chat.appendMessage(message("own-final", ownDraft.text, 103, true));
+        chat.setLiveDrafts({});
+        chat.appendMessage(message("after-drafts", "After both drafts", 104));
+        QCOMPARE(chat.itemCount(), chat.historySource().itemCount());
+        QCOMPARE(chat.historySource().rows().last().message.messageId(), QStringLiteral("after-drafts"));
     }
 
     void sparseSeekSurvivesDensityShrinkAcrossProtocolOnlyPage()

@@ -59,6 +59,7 @@ public:
         Edited           = 0x80,
         SecurityKnown    = 0x100,
         Encrypted        = 0x200,
+        Draft            = 0x400,
     };
     Q_DECLARE_FLAGS(Flags, Flag)
 
@@ -149,6 +150,8 @@ public:
         mv.setEncrypted(encrypted, protocol);
         return mv;
     }
+    inline bool isDraft() const { return bool(_flags & Draft); }
+    inline void setDraft(bool draft = true) { _flags.setFlag(Draft, draft); }
     inline bool isEdited() const { return bool(_flags & Edited) || _messageState.testFlag(MessageState::Edited); }
     void setMessageState(MessageState::Flags state) { _messageState = state; }
     MessageState::Flags messageState() const { return _messageState; }

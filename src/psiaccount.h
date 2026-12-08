@@ -34,6 +34,7 @@
 #include "mood.h"
 #include "psiactions.h"
 #include "psievent.h"
+#include <iris/xmpp_rtt.h>
 
 #include <QList>
 #include <QUrl>
@@ -41,6 +42,7 @@
 
 class AvatarFactory;
 struct AccountIncomingMessage;
+enum class RttDelivery;
 class AvCallManager;
 class BookmarkManager;
 class ChatDlg;
@@ -383,6 +385,8 @@ public slots:
 
     // dj_ originally referred to 'direct jabber', if you care
     void dj_sendMessage(Message &, bool log = true);
+    void sendRttMessage(const Jid &peer, const XMPP::Rtt::Packet &packet, const QString &methodId,
+                        std::function<bool()> allowed, std::function<void(bool)> completed);
     void dj_sendMessage(Message &, bool log, XMPP::EncryptedSession *session, const QString &methodId);
     void dj_newMessage(const Jid &jid, const QString &body, const QString &subject, const QString &thread);
     void dj_replyMessage(const Jid &jid, const QString &body);
@@ -551,7 +555,8 @@ private:
     friend class Private;
     Private *d;
 
-    void handleEvent(const PsiEvent::Ptr &e, ActivationType activationType);
+    void handleEvent(const PsiEvent::Ptr &e, ActivationType activationType,
+                     const AccountIncomingMessage *incoming = nullptr, bool transient = false);
 
     void login();
     void loginServerless();
@@ -576,7 +581,8 @@ private:
     void          processPgpEncryptedMessageDone();
     void sendMessageInternal(Message &message, bool log, XMPP::EncryptedSession *session, const QString &methodId,
                              bool allowTransientSession);
-    void finishSentMessage(const Message &message, bool log, const QString &omemoCiphertext = {});
+    void finishSentMessage(const Message &message, bool log, const QString &ciphertextIdentity = {});
+    XMPP::EncryptedSession *outgoingEncryptionSession(const QString &methodId, const Jid &peer, bool &transient);
     void sendEncryptedMessage(const Message &message, bool log, const QString &methodId,
                               XMPP::EncryptedSession *session, bool allowTransientSession);
     void verifyStatus(const Jid &j, const Status &s);

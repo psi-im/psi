@@ -4,6 +4,10 @@ on:
   pull_request:
     paths:
       - 'src/psiencryptioncontroller.*'
+      - 'src/pluginmethodadapter.h'
+      - 'plugins/include/encryptionmethod*.h'
+      - 'tests/account/messagereceipt.cpp'
+      - 'tests/account/CMakeLists.txt'
       - 'tests/serverless/gui_driver.cpp'
       - 'tests/serverless/probe.json'
       - 'tests/serverless/CMakeLists.txt'
@@ -93,7 +97,7 @@ jobs:
       - name: Configure and build Psi with bundled QCA
         run: |
           echo "Testing bundled QCA $QCA_TAG ($QCA_COMMIT) from Iris dependency lock"
-          targets=(psi serverless_ui_probe)
+          targets=(psi serverless_ui_probe account_message_receipt_test)
           extra=()
           if [[ "$ENCRYPTION_SUITE" == all || "$ENCRYPTION_SUITE" == otr ]]; then
             extra+=(-DPSI_ENABLE_OTR_PROSODY_TEST=ON
@@ -117,6 +121,7 @@ jobs:
             -DENABLE_OMEMO=ON -DBUILD_TESTING=ON -DPSI_ENABLE_SERVERLESS_UI_TEST=ON \
             "${extra[@]}"
           cmake --build build --target "${targets[@]}" --parallel 4
+          ctest --test-dir build --output-on-failure -R '^account_message_receipt$'
       - name: Verify bundled QCA linkage
         id: linkage
         shell: bash
@@ -194,7 +199,7 @@ jobs:
             profiles+=(legacy omemo2)
           fi
           if [[ "$ENCRYPTION_SUITE" == all || "$ENCRYPTION_SUITE" == openpgp ]]; then
-            profiles+=(openpgp)
+            profiles+=(openpgp openpgp-ox)
           fi
           for profile in "${profiles[@]}"; do
             output="$RUNNER_TEMP/encryption-ui/$profile"
@@ -208,7 +213,7 @@ jobs:
             docker exec omemo-ui-prosody prosodyctl register user01 localhost ci-pass-01
             docker exec omemo-ui-prosody prosodyctl register user02 localhost ci-pass-02
             flags=()
-            if [[ "$profile" == openpgp ]]; then
+            if [[ "$profile" == openpgp* ]]; then
               plugin="$(find build -name 'libopenpgpplugin.so' -print -quit)"
               test -f "$plugin"
               flags+=(--plugin "$plugin")
@@ -220,8 +225,13 @@ jobs:
             ns=urn:xmpp:omemo:2
             if [[ "$profile" == legacy ]]; then ns=eu.siacs.conversations.axolotl; fi
             if [[ "$profile" == openpgp ]]; then ns=jabber:x:encrypted; fi
+            if [[ "$profile" == openpgp-ox ]]; then ns=urn:xmpp:openpgp:0; fi
             grep -F "OMEMO_UI_WIRE user01@localhost user02@localhost $ns" "$output/prosody.log" || failed=1
             grep -F "OMEMO_UI_WIRE user02@localhost user01@localhost $ns" "$output/prosody.log" || failed=1
+            if [[ "$profile" == openpgp-ox ]]; then
+              grep -F "OX_BODYLESS_WIRE user01@localhost user02@localhost" "$output/prosody.log" || failed=1
+              grep -F "OX_BODYLESS_WIRE user02@localhost user01@localhost" "$output/prosody.log" || failed=1
+            fi
             if grep -E 'OMEMO_UI_(PLAINTEXT|WRONG_PROFILE)' "$output/prosody.log"; then failed=1; fi
             docker rm -f omemo-ui-prosody
             trap - EXIT

@@ -135,7 +135,7 @@ class MessageEvent : public PsiEvent {
 public:
     MessageEvent(PsiAccount *acc);
     MessageEvent(const MessageEvent &from);
-    MessageEvent(const XMPP::Message &, PsiAccount *acc, const QString &omemoCiphertext = {});
+    MessageEvent(const XMPP::Message &, PsiAccount *acc, const QString &ciphertextIdentity = {});
     ~MessageEvent();
 
     typedef QSharedPointer<MessageEvent> Ptr;
@@ -148,7 +148,7 @@ public:
 
     bool                 sentToChatWindow() const;
     const XMPP::Message &message() const;
-    const QString       &omemoCiphertext() const { return omemoCiphertext_; }
+    const QString       &ciphertextIdentity() const { return ciphertextIdentity_; }
 
     void setSentToChatWindow(bool b);
     void setMessage(const XMPP::Message &m);
@@ -165,7 +165,7 @@ public:
 private:
     XMPP::Message v_m;
     bool          v_sentToChatWindow;
-    QString       omemoCiphertext_;
+    QString       ciphertextIdentity_;
 };
 
 // subscribe, subscribed, unsubscribe, unsubscribed

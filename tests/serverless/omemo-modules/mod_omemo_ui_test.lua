@@ -3,11 +3,12 @@
 local st = require "util.stanza"
 local jid = require "util.jid"
 local profile = assert(os.getenv("OMEMO_TEST_PROFILE"))
-assert(profile == "legacy" or profile == "omemo2" or profile == "openpgp")
+assert(profile == "legacy" or profile == "omemo2" or profile == "openpgp" or profile == "openpgp-ox")
 local modern = "urn:xmpp:omemo:2"
 local legacy = "eu.siacs.conversations.axolotl"
 local pgp = "jabber:x:encrypted"
-local expected = profile == "legacy" and legacy or (profile == "openpgp" and pgp or modern)
+local ox = "urn:xmpp:openpgp:0"
+local expected = profile == "legacy" and legacy or (profile == "openpgp" and pgp or (profile == "openpgp-ox" and ox or modern))
 
 local function restrict_pep(event)
     local stanza = event.stanza
@@ -34,12 +35,21 @@ local function audit_message(event)
     local from, to = jid.bare(stanza.attr.from), jid.bare(stanza.attr.to)
     if not ((from == "user01@localhost" and to == "user02@localhost")
         or (from == "user02@localhost" and to == "user01@localhost")) then return end
+    if stanza:get_child("rtt", "urn:xmpp:rtt:0") then
+        module:log("error", "OMEMO_UI_PLAINTEXT_RTT %s %s", from, to)
+    end
     local body = stanza:get_child_text("body") or ""
     if body:find("omemo-ui-first-contact-", 1, true) then
         module:log("error", "OMEMO_UI_PLAINTEXT %s %s", from, to)
     end
-    for _, ns in ipairs({ modern, legacy, pgp }) do
-        if stanza:get_child(ns == pgp and "x" or "encrypted", ns) then
+    if stanza:get_child("openpgp", ox) and not stanza:get_child("body") then
+        module:log("info", "OX_BODYLESS_WIRE %s %s", from, to)
+    end
+    if body:find("private RTT ", 1, true) then
+        module:log("error", "OMEMO_UI_PLAINTEXT_RTT %s %s", from, to)
+    end
+    for _, ns in ipairs({ modern, legacy, pgp, ox }) do
+        if stanza:get_child(ns == pgp and "x" or (ns == ox and "openpgp" or "encrypted"), ns) then
             module:log("info", "OMEMO_UI_WIRE %s %s %s", from, to, ns)
             if ns ~= expected then
                 module:log("error", "OMEMO_UI_WRONG_PROFILE %s", ns)

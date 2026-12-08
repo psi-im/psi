@@ -88,6 +88,8 @@ public:
             edited_ = true;
     }
     void             setEdited(bool edited = true) { edited_ = edited; }
+    bool             isDraft() const { return draft_; }
+    void             setDraft(bool draft = true) { draft_ = draft; }
     void             setEncrypted(bool encrypted, const QString &protocol = {})
     {
         securityKnown_      = true;
@@ -111,6 +113,7 @@ public:
     const QString   &nick() const { return nick_; }
     void             setNick(const QString &nick) { nick_ = nick; }
     const QString   &text() const { return body_; }
+    void             setText(const QString &text) { body_ = text; }
     void             setPlainText(const QString &body) { body_ = body; }
     QString          formattedText() const { return body_; }
     QString          formattedUserText() const { return userText_; }
@@ -145,6 +148,7 @@ private:
     bool          local_   = false;
     bool          spooled_ = false;
     bool          edited_  = false;
+    bool          draft_   = false;
     bool          markable_ = false;
     bool          stylingDisabled_ = false;
     bool          emote_ = false;

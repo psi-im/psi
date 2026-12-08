@@ -26,12 +26,17 @@ bool setupOtrPeer(XMPP::Client &client, QCoreApplication &app)
     if (instance < 0x100)
         return false;
     auto session = std::make_shared<QcaOtr::OtrSession>(store.identity(account)->key, instance);
-    client.setFeatures(XMPP::Features({ QStringLiteral("urn:xmpp:otr:0") }));
+    client.setFeatures(XMPP::Features(QStringList { QStringLiteral("urn:xmpp:otr:0"), QStringLiteral("urn:xmpp:rtt:0") }));
 
     const bool incoming = qEnvironmentVariableIsSet("PSI_UI_OTR_INCOMING_TEST");
     QObject::connect(&client, &XMPP::Client::messageReceived, &app,
                      [&client, &app, qca, session, incoming, queries = 0, received = 0](const XMPP::Message &message) mutable {
         Q_UNUSED(qca); // The provider outlives the cryptographic session.
+        if (message.rtt()) {
+            qCritical("Unencrypted RTT reached the OTR peer");
+            app.exit(3);
+            return;
+        }
         if (message.body().isEmpty())
             return;
         const auto body = message.body().toUtf8();

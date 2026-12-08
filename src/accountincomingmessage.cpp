@@ -1,14 +1,38 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "accountincomingmessage.h"
+#include "historyarchivevalues.h"
+#include "messagefileshares.h"
 
 #include <iris/xmpp_client.h>
 #include <iris/xmpp_forwarding.h>
 
+namespace {
+AccountIncomingMessage::Content classifyContent(const XMPP::Message &message)
+{
+    using namespace XMPP;
+    const auto display = message.displayMessage();
+    const auto body = display.body();
+    const bool liveRtt = display.type() == Message::Type::Chat && body.isEmpty()
+        && (display.rtt().has_value() || !body.isNull()) && !display.spooled() && !display.hasMUCUser()
+        && message.forwarded().type() == Forwarding::ForwardedNone;
+    const bool normal = display.type() == Message::Type::Error || !body.isEmpty() || display.containsHTML()
+        || MessageFileShares::hasFileShares(display)
+        || !display.invite().isEmpty() || display.containsEvents() || display.chatState() != StateNone
+        || !display.subject().isNull() || !display.rosterExchangeItems().isEmpty() || !display.mucInvites().isEmpty()
+        || !display.getForm().fields().empty() || display.messageReceipt() != ReceiptNone
+        || !display.displayedMarkerId().isEmpty() || !display.getMUCStatuses().isEmpty()
+        || !display.reactions().targetId.isEmpty() || !display.retraction().isEmpty() || display.reply().isValid()
+        || !display.pubSubEvents().isEmpty();
+    return { normal, liveRtt };
+}
+} // namespace
+
 AccountIncomingMessage::AccountIncomingMessage(const XMPP::Message &message, const XMPP::EncryptionMetadata *metadata) :
-    message(message)
+    message(message), content_(classifyContent(message))
 {
     if (metadata && !metadata->methodId.isEmpty())
         encryption = *metadata;
+    rttDelivery_ = classifyRttDelivery();
 }
 
 const XMPP::EncryptionMetadata *AccountIncomingMessage::liveEncryption() const
@@ -17,6 +41,26 @@ const XMPP::EncryptionMetadata *AccountIncomingMessage::liveEncryption() const
         || encryption->details.value(QStringLiteral("localMucEcho")).toBool())
         return nullptr;
     return &*encryption;
+}
+
+RttDelivery AccountIncomingMessage::classifyRttDelivery() const
+{
+    using namespace XMPP;
+    const auto display = message.displayMessage();
+    if (display.type() != Message::Type::Chat || display.spooled() || display.hasMUCUser()
+        || !display.replaceId().isEmpty() || message.forwarded().type() != Forwarding::ForwardedNone)
+        return RttDelivery::None;
+    const auto *metadata = liveEncryption();
+    if (metadata) {
+        if (!metadata->protocolOnly && !display.body().isNull())
+            return RttDelivery::Final;
+        return metadata->fullContentAuthenticated && display.rtt() ? RttDelivery::Protected : RttDelivery::None;
+    }
+    if (encryption || message.wasEncrypted() || display.wasEncrypted())
+        return RttDelivery::None;
+    if (!display.body().isEmpty())
+        return RttDelivery::Final;
+    return display.rtt() || !display.body().isNull() ? RttDelivery::Plain : RttDelivery::None;
 }
 
 bool AccountIncomingMessage::isLiveDirectMessage() const
@@ -80,7 +124,8 @@ void AccountIncomingMessage::sendReceipt(XMPP::Client *client, ReceiptSent encry
         job->deleteLater();
         if (job->success() && encryptedSent)
             encryptedSent(receipt,
-                          job->metadata().details.value(QStringLiteral("omemoCiphertextFingerprint")).toString());
+                          HistoryArchive::ciphertextIdentity(job->metadata().methodId,
+                                                             job->metadata().ciphertextFingerprint));
     };
     if (job->isFinished())
         finish();

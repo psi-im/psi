@@ -593,12 +593,26 @@ Mattermost::LongListWidget::Range MamChatWidget::knownVisibleRange() const
     const auto  end       = std::upper_bound(first, positions.cend(), visible.last);
     return first == end ? Range {} : Range { int(first - positions.cbegin()), int(end - positions.cbegin()) - 1 };
 }
+
+int MamChatWidget::draftVisualIndex(int draft) const { return historySource_.itemCount() + draft; }
+
 QString MamChatWidget::itemIdentity(const QWidget *widget) const
 {
     return widget ? widget->property("_psiMamRowKey").toString() : QString();
 }
-int  MamChatWidget::indexOfItemIdentity(const QString &key) const { return historySource_.indexOfKey(key); }
-bool MamChatWidget::isModelItemAvailable(int index) const { return historySource_.isAvailable(index); }
+int MamChatWidget::indexOfItemIdentity(const QString &key) const
+{
+    for (int i = 0; i < liveDrafts_.size(); ++i)
+        if (key == QStringLiteral("rtt:draft:") + liveDrafts_.at(i).key)
+            return draftVisualIndex(i);
+    const int source = historySource_.indexOfKey(key);
+    return source;
+}
+bool MamChatWidget::isModelItemAvailable(int index) const
+{
+    return (index >= historySource_.itemCount() && index < draftVisualIndex(liveDrafts_.size()))
+        || historySource_.isAvailable(index);
+}
 void MamChatWidget::replaceRow(int at)
 {
     const int logical = historySource_.logicalIndex(at);
@@ -636,7 +650,9 @@ void MamChatWidget::syncSourceLayout(bool enableVirtual)
         if (const auto *row = rowWidget(at))
             measuredMessageHeights_.insert(row->property("_psiMamRowKey").toString(),
                                            qMakePair(viewport()->width(), qMax(1, row->height())));
-    const auto previous = historySource_.positions_;
+    auto previous = historySource_.positions_;
+    for (int i = historySource_.itemCount(); i < itemCount(); ++i)
+        previous.append(i);
     if (!followingInitialTail_ && !hasViewportLock()) {
         const int logical  = viewportCenterIndex();
         qreal     fraction = 0;
@@ -650,7 +666,7 @@ void MamChatWidget::syncSourceLayout(bool enableVirtual)
         historySource_.enableVirtual();
     } else
         historySource_.rebuild();
-    const int count = historySource_.itemCount();
+    const int count = historySource_.itemCount() + liveDrafts_.size();
     if (count > itemCount())
         setItemCount(count);
     // A density refinement can shrink estimated geometry below the old seek
@@ -664,10 +680,12 @@ void MamChatWidget::syncSourceLayout(bool enableVirtual)
     if (count < itemCount())
         setItemCount(count);
     for (int logical : previous)
-        if (logical < count && !historySource_.isAvailable(logical))
+        if (logical < count && !isModelItemAvailable(logical))
             setRangeAvailable(logical, logical, false);
     for (int logical : historySource_.positions_)
         setRangeAvailable(logical, logical, true);
+    if (!liveDrafts_.isEmpty())
+        setRangeAvailable(historySource_.itemCount(), count - 1, true);
     qCDebug(PsiMam::historyLog) << "source-layout known=" << items_.size() << "logical=" << count
                                 << "eventCount=" << historySource_.archiveCount()
                                 << "visibleRatio=" << historySource_.visibleRatio()
@@ -1859,7 +1877,7 @@ void MamChatWidget::appendMessage(const MessageView &view)
     unreadCountsDirty_ = true;
     insertHistoryRows(at, 1);
     if (!historySource_.isVirtual())
-        setRangeAvailable(at, at, true);
+        setRangeAvailable(historySource_.logicalIndex(at), historySource_.logicalIndex(at), true);
     resolveDisplayedMarkers();
     if (followTail)
         scrollToEnd();
@@ -2027,6 +2045,7 @@ void MamChatWidget::removeLocallyDeleted(const QList<qint64> &events, const QStr
 
 void MamChatWidget::clearMessages()
 {
+    liveDrafts_.clear();
     clearTextSearch();
     searchPlainTextCache_.clear();
     hideMessageActions();
@@ -2092,10 +2111,10 @@ void MamChatWidget::requestOlderMessages(const char *gesture)
         const int  first    = qMax(0, visible.first - margin);
         const int  last     = qMin(itemCount() - 1, visible.last);
         for (int at = first; at <= last; ++at) {
-            if (historySource_.isAvailable(at))
+            if (isModelItemAvailable(at))
                 continue;
             int end = at;
-            while (end < last && !historySource_.isAvailable(end + 1))
+            while (end < last && !isModelItemAvailable(end + 1))
                 ++end;
             requestArchiveRange(at, end, RequestReason::Scroll, 0);
             return;
@@ -2322,18 +2341,95 @@ bool MamChatWidget::startsNewDate(int index) const
     return !before.isValid() || when.toLocalTime().date() != before.toLocalTime().date();
 }
 
+void MamChatWidget::setLiveDrafts(const QList<LiveDraft> &drafts)
+{
+    QList<LiveDraft> bounded;
+    QSet<QString> keys;
+    for (auto draft : drafts) {
+        if (draft.text.isEmpty() || keys.contains(draft.key)) continue;
+        draft.text = draft.text.left(32768);
+        bounded.append(draft); keys.insert(draft.key);
+        if (bounded.size() == 9) break;
+    }
+    const int oldDraftCount = liveDrafts_.size();
+    bool structureChanged = oldDraftCount != bounded.size();
+    bool contentChanged = false;
+    for (int i = 0; i < qMin(oldDraftCount, int(bounded.size())); ++i) {
+        const auto &old = liveDrafts_.at(i);
+        const auto &next = bounded.at(i);
+        structureChanged |= old.key != next.key || old.local != next.local;
+        contentChanged |= old.text != next.text || old.nick != next.nick
+            || old.synchronized != next.synchronized;
+    }
+    if (!structureChanged && !contentChanged)
+        return;
+
+    const bool follow = followingInitialTail_ || isAtEnd();
+    liveDrafts_ = bounded;
+    const int count = historySource_.itemCount() + liveDrafts_.size();
+    if (structureChanged) {
+        if (count > itemCount())
+            setItemCount(count);
+        if (itemCount() > historySource_.itemCount())
+            reconcileItemLayout(historySource_.itemCount(), itemCount() - 1);
+        if (count < itemCount())
+            setItemCount(count);
+    }
+    for (int i = 0; i < liveDrafts_.size(); ++i) {
+        const auto &next = liveDrafts_.at(i);
+        const int visual = draftVisualIndex(i);
+        setRangeAvailable(visual, visual, true);
+        if (auto *row = itemWidget(visual)) {
+            if (auto *message = messageRow(row); message && message->options.header == NativeChatPartOptions::HeaderInText) {
+                replaceItem(visual);
+                continue;
+            }
+            if (auto *body = rowBody(row))
+                if (body->text()->toPlainText() != next.text) body->setPlainText(next.text);
+            if (auto *state = row->findChild<QLabel *>(QStringLiteral("mamRttState"))) {
+                const auto status = next.synchronized ? tr("Typing") : tr("Waiting for refresh");
+                state->setToolTip(status);
+                state->setAccessibleName(status);
+            }
+            if (auto *author = row->findChild<QLabel *>(QStringLiteral("mamAuthor"))) {
+                const auto *message = messageRow(row);
+                author->setText(message ? message->options.authorPrefix + next.nick + message->options.authorSuffix
+                                        : next.nick);
+            }
+            itemsChanged(visual, visual);
+        }
+    }
+    if (follow && !bounded.isEmpty()) scrollToEnd();
+}
+
 QWidget *MamChatWidget::createItemWidget(int logicalIndex)
 {
+    const int draftIndex = logicalIndex - historySource_.itemCount();
+    const bool draft = draftIndex >= 0 && draftIndex < liveDrafts_.size();
     const int index = historySource_.knownIndex(logicalIndex);
-    if (index < 0)
+    if (!draft && index < 0)
         return nullptr;
-    const auto &mv  = items_.at(index).message;
+    std::optional<Row> transient;
+    if (draft) {
+        const auto &data = liveDrafts_.at(draftIndex);
+        MessageView view(MessageView::Message);
+        view.setDraft();
+        view.setLocal(data.local);
+        view.setNick(data.nick);
+        view.setUserId(data.key);
+        view.setText(data.text);
+        view.setStylingDisabled(true);
+        transient.emplace(Row { QStringLiteral("rtt:draft:") + data.key, std::move(view), {}, {} });
+    }
+    const auto &entry = draft ? *transient : items_.at(index);
+    const auto &mv = entry.message;
     auto       *row = new ChatMessageRow;
     row->setFrameShape(QFrame::NoFrame);
     row->setObjectName(QStringLiteral("mamMessageRow"));
-    row->setProperty("_psiMamRowKey", items_.at(index).key);
-    const bool unreadBoundary = items_.at(index).key == unreadBoundaryKey_;
-    const bool dateBoundary   = startsNewDate(index);
+    row->setProperty("_psiMamRowKey", entry.key);
+    const bool unreadBoundary = !draft && entry.key == unreadBoundaryKey_;
+    const bool dateBoundary   = !draft && startsNewDate(index);
+    row->setProperty("rttDraft", draft);
     row->setProperty("_psiMamUnreadBoundary", unreadBoundary);
     row->setProperty("_psiMamDateBoundary", dateBoundary);
     row->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
@@ -2342,7 +2438,7 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
     // Only the timestamp owns the full date/time tooltip.
     row->installEventFilter(this);
     row->setStyleSheet(theme_.styleSheet);
-    row->info               = messageInfo(index);
+    row->info               = messageInfo(entry);
     row->options            = renderer_->partOptions(row->info);
     row->setProperty("_psiMamInformational", mv.type() != MessageView::Message
                          || (mv.isEmote() && !row->options.emoteAsMessage));
@@ -2353,13 +2449,24 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
     const bool message      = mv.type() == MessageView::Message;
     RowCanvas  canvas(row);
 
-    auto *selection = new QCheckBox(row);
-    selection->setObjectName(QStringLiteral("mamMessageSelection"));
-    selection->setToolTip(tr("Select message"));
-    selection->setAccessibleName(tr("Select message"));
-    selection->setVisible(!selectedKeys_.isEmpty());
-    selection->setChecked(selectedKeys_.contains(items_.at(index).key));
-    canvas.add(NativeChatMessageCanvas::Selection, selection);
+    if (!draft) {
+        auto *selection = new QCheckBox(row);
+        selection->setObjectName(QStringLiteral("mamMessageSelection"));
+        selection->setToolTip(tr("Select message"));
+        selection->setAccessibleName(tr("Select message"));
+        selection->setVisible(!selectedKeys_.isEmpty());
+        selection->setChecked(selectedKeys_.contains(entry.key));
+        canvas.add(NativeChatMessageCanvas::Selection, selection);
+        connect(selection, &QCheckBox::toggled, this, [this, row](bool checked) {
+            const QString key = row->property("_psiMamRowKey").toString();
+            const int at = indexOfKey(key);
+            if (at >= 0) {
+                if (checked)
+                    selectionAnchorKey_ = key;
+                setMessageSelected(at, checked);
+            }
+        });
+    }
     if (dateBoundary) {
         auto *date = new QLabel(QLocale().toString(mv.dateTime().toLocalTime().date(), QLocale::LongFormat), row);
         date->setObjectName(QStringLiteral("mamDateSeparator"));
@@ -2379,28 +2486,16 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
         separator->setForegroundRole(QPalette::Highlight);
         canvas.add(NativeChatMessageCanvas::UnreadSeparator, separator);
     }
-    connect(selection, &QCheckBox::toggled, this, [this, row](bool checked) {
-        // A prepend shifts indices, and a MAM overlap can adopt a new key.
-        // Resolve the row's current identity at the time of the click.
-        const QString key   = row->property("_psiMamRowKey").toString();
-        const int     index = indexOfKey(key);
-        if (index >= 0) {
-            if (checked)
-                selectionAnchorKey_ = key;
-            setMessageSelected(index, checked);
-        }
-    });
-
     const bool    inText = row->options.header == NativeChatPartOptions::HeaderInText;
     const QString nick   = mv.nick().isEmpty() ? (mv.isLocal() ? tr("Me") : tr("Message")) : mv.nick();
-    const bool    read   = message && mv.isLocal() && !groupChat_
+    const bool    read   = !draft && message && mv.isLocal() && !groupChat_
         && (mv.messageState().testFlag(MessageState::Displayed) || displayedTargetIndex() >= index);
-    bool delivered = message && mv.isLocal() && mv.messageState().testFlag(MessageState::Delivered);
+    bool delivered = !draft && message && mv.isLocal() && mv.messageState().testFlag(MessageState::Delivered);
     if (message && mv.isLocal() && !groupChat_) {
         // A receipt may reference any revision of a corrected message.
         // The visible row represents one logical message, not only the
         // latest revision's stanza id.
-        for (const auto &id : items_.at(index).stanzaIds) {
+        for (const auto &id : entry.stanzaIds) {
             if (receipts_.contains(id)) {
                 delivered = true;
                 break;
@@ -2413,7 +2508,7 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
     bool    encrypted     = mv.isEncrypted();
     QString protocol      = mv.encryptionProtocol();
     if (!securityKnown) {
-        for (const auto &id : items_.at(index).stanzaIds) {
+        for (const auto &id : entry.stanzaIds) {
             const auto it = security_.constFind(id);
             if (it != security_.cend()) {
                 securityKnown = true;
@@ -2454,13 +2549,13 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
             canvas.add(NativeChatMessageCanvas::Author, author);
             author->installEventFilter(this);
         }
-        auto *time = new QLabel(timestampText(mv.dateTime(), row->options, QDateTime::currentDateTime(), timestampMode_), row);
+        auto *time = new QLabel(draft ? QString() : timestampText(mv.dateTime(), row->options, QDateTime::currentDateTime(), timestampMode_), row);
         time->setObjectName(QStringLiteral("mamTimestamp"));
         time->setTextFormat(Qt::PlainText);
         time->setToolTip(fullTimestamp(mv.dateTime()));
         time->setForegroundRole(QPalette::Text);
         time->installEventFilter(this);
-        if (mv.isEdited() || read || delivered || securityKnown) {
+        if (draft || mv.isEdited() || read || delivered || securityKnown) {
             // One semantic timestamp slot: time, delivery/read state, edit mark.
             // Do not append glyphs to the time QLabel itself: its text is
             // refreshed for relative-time display and themes can reposition it.
@@ -2489,12 +2584,15 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
                 lock->setAccessibleName(status);
                 timeLayout->addWidget(lock, 0, Qt::AlignVCenter);
             }
-            if (mv.isEdited()) {
-                // Psi's edit icon at the shared timestamp-mark size and baseline.
-                auto *pencil = new IconMark(QStringLiteral("psi/action_templates_edit"), time, timeGroup);
-                pencil->setObjectName(QStringLiteral("mamEditedIndicator"));
-                pencil->setToolTip(tr("The message was corrected"));
-                pencil->setAccessibleName(tr("Edited message"));
+            if (draft || mv.isEdited()) {
+                auto *pencil = new IconMark(draft ? QStringLiteral("psi/typing")
+                                                  : QStringLiteral("psi/action_templates_edit"), time, timeGroup);
+                pencil->setObjectName(draft ? QStringLiteral("mamRttState") : QStringLiteral("mamEditedIndicator"));
+                const auto status = draft
+                    ? (liveDrafts_.at(draftIndex).synchronized ? tr("Typing") : tr("Waiting for refresh"))
+                    : tr("The message was corrected");
+                pencil->setToolTip(status);
+                pencil->setAccessibleName(status);
                 timeLayout->addWidget(pencil, 0, Qt::AlignVCenter);
             }
             canvas.add(NativeChatMessageCanvas::Timestamp, timeGroup);
@@ -2526,7 +2624,7 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
     row->body->synchronizeTextFont(proseFont);
     row->body->layout()->setSpacing(bodyPart->column()->spacing());
     auto *body = row->body->text();
-    body->setObjectName(QStringLiteral("mamBody"));
+    body->setObjectName(draft ? QStringLiteral("mamRttBody") : QStringLiteral("mamBody"));
     body->setMediaOpener(mediaOpener_);
     if (mediaOpenHandler_) {
         const QPointer<MamChatWidget> guard(this);
@@ -2545,8 +2643,9 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
                     && guard->mediaPlayerTransferHandler_(source, player, std::move(restore), fullscreen);
             });
     }
-    const bool retracted = isRetracted(items_.at(index));
-    QString    richText  = richMessage(items_.at(index));
+    const bool retracted = !draft && isRetracted(entry);
+    QString richText = draft ? mv.text().toHtmlEscaped().replace(QLatin1Char('\n'), QStringLiteral("<br>"))
+                             : richMessage(entry);
     // The legacy text log: icon, time and nickname at the start of the text,
     // so that wrapped lines start at the left edge.
     QHash<QString, QString> inlineIcons; // Resource URL -> iconset name.
@@ -2565,7 +2664,7 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
             if (messageIcons_)
                 header = icon(QStringLiteral("psi/notification_chat_info"), {}) + QLatin1Char(' ');
         } else {
-            if (messageIcons_) {
+            if (messageIcons_ && !draft) {
                 // As in Psi's classic chat view: the direction, and whether a
                 // sent message was delivered, in the colours of encryption.
                 const QString suffix = securityKnown && encrypted ? QStringLiteral("_encrypted") : QString();
@@ -2590,7 +2689,8 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
                 header += icon(name, toolTip) + QLatin1Char(' ');
             }
             const auto [nickColor, timeColor] = inTextHeaderColors(mv, row->options);
-            header += QStringLiteral("<a name=\"psi-time\" style=\"color:%1\">%2</a> ")
+            if (!draft)
+                header += QStringLiteral("<a name=\"psi-time\" style=\"color:%1\">%2</a> ")
                           .arg(timeColor.name(QColor::HexArgb),
                                (QStringLiteral("[") + timestampText(mv.dateTime(), row->options, QDateTime::currentDateTime(), timestampMode_)
                                  + QStringLiteral("]")).toHtmlEscaped());
@@ -2604,9 +2704,11 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
                 header += QStringLiteral("<a href=\"addnick://psi/%1\" style=\"color:%2; text-decoration:none\">%3</a> ")
                               .arg(QString::fromLatin1(QUrl::toPercentEncoding(nick)), color.name(), label);
             }
-            if (mv.isEdited())
-                trailer = QLatin1Char(' ')
-                    + icon(QStringLiteral("psi/action_templates_edit"), tr("The message was corrected"));
+            if (draft || mv.isEdited())
+                trailer = QLatin1Char(' ') + (draft
+                    ? icon(QStringLiteral("psi/typing"), liveDrafts_.at(draftIndex).synchronized
+                               ? tr("Typing") : tr("Waiting for refresh"))
+                    : icon(QStringLiteral("psi/action_templates_edit"), tr("The message was corrected")));
         }
         // A message that starts with a quote starts it on a line of its own,
         // where it is shown as a quote.
@@ -2636,14 +2738,14 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
     // Builds this row again where a share's state decides between a card and
     // the text. Connect it queued to item signals, which can come while the
     // row is being built.
-    const auto rowRebuilt = [self = QPointer<MamChatWidget>(this), key = items_.at(index).key] {
+    const auto rowRebuilt = [self = QPointer<MamChatWidget>(this), key = entry.key] {
         if (!self)
             return;
         const int at = self->indexOfKey(key);
         if (at >= 0)
             self->replaceRow(at);
     };
-    if (!retracted && mediaOpener_) {
+    if (!draft && !retracted && mediaOpener_) {
         static const QRegularExpression tagRx(QStringLiteral(R"(<share\s+([^<>]*?)/>)"));
         static const QRegularExpression attrRx(QStringLiteral(R"attr((id|account|auto|preview)\s*=\s*"([^"]*)")attr"));
         auto matches = tagRx.globalMatch(richText);
@@ -2723,7 +2825,10 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
         pixmap.setDevicePixelRatio(ratio);
         bodyOptions.inlineImages.insert(it.key(), pixmap);
     }
-    row->body->setRichText(richText, bodyOptions);
+    if (draft && !inText)
+        row->body->setPlainText(mv.text());
+    else
+        row->body->setRichText(richText, bodyOptions);
     if (inText && message)
         body->setLinkHandler([this](const QString &link) {
             if (!link.startsWith(QLatin1String("addnick://psi/")))
@@ -2858,7 +2963,7 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
             const QPointer<QToolButton> downloadGuard(download), openGuard(open), revealGuard(reveal),
                 cancelGuard(cancel);
             const QPointer<QAction> copyPathGuard(copyPath);
-            const QString rowKey = items_.at(index).key;
+            const QString rowKey = entry.key;
             const auto rowChanged = [self, rowKey] {
                 if (!self)
                     return;
@@ -2968,13 +3073,15 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
 
     // As in Bubble, each actor sends its entire current set, not an add/remove
     // delta. Chips aggregate actors and toggling a chip updates our own set.
-    const QString              target = reactionKey(items_.at(index));
+    const QString target = draft ? QString() : reactionKey(entry);
     QMap<QString, QStringList> counts;
-    for (const auto &event : reactionEvents_.value(target))
-        for (const auto &emoji : event.message.reactions())
-            counts[emoji].append(event.message.isLocal()              ? tr("Me")
-                                     : event.message.nick().isEmpty() ? tr("Contact")
-                                                                      : event.message.nick());
+    if (!draft) {
+        for (const auto &event : reactionEvents_.value(target))
+            for (const auto &emoji : event.message.reactions())
+                counts[emoji].append(event.message.isLocal()              ? tr("Me")
+                                         : event.message.nick().isEmpty() ? tr("Contact")
+                                                                          : event.message.nick());
+    }
     if (!retracted && !counts.isEmpty()) {
         auto *chips = new QWidget(bodyPart);
         chips->setObjectName(QStringLiteral("mamReactions"));
@@ -3025,7 +3132,7 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
         // release has completed, and resolve the stable ID again then.
         connect(preview, &MessagePreview::activated, this,
                 [this, reply = mv.reply()] { navigateToReply(reply); }, Qt::QueuedConnection);
-        connect(preview, &MessagePreview::heightChanged, this, [this, key = items_.at(index).key] {
+        connect(preview, &MessagePreview::heightChanged, this, [this, key = entry.key] {
             const int at = indexOfKey(key);
             if (at >= 0) {
                 const int logical = historySource_.logicalIndex(at);
@@ -3048,7 +3155,7 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
         cursor.mergeBlockFormat(format);
     }
     // Psi styles its parts first, so that a renderer may refine them.
-    applyPartStyle(row, index);
+    applyPartStyle(row, mv);
     renderer_->arrange(canvas, row->info);
     const bool unreadFallback = unreadBoundary && !canvas.wasTaken(NativeChatMessageCanvas::UnreadSeparator);
     const bool dateFallback = dateBoundary && !canvas.wasTaken(NativeChatMessageCanvas::DateSeparator);
@@ -3094,14 +3201,16 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
     row->setProperty("_psiMamUnreadBoundaryFallback", unreadFallback);
     row->setProperty("_psiMamDateSeparatorFallback", dateFallback);
     canvas.hideUntaken();
-    updateRowSelection(row, selectedKeys_.contains(items_.at(index).key));
-    updateTextSearchHighlight(index, row);
+    if (!draft) {
+        updateRowSelection(row, selectedKeys_.contains(entry.key));
+        updateTextSearchHighlight(index, row);
+    }
     return row;
 }
 
-NativeChatMessageInfo MamChatWidget::messageInfo(int index) const
+NativeChatMessageInfo MamChatWidget::messageInfo(const Row &entry) const
 {
-    const auto           &mv = items_.at(index).message;
+    const auto &mv = entry.message;
     NativeChatMessageInfo info;
     info.kind = mv.type() == MessageView::Message && !mv.isEmote() ? NativeChatMessageInfo::Message
         : mv.type() == MessageView::Subject       ? NativeChatMessageInfo::Subject
@@ -3110,7 +3219,7 @@ NativeChatMessageInfo MamChatWidget::messageInfo(int index) const
     info.groupChat = groupChat_;
     info.emote     = mv.isEmote();
     info.alert     = mv.isAlert();
-    info.retracted = isRetracted(items_.at(index));
+    info.retracted = !mv.isDraft() && isRetracted(entry);
     info.nick      = mv.nick();
     info.time      = mv.dateTime();
     return info;
@@ -3132,10 +3241,10 @@ QString MamChatWidget::fullTimestamp(const QDateTime &when)
     return ChatTimestamp::full(when);
 }
 
-void MamChatWidget::applyPartStyle(QWidget *rowWidget, int index)
+void MamChatWidget::applyPartStyle(QWidget *rowWidget, const MessageView &message)
 {
     auto *row = messageRow(rowWidget);
-    if (!row || index < 0 || index >= items_.size())
+    if (!row)
         return;
     const NativeChatPartOptions &options = row->options;
     // Keep body weight in sync with font changes without editing rich-text
@@ -3148,13 +3257,13 @@ void MamChatWidget::applyPartStyle(QWidget *rowWidget, int index)
     }
     // Even an uncoloured nickname needs an explicit refresh: a style sheet on
     // the chat window can leave nested labels with their old resolved palette.
-    const QColor nickColor = nicknameColorResolver_ ? nicknameColorResolver_(items_.at(index).message) : QColor();
+    const QColor nickColor = nicknameColorResolver_ ? nicknameColorResolver_(message) : QColor();
     if (options.header == NativeChatPartOptions::HeaderInText) {
         // The time and the nickname are in the message text: recolour them.
         if (!row->body)
             return;
         auto *body = row->body->text();
-        const auto [authorColor, timeColor] = inTextHeaderColors(items_.at(index).message, options);
+        const auto [authorColor, timeColor] = inTextHeaderColors(message, options);
         QTextCursor  cursor(body->document());
         for (auto it = body->document()->begin().begin(); !it.atEnd(); ++it) {
             const QTextFragment   fragment = it.fragment();
@@ -3178,7 +3287,7 @@ void MamChatWidget::applyPartStyle(QWidget *rowWidget, int index)
         QFont authorFont = font();
         authorFont.setBold(options.boldAuthor);
         author->setFont(authorFont);
-        const QColor direction = items_.at(index).message.isLocal() ? sentColor_ : receivedColor_;
+        const QColor direction = message.isLocal() ? sentColor_ : receivedColor_;
         if (!groupChat_ && options.directionColors && direction.isValid())
             setPartTextColor(author, direction);
         else
@@ -3224,10 +3333,11 @@ void MamChatWidget::restyleRows()
         auto *row = messageRow(rowWidget(index));
         if (!row)
             continue;
-        applyPartStyle(row, index);
+        applyPartStyle(row, items_.at(index).message);
         if (row->rendererGeneration == rendererGeneration_)
             renderer_->restyle(row, row->info);
     }
+    for (int i = 0; i < liveDrafts_.size(); ++i) replaceItem(draftVisualIndex(i));
 }
 
 void MamChatWidget::updateTimestamps(bool forcePreferenceChange)
@@ -3273,7 +3383,7 @@ void MamChatWidget::updateTimestamps(bool forcePreferenceChange)
             // do not let it restart the relative timer after switching to a
             // fixed-clock theme. Still schedule the next wake-up according to
             // the *new* renderer, including custom per-row formats.
-            const auto requested = renderer_->partOptions(messageInfo(i));
+            const auto requested = renderer_->partOptions(messageInfo(items_.at(i)));
             const QString pattern = requested.timeFormat.isEmpty() ? theme_.timestampFormat : requested.timeFormat;
             if (ChatTimestamp::usesRelative(pattern, timestampMode_)) {
                 const qint64 delay = ChatTimestamp::nextChangeMs(when, now);
@@ -3446,6 +3556,7 @@ void MamChatWidget::setTheme(const NativeChatTheme &theme)
     applyLogLook();
     for (int index : materializedRows())
         replaceRow(index);
+    for (int i = 0; i < liveDrafts_.size(); ++i) replaceItem(draftVisualIndex(i));
     updateTimestamps();
 }
 

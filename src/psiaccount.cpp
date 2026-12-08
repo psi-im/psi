@@ -110,6 +110,7 @@
 #include "iris/xmpp_encryption.h"
 #include "iris/xmpp_pubsub.h"
 #include "iris/xmpp_stanza.h"
+#include "iris/xmpp_stream.h"
 #include "iris/xmpp_forwarding.h"
 #include "iris/xmpp_serverinfomanager.h"
 #include "iris/xmpp_tasks.h"
@@ -198,6 +199,7 @@ typedef int socklen_t;
 using namespace XMPP;
 
 Q_LOGGING_CATEGORY(serverlessLifecycleLog, "psi.serverless.lifecycle", QtWarningMsg)
+Q_LOGGING_CATEGORY(rttDeliveryLog, "psi.rtt.delivery", QtWarningMsg)
 
 static AdvancedConnector::Proxy convert_proxy(const UserAccount &acc, const Jid &jid)
 {
@@ -1957,6 +1959,7 @@ QString PsiAccount::nameWithJid() const { return (name() + " (" + JIDUtil::toStr
 void PsiAccount::updateFeatures()
 {
     QStringList features = d->psi->xmppFatures();
+    features << QStringLiteral("urn:xmpp:rtt:0");
     // TODO update features depending on account settings
 
     if (d->voiceCaller) {
@@ -3342,6 +3345,17 @@ void PsiAccount::client_messageReceived(const Message &m)
         }
     }
 
+    // Pure RTT is transient, including when an unrelated OpenPGP message is
+    // waiting for decryption or storage. Never retain live drafts in that queue.
+    const auto content = incoming.content();
+    if (rttDeliveryLog().isDebugEnabled() && (dm.rtt() || (incoming.encryption && dm.body().isEmpty())))
+        qCDebug(rttDeliveryLog) << "intake" << bool(dm.rtt()) << content.normal << content.liveRtt
+                                << int(incoming.rttDelivery()) << int(dm.type()) << dm.spooled();
+    if (content.liveRtt && !content.normal && dm.xencrypted().isEmpty()) {
+        processIncomingMessage(incoming);
+        return;
+    }
+
     // if the sender is already in the queue, then queue this message also
     for (const auto &mi : std::as_const(d->messageQueue)) {
         if (mi.message.from().compare(dm.from())) {
@@ -3444,23 +3458,21 @@ void PsiAccount::checkLocalMessage(const AccountIncomingMessage &incoming, std::
 
 void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, bool suppressionChecked)
 {
-    if (!suppressionChecked) {
+    const Message &_m          = incoming.message;
+    bool           selfMessage = _m.forwarded().type() == Forwarding::ForwardedCarbonsSent;
+    Message        dm          = _m.displayMessage();
+    const auto content          = incoming.content();
+    if (!content.normal && !content.liveRtt)
+        return;
+    // Pure RTT is ephemeral and has no history identity to suppress. Do not
+    // queue it behind storage retries; mixed stanzas retain normal privacy checks.
+    if (!suppressionChecked && content.normal) {
         checkLocalMessage(incoming, [this, incoming](bool hidden) {
             if (!hidden)
                 processIncomingMessage(incoming, true);
         });
         return;
     }
-    const Message &_m          = incoming.message;
-    bool           selfMessage = _m.forwarded().type() == Forwarding::ForwardedCarbonsSent;
-    Message        dm          = _m.displayMessage();
-    // skip empty messages, but not if the message contains a data form
-    if (dm.type() != Message::Type::Error && dm.body().isEmpty() && !MessageFileShares::hasFileShares(dm)
-        && dm.invite().isEmpty() && !dm.containsEvents() && dm.chatState() == StateNone && dm.subject().isNull()
-        && dm.rosterExchangeItems().isEmpty() && dm.mucInvites().isEmpty() && dm.getForm().fields().empty()
-        && dm.messageReceipt() == ReceiptNone && dm.displayedMarkerId().isEmpty() && dm.getMUCStatuses().isEmpty()
-        && dm.reactions().targetId.isEmpty() && dm.retraction().isEmpty())
-        return;
 
     // skip headlines?
     if (dm.type() == Message::Type::Headline
@@ -3509,7 +3521,7 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
     QList<UserListItem *> ul;
     if (!selfMessage) {
         ul = findRelevant(dj);
-        if (!ul.isEmpty()) {
+        if (content.normal && !ul.isEmpty()) {
             if (dm.type() == Message::Type::Chat)
                 ul.first()->setLastMessageType(1);
             else
@@ -3538,6 +3550,7 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
             return;
         }
     }
+
 
     if (ul.isEmpty())
         dj = dj.bare();
@@ -3583,7 +3596,8 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
         }
 
         // change the type?
-        if (dm2.type() != Message::Type::Headline && dm2.invite().isEmpty() && dm2.mucInvites().isEmpty()) {
+        if (content.normal && dm2.type() != Message::Type::Headline && dm2.invite().isEmpty()
+            && dm2.mucInvites().isEmpty()) {
             const QString type
                 = PsiOptions::instance()->getOption("options.messages.force-incoming-message-type").toString();
             if (type == "message")
@@ -3645,11 +3659,12 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
             return;
     }
 
-    const auto omemoCiphertext = incoming.encryption
-        ? incoming.encryption->details.value(QStringLiteral("omemoCiphertextFingerprint")).toString() : QString();
-    MessageEvent::Ptr me(new MessageEvent(m, this, omemoCiphertext));
+    const auto ciphertextIdentity = incoming.encryption
+        ? HistoryArchive::ciphertextIdentity(incoming.encryption->methodId, incoming.encryption->ciphertextFingerprint)
+        : QString();
+    MessageEvent::Ptr me(new MessageEvent(m, this, ciphertextIdentity));
     me->setOriginLocal(selfMessage);
-    handleEvent(me, IncomingStanza);
+    handleEvent(me, IncomingStanza, &incoming, !content.normal);
 }
 
 void PsiAccount::client_subscription(const Jid &j, const QString &str, const QString &nick)
@@ -5486,6 +5501,80 @@ void PsiAccount::dj_sendMessage(Message &m, bool log)
     sendMessageInternal(m, log, nullptr, methodId, true);
 }
 
+void PsiAccount::sendRttMessage(const Jid &peer, const XMPP::Rtt::Packet &packet, const QString &methodId,
+                                std::function<bool()> allowed, std::function<void(bool)> completed)
+{
+    const auto selected = d->encryptionController ? d->encryptionController->selectedMethod(peer) : QString();
+    if (!isConnected() || !loggedIn() || peer.resource().isEmpty() || peer.bare() == jid().bare()
+        || findGCContact(peer) || groupchats().contains(peer.bare()) || !allowed()
+        || (!selected.isEmpty() && selected != methodId)
+        || (!methodId.isEmpty() && (!d->encryptionController
+                                    || !d->encryptionController->fullContentAvailable(peer, methodId)))) {
+        completed(false);
+        return;
+    }
+    Message message(peer);
+    message.setRtt(packet.event, packet.sequence, packet.actions, packet.id);
+    if (!message.rtt()) {
+        completed(false);
+        return;
+    }
+    message.setId(d->client->genUniqueId());
+    message.setType(Message::Type::Chat);
+    message.setProcessingHints(Message::NoStore | Message::NoCopy);
+    message.setCarbonsPrivate(true);
+    const QPointer<XMPP::Stream> stream = d->client->hasStream() ? &d->client->stream() : nullptr;
+    const auto authorize = [this, peer, selected, stream, allowed = std::move(allowed)] {
+        return isConnected() && loggedIn() && d->encryptionController
+            && d->encryptionController->selectedMethod(peer) == selected && allowed()
+            && stream && d->client->hasStream() && &d->client->stream() == stream;
+    };
+    if (!authorize()) {
+        completed(false);
+        return;
+    }
+    const auto stanza = message.toStanza(stream.data());
+    if (stanza.isNull()) {
+        completed(false);
+        return;
+    }
+    if (methodId.isEmpty()) {
+        completed(authorize() && d->client->sendStanza(stanza.element()));
+        return;
+    }
+
+    // RTT is encrypted by the same contact session as ordinary messages,
+    // but the application decides whether its asynchronous result is still relevant.
+    bool transient = false;
+    auto *session = outgoingEncryptionSession(methodId, peer, transient);
+    if (!session || !authorize()) {
+        if (transient && session)
+            session->close();
+        completed(false);
+        return;
+    }
+    XMPP::EncryptionContext operation;
+    operation.recipients = { peer };
+    operation.requireFullContent = true;
+    auto *job = session->encrypt(stanza.element(), operation);
+    if (transient)
+        session->close();
+    const auto finish = [this, job, authorize, completed] {
+        const auto encrypted = job->success() ? job->stanza() : QDomElement();
+        job->deleteLater();
+        completed(!encrypted.isNull() && authorize() && d->client->sendStanza(encrypted));
+    };
+    if (job->isFinished()) {
+        finish();
+    } else {
+        const auto destroyed = connect(job, &QObject::destroyed, this, [completed] { completed(false); });
+        connect(job, &XMPP::EncryptionJob::finished, this, [finish, destroyed] {
+            QObject::disconnect(destroyed);
+            finish();
+        });
+    }
+}
+
 void PsiAccount::dj_sendMessage(Message &m, bool log, XMPP::EncryptedSession *session, const QString &methodId)
 {
     sendMessageInternal(m, log, session, methodId, false);
@@ -5553,7 +5642,7 @@ void PsiAccount::sendMessageInternal(Message &m, bool log, XMPP::EncryptedSessio
     finishSentMessage(m, log);
 }
 
-void PsiAccount::finishSentMessage(const Message &sent, bool log, const QString &omemoCiphertext)
+void PsiAccount::finishSentMessage(const Message &sent, bool log, const QString &ciphertextIdentity)
 {
     // Let the chat show whether this message actually went out encrypted.
     if (sent.type() != Message::Type::Groupchat && !sent.id().isEmpty() && !sent.body().isEmpty())
@@ -5571,7 +5660,7 @@ void PsiAccount::finishSentMessage(const Message &sent, bool log, const QString 
             recorded.setFrom(d->client->jid().isEmpty() ? jid() : d->client->jid());
         if (!recorded.timeStamp().isValid())
             recorded.setTimeStamp(QDateTime::currentDateTime());
-        MessageEvent::Ptr me(new MessageEvent(recorded, this, omemoCiphertext));
+        MessageEvent::Ptr me(new MessageEvent(recorded, this, ciphertextIdentity));
         me->setOriginLocal(true);
         me->setTimeStamp(recorded.timeStamp());
         const AddressList al = sent.addresses();
@@ -5598,67 +5687,68 @@ void PsiAccount::finishSentMessage(const Message &sent, bool log, const QString 
     }
 }
 
+XMPP::EncryptedSession *PsiAccount::outgoingEncryptionSession(const QString &methodId, const Jid &peer,
+                                                               bool &transient)
+{
+    transient = false;
+    if (auto *session = encryptionSession(methodId, peer))
+        return session;
+    XMPP::EncryptionContext context;
+    context.recipients = { peer };
+    auto *session = d->client->encryptionManager()->startSession(methodId, XMPP::EncryptionMethod::XmppStanza, context);
+    transient = session != nullptr;
+    return session;
+}
+
 void PsiAccount::sendEncryptedMessage(const Message &message, bool log, const QString &methodId,
                                       XMPP::EncryptedSession *session, bool allowTransientSession)
 {
-    if (!d->encryptionController)
+    const auto fail = [&](const QString &reason) {
+        if (d->encryptionController)
+            d->encryptionController->reportError(message.to(), reason);
+    };
+    if (!d->encryptionController) {
+        fail({});
         return;
+    }
 
     auto *method = d->client->encryptionManager()->method(methodId);
     if (!method || !method->capabilities().testFlag(XMPP::EncryptionMethod::XmppStanza)) {
-        d->encryptionController->reportError(message.to(),
-                                             tr("The selected encryption method '%1' is not available.").arg(methodId));
+        fail(tr("The selected encryption method '%1' is not available.").arg(methodId));
         return;
     }
 
     const bool                       boundToChatSession = session != nullptr;
     QPointer<XMPP::EncryptedSession> sessionGuard(session);
-    QPointer<XMPP::EncryptedSession> oneShotSession;
+    bool transient = false;
     Message                          sent = message;
     XMPP::EncryptionContext operation;
     if (MessageFileShares::requiresEncryption(sent))
         operation.setBodyOnlyFallback();
-    XMPP::EncryptionJob             *job  = nullptr;
-    if (session) {
-        if (session->methodId() != methodId || session->isClosing()) {
-            d->encryptionController->reportError(message.to(), tr("The selected encryption session is unavailable."));
-            return;
-        }
-        job = d->client->sendMessageEncrypted(sent, session, operation);
-    } else if (allowTransientSession) {
-        XMPP::EncryptionContext context;
-        const auto              peer = d->encryptionController->capabilityJid(message.to());
-        context.recipients           = { peer };
-        // Reuse a session owned by an existing contact where possible.
-        // Otherwise request an operation-local session from Iris.
-        auto *selected = encryptionSession(methodId, peer);
-        if (!selected) {
-            selected
-                = d->client->encryptionManager()->startSession(methodId, XMPP::EncryptionMethod::XmppStanza, context);
-            oneShotSession = selected;
-        }
-        if (!selected) {
-            d->encryptionController->reportError(message.to(), tr("The encryption session could not be created."));
-            return;
-        }
-        job = d->client->sendMessageEncrypted(sent, selected, operation);
-        if (oneShotSession)
-            connect(job, &QObject::destroyed, oneShotSession.data(), &EncryptedSession::close);
-    } else {
-        d->encryptionController->reportError(message.to(), tr("The chat could not create an encryption session."));
+    if (!session && allowTransientSession)
+        session = outgoingEncryptionSession(methodId, d->encryptionController->capabilityJid(sent.to()), transient);
+    if (!session || session->methodId() != methodId || session->isClosing()) {
+        fail(tr("The selected encryption session is unavailable."));
         return;
     }
+    auto *job = d->client->sendMessageEncrypted(sent, session, operation);
+    if (transient)
+        session->close();
     const Jid  recipient       = sent.to();
-    const auto finishEncrypted = [this, job, recipient, sent, log, methodId, sessionGuard, oneShotSession,
-                                  boundToChatSession]() {
-        // The client has already consumed the result for outgoing delivery.
-        // Release the completed operation even if trust recovery opens a dialog.
+    const auto finishEncrypted = [this, job, recipient, sent, log, methodId, sessionGuard, boundToChatSession] {
+        // The Client convenience API consumes the encryption result before
+        // notifying this caller. Success means encryption, not delivery.
         job->deleteLater();
-        if (oneShotSession)
-            oneShotSession->close();
         if (job->success()) {
             finishSentMessage(sent, log,
-                              job->metadata().details.value(QStringLiteral("omemoCiphertextFingerprint")).toString());
+                              HistoryArchive::ciphertextIdentity(job->metadata().methodId,
+                                                                 job->metadata().ciphertextFingerprint));
+            return;
+        }
+
+        if (job->error() == XMPP::EncryptionJob::Error::NetworkError
+            || job->error() == XMPP::EncryptionJob::Error::Cancelled) {
+            d->encryptionController->reportError(recipient, tr("Message NOT sent: %1").arg(job->errorString()));
             return;
         }
 
@@ -5900,7 +5990,8 @@ void PsiAccount::createNewMessageEvent(const QDomElement &element)
 #endif
 
 // handle an incoming event
-void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationType)
+void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationType,
+                             const AccountIncomingMessage *incoming, bool transient)
 {
     PsiOptions *o = PsiOptions::instance();
     if (e && activationType != FromXml) {
@@ -5959,7 +6050,7 @@ void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationTy
     if (e->type() == PsiEvent::Message)
         me = e.staticCast<MessageEvent>();
 
-    if (activationType != FromXml) {
+    if (activationType != FromXml && !transient) {
         if (e->type() == PsiEvent::Message || e->type() == PsiEvent::Auth) {
             if (!me || !me->message().displayMessage().body().isEmpty()
                 || MessageFileShares::hasFileShares(me->message().displayMessage())
@@ -5993,6 +6084,13 @@ void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationTy
         const Message &m           = me->message();
         const Message  dm          = m.displayMessage();
         bool           selfMessage = m.forwarded().type() == Forwarding::ForwardedCarbonsSent;
+        auto rtt = incoming ? incoming->rttDelivery() : RttDelivery::None;
+        if (rtt != RttDelivery::None
+            && (dm.from().resource().isEmpty() || dm.from().bare() == jid().bare()
+                || findGCContact(dm.from()) || groupchats().contains(dm.from().bare())))
+            rtt = RttDelivery::None;
+        if (transient && rtt == RttDelivery::None)
+            return;
 
 #ifdef PSI_PLUGINS
         // TODO(mck): clean up
@@ -6006,13 +6104,18 @@ void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationTy
             // PluginManager::instance()->message(this,e->from(),ulItem,((MessageEvent*)e)->message().body());
         }
 #endif
-        if (dm.messageReceipt() == ReceiptReceived || !dm.displayedMarkerId().isEmpty()) {
-            if (o->getOption("options.ui.notifications.request-receipts").toBool()) {
+        // Receipts and transient chat events address existing matching dialogs;
+        // neither opens a window or changes its selected resource.
+        if (transient || dm.messageReceipt() == ReceiptReceived || !dm.displayedMarkerId().isEmpty()) {
+            if (transient || rtt != RttDelivery::None
+                || o->getOption("options.ui.notifications.request-receipts").toBool()) {
                 const auto &dialogs = findChatDialogs(e->from(), false);
+                if (rtt != RttDelivery::None)
+                    qCDebug(rttDeliveryLog) << "transient route" << int(rtt) << dialogs.size();
                 for (ChatDlg *c : dialogs) {
                     if (c->autoSelectContact() || c->jid().resource().isEmpty()
                         || e->from().resource() == c->jid().resource()) {
-                        c->incomingMessage(m);
+                        c->incomingMessage(m, rtt);
                     }
                 }
             }
@@ -6025,11 +6128,11 @@ void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationTy
             if (selfMessage) {
                 return; // ignore own composing for carbon. TODO should we?
             }
-            if (o->getOption("options.messages.send-composing-events").toBool()) {
+            if (rtt != RttDelivery::None || o->getOption("options.messages.send-composing-events").toBool()) {
                 ChatDlg *c = findChatDialogEx(e->from());
                 if (c) {
                     c->setJid(e->from());
-                    c->incomingMessage(m);
+                    c->incomingMessage(m, rtt);
                 }
             }
             if (dm.chatState() == StateComposing) {
@@ -6060,7 +6163,7 @@ void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationTy
             // if the chat exists, and is either open in a tab,
             // or in a window
             if (c && (d->tabManager->isChatTabbed(c) || !c->isHidden())) {
-                c->incomingMessage(m);
+                c->incomingMessage(m, rtt);
                 soundType = eChat2;
                 if (!selfMessage
                     && ((o->getOption("options.ui.chat.alert-for-already-open-chats").toBool() && !c->isActiveTab())

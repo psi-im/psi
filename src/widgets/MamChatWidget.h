@@ -52,6 +52,12 @@ public:
     void appendMessage(const MessageView &view);
     int  prependArchivePage(const QList<QPair<QString, MessageView>> &page);
     void clearMessages();
+    // Transient visual tail: never enters the history/search/unread model.
+    struct LiveDraft {
+        QString key, nick, text;
+        bool local = false, synchronized = true;
+    };
+    void setLiveDrafts(const QList<LiveDraft> &drafts);
     // Search loaded model rows, including rows whose QWidget has been evicted.
     bool findText(const QString &text, bool backward = false, bool caseSensitive = false, bool restart = false,
                   bool fromEdge = false, bool wrap = true);
@@ -296,11 +302,11 @@ private:
     void                                          resolveDisplayedMarkers();
     void                                          rememberDisplayedIncoming(int index);
     void                                          updateTimestamps(bool forcePreferenceChange = false);
-    NativeChatMessageInfo                         messageInfo(int index) const;
+    NativeChatMessageInfo                         messageInfo(const Row &entry) const;
     bool                                          startsNewDate(int index) const;
     void                                          updateAdjacentDateDivider(int index);
     // Fonts and colours of Psi's own parts, from the row's NativeChatPartOptions.
-    void                                          applyPartStyle(QWidget *row, int index);
+    void                                          applyPartStyle(QWidget *row, const MessageView &message);
     void                                          restyleRows();
     void                                          updateRowSelection(QFrame *row, bool selected);
     void                                          updateRowPalette(QFrame *row, bool selected);
@@ -351,6 +357,9 @@ private:
     QFrame                                       *eventRow(QObject *target) const;
 
     MamHistorySource historySource_;
+    QList<LiveDraft> liveDrafts_;
+    // Live drafts occupy a transient tail beyond the history source.
+    int draftVisualIndex(int draft) const;
     QList<Row>      &items_ = historySource_.rows_;
     QWidget         *rowWidget(int knownIndex) const;
     bool             updateDragSelection(const QPoint &viewportPos);
