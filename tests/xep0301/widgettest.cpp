@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-#include "rtt/rttchatwidget.h"
+#include "rtt/rttcontroller.h"
 #include "rtt/rttsendqueue.h"
 #include <QApplication>
 #include <QEventLoop>
-#include <QPlainTextEdit>
 #include <iostream>
 #include <stdexcept>
 using namespace PsiRtt;
@@ -20,12 +19,12 @@ int main(int argc, char **argv)
         QString draft = QStringLiteral("private");
         QString sentPeer;
         std::vector<Packet> sent;
-        ChatWidget widget({ [&] { return context; }, [&] { return draft; },
+        Controller widget({ [&] { return context; }, [&] { return draft; },
                             [&](const QString &peer, const Packet &p) { sentPeer = peer; sent.push_back(p); return true; } });
         widget.poll(); check(sent.empty(), "default opt out");
         int idleContextReads = 0;
         ChatContext idleContext { QStringLiteral("bob@example.test/desktop"), true, false, true, true };
-        ChatWidget idle({ [&] { ++idleContextReads; return idleContext; }, [] { return QString(); },
+        Controller idle({ [&] { ++idleContextReads; return idleContext; }, [] { return QString(); },
                           [](const QString &, const Packet &) { return true; } });
         const auto readsAfterInit = idleContextReads;
         QEventLoop idleWait;
@@ -45,7 +44,7 @@ int main(int argc, char **argv)
         QString retiredPeer;
         std::function<bool()> retiredGuard;
         ChatContext routeContext = context;
-        ChatWidget routed({ [&] { return routeContext; }, [&] { return draft; },
+        Controller routed({ [&] { return routeContext; }, [&] { return draft; },
             [](const QString &, const Packet &) { return true; }, {}, {},
             [&](const QString &peer, const QString &, std::function<bool()> guard) {
                 retiredPeer = peer;
@@ -136,7 +135,7 @@ int main(int argc, char **argv)
         std::vector<Draft> bubbles;
         context = { QStringLiteral("bob@example.test"), true, false, false, true };
         draft = QStringLiteral("My unfinished text");
-        ChatWidget bubbleWidget({ [&] { return context; }, [&] { return draft; },
+        Controller bubbleWidget({ [&] { return context; }, [&] { return draft; },
             [](const QString &, const Packet &) { return true; },
             [&](const std::vector<Draft> &current) { bubbles = current; } });
         check(bubbles.empty(), "unchecked sharing has no local RTT bubble");
@@ -150,7 +149,7 @@ int main(int argc, char **argv)
         check(bubbles.size() == 1 && !bubbles[0].local, "local commit removes only the local bubble");
         draft.clear(); bubbleWidget.receive(live, {}, true);
         check(bubbles.empty(), "remote final body removes its bubble");
-        check(!bubbleWidget.findChild<QPlainTextEdit *>(), "native widget has no extra preview editor");
+        check(bubbleWidget.action()->isCheckable(), "sharing is a normal checkable action");
         bubbleWidget.enableSharing(true); context.peer = live; context.supported = true;
         context.encrypted = true; context.encryptedTransport = true; bubbleWidget.poll();
         auto consent = bubbleWidget.deliveryGuard();
@@ -209,6 +208,6 @@ int main(int argc, char **argv)
         queue->enqueue(live, { Event::New, 14, {} }, allowed);
         const auto orphan = guards.back(); queue.reset();
         check(!orphan(), "destroyed chat queue cannot send later ciphertext");
-        std::cout << "PASS: " << checks << " native ChatWidget and asynchronous delivery checks\n";
+        std::cout << "PASS: " << checks << " native Controller and asynchronous delivery checks\n";
     } catch (const std::exception &error) { std::cerr << "FAIL: " << error.what() << '\n'; return 1; }
 }

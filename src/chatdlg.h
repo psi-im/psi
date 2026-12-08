@@ -23,6 +23,7 @@
 #include "accountincomingmessage.h"
 #include "advwidget.h"
 #include "messageview.h"
+#include "rtt/rttcontroller.h"
 #include "tabbablewidget.h"
 
 #include <QCloseEvent>
@@ -42,7 +43,7 @@ class PsiAccount;
 class QDragEnterEvent;
 class QDropEvent;
 class UserListItem;
-namespace PsiRtt { class ChatWidget; class SendQueue; struct ChatContext; }
+namespace PsiRtt { class SendQueue; }
 
 namespace XMPP {
 class EncryptedSession;
@@ -197,9 +198,10 @@ protected:
 protected:
     virtual void nicksChanged();
 
-    XMPP::Jid rttPeer() const;
+    void refreshRttContext();
     PsiRtt::ChatContext rttContext() const;
-    PsiRtt::ChatWidget *rttWidget_ = nullptr;
+    PsiRtt::ChatContext rttContext_;
+    PsiRtt::Controller *rttController_ = nullptr;
     bool rttCommitting_ = false;
     std::shared_ptr<PsiRtt::SendQueue> rttSendQueue_;
 

@@ -53,7 +53,7 @@ whitespace-preserving DOM option.
 Packet validation and sequence handling run in Iris immediately against a logical draft.
 Presentation uses a separate queue and a monotonic millisecond clock. Insert and
 erase operations following `<w n='…'/>` become visible at their scheduled times;
-later packets cannot overtake them. The native widget advances playback from its
+later packets cannot overtake them. The controller advances playback from its
 existing 100 ms timer without blocking the GUI thread.
 
 XEP-0301 permits shortening waits to avoid congestion lag. Playback is limited to
@@ -74,7 +74,7 @@ not be described as exact bidirectional preservation of typing rhythm.
 Deterministic tests cover wait boundaries, Unicode erasure, cross-packet ordering,
 gap/reset recovery, transactional rejection, queue limits and cleanup. The
 StanzaJS 12.22.1 codec supplies independent timed packets through the actual Iris
-stream parser into ChatWidget. Deferred transport tests cover serialization,
+stream parser into Controller. Deferred transport tests cover serialization,
 consent revocation, expiry, failure and owner destruction.
 
 `message_rttomemo` uses two Iris clients and the real OMEMO 2 backend with separate

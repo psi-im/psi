@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-#ifndef PSI_RTT_CHAT_WIDGET_H
-#define PSI_RTT_CHAT_WIDGET_H
-#include <QCheckBox>
+#ifndef PSI_RTT_CONTROLLER_H
+#define PSI_RTT_CONTROLLER_H
+#include <QAction>
 #include <QElapsedTimer>
-#include <QLabel>
+#include <QObject>
 #include <QTimer>
-#include <QWidget>
 #include <functional>
 #include <iris/xmpp_rtt.h>
 #include <map>
@@ -30,7 +29,7 @@ struct ChatContext {
 };
 // Used by the actual ChatDlg, as well as the integration/interop test driver.
 // The host supplies account policy and the normal, guarded message send path.
-class ChatWidget : public QWidget {
+class Controller : public QObject {
 public:
     struct Host {
         std::function<ChatContext()>                                    context;
@@ -41,7 +40,8 @@ public:
         // Best-effort cancellation of an old resource, independent of the new draft queue.
         std::function<void(const QString &, const QString &, std::function<bool()>)> retire;
     };
-    explicit ChatWidget(Host host, QWidget *parent = nullptr);
+    explicit Controller(Host host, QObject *parent = nullptr);
+    QAction *action() const { return share_; }
     void reset(bool revokeConsent = true);
     void committed();
     // Queued encryption is allowed only for this consent epoch, contact/resource
@@ -85,8 +85,7 @@ private:
     QString                     peer_;
     std::map<QString, Incoming> incoming_;
     std::set<QString>           observed_;
-    QCheckBox                  *share_;
-    QLabel                     *status_;
+    QAction                    *share_;
     QString                     lastDraft_;
     std::int64_t                lastDraftSent_ = -1;
     QElapsedTimer               clock_;

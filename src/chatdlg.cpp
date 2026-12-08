@@ -19,9 +19,7 @@
 
 #include "chatdlg.h"
 #include "chateditproxy.h"
-#include "rtt/rttchatwidget.h"
 #include "rtt/rttsendqueue.h"
-#include <QVBoxLayout>
 
 #include "avatars.h"
 #include "eventdb.h"
@@ -116,7 +114,8 @@ ChatDlg::ChatDlg(const Jid &jid, PsiAccount *pa, TabManager *tabManager) :
 void ChatDlg::init()
 {
     initUi();
-    rttWidget_ = new PsiRtt::ChatWidget({
+    refreshRttContext();
+    rttController_ = new PsiRtt::Controller({
         [this] { return rttContext(); },
         [this] { return chatEdit()->getTextToSend(); },
         [this](const QString &peer, const XMPP::Rtt::Packet &packet) {
@@ -136,16 +135,16 @@ void ChatDlg::init()
                     },
                     [clock] { return clock->elapsed(); },
                     [self] {
-                        if (self && self->rttWidget_) {
-                            const auto guard = self->rttWidget_->deliveryGuard();
+                        if (self && self->rttController_) {
+                            const auto guard = self->rttController_->deliveryGuard();
                             QTimer::singleShot(0, self.data(), [self, guard] {
-                                if (self && guard()) self->rttWidget_->deliveryFailed();
+                                if (self && guard()) self->rttController_->deliveryFailed();
                             });
                         }
                     });
             }
             return rttSendQueue_->enqueue(peer, packet,
-                                          rttWidget_->deliveryGuard(packet.event == XMPP::Rtt::Event::Cancel));
+                                          rttController_->deliveryGuard(packet.event == XMPP::Rtt::Event::Cancel));
         },
         [this](const std::vector<PsiRtt::Draft> &drafts) {
             QList<MamChatWidget::LiveDraft> bubbles;
@@ -161,13 +160,12 @@ void ChatDlg::init()
                                       std::move(allowed), [](bool) {});
         }
     }, this);
-    if (auto *box = qobject_cast<QVBoxLayout *>(layout())) box->addWidget(rttWidget_);
-    const auto refreshRtt = [this] { rttWidget_->poll(); };
-    connect(chatEdit(), &ChatEdit::textChanged, this, refreshRtt);
+    const auto refreshRtt = [this] { refreshRttContext(); };
+    connect(chatEdit(), &ChatEdit::textChanged, rttController_, &PsiRtt::Controller::poll);
     connect(account(), &PsiAccount::updatedActivity, this, refreshRtt);
     connect(account(), &PsiAccount::disconnected, this, [this] {
-        rttWidget_->reset(false);
-        rttWidget_->poll();
+        rttController_->reset(false);
+        refreshRttContext();
     });
     initActions();
     setShortcuts();
@@ -239,38 +237,37 @@ XMPP::EncryptedSession *ChatDlg::encryptionSession() const { return nullptr; }
 
 QString ChatDlg::encryptionMethodId() const { return {}; }
 
-Jid ChatDlg::rttPeer() const
+void ChatDlg::refreshRttContext()
 {
-    if (!jid().resource().isEmpty()) return jid();
-    const auto *contact = account()->findFirstRelevant(jid());
-    if (contact) {
-        const auto resource = contact->priority();
-        if (resource != contact->userResourceList().end()) return jid().withResource(resource->name());
-    }
-    return jid();
+    auto *controller = account()->encryptionController();
+    const auto peer = controller->capabilityJid(jid());
+    const auto selected = controller->selectedMethod(jid());
+    const auto active = encryptionMethodId();
+    const bool pgp = isPgpEncryptionEnabled();
+    auto &context = rttContext_;
+    context.peer = peer.full();
+    context.encryptionMethod = active.isEmpty() ? selected : active;
+    context.encrypted = pgp || !context.encryptionMethod.isEmpty();
+    context.encryptedTransport = !pgp && !context.encryptionMethod.isEmpty()
+        && (selected.isEmpty() || selected == context.encryptionMethod)
+        && controller->fullContentAvailable(peer, context.encryptionMethod);
+    context.supported = account()->client()->capsManager()->features(peer).list().contains(QStringLiteral("urn:xmpp:rtt:0"));
+    context.eligible = !account()->findGCContact(jid()) && !account()->groupchats().contains(jid().bare());
+    if (rttController_)
+        rttController_->poll();
 }
 
 PsiRtt::ChatContext ChatDlg::rttContext() const
 {
-    PsiRtt::ChatContext context;
-    const auto peer = rttPeer();
-    const auto selected = account()->encryptionController()->selectedMethod(jid());
-    context.peer = peer.full();
+    auto context = rttContext_;
     context.connected = account()->isConnected() && account()->loggedIn();
-    const auto active = encryptionMethodId();
-    context.encryptionMethod = active.isEmpty() ? selected : active;
-    context.encrypted = isPgpEncryptionEnabled() || !context.encryptionMethod.isEmpty();
-    context.encryptedTransport = !isPgpEncryptionEnabled() && !context.encryptionMethod.isEmpty()
-        && (selected.isEmpty() || selected == context.encryptionMethod)
-        && account()->rttEncryptionAvailable(peer, context.encryptionMethod);
-    context.supported = account()->client()->capsManager()->features(peer).list().contains(QStringLiteral("urn:xmpp:rtt:0"));
     const auto *document = chatEdit()->document();
     int first = 0;
     while (first < document->characterCount() - 1 && document->characterAt(first).isSpace())
         ++first;
-    context.eligible = !account()->findGCContact(jid()) && !account()->groupchats().contains(jid().bare())
-        && chatEdit()->isEnabled() && !rttCommitting_ && (context.encrypted || !warnSend_)
-        && !chatEdit()->isCorrection() && document->characterAt(first) != QLatin1Char('/');
+    context.eligible = context.eligible && chatEdit()->isEnabled() && !rttCommitting_
+        && (context.encrypted || !warnSend_) && !chatEdit()->isCorrection()
+        && document->characterAt(first) != QLatin1Char('/');
     return context;
 }
 
@@ -389,7 +386,7 @@ void ChatDlg::capsChanged(const Jid &j)
 {
     if (jid().compare(j, false)) {
         capsChanged();
-        if (rttWidget_) rttWidget_->poll();
+        refreshRttContext();
     }
 }
 
@@ -485,13 +482,14 @@ void ChatDlg::dragEnterEvent(QDragEnterEvent *event)
 void ChatDlg::setJid(const Jid &j)
 {
     if (!j.compare(jid())) {
-        if (rttWidget_) rttWidget_->peerChanged(j.full());
+        if (rttController_) rttController_->peerChanged(j.full());
         account()->dialogUnregister(this);
         TabbableWidget::setJid(j);
         updateRealJid();
         bool isPrivate = account()->groupchats().contains(jid().bare());
         account()->dialogRegister(this, isPrivate ? jid() : jid().withResource({}));
         updateContact(jid(), false);
+        refreshRttContext();
     }
 }
 
@@ -798,7 +796,7 @@ void ChatDlg::sendComposedMessage(Message m)
     if (!chatEdit()->isEnabled() || !account()->loggedIn() || rttCommitting_)
         return;
 
-    const auto rttDestination = rttWidget_ ? rttWidget_->finalPeer() : QString();
+    const auto rttDestination = rttController_ ? rttController_->finalPeer() : QString();
     const QScopedValueRollback<bool> committing(rttCommitting_, true);
 
     // Preserve the draft when the selected method cannot attempt encryption.
@@ -837,8 +835,8 @@ void ChatDlg::sendComposedMessage(Message m)
         m.setReplaceId(chatEdit()->correctionId());
     }
     chatEdit()->setLastMessageId(id);
-    if (rttWidget_)
-        rttWidget_->committed();
+    if (rttController_)
+        rttController_->committed();
     // xep-0184 Message Receipts
     if (PsiOptions::instance()->getOption("options.ui.notifications.request-receipts").toBool()) {
         QStringList sl;
@@ -946,16 +944,16 @@ void ChatDlg::incomingMessage(const Message &m, RttDelivery rtt)
     Message dm = m.displayMessage();
     // Routing and authentication are already established by PsiAccount.
     // A pinned-resource dialog must not consume another device's draft.
-    if (rttWidget_ && rtt != RttDelivery::None
+    if (rttController_ && rtt != RttDelivery::None
         && (jid().resource().isEmpty() || dm.from().resource() == jid().resource())) {
         if (rtt == RttDelivery::Final) {
-            rttWidget_->receive(dm.from().full(), {}, true);
+            rttController_->receive(dm.from().full(), {}, true);
         } else if (rtt == RttDelivery::Protected
                    || (!isPgpEncryptionEnabled() && encryptionMethodId().isEmpty()
                        && account()->encryptionController()->selectedMethod(jid()).isEmpty())) {
             const auto packet = dm.rtt();
             if (!dm.body().isNull() || (packet && packet->id.empty()))
-                rttWidget_->receive(dm.from().full(), packet, !dm.body().isNull());
+                rttController_->receive(dm.from().full(), packet, !dm.body().isNull());
         }
     }
     historyState = false;
@@ -1285,9 +1283,9 @@ void ChatDlg::setContactChatState(ChatState state)
 
 bool ChatDlg::eventFilter(QObject *obj, QEvent *event)
 {
-    if (rttWidget_ && obj == chatEdit() && event->type() == QEvent::DynamicPropertyChange
+    if (rttController_ && obj == chatEdit() && event->type() == QEvent::DynamicPropertyChange
         && static_cast<QDynamicPropertyChangeEvent *>(event)->propertyName() == QByteArrayLiteral("correction"))
-        QTimer::singleShot(0, rttWidget_, [widget = rttWidget_] { widget->poll(); });
+        QTimer::singleShot(0, rttController_, [widget = rttController_] { widget->poll(); });
 
     if (event->type() == QEvent::KeyPress) {
         keyPressEvent(static_cast<QKeyEvent *>(event));

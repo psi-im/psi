@@ -1,31 +1,21 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-#include "rttchatwidget.h"
+#include "rttcontroller.h"
 
 #include <QRandomGenerator>
-#include <QVBoxLayout>
+#include <QStringList>
 
 #include <algorithm>
 
 namespace PsiRtt {
 using namespace XMPP::Rtt;
 
-ChatWidget::ChatWidget(Host host, QWidget *parent) :
-    QWidget(parent), host_(std::move(host)), sender_(QRandomGenerator::global()->generate())
+Controller::Controller(Host host, QObject *parent) :
+    QObject(parent), host_(std::move(host)), sender_(QRandomGenerator::global()->generate())
 {
-    setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
-    auto *box = new QVBoxLayout(this);
-    box->setContentsMargins(0, 0, 0, 0);
-    share_ = new QCheckBox(tr("Share text while typing (RTT)"), this);
-    share_->setToolTip(
-        tr("When enabled, the other participant can read unfinished text. "
-           "You can enable this before the contact is ready. Sending waits for a connected, "
-           "supported device. Encrypted sharing requires OMEMO 2; legacy OMEMO and OpenPGP pause sharing."));
-    box->addWidget(share_);
-    status_ = new QLabel(this);
-    status_->setWordWrap(true);
-    box->addWidget(status_);
+    share_ = new QAction(tr("Share text while typing (RTT)"), this);
+    share_->setCheckable(true);
     clock_.start();
-    connect(share_, &QCheckBox::toggled, this, [this](bool) {
+    connect(share_, &QAction::toggled, this, [this](bool) {
         if (updating_)
             return;
         transportFailed_ = false;
@@ -38,7 +28,7 @@ ChatWidget::ChatWidget(Host host, QWidget *parent) :
     poll();
 }
 
-void ChatWidget::reset(bool revokeConsent)
+void Controller::reset(bool revokeConsent)
 {
     renewDelivery();
     retiredDelivery_.reset();
@@ -58,7 +48,7 @@ void ChatWidget::reset(bool revokeConsent)
         host_.preview({});
 }
 
-void ChatWidget::committed()
+void Controller::committed()
 {
     renewDelivery();
     finishDraft();
@@ -69,7 +59,7 @@ void ChatWidget::committed()
     render();
 }
 
-std::function<bool()> ChatWidget::deliveryGuard(bool cancellation) const
+std::function<bool()> Controller::deliveryGuard(bool cancellation) const
 {
     const std::weak_ptr<bool> epoch = delivery_;
     const auto expected             = resolvedContext();
@@ -83,7 +73,7 @@ std::function<bool()> ChatWidget::deliveryGuard(bool cancellation) const
     };
 }
 
-QString ChatWidget::finalPeer() const
+QString Controller::finalPeer() const
 {
     const auto context = resolvedContext();
     return sending_ && !lastDraft_.isEmpty() && share_->isChecked() && canSend(context)
@@ -92,7 +82,7 @@ QString ChatWidget::finalPeer() const
         ? peer_ : QString();
 }
 
-void ChatWidget::retirePeer(const ChatContext &next)
+void Controller::retirePeer(const ChatContext &next)
 {
     retiredDelivery_.reset();
     if (!sending_ || !host_.retire || !next.connected || peer_.isEmpty()
@@ -114,7 +104,7 @@ void ChatWidget::retirePeer(const ChatContext &next)
     });
 }
 
-void ChatWidget::deliveryFailed()
+void Controller::deliveryFailed()
 {
     renewDelivery();
     finishDraft();
@@ -123,7 +113,7 @@ void ChatWidget::deliveryFailed()
     poll();
 }
 
-void ChatWidget::peerChanged(const QString &peer)
+void Controller::peerChanged(const QString &peer)
 {
     // The host may normalize bare/full addressing around a final message.
     // Keep consent/capability when the resolved destination stays the same.
@@ -140,7 +130,7 @@ void ChatWidget::peerChanged(const QString &peer)
     QTimer::singleShot(0, this, [this] { poll(); });
 }
 
-void ChatWidget::poll()
+void Controller::poll()
 {
     const auto context = resolvedContext();
     if (context.encrypted != encryptedPolicy_ || context.encryptedTransport != securePolicy_
@@ -199,7 +189,7 @@ void ChatWidget::poll()
         if (!context.connected)
             status = tr("Sharing enabled; waiting for the account to connect.");
         else if (context.encrypted && !context.encryptedTransport)
-            status = tr("Sharing enabled; encrypted live text requires OMEMO 2.");
+            status = tr("Sharing enabled; the selected encryption method must protect extension content.");
         else if (transportFailed_)
             status
                 = tr("Live text delivery paused. Check encryption and trust, then switch sharing off and on to retry.");
@@ -210,8 +200,8 @@ void ChatWidget::poll()
         else if (!available)
             status = tr("Sharing enabled; waiting for the contact's live text support.");
     }
-    status_->setText(status);
-    status_->setVisible(share_->isChecked());
+    share_->setToolTip(tr("When enabled, the other participant can read unfinished text.") + QLatin1Char('\n') + status);
+    share_->setStatusTip(status);
     sender_.setEnabled(share_->isChecked() && available && (!context.encrypted || context.encryptedTransport));
     const std::int64_t now = clock_.elapsed();
     int wakeIn = 0;
@@ -261,7 +251,7 @@ void ChatWidget::poll()
     render(draft.left(32768));
 }
 
-void ChatWidget::receive(const QString &from, const std::optional<Packet> &packet, bool hasBody)
+void Controller::receive(const QString &from, const std::optional<Packet> &packet, bool hasBody)
 {
     if (packet && packet->event != Event::Unknown && observed_.size() < 8)
         observed_.insert(from);
@@ -280,14 +270,14 @@ void ChatWidget::receive(const QString &from, const std::optional<Packet> &packe
     poll();
 }
 
-void ChatWidget::enableSharing(bool enabled)
+void Controller::enableSharing(bool enabled)
 {
     if (enabled)
         poll();
     share_->setChecked(enabled);
 }
 
-QString ChatWidget::previewText() const
+QString Controller::previewText() const
 {
     QStringList lines;
     for (const auto &item : incoming_) {
@@ -298,11 +288,11 @@ QString ChatWidget::previewText() const
     return lines.join(QLatin1Char('\n'));
 }
 
-bool ChatWidget::sharing() const { return share_->isChecked(); }
+bool Controller::sharing() const { return share_->isChecked(); }
 
-bool ChatWidget::sharingControlEnabled() const { return share_->isEnabled(); }
+bool Controller::sharingControlEnabled() const { return share_->isEnabled(); }
 
-ChatContext ChatWidget::resolvedContext() const
+ChatContext Controller::resolvedContext() const
 {
     auto context = host_.context();
     if (!context.peer.contains(QLatin1Char('/'))) {
@@ -320,18 +310,18 @@ ChatContext ChatWidget::resolvedContext() const
     return context;
 }
 
-bool ChatWidget::canSend(const ChatContext &c) const
+bool Controller::canSend(const ChatContext &c) const
 {
     return c.eligible && canSendControl(c);
 }
 
-bool ChatWidget::canSendControl(const ChatContext &c) const
+bool Controller::canSendControl(const ChatContext &c) const
 {
     return c.connected && (!c.encrypted || c.encryptedTransport) && c.peer.contains(QLatin1Char('/'))
         && (c.supported || observed_.count(c.peer));
 }
 
-void ChatWidget::render(const QString &localDraft)
+void Controller::render(const QString &localDraft)
 {
     if (!host_.preview)
         return;
@@ -346,7 +336,7 @@ void ChatWidget::render(const QString &localDraft)
     host_.preview(drafts);
 }
 
-void ChatWidget::finishDraft()
+void Controller::finishDraft()
 {
     sender_.finish();
     lastDraft_.clear();

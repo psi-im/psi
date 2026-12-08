@@ -2,7 +2,7 @@
 // Line-delimited JSON test control; XML goes through the real Iris stream parser.
 #include "../../iris/src/xmpp/xmpp-core/parser.h"
 #include "../../iris/tests/message/fixture.h"
-#include "rtt/rttchatwidget.h"
+#include "rtt/rttcontroller.h"
 #include <QApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -26,7 +26,7 @@ int main(int argc, char **argv)
     parser.appendData("<stream:stream xmlns='jabber:client' xmlns:stream='http://etherx.jabber.org/streams'>");
     if (parser.readNext().type() != XMPP::Parser::Event::DocumentOpen)
         return 2;
-    ChatWidget  widget({ [&] { return context; }, [&] { return draft; },
+    Controller  widget({ [&] { return context; }, [&] { return draft; },
                          [&](const QString &peer, const Packet &packet) {
                             XMPP::Message message { XMPP::Jid(peer) };
                             message.setFrom(XMPP::Jid(local));
