@@ -67,9 +67,13 @@ using native Psi and an independent StanzaJS peer with fictional accounts.
   opting in, StanzaJS observed the outgoing draft before Enter and exactly one
   final message after Enter. An explicitly empty body with a subject ended an
   observed incoming draft while the subject remained visible.
-- The live fixture did not return a delivery receipt for the receipt-request
-  probe. Receipt classification is covered by the account regression test.
-  The fixture has no PEP service, so OMEMO was verified with the Iris tests.
+- In the running Psi application, both mixed stanzas returned their matching
+  delivery receipt: RTT without a body plus a receipt request, and an explicitly
+  empty body plus a subject and receipt request. The fictional peer had a
+  mutual presence subscription, which satisfies Psi's receipt policy.
+- The live fixture has no PEP service. Authenticated OMEMO RTT, the full-content
+  requirement and rejection of unauthenticated RTT were verified with the Iris
+  tests.
 - The full native chat widget suite reported 218 passing and four failing cases.
   The failures are the quote border, hover palette in light and dark themes,
   and delivery-check geometry. The earlier prototype history records these

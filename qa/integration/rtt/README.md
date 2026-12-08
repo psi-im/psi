@@ -29,7 +29,10 @@ GET http://127.0.0.1:55381 returns received messages, RTT packets, the independe
 display, receipt IDs and errors. POST JSON supports start, draft (text), commit
 (text), cancel, clear, disco (full to), and rtt (a StanzaJS rtt object). The mixed
 operation sends a receipt request with optional id, body, subject and rtt fields.
-Use it to check receipt delivery and draft completion through the live account. Optional to defaults to
+Use it to check receipt delivery and draft completion through the live account.
+For receipt probes, enable delivery receipts in the isolated Psi profile and
+establish a mutual presence subscription between the fictional accounts. This
+satisfies the existing Psi contact policy for automatic receipts. Optional to defaults to
 psi@localhost. Use the actual native composer and checkbox for outgoing testing.
 
 Verify opt-in, editing, Unicode, commit, transient reverse preview, sequence gap,
