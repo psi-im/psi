@@ -233,7 +233,7 @@ private slots:
         QCOMPARE(chat.itemWidget(0), incoming.data());
         QCOMPARE(chat.itemWidget(1), own.data());
         QCOMPARE(incoming->findChild<ChatMessageText *>(QStringLiteral("mamRttBody"))->toPlainText(), QStringLiteral("AB"));
-        QVERIFY(incoming->findChild<QLabel *>(QStringLiteral("mamRttState"))->text().contains(QStringLiteral("refresh")));
+        QVERIFY(incoming->findChild<QLabel *>(QStringLiteral("mamRttState"))->toolTip().contains(QStringLiteral("refresh")));
         chat.appendMessage(message(QStringLiteral("final-other"), QStringLiteral("An unrelated final message")));
         QCOMPARE(chat.messageCount(), 1);
         QCOMPARE(chat.itemCount(), 3);
