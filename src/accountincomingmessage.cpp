@@ -19,6 +19,24 @@ const XMPP::EncryptionMetadata *AccountIncomingMessage::liveEncryption() const
     return &*encryption;
 }
 
+AccountIncomingMessage::Content AccountIncomingMessage::content(const XMPP::Message &display) const
+{
+    using namespace XMPP;
+    const auto body = display.body();
+    const bool liveRtt = display.type() == Message::Type::Chat && body.isEmpty()
+        && (display.rtt().has_value() || !body.isNull()) && !display.spooled() && !display.hasMUCUser()
+        && message.forwarded().type() == Forwarding::ForwardedNone;
+    const bool normal = display.type() == Message::Type::Error || !body.isEmpty() || display.containsHTML()
+        || !display.fileSharings().isEmpty() || !display.references().isEmpty() || !display.urlList().isEmpty()
+        || !display.invite().isEmpty() || display.containsEvents() || display.chatState() != StateNone
+        || !display.subject().isNull() || !display.rosterExchangeItems().isEmpty() || !display.mucInvites().isEmpty()
+        || !display.getForm().fields().empty() || display.messageReceipt() != ReceiptNone
+        || !display.displayedMarkerId().isEmpty() || !display.getMUCStatuses().isEmpty()
+        || !display.reactions().targetId.isEmpty() || !display.retraction().isEmpty() || display.reply().isValid()
+        || !display.pubSubEvents().isEmpty();
+    return { normal, liveRtt };
+}
+
 bool AccountIncomingMessage::isLiveDirectMessage() const
 {
     const auto display = message.displayMessage();

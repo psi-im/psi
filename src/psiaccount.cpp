@@ -24,6 +24,9 @@
  */
 
 #include "psiaccount.h"
+#ifdef IRIS_ENABLE_OMEMO
+#include "iris/xmpp_omemo.h"
+#endif
 #include "Certificates/CertificateDisplayDialog.h"
 #include "Certificates/CertificateHelpers.h"
 #include "accountconnectionguard.h"
@@ -1957,6 +1960,7 @@ QString PsiAccount::nameWithJid() const { return (name() + " (" + JIDUtil::toStr
 void PsiAccount::updateFeatures()
 {
     QStringList features = d->psi->xmppFatures();
+    features << QStringLiteral("urn:xmpp:rtt:0");
     // TODO update features depending on account settings
 
     if (d->voiceCaller) {
@@ -3454,12 +3458,8 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
     const Message &_m          = incoming.message;
     bool           selfMessage = _m.forwarded().type() == Forwarding::ForwardedCarbonsSent;
     Message        dm          = _m.displayMessage();
-    // skip empty messages, but not if the message contains a data form
-    if (dm.type() != Message::Type::Error && dm.body().isEmpty() && !MessageFileShares::hasFileShares(dm)
-        && dm.invite().isEmpty() && !dm.containsEvents() && dm.chatState() == StateNone && dm.subject().isNull()
-        && dm.rosterExchangeItems().isEmpty() && dm.mucInvites().isEmpty() && dm.getForm().fields().empty()
-        && dm.messageReceipt() == ReceiptNone && dm.displayedMarkerId().isEmpty() && dm.getMUCStatuses().isEmpty()
-        && dm.reactions().targetId.isEmpty() && dm.retraction().isEmpty())
+    const auto content          = incoming.content(dm);
+    if (!content.normal && !content.liveRtt)
         return;
 
     // skip headlines?
@@ -3537,6 +3537,19 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
         } else {
             return;
         }
+    }
+
+    // Process live drafts independently of normal message extensions.
+    if (content.liveRtt) {
+        const auto *metadata = incoming.liveEncryption();
+        const bool protectedRtt = metadata && metadata->fullContentAuthenticated;
+        if ((!incoming.encryption || protectedRtt) && !findGCContact(dm.from())
+            && !groupchats().contains(dm.from().bare())) {
+            for (auto *chat : findChatDialogs(dm.from(), false))
+                chat->incomingRttMessage(_m, protectedRtt);
+        }
+        if (!content.normal)
+            return;
     }
 
     if (ul.isEmpty())
@@ -5484,6 +5497,79 @@ void PsiAccount::dj_sendMessage(Message &m, bool log)
         ? d->encryptionController->selectedMethod(m.to())
         : QString();
     sendMessageInternal(m, log, nullptr, methodId, true);
+}
+
+bool PsiAccount::rttEncryptionAvailable(const Jid &peer, const QString &methodId) const
+{
+    const auto *manager = d->client->encryptionManager();
+    const auto *method = manager->method(methodId);
+    if (!method || !method->capabilities().testFlag(XMPP::EncryptionMethod::FullContent))
+        return false;
+#ifdef IRIS_ENABLE_OMEMO
+    if (methodId == XMPP::OmemoEncryption::methodId()) {
+        const auto *omemo = d->encryptionController ? d->encryptionController->omemoEncryption() : nullptr;
+        return omemo && omemo->readyProtocols().testFlag(XMPP::OmemoProtocol::Omemo2)
+            && d->client->capsManager()->features(peer).list().contains(XMPP::OmemoEncryption::namespaceUri());
+    }
+#endif
+    return manager->availability(methodId, peer) == XMPP::EncryptionMethod::Availability::Available;
+}
+
+void PsiAccount::sendRttMessage(const Jid &peer, const XMPP::Rtt::Packet &packet, const QString &methodId,
+                                std::function<bool()> allowed, std::function<void(bool)> completed)
+{
+    // RTT is ephemeral. Do not use Client::sendEncrypted: that sends its result
+    // before the application can recheck consent after asynchronous key lookup.
+    const auto selected = d->encryptionController ? d->encryptionController->selectedMethod(peer) : QString();
+    if (!isConnected() || !loggedIn() || peer.resource().isEmpty() || peer.bare() == jid().bare()
+        || findGCContact(peer) || groupchats().contains(peer.bare()) || !allowed()
+        || (!selected.isEmpty() && selected != methodId)
+        || (!methodId.isEmpty() && !rttEncryptionAvailable(peer, methodId))) {
+        completed(false); return;
+    }
+    Message message(peer);
+    message.setRtt(packet.event, packet.sequence, packet.actions, packet.id);
+    if (!message.rtt()) {
+        completed(false);
+        return;
+    }
+    message.setId(d->client->genUniqueId());
+    message.setType(Message::Type::Chat);
+    message.setProcessingHints(Message::NoStore | Message::NoCopy);
+    message.setCarbonsPrivate(true);
+    if (methodId.isEmpty()) {
+        d->client->sendMessage(message);
+        completed(true);
+        return;
+    }
+    XMPP::EncryptionContext context;
+    context.recipients = { peer };
+    context.requireFullContent = message.requiresFullContentEncryption();
+    if (methodId == QLatin1String("omemo"))
+        context.options.insert(QStringLiteral("omemoProtocol"), QStringLiteral("omemo2"));
+    auto *session = encryptionSession(methodId, peer);
+    const bool transientSession = !session;
+    if (transientSession)
+        session = d->client->encryptionManager()->startSession(methodId, XMPP::EncryptionMethod::XmppStanza, context);
+    if (!session) {
+        completed(false);
+        return;
+    }
+    const auto stanza = message.toStanza(&d->client->stream());
+    auto *job = session->encrypt(stanza.element(), context);
+    if (transientSession)
+        session->close();
+    const auto finish = [this, job, peer, selected, allowed = std::move(allowed), completed = std::move(completed)] {
+        const auto output = job->stanza();
+        const bool ok = job->success() && allowed() && isConnected() && loggedIn() && !output.isNull()
+            && d->encryptionController && d->encryptionController->selectedMethod(peer) == selected
+            && output.elementsByTagNameNS(QStringLiteral("urn:xmpp:rtt:0"), QStringLiteral("rtt")).isEmpty();
+        if (ok) d->client->send(output);
+        job->deleteLater();
+        completed(ok);
+    };
+    if (job->isFinished()) finish();
+    else connect(job, &XMPP::EncryptionJob::finished, this, finish);
 }
 
 void PsiAccount::dj_sendMessage(Message &m, bool log, XMPP::EncryptedSession *session, const QString &methodId)

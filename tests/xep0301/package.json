@@ -1,0 +1,8 @@
+{
+  "name": "psi-xep0301-interop",
+  "version": "0.0.0",
+  "private": true,
+  "license": "GPL-2.0-or-later",
+  "description": "Independent StanzaJS interoperability tests for Psi RTT",
+  "dependencies": { "stanza": "12.22.1" }
+}

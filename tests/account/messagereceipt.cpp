@@ -13,6 +13,7 @@
 #include <iris/xmpp_client.h>
 #include <iris/xmpp_clientstream.h>
 #include <iris/xmpp_task.h>
+#include <iris/xmpp_reference.h>
 #include <iris/xmpp_status.h>
 
 using namespace XMPP;
@@ -142,6 +143,48 @@ struct Fixture {
 class MessageReceiptTest : public QObject {
     Q_OBJECT
 private slots:
+    void liveRttDoesNotSwallowMessageExtensions()
+    {
+        Message draft;
+        draft.setType(Message::Type::Chat);
+        draft.setRtt(Rtt::Event::New, 8, { { Rtt::Kind::Insert, U"Typing", {}, 1 } });
+        const auto classify = [](const Message &message) {
+            return AccountIncomingMessage(message).content(message);
+        };
+        QVERIFY(classify(draft).liveRtt);
+        QVERIFY(!classify(draft).normal);
+
+        draft.setMessageReceipt(ReceiptReceived);
+        QVERIFY(classify(draft).liveRtt);
+        QVERIFY(classify(draft).normal);
+
+        draft.setMessageReceipt(ReceiptNone);
+        draft.setRetraction(QStringLiteral("other-message"));
+        QVERIFY(classify(draft).liveRtt);
+        QVERIFY(classify(draft).normal);
+
+        draft.setRetraction({});
+        draft.setReactions({ QStringLiteral("other-message"), { QStringLiteral("+1") } });
+        QVERIFY(classify(draft).liveRtt);
+        QVERIFY(classify(draft).normal);
+        draft.setReactions({});
+        draft.setReferences({ Reference(Reference::Data, QStringLiteral("https://example.test/attachment")) });
+        QVERIFY(classify(draft).liveRtt);
+        QVERIFY(classify(draft).normal);
+        draft.setReferences({});
+        draft.clearRtt();
+        QVERIFY(!classify(draft).liveRtt);
+        draft.setBody(QStringLiteral(""));
+        QVERIFY(classify(draft).liveRtt);
+        QVERIFY(!classify(draft).normal);
+        draft.setSubject(QStringLiteral("A subject"));
+        QVERIFY(classify(draft).liveRtt);
+        QVERIFY(classify(draft).normal);
+        draft.setBody(QStringLiteral("Final message"));
+        QVERIFY(!classify(draft).liveRtt);
+        QVERIFY(classify(draft).normal);
+    }
+
     void mucMembershipUsesFreshBatchesAndRejectsStaleReplies()
     {
         Fixture f;
