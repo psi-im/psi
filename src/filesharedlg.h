@@ -52,6 +52,7 @@ public:
         bool available;
         bool selected;
         bool standaloneEncryptedUrls;
+        bool legacyFileExtension = false;
         constexpr EncryptionOptions(bool available = false, bool selected = false, bool standaloneEncryptedUrls = false) :
             available(available), selected(selected), standaloneEncryptedUrls(standaloneEncryptedUrls) { }
     };
