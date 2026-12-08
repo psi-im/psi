@@ -151,7 +151,6 @@ private:
                             PsiOmemo::DeviceDecision purpose, QWidget *parent,
                             std::function<void(bool)> completion);
 #endif
-    class PluginMethodAdapter;
     struct PluginRegistration;
 
     EncryptionMethodProvider *pluginProvider(const QString &methodId) const;

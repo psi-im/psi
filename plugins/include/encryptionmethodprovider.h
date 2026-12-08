@@ -41,6 +41,7 @@ public:
         Groupchat   = 0x08, // Protect the entire groupchat message, including references.
         TextBodyOnly = 0x10, // Cannot protect standalone non-text message notifications.
         PlaintextDeliveryReceipts = 0x20, // Protocol explicitly permits unencrypted live delivery receipts.
+        FullContent = 0x40, // Honors requireFullContent without exposing unprotected extensions.
     };
     Q_DECLARE_FLAGS(Capabilities, Capability)
 
@@ -86,6 +87,8 @@ public:
         QByteArray  senderKey;
         bool        protocolOnly = false;
         QVariantMap details;
+        bool        fullContentAuthenticated = false;
+        QString     ciphertextFingerprint; // Authenticated ciphertext identity, scoped to this method.
     };
 
     struct Context {
@@ -93,6 +96,7 @@ public:
         bool        hasReplyTo = false;
         Metadata    replyTo;
         QVariantMap options;
+        bool        requireFullContent = false; // No body-only fallback.
     };
 
     struct Result {
@@ -194,6 +198,20 @@ public:
         Q_UNUSED(account);
         Q_UNUSED(fullJid);
         return Availability::Available;
+    }
+
+    virtual bool fullContentAvailable(int account, const QString &fullJid) const
+    {
+        return capabilities().testFlag(FullContent) && availability(account, fullJid) == Availability::Available;
+    }
+
+    // Read-only identity of the complete encrypted payload; not authentication.
+    // Ignore mutable outer routing attributes; return empty if unsupported or malformed.
+    virtual QString stanzaFingerprint(int account, const QDomElement &stanza) const
+    {
+        Q_UNUSED(account);
+        Q_UNUSED(stanza);
+        return {};
     }
 
     /**
