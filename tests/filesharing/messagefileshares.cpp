@@ -248,8 +248,12 @@ private slots:
         QCOMPARE(files.size(), 1);
         QCOMPARE(files.first().reference.mediaSharing().file.mediaType(), QString("image/png"));
         QCOMPARE(files.first().reference.mediaSharing().sources, QStringList { url });
+        media.file.setMediaType(QStringLiteral("application/octet-stream"));
+        ref.setMediaSharing(media);
         incoming.setReferences({ ref });
-        QCOMPARE(MessageFileShares::collect(incoming).files.size(), 1);
+        files = MessageFileShares::collect(incoming).files;
+        QCOMPARE(files.size(), 1);
+        QCOMPARE(files.first().reference.mediaSharing().file.mediaType(), QString("image/png"));
         auto manual = restored;
         manual.setDisposition(StatelessFileSharing::Disposition::Attachment);
         incoming.setFileSharings({ manual });
