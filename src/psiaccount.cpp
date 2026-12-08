@@ -5545,9 +5545,13 @@ void PsiAccount::sendRttMessage(const Jid &peer, const XMPP::Rtt::Packet &packet
         completed(false);
         return;
     }
+    const auto stanza = message.toStanza(stream.data());
+    if (stanza.isNull()) {
+        completed(false);
+        return;
+    }
     if (methodId.isEmpty()) {
-        const auto stanza = message.toStanza(stream.data());
-        completed(!stanza.isNull() && authorize() && d->client->sendStanza(stanza.element()));
+        completed(authorize() && d->client->sendStanza(stanza.element()));
         return;
     }
 
@@ -5563,7 +5567,8 @@ void PsiAccount::sendRttMessage(const Jid &peer, const XMPP::Rtt::Packet &packet
     }
     XMPP::EncryptionContext operation;
     operation.recipients = { peer };
-    auto *job = session->encrypt(message, *stream, operation);
+    operation.requireFullContent = true;
+    auto *job = session->encrypt(stanza.element(), operation);
     if (transient)
         session->close();
     const auto finish = [this, job, authorize, completed] {

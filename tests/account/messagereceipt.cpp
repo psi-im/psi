@@ -254,13 +254,16 @@ private slots:
         operation.recipients = { peer };
         auto *session = manager->startSession(method.id(), EncryptionMethod::XmppStanza, operation);
         QVERIFY(session);
+        operation.requireFullContent = true;
 
         for (const bool revoke : { true, false }) {
             bool allowed = true;
             Message draft(peer);
             draft.setType(Message::Type::Chat);
             draft.setRtt(Rtt::Event::New, 8, { { Rtt::Kind::Insert, U"Private draft", {}, 1 } });
-            auto *job = session->encrypt(draft, f.stream, operation);
+            const auto stanza = draft.toStanza(&f.stream);
+            QVERIFY(!stanza.isNull());
+            auto *job = session->encrypt(stanza.element(), operation);
             QVERIFY(!job->isFinished());
             QVERIFY(method.lastContext.requireFullContent);
             allowed = !revoke;

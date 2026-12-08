@@ -8,9 +8,9 @@ RTT only when the local OMEMO 2 profile is ready and the destination resource
 advertises `urn:xmpp:omemo:2`. Normal RTT capability/consent checks still apply.
 Legacy OMEMO, OpenPGP and other encryption methods pause sharing.
 
-Psi requests full-content encryption through the existing Iris session API.
-The typed `EncryptedSession::encrypt(Message, Stream, context)` overload derives
-that requirement from the message. SCE places the entire RTT extension inside the encrypted envelope, using the
+Psi serializes the RTT message and explicitly sets `requireFullContent` in the
+operation context before calling the existing `EncryptedSession::encrypt` API.
+SCE places the entire RTT extension inside the encrypted envelope, using the
 existing keys, trust storage, padding and cryptographic implementation. No new
 cipher or private protocol is introduced. Iris rejects legacy encryption of an
 RTT-bearing stanza and disables its usual legacy fallback for these stanzas.

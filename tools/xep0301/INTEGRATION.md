@@ -33,9 +33,9 @@ draft expiry. A remote draft expires after 30 seconds.
 Live drafts carry no-store and no-copy hints. Encrypted chats require an Iris
 provider that supports full-content encryption for the target. For OMEMO this
 requires OMEMO 2 support on the receiving device. When possible, outgoing RTT
-reuses the contact's encryption session. Psi calls the typed session encryption
-API and checks its own authorization again before dispatching the completed
-stanza. Iris checks the stream remains valid after outgoing signals; no
+reuses the contact's encryption session. Psi serializes the message and calls
+the session encryption API with an explicit full-content requirement. It checks
+its own authorization again before dispatching the completed stanza. Iris checks the stream remains valid after outgoing signals; no
 application authorization or cancellation state enters its send API. Disabling
 sharing or changing the recipient or encryption policy invalidates queued
 authorization. Encryption failure pauses delivery. Received encrypted RTT is
