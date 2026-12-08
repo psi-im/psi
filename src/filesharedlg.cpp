@@ -304,11 +304,19 @@ void FileShareDlg::finish()
             message.setBody(desc);
             message.setReferences(references);
             if (encryptedUpload_) {
+                QList<Message::FallbackRange> ranges;
                 for (const auto &ref : std::as_const(references)) {
                     const auto sharing = MessageFileShares::encryptedSharing(ref);
-                    if (sharing.isValid())
+                    if (sharing.isValid()) {
                         message.addFileSharing(sharing);
+                        // Reference offsets are inclusive UTF-16; XEP-0428 uses
+                        // exclusive Unicode code point offsets.
+                        ranges.append({ int(desc.left(ref.begin()).toUcs4().size()),
+                                        int(desc.left(ref.end() + 1).toUcs4().size()) });
+                    }
                 }
+                if (!ranges.isEmpty())
+                    message.setFallbacks({ { XMPP::StatelessFileSharing::NS, ranges, {} } });
             }
             message.setUrlList(fileSharingHttpUrls(references));
             messages.append(message);
