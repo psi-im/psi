@@ -15,7 +15,8 @@ on:
   pull_request:
     paths:
       - '.github/workflows/psi-release.yml'
-      - '.github/workflows/macos*.yml'
+      - '.github/workflows/macos-packaging.yml'
+      - '.github/workflows/macos-profile.yml'
       - 'admin/psibuild-macos.sh'
       - 'mac/**'
       - 'src/CMakeLists.txt'
@@ -114,6 +115,8 @@ jobs:
           media_tag="$(jq -er '.psimedia.release_tag // empty' dependencies.lock.json)" || { echo "::error::Pinned PsiMedia has no release tag"; exit 1; }
           media_sha="$(jq -r .psimedia.commit dependencies.lock.json)"
           plugins_tag="$(jq -r .plugins.release_tag dependencies.lock.json)"
+          plugins_sha="$(jq -r .plugins.commit dependencies.lock.json)"
+          verify_tag psi-im/plugins "$plugins_tag" "$plugins_sha"
           verify_tag psi-im/qca "$qca_tag" "$qca_sha"
           verify_tag psi-im/jdns "$jdns_tag" "$jdns_sha"
           verify_tag psi-im/psimedia "$media_tag" "$media_sha"

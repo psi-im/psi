@@ -334,13 +334,6 @@ public:
 
     void setClientVersionInfoMap(const QVariantMap &info);
 
-    // One-shot, fail-closed send for sensitive file references requiring OMEMO 2.
-    // Success includes normal message-history recording; no plaintext fallback.
-    using ExplicitEncryptionCompletion = std::function<void(bool success, bool untrusted, const QString &error)>;
-    void sendMessageWithEncryptionContext(Message message, XMPP::EncryptedSession *session,
-                                          const XMPP::EncryptionContext &context,
-                                          ExplicitEncryptionCompletion completed);
-
 signals:
     void accountDestroyed();
 #ifdef GROUPCHAT
@@ -391,7 +384,7 @@ public slots:
 
     // dj_ originally referred to 'direct jabber', if you care
     void dj_sendMessage(Message &, bool log = true);
-    bool rttEncryptionAvailable(const Jid &peer) const;
+    bool rttEncryptionAvailable(const Jid &peer, const QString &methodId) const;
     void sendRttMessage(const Jid &peer, const XMPP::Rtt::Packet &packet, const QString &methodId,
                         std::function<bool()> allowed, std::function<void(bool)> completed);
     void dj_sendMessage(Message &, bool log, XMPP::EncryptedSession *session, const QString &methodId);

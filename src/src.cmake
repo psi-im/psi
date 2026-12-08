@@ -387,6 +387,7 @@ list(APPEND SOURCES
     captchadlg.cpp
     changepwdlg.cpp
     chatdlg.cpp
+    rtt/rttchatwidget.cpp
     nativechattheme.cpp
     chatreply.cpp
     chateditproxy.cpp

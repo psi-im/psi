@@ -177,18 +177,19 @@ span.emojis {
               // Downloaded by itself only as far as the message allows,
               // see FileSharingManager::autoDownloadLimit().
               const quint64 autoLimit = attrs.value(QLatin1String("auto")).toULongLong();
+              const bool previews = attrs.value(QLatin1String("preview")) != QLatin1String("false");
 
-              if (item->mimeType().startsWith(QLatin1String("audio/"))) {
+              if (previews && item->mimeType().startsWith(QLatin1String("audio/"))) {
                   item->autoDownload(autoLimit);
                   return { d->voiceMsgCtrl->makeFormat(source, opener, true), "" };
               }
 
-              if (item->mimeType().startsWith(QLatin1String("video/"))) {
+              if (previews && item->mimeType().startsWith(QLatin1String("video/"))) {
                   item->autoDownload(autoLimit);
                   return { d->videoCtrl->makeFormat(source, opener, QSize(320, 220), true), "" };
               }
 
-              if (item->mimeType().startsWith("image/")) {
+              if (previews && item->mimeType().startsWith("image/")) {
                   QString anchorName = QLatin1String("share:") + id;
                   QUrl    url(anchorName);
 
@@ -281,7 +282,7 @@ span.emojis {
                                     anchorName) };
               }
 
-              // Other files: a link to the source, or at least the name.
+              // Other files, or media without previews: a link to the source, or at least the name.
               const QUrl    simpleUrl = item->simpleSource();
               const QString name      = TextUtil::escape(item->displayName());
               if (simpleUrl.isValid())

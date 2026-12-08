@@ -25,7 +25,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: overlay-widgets-qt5-${{ github.head_ref || github.ref_name }}
+  group: overlay-widgets-qt5-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:

@@ -33,7 +33,12 @@ if(PSI_TEST_OTR_SOURCE AND IRIS_ENABLE_OMEMO)
     set_tests_properties(serverless_ui_otr_incoming PROPERTIES ENVIRONMENT "PSI_UI_OTR_INCOMING_TEST=1")
 endif()
 
-# Only built by the manually dispatched Prosody workflow. No default CTest job.
+set(PSI_TEST_OPENPGP_SOURCE "" CACHE PATH "Path to OpenPGP plugin sources for the live encryption test")
+if(PSI_TEST_OPENPGP_SOURCE AND NOT TARGET openpgpplugin)
+    add_subdirectory("${PSI_TEST_OPENPGP_SOURCE}" "${CMAKE_CURRENT_BINARY_DIR}/openpgpplugin" EXCLUDE_FROM_ALL)
+endif()
+
+# Only built by the targeted or manually dispatched Prosody workflow. No default CTest job.
 option(PSI_ENABLE_OTR_PROSODY_TEST "Build the live OTR Prosody peer" OFF)
 if(PSI_ENABLE_OTR_PROSODY_TEST)
     if(NOT TARGET otrplugin OR NOT TARGET QcaOtr::QcaOtr)

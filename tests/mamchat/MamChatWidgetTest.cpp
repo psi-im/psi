@@ -171,7 +171,7 @@ public:
 class MamChatWidgetTest final : public QObject {
     Q_OBJECT
 private slots:
-    void rttFinalBodiesKeepTheOriginalTypingSlots()
+    void rttDraftsFollowChronologicalHistory()
     {
         for (bool overflow : { false, true }) {
             MamChatWidget chat;
@@ -181,41 +181,28 @@ private slots:
             const int history = overflow ? 20 : 1;
             for (int i = 0; i < history; ++i)
                 chat.appendMessage(message(QStringLiteral("old-%1").arg(i), QStringLiteral("Earlier message"), i));
-            const MamChatWidget::LiveDraft remote { QStringLiteral("peer@example.test/client"), QStringLiteral("Peer"), QStringLiteral("Remote draft"), false, true };
-            const MamChatWidget::LiveDraft local { QStringLiteral("local"), QStringLiteral("Me"), QStringLiteral("My draft"), true, true };
+            const MamChatWidget::LiveDraft remote { QStringLiteral("peer@example.test/client"), QStringLiteral("Peer"),
+                                                   QStringLiteral("Remote draft"), false, true };
+            const MamChatWidget::LiveDraft local { QStringLiteral("local"), QStringLiteral("Me"),
+                                                  QStringLiteral("My draft"), true, true };
             chat.setLiveDrafts({ remote, local });
             chat.scrollToEnd();
             QTRY_VERIFY(chat.itemWidget(history) && chat.itemWidget(history + 1));
-            QTest::qWait(50);
-            QPointer<QWidget> incoming = chat.itemWidget(history);
-            QPointer<QWidget> own = chat.itemWidget(history + 1);
-            const int incomingY = incoming->y(), ownY = own->y();
-            chat.prepareRttCommit({}, true);
-            chat.setLiveDrafts({ remote });
-            QCOMPARE(chat.itemCount(), history + 2); // No remove/insert gap during handoff.
-            QCOMPARE(chat.itemWidget(history + 1), own.data());
             chat.appendMessage(message(QStringLiteral("own-final"), local.text, 30, true));
-            QTRY_VERIFY(chat.itemWidget(history + 1) && !chat.itemWidget(history + 1)->property("rttDraft").toBool());
-            QCOMPARE(chat.itemCount(), history + 2);
-            QCOMPARE(chat.itemWidget(history), incoming.data());
-            QCOMPARE(chat.itemWidget(history)->y(), incomingY);
-            QCOMPARE(chat.itemWidget(history + 1)->y(), ownY);
-            chat.prepareRttCommit(remote.key, false);
-            chat.setLiveDrafts({});
-            QCOMPARE(chat.itemWidget(history), incoming.data());
-            chat.appendMessage(message(QStringLiteral("peer-final"), remote.text, 31));
+            chat.setLiveDrafts({ remote });
+            QTRY_VERIFY(chat.itemWidget(history + 1) && chat.itemWidget(history + 1)->property("rttDraft").toBool());
             QTRY_VERIFY(chat.itemWidget(history) && !chat.itemWidget(history)->property("rttDraft").toBool());
-            QCOMPARE(chat.messageCount(), history + 2);
             QCOMPARE(chat.itemCount(), history + 2);
-            QCOMPARE(chat.itemWidget(history)->y(), incomingY);
-            QCOMPARE(chat.itemWidget(history + 1)->y(), ownY);
-            QVERIFY(chat.itemWidget(history)->findChild<ChatMessageBody *>()->text()->toPlainText().contains(remote.text));
-            QVERIFY(chat.itemWidget(history + 1)->findChild<ChatMessageBody *>()->text()->toPlainText().contains(local.text));
+
+            chat.appendMessage(message(QStringLiteral("peer-final"), remote.text, 31));
+            chat.setLiveDrafts({});
+            chat.appendMessage(message(QStringLiteral("next-final"), QStringLiteral("Next message"), 32));
+            QTRY_VERIFY(chat.itemWidget(history + 1) && !chat.itemWidget(history + 1)->property("rttDraft").toBool());
+            QCOMPARE(chat.itemCount(), history + 3);
             QCOMPARE(chat.historySource().rows().at(history).message.messageId(), QStringLiteral("own-final"));
             QCOMPARE(chat.historySource().rows().at(history + 1).message.messageId(), QStringLiteral("peer-final"));
-            chat.appendMessage(message(QStringLiteral("next-final"), QStringLiteral("Next message"), 32));
-            QCOMPARE(chat.itemCount(), history + 3);
-            QVERIFY(chat.findText(QStringLiteral("Remote draft")));
+            QCOMPARE(chat.historySource().rows().at(history + 2).message.messageId(), QStringLiteral("next-final"));
+            QVERIFY(chat.findText(remote.text));
         }
     }
 
@@ -250,12 +237,13 @@ private slots:
         chat.appendMessage(message(QStringLiteral("final-other"), QStringLiteral("An unrelated final message")));
         QCOMPARE(chat.messageCount(), 1);
         QCOMPARE(chat.itemCount(), 3);
-        QTRY_VERIFY(chat.itemWidget(1));
-        QCOMPARE(chat.itemWidget(1), own.data());
+        QTRY_COMPARE(chat.itemWidget(1), incoming.data());
+        QTRY_COMPARE(chat.itemWidget(2), own.data());
         chat.prependArchivePage({ qMakePair(QStringLiteral("older"), message(QStringLiteral("older-id"), QStringLiteral("Older message"), -10)) });
         QCOMPARE(chat.messageCount(), 2);
         QCOMPARE(chat.itemCount(), 4);
-        QTRY_COMPARE(chat.itemWidget(2), own.data());
+        QTRY_COMPARE(chat.itemWidget(2), incoming.data());
+        QTRY_COMPARE(chat.itemWidget(3), own.data());
         drafts.removeFirst(); chat.setLiveDrafts(drafts);
         chat.appendMessage(message(QStringLiteral("remote-final"), QStringLiteral("AB")));
         QCOMPARE(chat.messageCount(), 3);
@@ -1953,6 +1941,41 @@ private slots:
         QCOMPARE(chat.itemWidget(1)->findChildren<CodeBlockWidget *>().size(), 1);
     }
 
+    void mediaWithoutPreviewsUsesExistingFileCards()
+    {
+        FileSharingDeviceOpener opener;
+        FileSharingItem image(QStringLiteral("image/png"));
+        image.preview_ = QImage(120, 80, QImage::Format_RGB32);
+        image.preview_.fill(Qt::blue);
+        FileSharingItem audio(QStringLiteral("audio/ogg"));
+        audio.cached_ = false;
+        audio.urlOnly_ = true;
+        FileSharingItem video(QStringLiteral("video/mp4"));
+        video.cached_ = false;
+        video.urlOnly_ = true;
+        opener.items.insert(QStringLiteral("image"), &image);
+        opener.items.insert(QStringLiteral("audio"), &audio);
+        opener.items.insert(QStringLiteral("video"), &video);
+        MamChatWidget chat;
+        chat.resize(620, 620);
+        chat.setGroupChat(true);
+        chat.setHistoryLoading(true);
+        chat.setMediaOpener(&opener);
+        chat.appendMessage(message(QStringLiteral("media"),
+            QStringLiteral("<share id=\"image\" preview=\"false\"/>"
+                           "<share id=\"audio\" preview=\"false\"/>"
+                           "<share id=\"video\" preview=\"false\"/>")));
+        chat.show();
+        QTRY_VERIFY(chat.itemWidget(0));
+        QCOMPARE(chat.itemWidget(0)->findChildren<MessagePreview *>(QStringLiteral("mamFilePreview")).size(), 3);
+        QVERIFY(chat.itemWidget(0)->findChild<ChatMessageBody *>()->isHidden());
+        for (const auto *item : { &image, &audio, &video }) {
+            QVERIFY(item->autoLimits_.isEmpty());
+            QCOMPARE(item->remoteChecks_, 0);
+        }
+        QCOMPARE(opener.opens, 0);
+    }
+
     void fileCardContextMenuCopiesRemoteLinkAndSavedPath()
     {
         FileSharingDeviceOpener opener;
@@ -2678,10 +2701,7 @@ private slots:
         const QImage shot  = body->viewport()->grab().toImage();
         const auto   barAt = [&](const QString &text, int x) {
             const QRect line = body->cursorRect(body->document()->find(text));
-            const qreal ratio = shot.devicePixelRatio();
-            // A glyph can have the quote colour at the centre of the text
-            // line. Sample above its ink so only a full-height bar counts.
-            return shot.pixelColor(qRound(x * ratio), qRound((line.top() + 1) * ratio)) == QColor("#707070");
+            return shot.pixelColor(x, line.center().y()) == QColor("#707070");
         };
         QVERIFY(barAt(QStringLiteral("first"), 1));
         QVERIFY(!barAt(QStringLiteral("first"), 11));
@@ -3114,10 +3134,6 @@ private slots:
         chat.setPalette(palette);
         const QColor expectedAfterPaletteChange = classic ? base : chat.hoverHighlightSurfaceColor();
         QTRY_COMPARE(first->palette().color(QPalette::Base), expectedAfterPaletteChange);
-        // show() need not activate a test window on Windows. Establish an
-        // actual transition; deactivating an already inactive window is a no-op.
-        QApplication::setActiveWindow(&chat);
-        QVERIFY(chat.isActiveWindow());
         QApplication::setActiveWindow(nullptr);
         QTRY_COMPARE(first->palette().color(QPalette::Base), base);
         enterWidget(first);
@@ -3195,8 +3211,6 @@ private slots:
             chat.appendMessage(highlighted);
             chat.appendMessage(message(QStringLiteral("plain"), QStringLiteral("ordinary message"), 3));
             chat.show();
-            QVERIFY(QTest::qWaitForWindowExposed(&chat));
-            QApplication::setActiveWindow(&chat);
             QTRY_VERIFY(chat.itemWidget(0) && chat.itemWidget(1) && chat.itemWidget(2) && chat.itemWidget(3));
 
             auto *row = chat.itemWidget(0);
@@ -3509,10 +3523,6 @@ private slots:
         QTest::mouseClick(choose, Qt::LeftButton);
         QCOMPARE(chooser.size(), 1);
         QCOMPARE(chooser.first().first().toString(), QString("origin-id"));
-        // Leaving the toolbar while still over its message keeps it open.
-        // Move to actual empty space before testing dismissal; this also
-        // avoids inheriting a native/offscreen cursor from the previous test.
-        QTest::mouseMove(chat.viewport(), QPoint(chat.viewport()->width() / 2, chat.viewport()->height() - 3));
         QEvent leave(QEvent::Leave);
         QApplication::sendEvent(bar, &leave);
         QTRY_VERIFY(!bar->isVisible());
@@ -3537,16 +3547,7 @@ private slots:
         auto *opacity = qobject_cast<QGraphicsOpacityEffect *>(bar->graphicsEffect());
         QVERIFY(body && author && opacity);
 
-        QVERIFY(QTest::qWaitForWindowExposed(&chat));
-        QApplication::setActiveWindow(&chat);
-        // A previous test may have left the native cursor at this exact
-        // position. Cross the row boundary so mouseMove produces a real Enter.
-        QTest::mouseMove(chat.viewport(), QPoint(chat.viewport()->width() / 2, chat.viewport()->height() - 3));
         QTest::mouseMove(body->viewport(), body->viewport()->rect().center());
-        // Native Windows activation/occlusion need not deliver the initial
-        // Enter to this test window. Establish the hover session explicitly;
-        // the child/padding transitions below still exercise real mouse moves.
-        enterWidget(row);
         QTRY_VERIFY(bar->isVisible());
         QTRY_COMPARE(opacity->opacity(), 1.0);
         // The right/bottom padding belongs to the message row but to none of
@@ -3584,9 +3585,6 @@ private slots:
         const QPoint outside(chat.viewport()->width() / 2, chat.viewport()->height() - 3);
         QVERIFY(!QRect(row->mapTo(chat.viewport(), QPoint()), row->size()).contains(outside));
         QTest::mouseMove(chat.viewport(), outside);
-        QEvent leave(QEvent::Leave);
-        QApplication::sendEvent(row, &leave);
-        QApplication::sendEvent(bar, &leave);
         QTRY_VERIFY(!bar->isVisible());
     }
 
@@ -3892,9 +3890,7 @@ private slots:
         QVERIFY2(ink.first >= 0, "Delivery check painted nothing");
         QVERIFY2(qAbs(ink.second - baseline) <= 1, "Check vertex is not on the timestamp baseline");
         const QFontMetricsF exact(timestamp->font());
-        // inkRows reports rounded logical pixel rows, not continuous glyph
-        // extents. Round the expected row before applying the one-pixel budget.
-        QVERIFY2(qAbs(ink.first - qRound(baseline - (exact.xHeight() + exact.capHeight()) / 2.0)) <= 1,
+        QVERIFY2(qAbs(ink.first - (baseline - (exact.xHeight() + exact.capHeight()) / 2.0)) <= 1,
                  "Check top is not midway between the x-height and the cap height");
         const int singleWidth = single->width();
         QVERIFY(singleWidth > 0);
@@ -3946,11 +3942,8 @@ private slots:
             const auto lower  = rows(QStringLiteral("xxxx"), time);
             const auto digits = rows(QStringLiteral("0000"), time);
             const auto checks = rows(QStringLiteral("xxxx"), marks);
-            // On the baseline, no taller than digits, at least as tall as
-            // lowercase. Text hinting and antialiased vector edges can occupy
-            // adjacent raster rows, especially at fractional DPR. Keep the
-            // same one-device-pixel budget at both ends of the painted mark.
-            if (lower.first < 0 || digits.first < 0 || checks.first < 0 || qAbs(checks.second - lower.second) > 1
+            // On the baseline, no taller than digits, at least as tall as lowercase.
+            if (lower.first < 0 || digits.first < 0 || checks.first < 0 || checks.second != lower.second
                 || checks.first < digits.first - 1 || checks.first > lower.first + 1) {
                 qWarning() << chatFont << "lowercase rows" << lower << "digit rows" << digits << "check rows" << checks;
                 return false;
@@ -7031,6 +7024,12 @@ private slots:
         QCOMPARE(chat.messageCount(), 14);
         QVERIFY(chat.itemCount() >= 999990);
         QVERIFY(chat.isAtEnd());
+        const MamChatWidget::LiveDraft draft { QStringLiteral("peer@example.test/client"), QStringLiteral("Peer"),
+                                               QStringLiteral("Typing during archive seek"), false, true };
+        const MamChatWidget::LiveDraft ownDraft { QStringLiteral("local"), QStringLiteral("Me"),
+                                                  QStringLiteral("My unsent text"), true, true };
+        chat.setLiveDrafts({ draft, ownDraft });
+        QCOMPARE(chat.itemCount(), chat.historySource().itemCount() + 2);
         QSignalSpy requests(&chat, &MamChatWidget::archiveRangeRequested);
         auto      *bar = chat.verticalScrollBar();
         bar->setSliderDown(true);
@@ -7061,6 +7060,22 @@ private slots:
         chat.appendMessage(message("live-at-tail", "Live while reading middle", 100));
         QVERIFY(!chat.isAtEnd());
         QCOMPARE(chat.historySource().rows().last().message.messageId(), QString("live-at-tail"));
+        chat.removeLocallyDeleted({}, { QStringLiteral("live-at-tail") }, {});
+        QVERIFY(!chat.isAtEnd());
+        chat.appendMessage(message("later-at-tail", "Later message", 101));
+        QCOMPARE(chat.historySource().rows().last().message.messageId(), QStringLiteral("later-at-tail"));
+        QCOMPARE(chat.itemCount(), chat.historySource().itemCount() + 2);
+        chat.scrollToEnd();
+        const int draftIndex = chat.historySource().itemCount();
+        QTRY_VERIFY(chat.itemWidget(draftIndex) && chat.itemWidget(draftIndex)->property("rttDraft").toBool());
+        QTRY_VERIFY(chat.itemWidget(draftIndex + 1) && chat.itemWidget(draftIndex + 1)->property("rttDraft").toBool());
+        chat.appendMessage(message("peer-final", draft.text, 102));
+        chat.setLiveDrafts({ ownDraft });
+        chat.appendMessage(message("own-final", ownDraft.text, 103, true));
+        chat.setLiveDrafts({});
+        chat.appendMessage(message("after-drafts", "After both drafts", 104));
+        QCOMPARE(chat.itemCount(), chat.historySource().itemCount());
+        QCOMPARE(chat.historySource().rows().last().message.messageId(), QStringLiteral("after-drafts"));
     }
 
     void sparseSeekSurvivesDensityShrinkAcrossProtocolOnlyPage()

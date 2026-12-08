@@ -13,8 +13,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: windows-modern-msvc-qt6-${{ github.ref }}
-  cancel-in-progress: true
+  group: windows-modern-msvc-qt6-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
   check-sdk:

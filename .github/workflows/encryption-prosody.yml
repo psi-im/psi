@@ -1,0 +1,236 @@
+name: Encryption Prosody runtime
+
+on:
+  pull_request:
+    paths:
+      - 'src/psiencryptioncontroller.*'
+      - 'tests/serverless/gui_driver.cpp'
+      - 'tests/serverless/probe.json'
+      - 'tests/serverless/CMakeLists.txt'
+      - 'tests/serverless/otr_prosody.py'
+      - 'tests/serverless/otrpeer.cpp'
+      - 'tests/serverless/prosodypeer.cpp'
+      - 'tests/serverless/libotrpeer.cpp'
+      - 'qa/integration/mam-live/muc_runtime.py'
+      - 'qa/integration/mam-live/muc-prosody.cfg.lua'
+      - 'tests/serverless/omemo_prosody.py'
+      - 'tests/serverless/omemo-prosody.cfg.lua'
+      - 'tests/serverless/omemo-modules/**'
+      - 'src/gpgprocess.*'
+      - 'src/gpgtransaction.*'
+      - 'src/pgputil.*'
+      - '.github/workflows/encryption-prosody.yml'
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Runtime suite to execute
+        type: choice
+        options: [all, otr, omemo, openpgp]
+        default: all
+      plugins_ref:
+        description: 'Plugins commit or branch to test'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: encryption-prosody-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
+jobs:
+  build:
+    name: Qt6 / bundled QCA / real Psi encryption
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      ENCRYPTION_SUITE: ${{ inputs.suite || 'all' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+      - name: Restore compiler cache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: psi-ubuntu2404-qt6-gcc-${{ github.sha }}
+          restore-keys: |
+            psi-ubuntu2404-qt6-gcc-
+      - name: Install Qt6 and build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ccache cmake ninja-build g++ pkg-config dbus gdb gnupg \
+            qt6-base-dev qt6-multimedia-dev qt6-svg-dev libqt6sql6-sqlite \
+            gstreamer1.0-plugins-good gstreamer1.0-libav \
+            libhttp-parser-dev libhunspell-dev libminizip-dev libomemo-c-dev \
+            libotr5-dev libprotobuf-c-dev libsm-dev libssl-dev \
+            libsrtp2-dev libtidy-dev libusrsctp-dev libxss-dev zlib1g-dev
+      - name: Initialize pinned sources
+        run: |
+          git submodule update --init --depth 1 \
+            3rdparty/http-parser 3rdparty/qhttp 3rdparty/qite 3rdparty/qsourcehighlite
+          git submodule update --init --depth 1 iris
+      - name: Validate dependency locks
+        uses: ./.github/actions/load-dependencies
+        with:
+          require-iris: 'true'
+      - uses: actions/checkout@v4
+        if: env.ENCRYPTION_SUITE != 'omemo'
+        with:
+          repository: psi-im/plugins
+          ref: ${{ inputs.plugins_ref || env.PLUGINS_REF }}
+          path: encryption-plugins
+      - name: Configure compiler cache
+        run: |
+          ccache --max-size=1G
+          ccache --zero-stats
+      # Reproduce the reported configuration: Iris builds its locked QCA
+      # statically from source, rather than consuming the shared QCA SDK.
+      - name: Configure and build Psi with bundled QCA
+        run: |
+          echo "Testing bundled QCA $QCA_TAG ($QCA_COMMIT) from Iris dependency lock"
+          targets=(psi serverless_ui_probe)
+          extra=()
+          if [[ "$ENCRYPTION_SUITE" == all || "$ENCRYPTION_SUITE" == otr ]]; then
+            extra+=(-DPSI_ENABLE_OTR_PROSODY_TEST=ON
+                    "-DPSI_TEST_OTR_SOURCE=$GITHUB_WORKSPACE/encryption-plugins/generic/otrplugin")
+            targets+=(otr_prosody_peer)
+          fi
+          if [[ "$ENCRYPTION_SUITE" == all || "$ENCRYPTION_SUITE" == openpgp ]]; then
+            extra+=("-DPSI_TEST_OPENPGP_SOURCE=$GITHUB_WORKSPACE/encryption-plugins/generic/openpgpplugin")
+            targets+=(openpgpplugin)
+          fi
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DUSE_QT6=ON -DQT_DEFAULT_MAJOR_VERSION=6 \
+            -DBUNDLED_IRIS=ON \
+            -DIRIS_BUNDLED_QCA=ON -DIRIS_SYSTEM_QCA=3 \
+            -DIRIS_BUNDLED_USRSCTP=OFF -DIRIS_BUNDLED_OMEMO_C=OFF \
+            -DENABLE_PLUGINS=OFF -DBUILD_PSIMEDIA=OFF \
+            -DUSE_KEYCHAIN=OFF -DUSE_HUNSPELL=ON \
+            -DENABLE_OMEMO=ON -DBUILD_TESTING=ON -DPSI_ENABLE_SERVERLESS_UI_TEST=ON \
+            "${extra[@]}"
+          cmake --build build --target "${targets[@]}" --parallel 4
+      - name: Verify bundled QCA linkage
+        id: linkage
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fx 'BUNDLED_IRIS:BOOL=ON' build/CMakeCache.txt
+          grep -Fx 'IRIS_BUNDLED_QCA:BOOL=ON' build/CMakeCache.txt
+          for archive in libqca3-qt6.a libqca-ossl.a libqca-ossl-provider.a; do
+            test -n "$(find build/_deps/qca/install -name "$archive" -type f -print -quit)"
+          done
+          binaries=(build/psi/psi)
+          if [[ "$ENCRYPTION_SUITE" == all || "$ENCRYPTION_SUITE" == otr ]]; then
+            plugin="$(find build -name 'libotrplugin.so' -print -quit)"
+            test -f "$plugin"
+            echo "OTR plugin dynamic exports:"
+            nm -D --defined-only "$plugin" | c++filt | head -n 40 || true
+            binaries+=(build/psi/otr_prosody_peer "$plugin")
+          fi
+          if [[ "$ENCRYPTION_SUITE" == all || "$ENCRYPTION_SUITE" == openpgp ]]; then
+            plugin="$(find build -name 'libopenpgpplugin.so' -print -quit)"
+            test -f "$plugin"
+            binaries+=("$plugin")
+          fi
+          for binary in "${binaries[@]}"; do
+            echo "Checking $binary"
+            dependencies="$(ldd "$binary")"
+            printf '%s\n' "$dependencies"
+            if grep -E 'libqca|not found' <<< "$dependencies"; then
+              echo "::error::Unexpected shared QCA or unresolved dependency in $binary"
+              exit 1
+            fi
+          done
+      - name: OTR runtime (QCA and libotr, both directions)
+        if: steps.linkage.outcome == 'success' && (env.ENCRYPTION_SUITE == 'all' || env.ENCRYPTION_SUITE == 'otr')
+        shell: bash
+        run: |
+          set -euo pipefail
+          plugin="$(find build -name 'libotrplugin.so' -print -quit)"
+          test -f "$plugin"
+          test -x build/psi/psi
+          test -x build/psi/otr_prosody_peer
+          test -f build/tests/serverless/styles/libserverless_ui_probe.so
+          failed=0
+          for mode in qca libotr; do
+            for direction in outgoing incoming; do
+              docker run -d --name otr-prosody -p 127.0.0.1:55323:5222 \
+                -v "$GITHUB_WORKSPACE/qa/integration/mam-live/muc-prosody.cfg.lua:/etc/prosody/prosody.cfg.lua:ro" \
+                prosodyim/prosody:13.0
+              trap 'docker logs otr-prosody || true; docker rm -f otr-prosody || true' EXIT
+              docker exec otr-prosody prosodyctl register user01 localhost ci-pass-01
+              docker exec otr-prosody prosodyctl register user02 localhost ci-pass-02
+              flags=()
+              if [[ "$direction" == incoming ]]; then flags+=(--incoming); fi
+              python3 tests/serverless/otr_prosody.py --psi build/psi/psi \
+                --peer build/psi/otr_prosody_peer --probe build/tests/serverless \
+                --plugin "$plugin" --output "$RUNNER_TEMP/otr-prosody" --mode "$mode" --gdb "${flags[@]}" || failed=1
+              mkdir -p "$RUNNER_TEMP/otr-prosody/$mode-$direction"
+              docker logs otr-prosody > "$RUNNER_TEMP/otr-prosody/$mode-$direction/prosody.log" 2>&1
+              cat "$RUNNER_TEMP/otr-prosody/$mode-$direction/prosody.log"
+              docker rm -f otr-prosody
+              trap - EXIT
+            done
+          done
+          exit "$failed"
+      - name: OMEMO and OpenPGP runtime against fresh Prosody servers
+        if: ${{ !cancelled() && steps.linkage.outcome == 'success' && env.ENCRYPTION_SUITE != 'otr' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -x build/psi/psi
+          test -f build/tests/serverless/styles/libserverless_ui_probe.so
+          failed=0
+          profiles=()
+          if [[ "$ENCRYPTION_SUITE" == all || "$ENCRYPTION_SUITE" == omemo ]]; then
+            profiles+=(legacy omemo2)
+          fi
+          if [[ "$ENCRYPTION_SUITE" == all || "$ENCRYPTION_SUITE" == openpgp ]]; then
+            profiles+=(openpgp)
+          fi
+          for profile in "${profiles[@]}"; do
+            output="$RUNNER_TEMP/encryption-ui/$profile"
+            mkdir -p "$output"
+            docker run -d --name omemo-ui-prosody -p 127.0.0.1:55323:5222 \
+              -e OMEMO_TEST_PROFILE="$profile" \
+              -v "$GITHUB_WORKSPACE/tests/serverless/omemo-prosody.cfg.lua:/etc/prosody/prosody.cfg.lua:ro" \
+              -v "$GITHUB_WORKSPACE/tests/serverless/omemo-modules:/opt/omemo-test:ro" \
+              prosodyim/prosody:13.0
+            trap 'docker logs omemo-ui-prosody || true; docker rm -f omemo-ui-prosody || true' EXIT
+            docker exec omemo-ui-prosody prosodyctl register user01 localhost ci-pass-01
+            docker exec omemo-ui-prosody prosodyctl register user02 localhost ci-pass-02
+            flags=()
+            if [[ "$profile" == openpgp ]]; then
+              plugin="$(find build -name 'libopenpgpplugin.so' -print -quit)"
+              test -f "$plugin"
+              flags+=(--plugin "$plugin")
+            fi
+            python3 tests/serverless/omemo_prosody.py --psi build/psi/psi \
+              --probe build/tests/serverless --output "$output" --profile "$profile" "${flags[@]}" || failed=1
+            docker logs omemo-ui-prosody > "$output/prosody.log" 2>&1
+            cat "$output/prosody.log"
+            ns=urn:xmpp:omemo:2
+            if [[ "$profile" == legacy ]]; then ns=eu.siacs.conversations.axolotl; fi
+            if [[ "$profile" == openpgp ]]; then ns=jabber:x:encrypted; fi
+            grep -F "OMEMO_UI_WIRE user01@localhost user02@localhost $ns" "$output/prosody.log" || failed=1
+            grep -F "OMEMO_UI_WIRE user02@localhost user01@localhost $ns" "$output/prosody.log" || failed=1
+            if grep -E 'OMEMO_UI_(PLAINTEXT|WRONG_PROFILE)' "$output/prosody.log"; then failed=1; fi
+            docker rm -f omemo-ui-prosody
+            trap - EXIT
+          done
+          exit "$failed"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: encryption-prosody-logs
+          path: |
+            ${{ runner.temp }}/otr-prosody/**/*.log
+            ${{ runner.temp }}/encryption-ui/**/*.log

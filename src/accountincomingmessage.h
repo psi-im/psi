@@ -19,6 +19,11 @@ struct AccountIncomingMessage {
     using ReceiptSent = std::function<void(const XMPP::Message &, const QString &ciphertextFingerprint)>;
     void sendReceipt(XMPP::Client *client, ReceiptSent encryptedSent = {}) const;
     const XMPP::EncryptionMetadata *liveEncryption() const;
+    struct Content {
+        bool normal;
+        bool liveRtt;
+    };
+    Content content(const XMPP::Message &display) const;
     // True for live direct messages carrying ordinary user text.
     bool isLiveDirectMessage() const;
     bool isPlaintextDirectMessage() const;

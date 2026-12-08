@@ -719,6 +719,18 @@ FileSharingItem *FileSharingManager::chatMediaItem(const ChatMedia::Entry &entry
     return fromShare(entry.announcement.file, entry.announcement.announcer, account);
 }
 
+static MediaDownloadPolicy::Settings mediaDownloadSettings()
+{
+    auto *o = PsiOptions::instance();
+    MediaDownloadPolicy::Settings settings;
+    settings.previews = o->getOption("options.ui.chat.show-previews").toBool();
+    settings.groupchatPreviews = o->getOption("options.ui.muc.show-previews").toBool();
+    settings.chatLimit = quint64(qMax<qlonglong>(0, o->getOption("options.ui.chat.auto-download-size").toLongLong()));
+    settings.groupchatLimit
+        = quint64(qMax<qlonglong>(0, o->getOption("options.ui.muc.auto-download-size").toLongLong()));
+    return settings;
+}
+
 void FileSharingManager::fillMessageView(MessageView &mv, const Message &m, PsiAccount *acc)
 {
     if (!acc)
@@ -732,6 +744,9 @@ void FileSharingManager::fillMessageView(MessageView &mv, const Message &m, PsiA
     // Views may download files by themselves only up to this size.
     const quint64 autoLimit = autoDownloadLimit(m, acc);
     const QString autoAttr  = autoLimit ? QString::fromLatin1(" auto=\"%1\"").arg(autoLimit) : QString();
+    const QString previewAttr = MediaDownloadPolicy::previewsEnabled(mediaDownloadSettings(),
+                                    m.type() == Message::Type::Groupchat)
+        ? QString() : QStringLiteral(" preview=\"false\"");
 
     QString tailReferences;
     QString desc = m.body();
@@ -752,7 +767,7 @@ void FileSharingManager::fillMessageView(MessageView &mv, const Message &m, PsiA
         if (!item)
             continue;
         mv.addReference(item);
-        const QString itemAuto = file.manualFetch ? QString() : autoAttr;
+        const QString itemAttrs = previewAttr + (file.manualFetch ? QString() : autoAttr);
 
         if (r.begin() >= lastEnd && r.end() >= r.begin() && r.end() < desc.size()) {
             auto refText = desc.mid(r.begin(), r.end() - r.begin() + 1);
@@ -763,7 +778,7 @@ void FileSharingManager::fillMessageView(MessageView &mv, const Message &m, PsiA
 
             QString shareStr(
                 QString::fromLatin1("<share id=\"%1\" account=\"%2\" text=\"%3\"%4/>")
-                    .arg(item->sums()[0].toString(), TextUtil::escape(acc->id()), TextUtil::escape(refText), itemAuto));
+                    .arg(item->sums()[0].toString(), TextUtil::escape(acc->id()), TextUtil::escape(refText), itemAttrs));
 
             // add text before reference
             htmlDesc += TextUtil::linkify(TextUtil::plain2rich(desc.mid(lastEnd, r.begin() - lastEnd)));
@@ -771,7 +786,7 @@ void FileSharingManager::fillMessageView(MessageView &mv, const Message &m, PsiA
             lastEnd = r.end() + 1;
         } else {
             tailReferences += QString::fromLatin1("<share id=\"%1\" account=\"%2\"%3/>")
-                                  .arg(item->sums()[0].toString(), TextUtil::escape(acc->id()), itemAuto);
+                                  .arg(item->sums()[0].toString(), TextUtil::escape(acc->id()), itemAttrs);
         }
     }
     if (lastEnd < desc.size()) {
@@ -794,12 +809,7 @@ quint64 FileSharingManager::autoDownloadLimit(const Message &m, PsiAccount *acc)
 {
     if (!acc)
         return 0;
-    auto                         *o = PsiOptions::instance();
-    MediaDownloadPolicy::Settings settings;
-    settings.previews  = o->getOption("options.ui.chat.show-previews").toBool();
-    settings.chatLimit = quint64(qMax<qlonglong>(0, o->getOption("options.ui.chat.auto-download-size").toLongLong()));
-    settings.groupchatLimit
-        = quint64(qMax<qlonglong>(0, o->getOption("options.ui.chat.groupchat-auto-download-size").toLongLong()));
+    const auto settings = mediaDownloadSettings();
 
     const bool groupchat = m.type() == Message::Type::Groupchat;
     // Our own messages, sent from here or another device, and roster contacts.

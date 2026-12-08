@@ -2,7 +2,7 @@
 // Independent, logged-in StanzaJS peer for the isolated loopback Prosody server.
 const http = require('node:http');
 const { createClient, RTT } = require('stanza');
-const state = { schema: 'psi-rtt-live-v1', connected: false, jid: '', messages: [], drafts: [], display: '', errors: [] };
+const state = { schema: 'psi-rtt-live-v1', connected: false, jid: '', messages: [], drafts: [], receipts: [], display: '', errors: [] };
 const input = new RTT.InputBuffer(undefined, true);
 const display = new RTT.DisplayBuffer(value => { state.display = value.text; }, true);
 const peer = createClient({ jid: 'stanza@localhost', resource: 'stanza', password: 'rtt-local-only',
@@ -18,6 +18,7 @@ peer.on('auth:failed', () => { state.errors.push('Authentication failed'); });
 peer.on('message', message => {
     if (message.type === 'error') { state.errors.push({ from: message.from, error: message.error }); return; }
     state.nativePeer = message.from;
+    if (message.receipt?.type === 'received') state.receipts.push(message.receipt.id);
     if (message.rtt) { state.drafts.push({ from: message.from, rtt: message.rtt }); display.process(message.rtt); }
     if (message.body !== undefined) {
         state.messages.push({ from: message.from, body: message.body }); display.commit();
@@ -34,11 +35,13 @@ http.createServer(async (req, res) => {
             case 'start': send(input.start(), to); break;
             case 'draft': input.update(command.text); send(input.diff(), to); break;
             case 'commit': peer.sendMessage({ to, type: 'chat', body: command.text }); input.commit(); break;
+            case 'mixed': peer.sendMessage({ to, type: 'chat', id: command.id, body: command.body,
+                subject: command.subject, rtt: command.rtt, receipt: { type: 'request' } }); break;
             case 'cancel': send(input.stop(), to); break;
             case 'rtt': send(command.rtt, to); break;
             case 'subscribe': peer.sendPresence({ to: 'psi@localhost', type: 'subscribe' }); break;
             case 'presence': peer.sendPresence(); break;
-            case 'clear': state.messages.length = 0; state.drafts.length = 0; display.commit(); input.commit(); break;
+            case 'clear': state.messages.length = 0; state.drafts.length = 0; state.receipts.length = 0; display.commit(); input.commit(); break;
             case 'disco': {
                 const info = await peer.getDiscoInfo(to);
                 state.features = info.disco?.features || info.features || [];

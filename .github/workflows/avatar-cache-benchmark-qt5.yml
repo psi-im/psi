@@ -16,8 +16,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: avatar-real-benchmark-qt5-${{ github.head_ref || github.ref_name }}
-  cancel-in-progress: true
+  group: avatar-real-benchmark-qt5-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
   benchmark:

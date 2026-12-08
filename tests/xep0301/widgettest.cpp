@@ -2,9 +2,12 @@
 #include "rtt/rttchatwidget.h"
 #include "rtt/rttsendqueue.h"
 #include <QApplication>
+#include <QEventLoop>
+#include <QPlainTextEdit>
 #include <iostream>
 #include <stdexcept>
 using namespace PsiRtt;
+using namespace XMPP::Rtt;
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
@@ -20,6 +23,15 @@ int main(int argc, char **argv)
         ChatWidget widget({ [&] { return context; }, [&] { return draft; },
                             [&](const QString &peer, const Packet &p) { sentPeer = peer; sent.push_back(p); return true; } });
         widget.poll(); check(sent.empty(), "default opt out");
+        int idleContextReads = 0;
+        ChatContext idleContext { QStringLiteral("bob@example.test/desktop"), true, false, true, true };
+        ChatWidget idle({ [&] { ++idleContextReads; return idleContext; }, [] { return QString(); },
+                          [](const QString &, const Packet &) { return true; } });
+        const auto readsAfterInit = idleContextReads;
+        QEventLoop idleWait;
+        QTimer::singleShot(150, &idleWait, &QEventLoop::quit);
+        idleWait.exec();
+        check(idleContextReads == readsAfterInit, "idle chat does not poll its context");
         widget.enableSharing(true); widget.poll();
         check(sent.size() == 2 && sent[0].event == Event::Init && sent[1].event == Event::New, "explicit activation");
         context.encrypted = true; widget.poll();
@@ -112,7 +124,7 @@ int main(int argc, char **argv)
         check(bubbles.size() == 1 && !bubbles[0].local, "local commit removes only the local bubble");
         draft.clear(); bubbleWidget.receive(live, {}, true);
         check(bubbles.empty(), "remote final body removes its bubble");
-        check(bubbleWidget.findChild<QPlainTextEdit *>()->isHidden(), "native callback replaces the white preview");
+        check(!bubbleWidget.findChild<QPlainTextEdit *>(), "native widget has no extra preview editor");
         bubbleWidget.enableSharing(true); context.peer = live; context.supported = true;
         context.encrypted = true; context.encryptedTransport = true; bubbleWidget.poll();
         auto consent = bubbleWidget.deliveryGuard();

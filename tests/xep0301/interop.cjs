@@ -28,7 +28,8 @@ let checks = 0;
 function equal(actual, expected) { assert.equal(actual, expected); ++checks; }
 async function consume(response) {
     for (const xml of response.outgoing) {
-        const stanza = peer.stanzas.import(JXT.parse(xml));
+        const stream = JXT.parse(`<stream xmlns="jabber:client">${xml}</stream>`);
+        const stanza = peer.stanzas.import(stream.children[0]);
         equal(stanza.from, 'alice@example.test/psi');
         if (stanza.rtt) display.process(stanza.rtt);
     }

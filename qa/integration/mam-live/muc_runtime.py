@@ -95,10 +95,10 @@ class FixtureClient:
         self.socket.close()
 
 
-def profile(root, port, profile_name):
+def profile(root, port, profile_name, user="user01", password="ci-pass-01"):
     directory = root / "profiles" / profile_name
     directory.mkdir(parents=True)
-    jid, password = "user01@localhost", "ci-pass-01"
+    jid = f"{user}@localhost"
     encoded = "".join(f"{ord(c) ^ ord(jid[i % len(jid)]):04x}" for i, c in enumerate(password))
     values = dict(name=("QString", "Runtime"), id=("QString", "mam-runtime"),
                   jid=("QString", jid), password=("QString", encoded),

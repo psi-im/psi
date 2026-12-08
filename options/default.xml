@@ -127,7 +127,6 @@
                 <show-status-changes type="bool">true</show-status-changes>
                 <show-previews type="bool">true</show-previews>
                 <auto-download-size type="int">5242880</auto-download-size>
-                <groupchat-auto-download-size type="int">1048576</groupchat-auto-download-size>
                 <warn-before-clear type="bool">true</warn-before-clear>
                 <only-paste-template type="bool">false</only-paste-template>
                 <css type="QString">/*Last message correction*/
@@ -311,6 +310,8 @@ QLineEdit#le_status_text {
                 </view>
             </menu>
             <muc comment="Multi-User Chat options">
+                <show-previews comment="Show inline media previews in group chats" type="bool">true</show-previews>
+                <auto-download-size comment="Maximum automatically downloaded file size in group chats, in bytes; 0 disables auto-download" type="int">1048576</auto-download-size>
                 <hide-on-autojoin type="bool">false</hide-on-autojoin>
                 <userlist comment="Userlist options">
                     <show-groups type="bool">true</show-groups>

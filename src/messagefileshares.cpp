@@ -101,6 +101,31 @@ namespace {
     }
 } // namespace
 
+bool requiresEncryption(const XMPP::Message &message)
+{
+    const auto containsKey = [](const QString &text) {
+        return text.contains(QLatin1String("aesgcm://"), Qt::CaseInsensitive);
+    };
+    if (containsKey(message.body()))
+        return true;
+    for (const auto &reference : message.references()) {
+        if (containsKey(reference.uri()))
+            return true;
+        for (const auto &source : reference.mediaSharing().sources)
+            if (containsKey(source))
+                return true;
+    }
+    for (const auto &url : message.urlList())
+        if (containsKey(url.url()))
+            return true;
+    for (const auto &sharing : message.fileSharings())
+        for (const auto &source : sharing.sources().items())
+            if (source.type() == XMPP::StatelessFileSharing::Source::Type::UrlData
+                && containsKey(source.url().toString(QUrl::FullyEncoded)))
+                return true;
+    return false;
+}
+
 bool FileShare::hasContentHashes() const
 {
     return reference.isValid() && reference.mediaSharing().isValid()

@@ -14,6 +14,13 @@ These rules apply to automated/AI-assisted changes in this repository.
 - Prefer extending the existing architecture over creating a parallel signaling/media stack.
 - Preserve build compatibility with the supported Qt baseline: Qt 5 and Qt 6.4. Guard APIs introduced in newer Qt releases with `QT_VERSION` checks and keep the older code path buildable.
 
+## CI workflow policy
+
+- Keep the five ordinary platform builds and the lightweight dependency lock check on pull requests and every master commit required by the release gate. Do not filter master release-gate checks by path.
+- Run live OTR, OMEMO and OpenPGP in one shared Psi build on pull requests changing `src/psiencryptioncontroller.*`, the OpenPGP/GnuPG implementation, or the relevant test infrastructure, and on manual dispatch. Do not trigger them for general account/chat changes or every dependency update. Other expensive live integration suites are manual unless there is an explicitly reviewed narrower policy.
+- Cancel superseded automatic builds for the same PR or branch, not unrelated PRs or explicit manual runs. Keep manual runs independent from automatic builds.
+- See [CI workflow inventory](docs/ci-workflows.md) for the trigger policy and release/packaging entry points.
+
 ## Releases
 
 - After explicit release authorization, prepare and merge any required changes to the unified release workflow and dependency pins. Verify all required master CI workflows and published locked dependencies at the exact reviewed master SHA.
