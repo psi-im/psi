@@ -83,6 +83,8 @@ public:
     // it is created and then owns an independent active method/session.
     QString selectedMethod(const XMPP::Jid &jid) const;
     bool fullContentAvailable(const XMPP::Jid &peer, const QString &methodId) const;
+    // True only when there is positive evidence that a body-only fallback is needed.
+    bool fileExtensionFallbackNeeded(const XMPP::Jid &peer, const QString &methodId) const;
     // Explicit room selection only; never apply private-chat legacy defaults
     // or global always-enabled options to a MUC.
     QString explicitlySelectedMethod(const XMPP::Jid &jid) const;

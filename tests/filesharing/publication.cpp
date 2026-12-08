@@ -165,7 +165,8 @@ class PublicationTest : public QObject {
         QTRY_VERIFY(!f.request("pubsub").isNull());
         QVERIFY(f.answer(f.request("pubsub")));
     }
-    void uploadSlot(PublicationFixture &f, bool available = true, bool encrypted = false)
+    void uploadSlot(PublicationFixture &f, bool available = true, bool encrypted = false,
+                    bool legacyExtension = false)
     {
         const QString discoItems = "http://jabber.org/protocol/disco#items";
         QTRY_VERIFY(!f.request("query", discoItems).isNull());
@@ -185,6 +186,7 @@ class PublicationTest : public QObject {
         if (encrypted) {
             const auto request = f.request("request").firstChildElement("request");
             QVERIFY(request.attribute("filename") != f.file.name());
+            QVERIFY(request.attribute("filename").endsWith(legacyExtension ? ".txt" : ".bin"));
             QCOMPARE(request.attribute("content-type"), QString("application/octet-stream"));
             QCOMPARE(request.attribute("size"), QString("23"));
         }
@@ -397,9 +399,11 @@ private slots:
     {
         QTest::addColumn<bool>("httpAvailable");
         QTest::addColumn<bool>("httpFails");
-        QTest::newRow("success") << true << false;
-        QTest::newRow("upload-fails") << true << true;
-        QTest::newRow("no-service") << false << false;
+        QTest::addColumn<bool>("legacyExtension");
+        QTest::newRow("success") << true << false << false;
+        QTest::newRow("legacy-extension") << true << false << true;
+        QTest::newRow("upload-fails") << true << true << false;
+        QTest::newRow("no-service") << false << false << false;
     }
     void encryptedHttp()
     {
@@ -408,17 +412,19 @@ private slots:
             QSKIP("AES-256-GCM provider unavailable");
         QFETCH(bool, httpAvailable);
         QFETCH(bool, httpFails);
+        QFETCH(bool, legacyExtension);
         PublicationFixture f;
         QVERIFY(f.init());
         FileSharingPublication publication(&f.client, f.file, f.path(), f.jid, nullptr,
-                                           FileSharingPublication::Mode::Aes256Gcm);
+                                           legacyExtension ? FileSharingPublication::Mode::Aes256GcmWithExtension
+                                                           : FileSharingPublication::Mode::Aes256Gcm);
         QSignalSpy finished(&publication, &FileSharingPublication::finished);
         // Even if stale plaintext sources and a serving lookup are supplied,
         // an encrypted attempt must not announce or probe them.
         publication.start({ "https://download.example.test/old/file.txt" }, f.lookup());
         QVERIFY(f.nam.requests.isEmpty());
         QVERIFY(f.request("pubsub").isNull());
-        uploadSlot(f, httpAvailable, true);
+        uploadSlot(f, httpAvailable, true, legacyExtension);
         if (httpAvailable) {
             QCOMPARE(finished.count(), 0);
             f.nam.requests.last()->complete(httpFails ? 500 : 201,
@@ -437,6 +443,8 @@ private slots:
         QVERIFY(reference.isValid());
         QCOMPARE(reference.mediaSharing().sources, publication.sources());
         QCOMPARE(reference.mediaSharing().file.computedHashes(), f.file.computedHashes());
+        QCOMPARE(reference.mediaSharing().file.mediaType(), f.file.mediaType());
+        QCOMPARE(reference.mediaSharing().file.name(), f.file.name());
         const auto encrypted = AesGcmUrl::parse(QUrl(reference.uri()));
         QVERIFY(encrypted);
         const auto plaintext = S::decrypt(S::Cipher::Aes256Gcm, f.nam.uploaded, encrypted->key, encrypted->iv);

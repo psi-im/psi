@@ -3398,8 +3398,12 @@ void GCMainDlg::sendEncryptedGroupchat(const Message &message, const QString &me
     }
     XMPP::EncryptionContext context;
     context.recipients = members;
-    if (MessageFileShares::requiresEncryption(message))
-        context.setBodyOnlyFallback();
+    if (MessageFileShares::requiresEncryption(message)) {
+        if (!message.fileSharings().isEmpty() && !AesGcmUrl::parse(QUrl(message.body().trimmed())))
+            context.requireFullContent = true;
+        else
+            context.setBodyOnlyFallback();
+    }
     // Keep the full affiliation list. The method may tolerate a confirmed
     // empty device list only for members currently absent from the room.
     if (roomNonAnonymous_ && controller->groupchatRequirements(methodId).testFlag(Method::MemberJids)) {

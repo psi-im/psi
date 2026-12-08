@@ -28,7 +28,7 @@ XMPP::Reference fileSharingReference(const XMPP::Jingle::FileTransfer::File &fil
 class FileSharingPublication : public QObject {
     Q_OBJECT
 public:
-    enum class Mode { Plain, Aes256Gcm };
+    enum class Mode { Plain, Aes256Gcm, Aes256GcmWithExtension };
     FileSharingPublication(XMPP::Client *client, const XMPP::Jingle::FileTransfer::File &file, const QString &path,
                            const XMPP::Jid &selfJid, QObject *parent = nullptr, Mode mode = Mode::Plain);
     void               start(const QStringList &cachedSources, const FileSharingResponder::Lookup &lookup = {});

@@ -24,6 +24,7 @@
 #include "msgmle.h"
 #include "filesharingmanager.h"
 #include "filesharingpublication.h"
+#include "messagefileshares.h"
 #include "fileutil.h"
 #include "iris/httpfileupload.h"
 #include "iris/xmpp_client.h"
@@ -160,8 +161,9 @@ void FileShareDlg::publish()
                 });
     });
 
-    const auto mode = encryptedUpload_ ? FileSharingItem::PublicationMode::Aes256Gcm
-                                      : FileSharingItem::PublicationMode::Plain;
+    const auto mode = !encryptedUpload_ ? FileSharingItem::PublicationMode::Plain
+        : encryptionOptions_.legacyFileExtension ? FileSharingItem::PublicationMode::Aes256GcmWithExtension
+                                                  : FileSharingItem::PublicationMode::Aes256Gcm;
     const QPointer<FileShareDlg> guard(this);
     // Count all attempts before any synchronous completion is possible.
     for (const auto &entry : std::as_const(pending)) {
@@ -290,12 +292,32 @@ void FileShareDlg::finish()
                 ref.setRange(0, url.size() - 1);
                 file.setBody(url);
                 file.setReferences({ ref });
+                const auto sharing = MessageFileShares::encryptedSharing(ref);
+                if (sharing.isValid()) {
+                    file.addFileSharing(sharing);
+                    file.setFallbacks({ { XMPP::StatelessFileSharing::NS, { { 0, int(url.size()) } }, {} } });
+                }
                 messages.append(file);
             }
         } else {
             Message message;
             message.setBody(desc);
             message.setReferences(references);
+            if (encryptedUpload_) {
+                QList<Message::FallbackRange> ranges;
+                for (const auto &ref : std::as_const(references)) {
+                    const auto sharing = MessageFileShares::encryptedSharing(ref);
+                    if (sharing.isValid()) {
+                        message.addFileSharing(sharing);
+                        // Reference offsets are inclusive UTF-16; XEP-0428 uses
+                        // exclusive Unicode code point offsets.
+                        ranges.append({ int(desc.left(ref.begin()).toUcs4().size()),
+                                        int(desc.left(ref.end() + 1).toUcs4().size()) });
+                    }
+                }
+                if (!ranges.isEmpty())
+                    message.setFallbacks({ { XMPP::StatelessFileSharing::NS, ranges, {} } });
+            }
             message.setUrlList(fileSharingHttpUrls(references));
             messages.append(message);
         }

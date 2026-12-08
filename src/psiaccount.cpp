@@ -5723,8 +5723,14 @@ void PsiAccount::sendEncryptedMessage(const Message &message, bool log, const QS
     bool transient = false;
     Message                          sent = message;
     XMPP::EncryptionContext operation;
-    if (MessageFileShares::requiresEncryption(sent))
-        operation.setBodyOnlyFallback();
+    if (MessageFileShares::requiresEncryption(sent)) {
+        // An SFS-only message has no key in the body. Never silently drop its
+        // encrypted source when selecting a body-only encryption provider.
+        if (!sent.fileSharings().isEmpty() && !AesGcmUrl::parse(QUrl(sent.body().trimmed())))
+            operation.requireFullContent = true;
+        else
+            operation.setBodyOnlyFallback();
+    }
     if (!session && allowTransientSession)
         session = outgoingEncryptionSession(methodId, d->encryptionController->capabilityJid(sent.to()), transient);
     if (!session || session->methodId() != methodId || session->isClosing()) {

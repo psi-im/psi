@@ -75,6 +75,9 @@ FileSharingItem::FileSharingItem(const MediaSharing &ms, const Jid &from, PsiAcc
     if (!initFromCache()) {
         _fileName = ms.file.name();
         _mimeType = ms.file.mediaType();
+    } else if ((_mimeType.isEmpty() || _mimeType == QLatin1String("application/octet-stream"))
+               && !ms.file.mediaType().isEmpty()) {
+        _mimeType = ms.file.mediaType();
     }
 
     _fileSize = ms.file.size();
@@ -134,8 +137,9 @@ FileSharingItem::FileSharingItem(const QImage &image, PsiAccount *acc, FileShari
     image.save(&buffer, "PNG", 0);
     _sums.append(Hash::from(Hash::Sha1, ba));
 
-    if (!initFromCache()) {
-        _mimeType = QString::fromLatin1("image/png");
+    const bool cached = initFromCache();
+    _mimeType = QStringLiteral("image/png");
+    if (!cached) {
         _fileSize = quint64(ba.size());
         QTemporaryFile file(QDir::tempPath() + QString::fromLatin1("/psishare-XXXXXX.png"));
         if (file.open()) {
@@ -162,9 +166,10 @@ FileSharingItem::FileSharingItem(const QString &fileName, PsiAccount *acc, FileS
 
     _sums.append(h);
 
-    if (!initFromCache()) {
-        file.seek(0);
+    if (!initFromCache())
         _fileSize = quint64(file.size());
+    if (_mimeType.isEmpty() || _mimeType == QLatin1String("application/octet-stream")) {
+        file.seek(0);
         _mimeType = QMimeDatabase().mimeTypeForFileNameAndData(fileName, &file).name();
     }
 }
@@ -176,8 +181,12 @@ FileSharingItem::FileSharingItem(const QString &mime, const QByteArray &data, co
 {
     _sums.append(Hash::from(Hash::Sha1, data));
 
-    if (!initFromCache()) {
+    const bool cached = initFromCache();
+    if (!mime.isEmpty() && mime != QLatin1String("application/octet-stream"))
         _mimeType = mime;
+    else if (_mimeType.isEmpty() || _mimeType == QLatin1String("application/octet-stream"))
+        _mimeType = QMimeDatabase().mimeTypeForData(data).name();
+    if (!cached) {
         _fileSize = quint64(data.size());
 
         QMimeDatabase  db;
@@ -653,7 +662,7 @@ void FileSharingItem::checkRemote()
             // The extension of the file name in the URL wins over the server's type.
             const QString type
                 = QString::fromLatin1(reply->rawHeader("Content-Type")).section(QLatin1Char(';'), 0, 0).trimmed();
-            if (!type.isEmpty() && QFileInfo(_displayName).suffix().isEmpty())
+            if (!encrypted && !type.isEmpty() && QFileInfo(_displayName).suffix().isEmpty())
                 _mimeType = type.toLower();
         }
         emit remoteChecked();

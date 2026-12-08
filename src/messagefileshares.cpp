@@ -28,6 +28,26 @@ namespace {
         return sources;
     }
 
+    QStringList encryptedUrls(const XMPP::StatelessFileSharing::EncryptedSource &encrypted)
+    {
+        using namespace XMPP::StatelessFileSharing;
+        QStringList urls;
+        // The existing authenticated HTTP transport implements this cipher and wire format.
+        if (!encrypted.isValid() || encrypted.cipher() != Cipher::Aes256Gcm)
+            return urls;
+        for (const auto &source : encrypted.sources().items()) {
+            auto url = source.url();
+            if (source.type() != Source::Type::UrlData || url.scheme() != QLatin1String("https")
+                || url.hasFragment())
+                continue;
+            url.setScheme(QStringLiteral("aesgcm"));
+            url.setFragment(QString::fromLatin1((encrypted.iv() + encrypted.key()).toHex()));
+            if (AesGcmUrl::parse(url))
+                urls.append(url.toString(QUrl::FullyEncoded));
+        }
+        return urls;
+    }
+
     // A file sharing in the form references have, or nothing if none of its sources can
     // be used. Without sources it is pending, and the sender may still have it.
     std::optional<FileShare> fromFileSharing(const XMPP::StatelessFileSharing::FileSharing &sharing)
@@ -43,6 +63,9 @@ namespace {
                 sources.append(source.url().toString(QUrl::FullyEncoded));
                 if (source.url().scheme() == QLatin1String("https"))
                     secure.append(sources.last());
+            } else if (source.type() == Source::Type::Encrypted) {
+                if (sharing.file().size() && sharing.file().hasComputedHashes())
+                    sources.append(encryptedUrls(source.encrypted()));
             } else if (source.type() == Source::Type::JinglePub) {
                 sources.append(QStringLiteral("xmpp:%1?jingle-ft").arg(source.jinglePub().from().full()));
             }
@@ -78,9 +101,21 @@ namespace {
         const bool common = std::any_of(hashes.cbegin(), hashes.cend(), [&others](const XMPP::Hash &hash) {
             return hash.type() != XMPP::Hash::Sha1 && !hash.data().isEmpty() && others.contains(hash);
         });
-        if (!common || (media.file.size() && other.file.size() && media.file.size() != other.file.size())
+        // The same authenticated ciphertext URL is an exact publication identity,
+        // even when both compatibility descriptors only carry a legacy SHA-1 hash.
+        const bool sameEncryptedSource = std::any_of(other.sources.cbegin(), other.sources.cend(),
+            [&media](const QString &uri) {
+                return AesGcmUrl::parse(QUrl(uri)) && media.sources.contains(uri);
+            });
+        if ((!common && !sameEncryptedSource)
+            || (media.file.size() && other.file.size() && media.file.size() != other.file.size())
             || !media.file.merge(other.file))
             return false;
+        // Older SIMS descriptors may carry the HTTP ciphertext's generic MIME.
+        // Prefer the original metadata supplied by the matching SFS descriptor.
+        if ((media.file.mediaType().isEmpty() || media.file.mediaType() == QLatin1String("application/octet-stream"))
+            && !other.file.mediaType().isEmpty())
+            media.file.setMediaType(other.file.mediaType());
         media.sources += other.sources;
         media.sources.removeDuplicates();
         target.reference.setMediaSharing(media);
@@ -101,6 +136,35 @@ namespace {
     }
 } // namespace
 
+XMPP::StatelessFileSharing::FileSharing encryptedSharing(const XMPP::Reference &reference)
+{
+    using namespace XMPP::StatelessFileSharing;
+    const auto media = reference.mediaSharing();
+    if (!media.file.size() || !media.file.hasComputedHashes())
+        return {};
+    Sources sources;
+    for (const auto &uri : media.sources) {
+        const auto parsed = AesGcmUrl::parse(QUrl(uri));
+        if (!parsed)
+            continue;
+        Sources transport;
+        transport.add(Source::fromUrl(parsed->transport));
+        EncryptedSource encrypted;
+        encrypted.setCipher(Cipher::Aes256Gcm);
+        encrypted.setKey(parsed->key);
+        encrypted.setIv(parsed->iv);
+        encrypted.setSources(transport);
+        sources.add(Source::fromEncrypted(encrypted));
+    }
+    if (sources.isEmpty())
+        return {};
+    FileSharing sharing;
+    sharing.setFile(media.file);
+    sharing.setSources(sources);
+    sharing.setDisposition(Disposition::Inline);
+    return sharing;
+}
+
 bool requiresEncryption(const XMPP::Message &message)
 {
     const auto containsKey = [](const QString &text) {
@@ -120,8 +184,9 @@ bool requiresEncryption(const XMPP::Message &message)
             return true;
     for (const auto &sharing : message.fileSharings())
         for (const auto &source : sharing.sources().items())
-            if (source.type() == XMPP::StatelessFileSharing::Source::Type::UrlData
-                && containsKey(source.url().toString(QUrl::FullyEncoded)))
+            if (source.type() == XMPP::StatelessFileSharing::Source::Type::Encrypted
+                || (source.type() == XMPP::StatelessFileSharing::Source::Type::UrlData
+                    && containsKey(source.url().toString(QUrl::FullyEncoded))))
                 return true;
     return false;
 }
@@ -145,6 +210,12 @@ Result collect(const XMPP::Message &message)
     QSet<QString> covered, blocked, manualSources;
     for (const auto &sharing : message.fileSharings()) {
         for (const auto &source : sharing.sources().items()) {
+            if (source.type() == XMPP::StatelessFileSharing::Source::Type::Encrypted) {
+                if (sharing.disposition() == XMPP::StatelessFileSharing::Disposition::Attachment)
+                    for (const auto &uri : encryptedUrls(source.encrypted()))
+                        manualSources.insert(uri);
+                continue;
+            }
             if (source.type() != XMPP::StatelessFileSharing::Source::Type::UrlData)
                 continue;
             const auto url = OobMediaPolicy::normalizedHttpSource(source.url().toString(QUrl::FullyEncoded));

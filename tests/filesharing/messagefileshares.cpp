@@ -223,6 +223,52 @@ private slots:
         QCOMPARE(result.files.first().description, QString("movie"));
     }
 
+    void encryptedSfsPreservesPlaintextMetadata()
+    {
+        const QString url = "aesgcm://files.example.org/random.bin#" + QString(88, 'a');
+        auto ref = share(url);
+        auto media = ref.mediaSharing();
+        media.file.setHashes({ Hash::from(Hash::Sha1, QByteArrayLiteral("payload")) });
+        ref.setMediaSharing(media);
+        const auto sfs = MessageFileShares::encryptedSharing(ref);
+        QVERIFY(sfs.isValid());
+        QCOMPARE(sfs.file().mediaType(), QString("image/png"));
+        QCOMPARE(sfs.file().name(), QString("photo.png"));
+        QCOMPARE(sfs.file().size().value(), media.file.size().value());
+        const auto encrypted = sfs.sources().items().first().encrypted();
+        QCOMPARE(encrypted.cipher(), StatelessFileSharing::Cipher::Aes256Gcm);
+        QCOMPARE(encrypted.sources().items().first().url(), QUrl("https://files.example.org/random.bin"));
+        // Metadata children inherit their namespace on the wire. Test the
+        // actual serialized stanza, not an unparsed builder DOM.
+        QDomDocument doc;
+        doc.appendChild(sfs.toXml(&doc));
+        QDomDocument wire;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+        QVERIFY(bool(wire.setContent(doc.toByteArray(), QDomDocument::ParseOption::UseNamespaceProcessing)));
+#else
+        QVERIFY(wire.setContent(doc.toByteArray(), true));
+#endif
+        const StatelessFileSharing::FileSharing restored(wire.documentElement());
+        QVERIFY(restored.isValid());
+        Message incoming;
+        incoming.addFileSharing(restored);
+        QVERIFY(MessageFileShares::requiresEncryption(incoming));
+        auto files = MessageFileShares::collect(incoming).files;
+        QCOMPARE(files.size(), 1);
+        QCOMPARE(files.first().reference.mediaSharing().file.mediaType(), QString("image/png"));
+        QCOMPARE(files.first().reference.mediaSharing().sources, QStringList { url });
+        media.file.setMediaType(QStringLiteral("application/octet-stream"));
+        ref.setMediaSharing(media);
+        incoming.setReferences({ ref });
+        files = MessageFileShares::collect(incoming).files;
+        QCOMPARE(files.size(), 1);
+        QCOMPARE(files.first().reference.mediaSharing().file.mediaType(), QString("image/png"));
+        auto manual = restored;
+        manual.setDisposition(StatelessFileSharing::Disposition::Attachment);
+        incoming.setFileSharings({ manual });
+        QVERIFY(MessageFileShares::collect(incoming).files.first().manualFetch);
+    }
+
     void fileSharingIsAFile()
     {
         Message incoming;
