@@ -229,6 +229,8 @@ void ChatDlg::init()
 
 ChatDlg::~ChatDlg()
 {
+    if (rttSendQueue_)
+        rttSendQueue_->invalidate();
     delete delayedMessages;
     account()->dialogUnregister(this);
 }

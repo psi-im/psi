@@ -8,8 +8,9 @@ RTT only when the local OMEMO 2 profile is ready and the destination resource
 advertises `urn:xmpp:omemo:2`. Normal RTT capability/consent checks still apply.
 Legacy OMEMO, OpenPGP and other encryption methods pause sharing.
 
-Psi explicitly requests the `omemo2` profile from the existing Iris session API.
-SCE places the entire RTT extension inside the encrypted envelope, using the
+Psi requests full-content encryption through the existing Iris session API.
+The typed `EncryptedSession::encrypt(Message, Stream, context)` overload derives
+that requirement from the message. SCE places the entire RTT extension inside the encrypted envelope, using the
 existing keys, trust storage, padding and cryptographic implementation. No new
 cipher or private protocol is introduced. Iris rejects legacy encryption of an
 RTT-bearing stanza and disables its usual legacy fallback for these stanzas.
@@ -21,7 +22,10 @@ content from a decrypted body; legacy and protocol-only outer RTT is removed.
 Unlike an ordinary final message, an asynchronous draft must not be sent after
 its consent has expired. Psi serializes draft encryption operations and checks a
 revocable consent epoch, contact/resource, current conversation mode and encryption
-policy immediately before sending the completed ciphertext. Unchecking sharing,
+policy immediately before sending the completed ciphertext. Encryption does not
+send anything; Psi explicitly dispatches the finished stanza. Iris accepts only
+an optional weak lifetime, not an application callback, and rechecks it after
+existing outgoing signals before writing. Unchecking sharing,
 committing, disconnecting, switching peers or changing the transport policy
 invalidates pending delivery. Re-enabling sharing cannot revive an old draft.
 At most eight requests wait behind one encryption operation; drafts older than

@@ -37,13 +37,12 @@ public:
             invalidate();
             return false;
         }
-        pending_.push_back({ peer, packet, std::move(allowed), clock_(), epoch_ });
+        pending_.push_back({ peer, packet, std::move(allowed), clock_() });
         pump();
         return true;
     }
     void invalidate()
     {
-        ++epoch_;
         lifetime_ = std::make_shared<bool>(true);
         pending_.clear();
     }
@@ -54,12 +53,13 @@ private:
         XMPP::Rtt::Packet packet;
         std::function<bool()> allowed;
         std::int64_t      created;
-        std::uint64_t     epoch;
     };
     void pump()
     {
         if (pumping_)
             return;
+        // A synchronous outgoing hook can destroy the chat owning this queue.
+        const auto self = shared_from_this();
         pumping_ = true;
         while (!busy_ && !pending_.empty()) {
             auto request = std::move(pending_.front());
@@ -71,17 +71,18 @@ private:
             }
             busy_            = true;
             const auto weak  = weak_from_this();
+            const std::weak_ptr<void> epoch = lifetime_;
             Guard guard {
-                [weak, epoch = request.epoch, created = request.created, allowed = std::move(request.allowed)] {
+                [weak, created = request.created, allowed = std::move(request.allowed)] {
                     const auto self = weak.lock();
-                    return self && self->epoch_ == epoch && allowed() && self->clock_() - created <= 2000;
+                    return self && allowed() && self->clock_() - created <= 2000;
                 },
-                lifetime_
+                epoch
             };
-            start_(request.peer, request.packet, std::move(guard), [weak, epoch = request.epoch](bool ok) {
+            start_(request.peer, request.packet, std::move(guard), [weak, epoch](bool ok) {
                 if (const auto self = weak.lock()) {
                     self->busy_ = false;
-                    if (!ok && self->epoch_ == epoch) {
+                    if (!ok && !epoch.expired()) {
                         self->invalidate();
                         self->failed_();
                     }
@@ -95,7 +96,6 @@ private:
     std::function<std::int64_t()> clock_;
     std::function<void()>         failed_;
     std::deque<Request>           pending_;
-    std::uint64_t                 epoch_ = 0;
     std::shared_ptr<bool>         lifetime_ = std::make_shared<bool>(true);
     bool                          busy_ = false, pumping_ = false;
 };
