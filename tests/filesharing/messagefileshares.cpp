@@ -223,6 +223,39 @@ private slots:
         QCOMPARE(result.files.first().description, QString("movie"));
     }
 
+    void encryptedSfsPreservesPlaintextMetadata()
+    {
+        const QString url = "aesgcm://files.example.org/random.bin#" + QString(88, 'a');
+        auto ref = share(url);
+        auto media = ref.mediaSharing();
+        media.file.setHashes({ Hash::from(Hash::Sha1, QByteArrayLiteral("payload")) });
+        ref.setMediaSharing(media);
+        const auto sfs = MessageFileShares::encryptedSharing(ref);
+        QVERIFY(sfs.isValid());
+        QCOMPARE(sfs.file().mediaType(), QString("image/png"));
+        QCOMPARE(sfs.file().name(), QString("photo.png"));
+        QCOMPARE(sfs.file().size(), media.file.size());
+        const auto encrypted = sfs.sources().items().first().encrypted();
+        QCOMPARE(encrypted.cipher(), StatelessFileSharing::Cipher::Aes256Gcm);
+        QCOMPARE(encrypted.sources().items().first().url(), QUrl("https://files.example.org/random.bin"));
+        QDomDocument doc;
+        const StatelessFileSharing::FileSharing restored(sfs.toXml(&doc));
+        QVERIFY(restored.isValid());
+        Message incoming;
+        incoming.addFileSharing(restored);
+        QVERIFY(MessageFileShares::requiresEncryption(incoming));
+        auto files = MessageFileShares::collect(incoming).files;
+        QCOMPARE(files.size(), 1);
+        QCOMPARE(files.first().reference.mediaSharing().file.mediaType(), QString("image/png"));
+        QCOMPARE(files.first().reference.mediaSharing().sources, QStringList { url });
+        incoming.setReferences({ ref });
+        QCOMPARE(MessageFileShares::collect(incoming).files.size(), 1);
+        auto manual = restored;
+        manual.setDisposition(StatelessFileSharing::Disposition::Attachment);
+        incoming.setFileSharings({ manual });
+        QVERIFY(MessageFileShares::collect(incoming).files.first().manualFetch);
+    }
+
     void fileSharingIsAFile()
     {
         Message incoming;
