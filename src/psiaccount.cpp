@@ -5526,18 +5526,15 @@ void PsiAccount::sendRttMessage(const Jid &peer, const XMPP::Rtt::Packet &packet
     message.setType(Message::Type::Chat);
     message.setProcessingHints(Message::NoStore | Message::NoCopy);
     message.setCarbonsPrivate(true);
+    auto authorize = [this, peer, selected, allowed = std::move(allowed)] {
+        return isConnected() && loggedIn() && d->encryptionController
+            && d->encryptionController->selectedMethod(peer) == selected && allowed();
+    };
     if (methodId.isEmpty()) {
-        d->client->sendMessage(message);
-        completed(true);
+        completed(d->client->sendMessage(message, authorize));
         return;
     }
-    sendEncryptedMessage(
-        message, false, methodId, nullptr, true,
-        [this, peer, selected, allowed = std::move(allowed)] {
-            return isConnected() && loggedIn() && d->encryptionController
-                && d->encryptionController->selectedMethod(peer) == selected && allowed();
-        },
-        std::move(completed));
+    sendEncryptedMessage(message, false, methodId, nullptr, true, std::move(authorize), std::move(completed));
 }
 
 void PsiAccount::dj_sendMessage(Message &m, bool log, XMPP::EncryptedSession *session, const QString &methodId)
@@ -5680,12 +5677,8 @@ void PsiAccount::sendEncryptedMessage(const Message &message, bool log, const QS
     XMPP::EncryptionContext operation;
     if (authorize)
         operation.recipients = { sent.to() };
-    const bool groupchat = sent.type() == Message::Type::Groupchat;
-    const QPointer<XMPP::Stream> stream = d->client->hasStream() ? &d->client->stream() : nullptr;
     const auto encrypt = [&](XMPP::EncryptedSession *selected) {
-        if (groupchat)
-            return d->client->sendMessageEncrypted(sent, selected, operation);
-        return encryptOutgoingMessage(d->client, sent, selected, operation);
+        return d->client->sendMessageEncrypted(sent, selected, operation, std::move(authorize));
     };
     if (MessageFileShares::requiresEncryption(sent))
         operation.setBodyOnlyFallback();
@@ -5721,10 +5714,8 @@ void PsiAccount::sendEncryptedMessage(const Message &message, bool log, const QS
     }
     const Jid  recipient       = sent.to();
     const auto finishEncrypted = [this, job, recipient, sent, log, methodId, sessionGuard, oneShotSession,
-                                  boundToChatSession, stream, groupchat, authorize = std::move(authorize),
-                                  completed = std::move(completed)] {
-        const bool dispatched = groupchat ? job->success()
-                                         : dispatchEncryptedMessage(d->client, stream.data(), job, authorize);
+                                  boundToChatSession, completed = std::move(completed)] {
+        const bool dispatched = job->success();
         // Release the completed operation even if trust recovery opens a dialog.
         job->deleteLater();
         if (oneShotSession)
@@ -5739,8 +5730,9 @@ void PsiAccount::sendEncryptedMessage(const Message &message, bool log, const QS
             return;
         }
 
-        if (job->success()) {
-            d->encryptionController->reportError(recipient, tr("The connection closed before the message was sent."));
+        if (job->error() == XMPP::EncryptionJob::Error::NetworkError
+            || job->error() == XMPP::EncryptionJob::Error::Cancelled) {
+            d->encryptionController->reportError(recipient, tr("Message NOT sent: %1").arg(job->errorString()));
             return;
         }
 

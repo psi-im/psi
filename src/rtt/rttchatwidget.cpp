@@ -62,6 +62,10 @@ void ChatWidget::committed()
 {
     renewDelivery();
     finishDraft();
+    // The ordinary final body supersedes the draft; do not enqueue a cancel
+    // after it or retransmit the old composer contents during commit.
+    sending_ = false;
+    sender_.setEnabled(false);
     render();
 }
 

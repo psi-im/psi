@@ -260,13 +260,14 @@ private slots:
             Message draft(peer);
             draft.setType(Message::Type::Chat);
             draft.setRtt(Rtt::Event::New, 8, { { Rtt::Kind::Insert, U"Private draft", {}, 1 } });
-            auto *job = encryptOutgoingMessage(&f.client, draft, session, operation);
+            auto *job = f.client.sendMessageEncrypted(draft, session, operation, [&] { return allowed; });
             QVERIFY(!job->isFinished());
             QVERIFY(method.lastContext.requireFullContent);
             allowed = !revoke;
             QTRY_VERIFY(job->isFinished());
-            QVERIFY(job->success());
-            QCOMPARE(dispatchEncryptedMessage(&f.client, &f.stream, job, [&] { return allowed; }), !revoke);
+            QCOMPARE(job->success(), !revoke);
+            if (revoke)
+                QCOMPARE(job->error(), EncryptionJob::Error::Cancelled);
             QCOMPARE(f.stream.written.size(), revoke ? 0 : 1);
             job->deleteLater();
         }

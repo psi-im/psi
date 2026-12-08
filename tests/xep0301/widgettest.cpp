@@ -41,6 +41,28 @@ int main(int argc, char **argv)
         widget.enableSharing(true);
         check(widget.sharing() && sent.size() == 4, "fresh opt in authorizes plaintext after downgrade");
         check(widget.finalPeer() == context.peer, "final message uses the active RTT resource");
+        // Retiring a resource must revoke its data queue and address the new draft separately.
+        QString retiredPeer;
+        std::function<bool()> retiredGuard;
+        ChatContext routeContext = context;
+        ChatWidget routed({ [&] { return routeContext; }, [&] { return draft; },
+            [](const QString &, const Packet &) { return true; }, {}, {},
+            [&](const QString &peer, const QString &, std::function<bool()> guard) {
+                retiredPeer = peer;
+                retiredGuard = std::move(guard);
+            } });
+        routed.enableSharing(true);
+        const auto oldPeer = routeContext.peer;
+        auto oldGuard = routed.deliveryGuard();
+        routeContext.peer = QStringLiteral("bob@example.test/phone");
+        routed.poll();
+        check(!oldGuard() && retiredPeer == oldPeer && retiredGuard && retiredGuard(),
+              "old resource is cancelled independently of the new draft");
+        check(routed.finalPeer() == routeContext.peer, "final body follows the replacement resource");
+        const auto previousCancel = retiredGuard;
+        routeContext.peer = oldPeer;
+        routed.poll();
+        check(!previousCancel(), "late cancel cannot clear a newly resumed resource");
         widget.enableSharing(true); context.peer = QStringLiteral("bob@example.test/phone"); widget.poll();
         check(widget.sharing(), "same-contact resource switch retains local choice");
         const auto first = QStringLiteral("bob@example.test/desktop");

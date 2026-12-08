@@ -914,7 +914,6 @@ void ChatDlg::doneSend()
         composer->clearReply();
     historyState = false;
     appendMessage(m_, true);
-    if (rttWidget_) rttWidget_->committed();
     disconnect(chatEdit(), SIGNAL(textChanged()), this, SLOT(setComposing()));
     chatEdit()->clear();
     chatEdit()->resetCorrection();
