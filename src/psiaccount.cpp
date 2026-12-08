@@ -5748,10 +5748,10 @@ void PsiAccount::sendEncryptedMessage(const Message &message, bool log, const QS
         session->close();
     const Jid  recipient       = sent.to();
     const auto finishEncrypted = [this, job, recipient, sent, log, methodId, sessionGuard, boundToChatSession] {
-        const bool dispatched = job->success();
-        // Release the completed operation even if trust recovery opens a dialog.
+        // The Client convenience API consumes the encryption result before
+        // notifying this caller. Success means encryption, not delivery.
         job->deleteLater();
-        if (dispatched) {
+        if (job->success()) {
             finishSentMessage(sent, log,
                               job->metadata().details.value(QStringLiteral("omemoCiphertextFingerprint")).toString());
             return;
