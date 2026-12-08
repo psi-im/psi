@@ -27,6 +27,7 @@
 #include <QStylePlugin>
 #include <QTabWidget>
 #include <QTextEdit>
+#include <QTextCursor>
 #include <QTimer>
 #include <QTreeView>
 #include <QtTest>
@@ -272,7 +273,11 @@ public:
         const auto profile = qEnvironmentVariable("PSI_UI_OMEMO_PROFILE");
         const bool ox = profile == "openpgp-ox";
         const bool pgp = ox || profile == "openpgp";
-        const QString method = pgp ? profile : QStringLiteral("omemo");
+        const bool otr = profile == "otr";
+        const bool liveRtt = ox || otr;
+        const QString method = (pgp || otr) ? profile : QStringLiteral("omemo");
+        const QString warmup = QStringLiteral("otr-ui-first-contact-warmup");
+        const QString warmupReply = QStringLiteral("otr-ui-first-contact-warmup-reply");
         const QString peer = alice ? QStringLiteral("user02@localhost") : QStringLiteral("user01@localhost");
         const QString first = QStringLiteral("omemo-ui-first-contact-alice");
         const QString reply = QStringLiteral("omemo-ui-first-contact-bob");
@@ -375,7 +380,7 @@ public:
                         return;
                     qInfo("UI-PROBE OPENPGP SIGNED PRESENCE");
                 }
-                if (alice || pgp) {
+                if (alice || pgp || otr) {
                     for (auto *action : menu->actions()) {
                         if (action->data().toString() == method && action->isEnabled()) {
                             action->trigger();
@@ -396,10 +401,36 @@ public:
         } else if (stage == 5) {
             if (!omemoBarrier("send"))
                 return;
-            if (ox) {
+            if (otr) {
+                // OTR must establish its own session through an ordinary
+                // encrypted message before any RTT packet is eligible.
+                stage = 13;
+                if (alice && !sendChatMessage(chat, warmup))
+                    fail("Could not establish OTR session");
+                return;
+            }
+            if (liveRtt) {
+                stage = 14;
+                return;
+            }
+            stage = pgp ? 7 : 6;
+            if (alice && !sendChatMessage(chat, first))
+                fail("Could not send initial OMEMO message");
+        } else if (stage == 13) {
+            if (!otrRenderedMessages().contains(alice ? warmupReply : warmup))
+                return;
+            if (!alice && !sendChatMessage(chat, warmupReply)) {
+                fail("Could not send encrypted OTR warmup reply");
+                return;
+            }
+            qInfo("UI-PROBE OTR RTT SESSION READY");
+            stage = 14;
+        } else if (stage == 14) {
+                if (otr && !omemoBarrier("rtt"))
+                    return;
                 auto *action = chat->findChild<QAction *>(QStringLiteral("chat_rtt"));
                 if (!action) {
-                    fail("OpenPGP RTT action missing");
+                    fail("Encrypted RTT action missing");
                     return;
                 }
                 action->setChecked(true);
@@ -421,20 +452,24 @@ public:
                         return;
                     }
                 }
-                fail("OpenPGP composer missing");
+                fail("Encrypted RTT composer missing");
                 return;
-            }
-            stage = pgp ? 7 : 6;
-            if (alice && !sendChatMessage(chat, first))
-                fail("Could not send initial OMEMO message");
-        } else if (stage == 10) {
-            const auto expected = alice ? QStringLiteral("private RTT bob") : QStringLiteral("private RTT alice");
+        } else if (stage == 10 || stage == 16) {
+            auto expected = alice ? QStringLiteral("private RTT bob") : QStringLiteral("private RTT alice");
+            if (stage == 16)
+                expected += QStringLiteral(" edited");
             const auto drafts = chat->findChildren<QTextEdit *>(QStringLiteral("mamRttBody"));
             for (auto *body : drafts) {
                 if (!body->isReadOnly() || !body->isVisible() || !body->toPlainText().contains(expected))
                     continue;
-                qInfo("UI-PROBE OX RTT DRAFT RECEIVED BEFORE SEND");
-                stage = 11;
+                if (otr && stage == 10) {
+                    qInfo("UI-PROBE OTR RTT DRAFT RECEIVED BEFORE SEND");
+                    stage = 15;
+                } else {
+                    qInfo(otr ? "UI-PROBE OTR RTT EDIT RECEIVED BEFORE SEND"
+                              : "UI-PROBE OX RTT DRAFT RECEIVED BEFORE SEND");
+                    stage = 11;
+                }
                 return;
             }
             if (!tracedOxDraft && elapsed.elapsed() - oxDraftStarted > 2000) {
@@ -450,11 +485,23 @@ public:
                             << body->toPlainText().size() << body->geometry();
             }
             return;
+        } else if (stage == 15) {
+            if (!omemoBarrier("edit-rtt"))
+                return;
+            for (auto *editor : chat->findChildren<QTextEdit *>()) {
+                if (editor->isReadOnly())
+                    continue;
+                editor->moveCursor(QTextCursor::End);
+                editor->insertPlainText(QStringLiteral(" edited"));
+                stage = 16;
+                return;
+            }
+            fail("OTR RTT composer missing for edit");
         } else if (stage == 11) {
             if (!omemoBarrier("commit-rtt"))
                 return;
             if (!sendChatMessage(chat, alice ? first : reply)) {
-                fail("Could not commit OpenPGP live draft");
+                fail("Could not commit encrypted live draft");
                 return;
             }
             stage = 12;
@@ -463,6 +510,8 @@ public:
                 return;
             if (otrRenderedMessages().contains(alice ? "private RTT bob" : "private RTT alice"))
                 return; // The received final message must replace the temporary draft.
+            if (otr)
+                qInfo("UI-PROBE OTR RTT FINAL REPLACED DRAFT");
             qInfo("UI-PROBE OMEMO ROUNDTRIP");
             stage = 9;
         } else if (stage == 6) {
