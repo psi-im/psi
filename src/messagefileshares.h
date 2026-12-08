@@ -17,6 +17,9 @@ namespace MessageFileShares {
 // An aesgcm URL contains the decryption key and must never be sent in clear.
 bool requiresEncryption(const XMPP::Message &message);
 
+// SFS representation of an AES-GCM publication, alongside its SIMS/URL fallback.
+XMPP::StatelessFileSharing::FileSharing encryptedSharing(const XMPP::Reference &reference);
+
 // A cheap, conservative payload check, including unsupported references/URLs.
 inline bool hasFileShares(const XMPP::Message &message)
 {
