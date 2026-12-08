@@ -282,15 +282,15 @@ QString HistoryMessageExtras::decryptionFailureText(XMPP::Message::DecryptionFai
     return {};
 }
 
-QString HistoryMessageExtras::encode(const XMPP::Message &message, const QString &omemoCiphertext)
+QString HistoryMessageExtras::encode(const XMPP::Message &message, const QString &ciphertextIdentity)
 {
     if (message.isNull())
         return {};
     QJsonObject extra;
     const auto failure = message.decryptionFailure();
     extra.insert("psi:decoded", failure == XMPP::Message::DecryptionFailure::None);
-    if (!omemoCiphertext.isEmpty() && failure == XMPP::Message::DecryptionFailure::None)
-        extra.insert("psi:omemo-ciphertext", omemoCiphertext);
+    if (!ciphertextIdentity.isEmpty() && failure == XMPP::Message::DecryptionFailure::None)
+        extra.insert("psi:ciphertext-fingerprint", ciphertextIdentity);
     if (failure != XMPP::Message::DecryptionFailure::None) {
         extra.insert("psi:decryption-error", true);
         if (failure == XMPP::Message::DecryptionFailure::NotForThisDevice)
@@ -387,12 +387,9 @@ QString HistoryMessageExtras::encode(const XMPP::Message &message, const QString
         extra.insert("psi:origin", message.originId());
     if (message.type() == XMPP::Message::Type::Groupchat || !message.occupantId().isEmpty())
         extra.insert("psi:occupant", message.occupantId());
-    if (message.wasEncrypted() || !omemoCiphertext.isEmpty()) {
+    if (message.wasEncrypted() || !ciphertextIdentity.isEmpty()) {
         extra.insert("psi:encrypted", true);
-        extra.insert("psi:encryption-protocol",
-                     message.encryptionProtocol().isEmpty() && !omemoCiphertext.isEmpty()
-                         ? QStringLiteral("omemo")
-                         : message.encryptionProtocol());
+        extra.insert("psi:encryption-protocol", message.encryptionProtocol());
     }
 
     // Preserve message identity even without media references. This is

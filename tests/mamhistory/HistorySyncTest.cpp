@@ -197,7 +197,7 @@ struct Fixture {
             message.setTimeStamp(QDateTime::fromString("2026-10-18T10:00:01Z", Qt::ISODate));
         return logLiveMessage(message, true);
     }
-    bool logLiveMessage(const Message &message, bool outgoing, const QString &omemoCiphertext = {})
+    bool logLiveMessage(const Message &message, bool outgoing, const QString &ciphertextIdentity = {})
     {
         QSqlQuery q(db);
         if (!q.exec("INSERT OR IGNORE INTO contacts VALUES(1,'account',1,'bob@example.test',-1)"))
@@ -210,7 +210,7 @@ struct Fixture {
         q.bindValue(":time", time.isValid() ? time.toMSecsSinceEpoch() : qint64(0));
         q.bindValue(":direction", direction);
         q.bindValue(":body", message.body().isNull() ? QStringLiteral("") : message.body());
-        q.bindValue(":extra", HistoryMessageExtras::encode(message, omemoCiphertext));
+        q.bindValue(":extra", HistoryMessageExtras::encode(message, ciphertextIdentity));
         if (!q.exec())
             return false;
         const auto id = q.lastInsertId().toLongLong();
@@ -1348,7 +1348,7 @@ private slots:
                 check(job->success(), "Cannot encrypt MAM test message");
                 if (&sender == &alice)
                     sentFingerprint
-                        = job->metadata().details.value(QStringLiteral("omemoCiphertextFingerprint")).toString();
+                        = HistoryArchive::ciphertextIdentity(job->metadata().methodId, job->metadata().ciphertextFingerprint);
                 auto raw = f.result(uid, second, QStringLiteral("<body/>"), id);
                 auto forwarded = raw.firstChildElement(QStringLiteral("forwarded"));
                 auto old = forwarded.firstChildElement(QStringLiteral("message"));
@@ -1376,7 +1376,7 @@ private slots:
                           live = message;
                           if (const auto *metadata = alice.client.currentEncryptionMetadata())
                               fingerprint
-                                  = metadata->details.value(QStringLiteral("omemoCiphertextFingerprint")).toString();
+                                  = HistoryArchive::ciphertextIdentity(metadata->methodId, metadata->ciphertextFingerprint);
                       });
                 auto delivered = received.firstChildElement("forwarded").firstChildElement("message");
                 delivered.removeAttribute("id");
@@ -1450,7 +1450,7 @@ private slots:
                 QVERIFY(extra.value("psi:encrypted").toBool());
                 QVERIFY(!extra.value("psi:decryption-error").toBool());
                 if (body == incoming)
-                    QVERIFY(!extra.value("psi:omemo-ciphertext").toString().isEmpty());
+                    QVERIFY(!extra.value("psi:ciphertext-fingerprint").toString().isEmpty());
             }
             QVERIFY(!q.next());
             pep.clear();

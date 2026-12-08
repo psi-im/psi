@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "accountincomingmessage.h"
+#include "historyarchivevalues.h"
 #include "messagefileshares.h"
 
 #include <iris/xmpp_client.h>
@@ -112,7 +113,8 @@ void AccountIncomingMessage::sendReceipt(XMPP::Client *client, ReceiptSent encry
         job->deleteLater();
         if (job->success() && encryptedSent)
             encryptedSent(receipt,
-                          job->metadata().details.value(QStringLiteral("omemoCiphertextFingerprint")).toString());
+                          HistoryArchive::ciphertextIdentity(job->metadata().methodId,
+                                                             job->metadata().ciphertextFingerprint));
     };
     if (job->isFinished())
         finish();

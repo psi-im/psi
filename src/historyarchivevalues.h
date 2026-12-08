@@ -10,6 +10,15 @@
 // Immutable history projections shared by protocol serialization, the SQL
 // worker and presentation. This header has no SQL or protocol object dependency.
 namespace HistoryArchive {
+// Method-scoped fingerprint for persisted identities. Length-prefix the method
+// to avoid collisions even if a provider ID or fingerprint contains punctuation.
+inline QString ciphertextIdentity(const QString &method, const QString &fingerprint)
+{
+    if (method.isEmpty() || fingerprint.isEmpty())
+        return {};
+    return QString::number(method.size()) + QLatin1Char(':') + method + fingerprint;
+}
+
 // Low bits describe provenance; adjacency is independent of provenance.
 // Unknown is deliberately the SQLite default, including imported history.
 enum State { Unverified = 0, Archived = 1, LocalOnly = 2, ProvenanceMask = 3, LinkedPrevious = 4, LinkedNext = 8 };
@@ -26,7 +35,7 @@ struct Entry {
     // Application-parsed fields for the existing EDB events table.
     QDateTime timestamp;
     QString   body, subject, language, extra, messageId, sender, replaceId;
-    QString   ciphertextFingerprint; // OMEMO identity for looking up an existing local projection.
+    QString   ciphertextFingerprint; // Method-scoped identity for looking up an existing local projection.
     int       type = 1, direction = 2;
     bool      storable   = true;
     bool      suppressed = false; // An archive position without a renderable/decryptable payload.

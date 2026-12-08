@@ -3668,9 +3668,10 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
             return;
     }
 
-    const auto omemoCiphertext = incoming.encryption
-        ? incoming.encryption->details.value(QStringLiteral("omemoCiphertextFingerprint")).toString() : QString();
-    MessageEvent::Ptr me(new MessageEvent(m, this, omemoCiphertext));
+    const auto ciphertextIdentity = incoming.encryption
+        ? HistoryArchive::ciphertextIdentity(incoming.encryption->methodId, incoming.encryption->ciphertextFingerprint)
+        : QString();
+    MessageEvent::Ptr me(new MessageEvent(m, this, ciphertextIdentity));
     me->setOriginLocal(selfMessage);
     handleEvent(me, IncomingStanza);
 }
@@ -5654,7 +5655,7 @@ void PsiAccount::sendMessageInternal(Message &m, bool log, XMPP::EncryptedSessio
     finishSentMessage(m, log);
 }
 
-void PsiAccount::finishSentMessage(const Message &sent, bool log, const QString &omemoCiphertext)
+void PsiAccount::finishSentMessage(const Message &sent, bool log, const QString &ciphertextIdentity)
 {
     // Let the chat show whether this message actually went out encrypted.
     if (sent.type() != Message::Type::Groupchat && !sent.id().isEmpty() && !sent.body().isEmpty())
@@ -5672,7 +5673,7 @@ void PsiAccount::finishSentMessage(const Message &sent, bool log, const QString 
             recorded.setFrom(d->client->jid().isEmpty() ? jid() : d->client->jid());
         if (!recorded.timeStamp().isValid())
             recorded.setTimeStamp(QDateTime::currentDateTime());
-        MessageEvent::Ptr me(new MessageEvent(recorded, this, omemoCiphertext));
+        MessageEvent::Ptr me(new MessageEvent(recorded, this, ciphertextIdentity));
         me->setOriginLocal(true);
         me->setTimeStamp(recorded.timeStamp());
         const AddressList al = sent.addresses();
@@ -5753,7 +5754,8 @@ void PsiAccount::sendEncryptedMessage(const Message &message, bool log, const QS
         job->deleteLater();
         if (job->success()) {
             finishSentMessage(sent, log,
-                              job->metadata().details.value(QStringLiteral("omemoCiphertextFingerprint")).toString());
+                              HistoryArchive::ciphertextIdentity(job->metadata().methodId,
+                                                                 job->metadata().ciphertextFingerprint));
             return;
         }
 

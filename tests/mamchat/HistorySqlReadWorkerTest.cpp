@@ -314,7 +314,7 @@ private slots:
         request.identity.sender                = append.encoded.sender;
         request.identity.timestamp             = append.encoded.timestamp;
         request.identity.messageId             = append.encoded.messageId;
-        request.identity.ciphertextFingerprint = QStringLiteral("different-digest");
+        request.identity.ciphertextFingerprint = HistoryArchive::ciphertextIdentity(QStringLiteral("omemo"), QStringLiteral("different-digest"));
         QSignalSpy completed(&fixture.worker, &HistorySqlReadWorker::completed);
         fixture.worker.read(request);
         QCOMPARE(completed.size(), 1);
@@ -322,7 +322,14 @@ private slots:
         QVERIFY(result.success && result.rows.isEmpty());
 
         request.identity.messageId.clear();
-        request.identity.ciphertextFingerprint = QStringLiteral("digest");
+        request.identity.ciphertextFingerprint = HistoryArchive::ciphertextIdentity(QStringLiteral("other-method"), QStringLiteral("digest"));
+        fixture.worker.read(request);
+        QCOMPARE(completed.size(), 1);
+        result = qvariant_cast<HistoryReadResult>(completed.takeFirst().first());
+        QVERIFY(result.success && result.rows.isEmpty());
+
+        request.identity.messageId.clear();
+        request.identity.ciphertextFingerprint = HistoryArchive::ciphertextIdentity(QStringLiteral("omemo"), QStringLiteral("digest"));
         fixture.worker.read(request);
         QCOMPARE(completed.size(), 1);
         result = qvariant_cast<HistoryReadResult>(completed.takeFirst().first());

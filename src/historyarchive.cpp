@@ -56,6 +56,16 @@ namespace {
         return recorded.isEmpty() || recorded == sender || recorded == sender.section(QLatin1Char('/'), 0, 0)
             || sender == recorded.section(QLatin1Char('/'), 0, 0);
     }
+    QString storedCiphertextIdentity(const QJsonObject &extra)
+    {
+        const auto identity = extra.value(QStringLiteral("psi:ciphertext-fingerprint")).toString();
+        if (!identity.isEmpty())
+            return identity;
+        // Older rows stored only the raw OMEMO digest.
+        return ciphertextIdentity(QStringLiteral("omemo"),
+                                  extra.value(QStringLiteral("psi:omemo-ciphertext")).toString());
+    }
+
     bool          revisionsExist(QSqlDatabase db)
     {
         QSqlQuery q(db);
@@ -677,7 +687,7 @@ qint64 matchingDelivery(QSqlDatabase db, qint64 contact, const Entry &entry, boo
         const auto    timestamp    = q.value(1).toDateTime();
         const bool undatedOwnEvent = entry.direction == 1 && entry.body.isEmpty() && extra.value("psi:decoded").toBool()
             && !extra.value("psi:events").toObject().isEmpty();
-        const auto fingerprint = extra.value("psi:omemo-ciphertext").toString();
+        const auto fingerprint = storedCiphertextIdentity(extra);
         const bool matches     = !fingerprint.isEmpty() && !entry.ciphertextFingerprint.isEmpty()
                 ? fingerprint == entry.ciphertextFingerprint
                 : !entry.messageId.isEmpty() && envelope.value("id").toString() == entry.messageId;
@@ -726,7 +736,7 @@ qint64 matchingLocalPlaintext(QSqlDatabase db, const Key &key, const Entry &entr
         const auto from = envelope.value("from").toString();
         if ((!own && from.isEmpty()) || !ownSenderMatches(from, entry.sender))
             continue;
-        const auto fingerprint = extra.value("psi:omemo-ciphertext").toString();
+        const auto fingerprint = storedCiphertextIdentity(extra);
         if (!fingerprint.isEmpty() && !entry.ciphertextFingerprint.isEmpty()) {
             if (fingerprint == entry.ciphertextFingerprint) {
                 if (exact)
