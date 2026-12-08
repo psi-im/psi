@@ -136,7 +136,8 @@ def run(args, mode, incoming):
                     raise RuntimeError("Psi exited unsuccessfully")
             app_log = (logs / "psi.log").read_text()
             peer_log = (logs / "peer.log").read_text()
-            for marker in ("UI-PROBE OTR SETTINGS", "UI-PROBE OTR MESSAGES", "UI-PROBE PASS"):
+            for marker in ("UI-PROBE OTR SETTINGS", "UI-PROBE OTR MESSAGES",
+                           "UI-PROBE RTT BODY-ONLY PAUSED", "UI-PROBE PASS"):
                 if marker not in app_log:
                     raise RuntimeError(f"Missing Psi assertion: {marker}")
             if "PEER-OTR-MESSAGE-OK" not in peer_log or peer.poll() is not None:

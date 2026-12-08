@@ -91,7 +91,10 @@ without an OMEMO 2 backend explicitly skips this test (CTest exit code 77).
 The account regression suite also exercises the real plugin-to-Iris adapter
 with a test-only AES-GCM provider, including both directions, ciphertext
 identity, body-only rejection and ordinary body compatibility. This is not
-an additional production XMPP encryption protocol.
+an additional production XMPP encryption protocol. The existing Prosody
+suites also enable sharing with real OpenPGP and OTR plugins and verify that
+body-only encryption pauses RTT, including checking the wire at the server
+or peer. Ordinary encrypted messages must still complete.
 
 Full Psi platform builds, a complete live encrypted/multi-device matrix and an
 accessibility audit remain open. The standalone StanzaJS/Prosody demonstration

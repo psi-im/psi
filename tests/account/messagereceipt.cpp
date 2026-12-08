@@ -199,6 +199,12 @@ private:
             }
             result.success = true;
             result.stanza = doc.documentElement();
+            if (!plugin_->full_) {
+                // Simulate a body-only provider retaining unrelated outer extensions.
+                const auto outerRtt = stanza.firstChildElement(QStringLiteral("rtt"));
+                if (!outerRtt.isNull())
+                    result.stanza.appendChild(doc.importNode(outerRtt, true));
+            }
             // Even an erroneous claim by a body-only provider must not grant
             // authentication to extension elements.
             result.metadata.fullContentAuthenticated = plugin_->full_ || plugin_->claimFull;
@@ -311,7 +317,8 @@ private slots:
 
             QObject observer;
             int received = 0;
-            QSignalSpy failed(&recipient.client, &Client::stanzaDecryptionFailed);
+            int failed = 0;
+            connect(&recipient.client, &Client::stanzaDecryptionFailed, &observer, [&] { ++failed; });
             connect(&recipient.client, &Client::messageReceived, &observer, [&](const Message &m) {
                 const auto *metadata = recipient.client.currentEncryptionMetadata();
                 if (!metadata)
@@ -341,7 +348,7 @@ private slots:
             data[data.size() - 1] = char(data.at(data.size() - 1) ^ 1);
             encrypted.firstChild().setNodeValue(QString::fromLatin1(data.toBase64()));
             recipient.stream.inject(outer);
-            QTRY_COMPARE(failed.size(), 1);
+            QTRY_COMPARE(failed, 1);
             QCOMPARE(received, 1);
             job->deleteLater();
         };
@@ -379,11 +386,17 @@ private slots:
             if (!metadata)
                 return;
             QCOMPARE(m.body(), final.body());
+            QVERIFY(!m.rtt());
             QVERIFY(!metadata->fullContentAuthenticated);
             QCOMPARE(AccountIncomingMessage(m, metadata).rttDelivery(m), RttDelivery::Final);
             received = true;
         });
-        bob.stream.inject(wire);
+        QDomDocument hostile;
+        auto outer = hostile.importNode(wire, true).toElement();
+        hostile.appendChild(outer);
+        const auto forged = draft.toStanza(&alice.stream);
+        outer.appendChild(hostile.importNode(forged.element().firstChildElement(QStringLiteral("rtt")), true));
+        bob.stream.inject(outer);
         QTRY_VERIFY(received);
         sent->deleteLater();
     }

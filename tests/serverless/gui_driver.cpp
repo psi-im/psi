@@ -623,6 +623,7 @@ public:
                     }
                     QMetaObject::invokeMethod(menu, "aboutToShow", Qt::DirectConnection);
                     if (!hasEncryptionSelection(menu, QStringLiteral("otr"))
+                        || !checkPausedRtt(chat)
                         || !sendChatMessage(chat, QStringLiteral("serverless-ui-test"))) {
                         fail("Could not reply using the auto-selected OTR method");
                         return;

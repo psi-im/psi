@@ -24,9 +24,6 @@
  */
 
 #include "psiaccount.h"
-#ifdef IRIS_ENABLE_OMEMO
-#include "iris/xmpp_omemo.h"
-#endif
 #include "Certificates/CertificateDisplayDialog.h"
 #include "Certificates/CertificateHelpers.h"
 #include "accountconnectionguard.h"

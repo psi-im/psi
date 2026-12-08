@@ -218,6 +218,8 @@ def run(args, base):
         for role in roles:
             log = (logs / (role + ".log")).read_text()
             if pgp:
+                if "UI-PROBE RTT BODY-ONLY PAUSED" not in log:
+                    raise RuntimeError("OpenPGP live-text pause was not tested")
                 if "UI-PROBE OPENPGP SIGNED PRESENCE" not in log:
                     raise RuntimeError(f"{role}: signed presence did not assign the peer key")
                 if "encrypted body through provider" not in log or "decrypted body through provider" not in log:
