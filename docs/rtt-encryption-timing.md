@@ -23,9 +23,8 @@ Unlike an ordinary final message, an asynchronous draft must not be sent after
 its consent has expired. Psi serializes draft encryption operations and checks a
 revocable consent epoch, contact/resource, current conversation mode and encryption
 policy immediately before sending the completed ciphertext. Encryption does not
-send anything; Psi explicitly dispatches the finished stanza. Iris accepts only
-an optional weak lifetime, not an application callback, and rechecks it after
-existing outgoing signals before writing. Unchecking sharing,
+send anything; Psi explicitly dispatches the finished stanza. Iris checks that
+the original stream remains valid after outgoing signals. Unchecking sharing,
 committing, disconnecting, switching peers or changing the transport policy
 invalidates pending delivery. Re-enabling sharing cannot revive an old draft.
 At most eight requests wait behind one encryption operation; drafts older than

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #ifndef PSI_RTT_CHAT_WIDGET_H
 #define PSI_RTT_CHAT_WIDGET_H
-#include "rttsendqueue.h"
 #include <QCheckBox>
 #include <QElapsedTimer>
 #include <QLabel>
@@ -40,7 +39,7 @@ public:
         std::function<void(const std::vector<Draft> &)>                 preview;
         std::function<void()>                                           invalidate;
         // Best-effort cancellation of an old resource, independent of the new draft queue.
-        std::function<void(const QString &, const QString &, DeliveryGuard)> retire;
+        std::function<void(const QString &, const QString &, std::function<bool()>)> retire;
     };
     explicit ChatWidget(Host host, QWidget *parent = nullptr);
     void reset(bool revokeConsent = true);

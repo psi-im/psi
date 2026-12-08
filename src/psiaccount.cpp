@@ -32,7 +32,6 @@
 #include "accountconnectionguard.h"
 #include "accountincomingmessage.h"
 #include "accountoutgoingmessage.h"
-#include "rtt/rttsendqueue.h"
 #include "historymessageextras.h"
 #include "accountmanagedlg.h"
 #include "accountmodifydlg.h"
@@ -5516,7 +5515,7 @@ bool PsiAccount::rttEncryptionAvailable(const Jid &peer, const QString &methodId
 }
 
 void PsiAccount::sendRttMessage(const Jid &peer, const XMPP::Rtt::Packet &packet, const QString &methodId,
-                                PsiRtt::DeliveryGuard allowed, std::function<void(bool)> completed)
+                                std::function<bool()> allowed, std::function<void(bool)> completed)
 {
     const auto selected = d->encryptionController ? d->encryptionController->selectedMethod(peer) : QString();
     if (!isConnected() || !loggedIn() || peer.resource().isEmpty() || peer.bare() == jid().bare()
@@ -5537,7 +5536,6 @@ void PsiAccount::sendRttMessage(const Jid &peer, const XMPP::Rtt::Packet &packet
     message.setProcessingHints(Message::NoStore | Message::NoCopy);
     message.setCarbonsPrivate(true);
     const QPointer<XMPP::Stream> stream = d->client->hasStream() ? &d->client->stream() : nullptr;
-    const auto lifetime = allowed.lifetime;
     const auto authorize = [this, peer, selected, stream, allowed = std::move(allowed)] {
         return isConnected() && loggedIn() && d->encryptionController
             && d->encryptionController->selectedMethod(peer) == selected && allowed()
@@ -5549,7 +5547,7 @@ void PsiAccount::sendRttMessage(const Jid &peer, const XMPP::Rtt::Packet &packet
     }
     if (methodId.isEmpty()) {
         const auto stanza = message.toStanza(stream.data());
-        completed(!stanza.isNull() && authorize() && d->client->sendStanza(stanza.element(), lifetime));
+        completed(!stanza.isNull() && authorize() && d->client->sendStanza(stanza.element()));
         return;
     }
 
@@ -5568,10 +5566,10 @@ void PsiAccount::sendRttMessage(const Jid &peer, const XMPP::Rtt::Packet &packet
     auto *job = session->encrypt(message, *stream, operation);
     if (transient)
         session->close();
-    const auto finish = [this, job, authorize, lifetime, completed] {
+    const auto finish = [this, job, authorize, completed] {
         const auto encrypted = job->success() ? job->stanza() : QDomElement();
         job->deleteLater();
-        completed(!encrypted.isNull() && authorize() && d->client->sendStanza(encrypted, lifetime));
+        completed(!encrypted.isNull() && authorize() && d->client->sendStanza(encrypted));
     };
     if (job->isFinished()) {
         finish();
