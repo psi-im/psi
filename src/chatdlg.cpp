@@ -54,6 +54,7 @@
 
 #include <QDateTime>
 #include <QKeyEvent>
+#include <QLoggingCategory>
 #include <QMessageBox>
 #include <QScopedValueRollback>
 #include <QTimer>
@@ -61,6 +62,8 @@
 #ifdef Q_OS_WIN
 #include <windows.h>
 #endif
+
+Q_DECLARE_LOGGING_CATEGORY(rttDeliveryLog)
 
 static const QString geometryOption = "options.ui.chat.size";
 
@@ -152,7 +155,17 @@ void ChatDlg::init()
                 bubbles.append({ draft.local ? QStringLiteral("local") : draft.peer,
                     whoNick(draft.local), draft.text, draft.local, draft.synchronized });
             }
-            if (auto *timeline = chatTimeline()) timeline->setLiveDrafts(bubbles);
+            if (auto *timeline = chatTimeline()) {
+                timeline->setLiveDrafts(bubbles);
+                if (rttDeliveryLog().isDebugEnabled()) {
+                    int remote = 0;
+                    for (const auto &draft : drafts)
+                        if (!draft.local)
+                            ++remote;
+                    qCDebug(rttDeliveryLog) << "preview" << remote << bubbles.size()
+                                            << timeline->itemCount() << timeline->isVisible();
+                }
+            }
         },
         [this] { if (rttSendQueue_) rttSendQueue_->invalidate(); },
         [this](const QString &peer, const QString &method, std::function<bool()> allowed) {
@@ -943,14 +956,26 @@ void ChatDlg::incomingMessage(const Message &m, RttDelivery rtt)
     Message dm = m.displayMessage();
     // Routing and authentication are already established by PsiAccount.
     // A pinned-resource dialog must not consume another device's draft.
-    if (rttController_ && rtt != RttDelivery::None
-        && (autoSelectContact() || jid().resource().isEmpty() || dm.from().resource() == jid().resource())) {
+    const bool matchingResource
+        = autoSelectContact() || jid().resource().isEmpty() || dm.from().resource() == jid().resource();
+    if (rtt != RttDelivery::None && rttDeliveryLog().isDebugEnabled()) {
+        const auto packet = dm.rtt();
+        qCDebug(rttDeliveryLog) << "chat intake" << bool(rttController_) << matchingResource
+                                << int(rtt) << dm.body().isNull()
+                                << (packet ? int(packet->event) : -1)
+                                << (packet ? packet->actions.size() : 0)
+                                << (packet && packet->id.empty());
+    }
+    if (rttController_ && rtt != RttDelivery::None && matchingResource) {
         if (rtt == RttDelivery::Final) {
             rttController_->receive(dm.from().full(), {}, true);
         } else if (rtt == RttDelivery::Protected || !rttContext_.encrypted) {
             const auto packet = dm.rtt();
-            if (!dm.body().isNull() || (packet && packet->id.empty()))
+            if (!dm.body().isNull() || (packet && packet->id.empty())) {
                 rttController_->receive(dm.from().full(), packet, !dm.body().isNull());
+                if (rttDeliveryLog().isDebugEnabled())
+                    qCDebug(rttDeliveryLog) << "receiver preview length" << rttController_->previewText().size();
+            }
         }
     }
     historyState = false;
