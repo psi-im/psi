@@ -75,6 +75,9 @@ FileSharingItem::FileSharingItem(const MediaSharing &ms, const Jid &from, PsiAcc
     if (!initFromCache()) {
         _fileName = ms.file.name();
         _mimeType = ms.file.mediaType();
+    } else if ((_mimeType.isEmpty() || _mimeType == QLatin1String("application/octet-stream"))
+               && !ms.file.mediaType().isEmpty()) {
+        _mimeType = ms.file.mediaType();
     }
 
     _fileSize = ms.file.size();
@@ -653,7 +656,7 @@ void FileSharingItem::checkRemote()
             // The extension of the file name in the URL wins over the server's type.
             const QString type
                 = QString::fromLatin1(reply->rawHeader("Content-Type")).section(QLatin1Char(';'), 0, 0).trimmed();
-            if (!type.isEmpty() && QFileInfo(_displayName).suffix().isEmpty())
+            if (!encrypted && !type.isEmpty() && QFileInfo(_displayName).suffix().isEmpty())
                 _mimeType = type.toLower();
         }
         emit remoteChecked();
