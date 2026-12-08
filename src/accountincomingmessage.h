@@ -24,6 +24,8 @@ struct AccountIncomingMessage {
         bool liveRtt;
     };
     Content content(const XMPP::Message &display) const;
+    using LiveRttDispatch = std::function<void(bool protectedRtt, bool authenticatedFinalBody)>;
+    void dispatchLiveRtt(const XMPP::Message &display, const LiveRttDispatch &dispatch) const;
     // True for live direct messages carrying ordinary user text.
     bool isLiveDirectMessage() const;
     bool isPlaintextDirectMessage() const;

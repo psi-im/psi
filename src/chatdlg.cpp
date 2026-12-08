@@ -256,12 +256,16 @@ PsiRtt::ChatContext ChatDlg::rttContext() const
         && (selected.isEmpty() || selected == context.encryptionMethod)
         && account()->rttEncryptionAvailable(peer, context.encryptionMethod);
     context.supported = account()->client()->capsManager()->features(peer).list().contains(QStringLiteral("urn:xmpp:rtt:0"));
+    const auto *document = chatEdit()->document();
+    int first = 0;
+    while (first < document->characterCount() - 1 && document->characterAt(first).isSpace())
+        ++first;
     context.eligible = !account()->findGCContact(jid()) && !account()->groupchats().contains(jid().bare())
-        && !chatEdit()->isCorrection() && !chatEdit()->getTextToSend().startsWith(QLatin1Char('/'));
+        && !chatEdit()->isCorrection() && document->characterAt(first) != QLatin1Char('/');
     return context;
 }
 
-void ChatDlg::incomingRttMessage(const Message &message, bool protectedRtt)
+void ChatDlg::incomingRttMessage(const Message &message, bool protectedRtt, bool authenticatedFinalBody)
 {
     if (!rttWidget_ || message.forwarded().type() != Forwarding::ForwardedNone) return;
     const auto dm = message.displayMessage();
@@ -272,13 +276,14 @@ void ChatDlg::incomingRttMessage(const Message &message, bool protectedRtt)
     if ((!jid().resource().isEmpty() && dm.from().resource() != jid().resource()) || !dm.replaceId().isEmpty())
         return;
 
-    const bool authorized = protectedRtt || (!message.wasEncrypted() && !rttContext().encrypted);
-    if (!authorized && dm.body().isEmpty())
-        return;
+    const bool authorized = protectedRtt
+        || (!authenticatedFinalBody && !message.wasEncrypted() && !dm.wasEncrypted() && !rttContext().encrypted);
+    const bool committed = authenticatedFinalBody || (authorized && !dm.body().isNull()) || !dm.body().isEmpty();
     std::optional<XMPP::Rtt::Packet> packet;
     if (authorized && dm.rtt() && dm.rtt()->id.empty())
         packet = dm.rtt();
-    rttWidget_->receive(dm.from().full(), packet, !dm.body().isNull());
+    if (packet || committed)
+        rttWidget_->receive(dm.from().full(), packet, committed);
 }
 
 void ChatDlg::sendMessage(Message &message, bool log)
@@ -1273,6 +1278,10 @@ void ChatDlg::setContactChatState(ChatState state)
 
 bool ChatDlg::eventFilter(QObject *obj, QEvent *event)
 {
+    if (rttWidget_ && obj == chatEdit() && event->type() == QEvent::DynamicPropertyChange
+        && static_cast<QDynamicPropertyChangeEvent *>(event)->propertyName() == QByteArrayLiteral("correction"))
+        rttWidget_->poll();
+
     if (event->type() == QEvent::KeyPress) {
         keyPressEvent(static_cast<QKeyEvent *>(event));
         if (event->isAccepted())

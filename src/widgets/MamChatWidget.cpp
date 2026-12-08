@@ -544,7 +544,7 @@ bool MamChatWidget::updateDragSelection(const QPoint &where)
                 return false;
         }
     }
-    const int now = visualKnownIndex(indexAtViewportPosition(where.y()));
+    const int now = historySource_.knownIndex(indexAtViewportPosition(where.y()));
     if (now < 0)
         return false;
     if (!selectingByDrag_) {
@@ -571,13 +571,13 @@ void MamChatWidget::finishDragSelection()
 
 QWidget *MamChatWidget::rowWidget(int at) const
 {
-    return Mattermost::LongListWidget::itemWidget(visualHistoryIndex(at));
+    return Mattermost::LongListWidget::itemWidget(historySource_.logicalIndex(at));
 }
 QVector<int> MamChatWidget::materializedRows() const
 {
     QVector<int> result;
     for (int logical : Mattermost::LongListWidget::materializedIndices()) {
-        const int at = visualKnownIndex(logical);
+        const int at = historySource_.knownIndex(logical);
         if (at >= 0)
             result.append(at);
     }
@@ -588,18 +588,12 @@ Mattermost::LongListWidget::Range MamChatWidget::knownVisibleRange() const
     const auto visible = visibleRange();
     if (!visible.isValid())
         return {};
-    int first = -1, last = -1;
-    for (int visual = visible.first; visual <= visible.last; ++visual) {
-        const int known = visualKnownIndex(visual);
-        if (known < 0) continue;
-        if (first < 0 || known < first) first = known;
-        last = qMax(last, known);
-    }
-    return first < 0 ? Range {} : Range { first, last };
+    const auto &positions = historySource_.positions_;
+    const auto  first     = std::lower_bound(positions.cbegin(), positions.cend(), visible.first);
+    const auto  end       = std::upper_bound(first, positions.cend(), visible.last);
+    return first == end ? Range {} : Range { int(first - positions.cbegin()), int(end - positions.cbegin()) - 1 };
 }
 
-int MamChatWidget::visualKnownIndex(int visual) const { return historySource_.knownIndex(visual); }
-int MamChatWidget::visualHistoryIndex(int known) const { return historySource_.logicalIndex(known); }
 int MamChatWidget::draftVisualIndex(int draft) const { return historySource_.itemCount() + draft; }
 
 QString MamChatWidget::itemIdentity(const QWidget *widget) const
@@ -621,7 +615,7 @@ bool MamChatWidget::isModelItemAvailable(int index) const
 }
 void MamChatWidget::replaceRow(int at)
 {
-    const int logical = visualHistoryIndex(at);
+    const int logical = historySource_.logicalIndex(at);
     if (logical >= 0)
         Mattermost::LongListWidget::replaceItem(logical);
 }
@@ -829,7 +823,7 @@ void MamChatWidget::completeArchiveRange(const MamHistorySource::Request &reques
 
 int MamChatWidget::estimatedItemHeight(int index) const
 {
-    const int at = visualKnownIndex(index);
+    const int at = historySource_.knownIndex(index);
     if (at >= 0) {
         const auto saved = measuredMessageHeights_.value(items_.at(at).key);
         if (saved.first == viewport()->width() && saved.second > 0)
@@ -1035,7 +1029,7 @@ bool MamChatWidget::findText(const QString &text, bool backward, bool caseSensit
         // The match is in a loaded model row; do not turn navigation into a
         // MAM network seek for history that is not resident.
         Mattermost::LongListWidget::scrollToIndex(
-            visualHistoryIndex(index), Mattermost::LongListWidget::Alignment::Center);
+            historySource_.logicalIndex(index), Mattermost::LongListWidget::Alignment::Center);
         updateTextSearchHighlight(index, rowWidget(index));
         return true;
     }
@@ -1076,7 +1070,7 @@ bool MamChatWidget::scrollToArchiveMessage(const QString &uid)
 {
     for (int i = 0; i < items_.size(); ++i) {
         if (items_.at(i).message.archiveId() == uid && !uid.isEmpty()) {
-            scrollToIndex(visualHistoryIndex(i), Alignment::Center);
+            scrollToIndex(historySource_.logicalIndex(i), Alignment::Center);
             return true;
         }
     }
@@ -1883,7 +1877,7 @@ void MamChatWidget::appendMessage(const MessageView &view)
     unreadCountsDirty_ = true;
     insertHistoryRows(at, 1);
     if (!historySource_.isVirtual())
-        setRangeAvailable(visualHistoryIndex(at), visualHistoryIndex(at), true);
+        setRangeAvailable(historySource_.logicalIndex(at), historySource_.logicalIndex(at), true);
     resolveDisplayedMarkers();
     if (followTail)
         scrollToEnd();
@@ -2329,7 +2323,7 @@ void MamChatWidget::updateAdjacentDateDivider(int index)
     } else
         date->setVisible(now); // A description-theme slot may hold just the label.
     row->updateGeometry();
-    const int logical = visualHistoryIndex(index);
+    const int logical = historySource_.logicalIndex(index);
     if (logical >= 0)
         itemsChanged(logical, logical); // Remeasure without replacing the row.
 }
@@ -2447,7 +2441,7 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
     const int draft = logicalIndex - historySource_.itemCount();
     if (draft >= 0 && draft < liveDrafts_.size())
         return createLiveDraftWidget(draft);
-    const int index = visualKnownIndex(logicalIndex);
+    const int index = historySource_.knownIndex(logicalIndex);
     if (index < 0)
         return nullptr;
     const auto &mv  = items_.at(index).message;
@@ -2987,7 +2981,7 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
                     return;
                 const int at = self->indexOfKey(rowKey);
                 if (at >= 0) {
-                    const int logical = self->visualHistoryIndex(at);
+                    const int logical = self->historySource_.logicalIndex(at);
                     self->itemsChanged(logical, logical);
                 }
             };
@@ -3151,7 +3145,7 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
         connect(preview, &MessagePreview::heightChanged, this, [this, key = items_.at(index).key] {
             const int at = indexOfKey(key);
             if (at >= 0) {
-                const int logical = visualHistoryIndex(at);
+                const int logical = historySource_.logicalIndex(at);
                 itemsChanged(logical, logical);
             }
         });
@@ -3494,7 +3488,7 @@ void MamChatWidget::changeEvent(QEvent *event)
         viewport()->update();
         if (!items_.isEmpty())
             for (int at : materializedRows()) {
-                const int logical = visualHistoryIndex(at);
+                const int logical = historySource_.logicalIndex(at);
                 itemsChanged(logical, logical);
             }
     } else if (event->type() == QEvent::PaletteChange) {
@@ -4197,7 +4191,7 @@ void MamChatWidget::navigateToReply(const ChatReply &reply)
     const int at = replyTargetIndex(reply);
     if (at < 0)
         return; // Not loaded (or ambiguous): never jump to an unrelated row.
-    const int logical = visualHistoryIndex(at);
+    const int logical = historySource_.logicalIndex(at);
     if (logical < 0)
         return;
     scrollToIndex(logical, Alignment::Center);

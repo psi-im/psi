@@ -359,10 +359,7 @@ private:
     MamHistorySource historySource_;
     QList<LiveDraft> liveDrafts_;
     QWidget *createLiveDraftWidget(int index);
-    // Presentation ordering preserves a draft's slot even if another sender
-    // finishes first. History keeps its own chronological/source ordering.
-    int visualKnownIndex(int visual) const;
-    int visualHistoryIndex(int known) const;
+    // Live drafts occupy a transient tail beyond the history source.
     int draftVisualIndex(int draft) const;
     QList<Row>      &items_ = historySource_.rows_;
     QWidget         *rowWidget(int knownIndex) const;

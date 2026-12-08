@@ -185,6 +185,96 @@ private slots:
         QVERIFY(classify(draft).normal);
     }
 
+    void authenticatedEmptyFinalBodyFinishesOnlyItsLiveDraft()
+    {
+        Fixture f;
+        const Jid desktop("bob@example.test/desktop");
+        const Jid phone("bob@example.test/phone");
+        QHash<QString, Rtt::Receiver> drafts;
+        const auto route = [&drafts](const Message &message, const EncryptionMetadata *metadata) {
+            AccountIncomingMessage incoming(message, metadata);
+            incoming.dispatchLiveRtt(message, [&](bool protectedRtt, bool authenticatedFinalBody) {
+                if (authenticatedFinalBody)
+                    drafts[message.from().full()].finish();
+                else if (protectedRtt && message.rtt())
+                    drafts[message.from().full()].receive(*message.rtt());
+            });
+        };
+        EncryptionMetadata full;
+        full.methodId = QStringLiteral("omemo");
+        full.fullContentAuthenticated = true;
+        Message draft;
+        draft.setType(Message::Type::Chat);
+        draft.setWasEncrypted(true);
+        draft.setRtt(Rtt::Event::New, 8, { { Rtt::Kind::Insert, U"Typing", {}, 1 } });
+        draft.setFrom(desktop);
+        route(draft, &full);
+        draft.setFrom(phone);
+        route(draft, &full);
+        QVERIFY(drafts[desktop.full()].text() == U"Typing");
+        QVERIFY(drafts[phone.full()].text() == U"Typing");
+
+        auto bodyOnly = full;
+        bodyOnly.fullContentAuthenticated = false;
+        auto finalStanza = f.stream.createStanza(Stanza::Kind::Message, {}, QStringLiteral("chat"));
+        auto element = finalStanza.element();
+        element.setAttribute(QStringLiteral("from"), desktop.full());
+        element.appendChild(element.ownerDocument().createElementNS(finalStanza.baseNS(), QStringLiteral("body")));
+        Message final;
+        QVERIFY(final.fromStanza(finalStanza));
+        final.setWasEncrypted(true);
+        route(final, nullptr);
+        QVERIFY(drafts[desktop.full()].text() == U"Typing");
+
+        final.setMessageReceipt(ReceiptReceived);
+        const auto mixed = AccountIncomingMessage(final, &bodyOnly).content(final);
+        QVERIFY(mixed.normal);
+        QVERIFY(mixed.liveRtt);
+        route(final, &bodyOnly);
+        QVERIFY(drafts[desktop.full()].text().empty());
+        QVERIFY(drafts[phone.full()].text() == U"Typing");
+
+        draft.setFrom(desktop);
+        route(draft, &full);
+        draft.setRtt(Rtt::Event::Cancel, 9, {});
+        route(draft, &bodyOnly);
+        QVERIFY(drafts[desktop.full()].text() == U"Typing");
+    }
+
+    void encryptedRttRechecksAuthorizationAfterKeyLookup()
+    {
+        Fixture f;
+        RecordingMethod method(QStringLiteral("full-stanza"));
+        method.asynchronous = true;
+        method.methodCapabilities |= EncryptionMethod::FullContent;
+        auto *manager = f.client.encryptionManager();
+        QVERIFY(manager->registerMethod(&method));
+        const Jid peer("bob@example.test/desktop");
+        EncryptionContext operation;
+        operation.recipients = { peer };
+        auto *session = manager->startSession(method.id(), EncryptionMethod::XmppStanza, operation);
+        QVERIFY(session);
+
+        for (const bool revoke : { true, false }) {
+            bool allowed = true;
+            Message draft(peer);
+            draft.setType(Message::Type::Chat);
+            draft.setRtt(Rtt::Event::New, 8, { { Rtt::Kind::Insert, U"Private draft", {}, 1 } });
+            auto *job = encryptOutgoingMessage(&f.client, draft, session, operation);
+            QVERIFY(!job->isFinished());
+            QVERIFY(method.lastContext.requireFullContent);
+            allowed = !revoke;
+            QTRY_VERIFY(job->isFinished());
+            QVERIFY(job->success());
+            QCOMPARE(dispatchEncryptedMessage(&f.client, &f.stream, job, [&] { return allowed; }), !revoke);
+            QCOMPARE(f.stream.written.size(), revoke ? 0 : 1);
+            job->deleteLater();
+        }
+        QCOMPARE(f.stream.written.first().elementsByTagNameNS(QStringLiteral("urn:xmpp:rtt:0"),
+                                                               QStringLiteral("rtt")).size(), 0);
+        session->close();
+    }
+
     void mucMembershipUsesFreshBatchesAndRejectsStaleReplies()
     {
         Fixture f;

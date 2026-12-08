@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "accountincomingmessage.h"
+#include "messagefileshares.h"
 
 #include <iris/xmpp_client.h>
 #include <iris/xmpp_forwarding.h>
@@ -27,7 +28,7 @@ AccountIncomingMessage::Content AccountIncomingMessage::content(const XMPP::Mess
         && (display.rtt().has_value() || !body.isNull()) && !display.spooled() && !display.hasMUCUser()
         && message.forwarded().type() == Forwarding::ForwardedNone;
     const bool normal = display.type() == Message::Type::Error || !body.isEmpty() || display.containsHTML()
-        || !display.fileSharings().isEmpty() || !display.references().isEmpty() || !display.urlList().isEmpty()
+        || MessageFileShares::hasFileShares(display)
         || !display.invite().isEmpty() || display.containsEvents() || display.chatState() != StateNone
         || !display.subject().isNull() || !display.rosterExchangeItems().isEmpty() || !display.mucInvites().isEmpty()
         || !display.getForm().fields().empty() || display.messageReceipt() != ReceiptNone
@@ -35,6 +36,19 @@ AccountIncomingMessage::Content AccountIncomingMessage::content(const XMPP::Mess
         || !display.reactions().targetId.isEmpty() || !display.retraction().isEmpty() || display.reply().isValid()
         || !display.pubSubEvents().isEmpty();
     return { normal, liveRtt };
+}
+
+void AccountIncomingMessage::dispatchLiveRtt(const XMPP::Message &display, const LiveRttDispatch &dispatch) const
+{
+    if (!content(display).liveRtt)
+        return;
+    const auto *metadata = liveEncryption();
+    const bool protectedRtt = metadata && metadata->fullContentAuthenticated;
+    // Body-only encryption authenticates the final body, but not RTT actions
+    // carried by the outer stanza.
+    const bool authenticatedFinalBody = metadata && !display.body().isNull();
+    if (protectedRtt || authenticatedFinalBody || (!encryption && !message.wasEncrypted() && !display.wasEncrypted()))
+        dispatch(protectedRtt, authenticatedFinalBody);
 }
 
 bool AccountIncomingMessage::isLiveDirectMessage() const

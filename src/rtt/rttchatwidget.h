@@ -60,7 +60,7 @@ public:
 private:
     ChatContext resolvedContext() const;
     bool        canSend(const ChatContext &c) const;
-    void        render(bool includeLocal = true);
+    void        render(const QString &localDraft = {});
     void        finishDraft();
     struct Incoming {
         XMPP::Rtt::PlaybackReceiver receiver;
@@ -81,7 +81,6 @@ private:
     std::set<QString>           observed_;
     QCheckBox                  *share_;
     QLabel                     *status_;
-    QString                     previewText_;
     QString                     lastDraft_;
     std::int64_t                lastDraftSent_ = -1;
     QElapsedTimer               clock_;

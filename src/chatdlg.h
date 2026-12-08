@@ -98,7 +98,8 @@ public:
                                                             const QString &protocol);
     virtual XMPP::EncryptedSession *encryptionSession() const;
     virtual QString                 encryptionMethodId() const;
-    void                            incomingRttMessage(const XMPP::Message &message, bool protectedRtt = false);
+    void                            incomingRttMessage(const XMPP::Message &message, bool protectedRtt = false,
+                                                        bool authenticatedFinalBody = false);
     void applyDisplayedSyncUnreadCount(int count);
 
 signals:

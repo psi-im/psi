@@ -53,7 +53,6 @@ void ChatWidget::reset(bool revokeConsent)
     timer_.stop();
     incoming_.clear();
     observed_.clear();
-    previewText_.clear();
     if (host_.preview)
         host_.preview({});
 }
@@ -62,7 +61,7 @@ void ChatWidget::committed()
 {
     renewDelivery();
     finishDraft();
-    render(false);
+    render();
 }
 
 std::function<bool()> ChatWidget::deliveryGuard() const
@@ -153,10 +152,13 @@ void ChatWidget::poll()
     sender_.setEnabled(share_->isChecked() && available && (!context.encrypted || context.encryptedTransport));
     const auto now    = clock_.elapsed();
     int        wakeIn = 0;
+    const auto draft = context.eligible && share_->isChecked() && (sendNow || host_.preview)
+        ? host_.draft()
+        : QString();
     if (sendNow) {
         // Same preprocessing as the host's final body. Normalize line ends
         // before computing code-point positions, as required by XEP-0301 4.8.
-        auto text = host_.draft();
+        auto text = draft;
         text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
         text.replace(QLatin1Char('\r'), QLatin1Char('\n'));
         text = text.normalized(QString::NormalizationForm_C);
@@ -193,7 +195,7 @@ void ChatWidget::poll()
         timer_.start(wakeIn);
     else
         timer_.stop();
-    render();
+    render(draft.left(32768));
 }
 
 void ChatWidget::receive(const QString &from, const std::optional<Packet> &packet, bool hasBody)
@@ -222,7 +224,16 @@ void ChatWidget::enableSharing(bool enabled)
     share_->setChecked(enabled);
 }
 
-QString ChatWidget::previewText() const { return previewText_; }
+QString ChatWidget::previewText() const
+{
+    QStringList lines;
+    for (const auto &item : incoming_) {
+        if (!item.second.receiver.text().empty())
+            lines << item.first + QStringLiteral(": ") + qString(item.second.receiver.text())
+                    + (item.second.receiver.synchronized() ? QString() : tr(" (waiting for refresh)"));
+    }
+    return lines.join(QLatin1Char('\n'));
+}
 
 bool ChatWidget::sharing() const { return share_->isChecked(); }
 
@@ -252,27 +263,19 @@ bool ChatWidget::canSend(const ChatContext &c) const
         && (c.supported || observed_.count(c.peer));
 }
 
-void ChatWidget::render(bool includeLocal)
+void ChatWidget::render(const QString &localDraft)
 {
-    QStringList        lines;
+    if (!host_.preview)
+        return;
     std::vector<Draft> drafts;
     for (const auto &item : incoming_) {
-        if (!item.second.receiver.text().empty()) {
-            lines << item.first + QStringLiteral(": ") + qString(item.second.receiver.text())
-                    + (item.second.receiver.synchronized() ? QString() : tr(" (waiting for refresh)"));
+        if (!item.second.receiver.text().empty())
             drafts.push_back(
                 { item.first, qString(item.second.receiver.text()), false, item.second.receiver.synchronized() });
-        }
     }
-    if (includeLocal && share_->isChecked()) {
-        const auto context = host_.context();
-        const auto text    = host_.draft().left(32768);
-        if (context.eligible && !text.isEmpty())
-            drafts.push_back({ {}, text, true, true });
-    }
-    previewText_ = lines.join(QLatin1Char('\n'));
-    if (host_.preview)
-        host_.preview(drafts);
+    if (!localDraft.isEmpty())
+        drafts.push_back({ {}, localDraft, true, true });
+    host_.preview(drafts);
 }
 
 void ChatWidget::finishDraft()

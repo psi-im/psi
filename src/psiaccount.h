@@ -582,7 +582,8 @@ private:
                              bool allowTransientSession);
     void finishSentMessage(const Message &message, bool log, const QString &omemoCiphertext = {});
     void sendEncryptedMessage(const Message &message, bool log, const QString &methodId,
-                              XMPP::EncryptedSession *session, bool allowTransientSession);
+                              XMPP::EncryptedSession *session, bool allowTransientSession,
+                              std::function<bool()> authorize = {}, std::function<void(bool)> completed = {});
     void verifyStatus(const Jid &j, const Status &s);
     bool passwordPrompt();
     void sentInitialPresence();
