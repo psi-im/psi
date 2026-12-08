@@ -234,7 +234,7 @@ private slots:
         QVERIFY(sfs.isValid());
         QCOMPARE(sfs.file().mediaType(), QString("image/png"));
         QCOMPARE(sfs.file().name(), QString("photo.png"));
-        QCOMPARE(sfs.file().size(), media.file.size());
+        QCOMPARE(sfs.file().size().value(), media.file.size().value());
         const auto encrypted = sfs.sources().items().first().encrypted();
         QCOMPARE(encrypted.cipher(), StatelessFileSharing::Cipher::Aes256Gcm);
         QCOMPARE(encrypted.sources().items().first().url(), QUrl("https://files.example.org/random.bin"));
