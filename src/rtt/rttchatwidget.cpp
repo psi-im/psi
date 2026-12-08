@@ -41,6 +41,7 @@ ChatWidget::ChatWidget(Host host, QWidget *parent) :
 void ChatWidget::reset(bool revokeConsent)
 {
     renewDelivery();
+    retiredDelivery_.reset();
     transportFailed_ = false;
     if (revokeConsent) {
         updating_ = true;
@@ -64,17 +65,49 @@ void ChatWidget::committed()
     render();
 }
 
-std::function<bool()> ChatWidget::deliveryGuard() const
+std::function<bool()> ChatWidget::deliveryGuard(bool cancellation) const
 {
-    const std::weak_ptr<bool> epoch    = delivery_;
-    const auto                expected = resolvedContext();
-    return [this, epoch, expected] {
+    const std::weak_ptr<bool> epoch = delivery_;
+    const auto expected             = resolvedContext();
+    return [this, epoch, expected, cancellation] {
         if (epoch.expired())
             return false;
         const auto current = resolvedContext();
-        return canSend(current) && current.peer == expected.peer && current.encrypted == expected.encrypted
+        return (cancellation ? canSendControl(current) : (share_->isChecked() && canSend(current)))
+            && current.peer == expected.peer && current.encrypted == expected.encrypted
             && current.encryptionMethod == expected.encryptionMethod && !transportFailed_;
     };
+}
+
+QString ChatWidget::finalPeer() const
+{
+    const auto context = resolvedContext();
+    return sending_ && !lastDraft_.isEmpty() && share_->isChecked() && canSend(context)
+            && context.peer == peer_ && context.encrypted == encryptedPolicy_
+            && context.encryptionMethod == encryptionMethod_
+        ? peer_ : QString();
+}
+
+void ChatWidget::retirePeer(const ChatContext &next)
+{
+    retiredDelivery_.reset();
+    if (!sending_ || !host_.retire || !next.connected || peer_.isEmpty()
+        || peer_.section(QLatin1Char('/'), 0, 0) != next.peer.section(QLatin1Char('/'), 0, 0)
+        || next.encrypted != encryptedPolicy_ || next.encryptionMethod != encryptionMethod_
+        || (next.encrypted && !next.encryptedTransport))
+        return;
+    retiredDelivery_ = std::make_shared<bool>(true);
+    const std::weak_ptr<bool> epoch = retiredDelivery_;
+    const auto previous = peer_;
+    host_.retire(previous, encryptionMethod_, [this, epoch, previous, next] {
+        if (epoch.expired())
+            return false;
+        const auto current = resolvedContext();
+        return current.connected && current.peer != previous
+            && current.peer.section(QLatin1Char('/'), 0, 0) == previous.section(QLatin1Char('/'), 0, 0)
+            && current.encrypted == next.encrypted && current.encryptionMethod == next.encryptionMethod
+            && (!current.encrypted || current.encryptedTransport);
+    });
 }
 
 void ChatWidget::deliveryFailed()
@@ -92,7 +125,9 @@ void ChatWidget::peerChanged(const QString &peer)
     // Keep consent/capability when the resolved destination stays the same.
     if (peer == peer_ || peer == peer_.section(QLatin1Char('/'), 0, 0))
         return;
-    reset(peer.section(QLatin1Char('/'), 0, 0) != peer_.section(QLatin1Char('/'), 0, 0));
+    renewDelivery();
+    if (peer.section(QLatin1Char('/'), 0, 0) != peer_.section(QLatin1Char('/'), 0, 0))
+        reset();
     QTimer::singleShot(0, this, [this] { poll(); });
 }
 
@@ -102,8 +137,15 @@ void ChatWidget::poll()
     if (context.encrypted != encryptedPolicy_ || context.encryptedTransport != securePolicy_
         || context.encryptionMethod != encryptionMethod_) {
         renewDelivery();
+        retiredDelivery_.reset();
         finishDraft();
         sending_          = false;
+        // Consent to encrypted live text never authorizes plaintext after a downgrade.
+        if (encryptedPolicy_ && !context.encrypted) {
+            updating_ = true;
+            share_->setChecked(false);
+            updating_ = false;
+        }
         encryptedPolicy_  = context.encrypted;
         securePolicy_     = context.encryptedTransport;
         encryptionMethod_ = context.encryptionMethod;
@@ -113,9 +155,17 @@ void ChatWidget::poll()
         // the capability/draft that established it. Consent belongs to the contact.
         const bool implicitPromotion
             = peer_ == context.peer.section(QLatin1Char('/'), 0, 0) && observed_.count(context.peer);
-        if (!implicitPromotion)
-            reset(!peer_.isEmpty()
-                  && peer_.section(QLatin1Char('/'), 0, 0) != context.peer.section(QLatin1Char('/'), 0, 0));
+        if (!implicitPromotion) {
+            if (!peer_.isEmpty()
+                && peer_.section(QLatin1Char('/'), 0, 0) != context.peer.section(QLatin1Char('/'), 0, 0)) {
+                reset();
+            } else {
+                renewDelivery();
+                retirePeer(context);
+                finishDraft();
+                sending_ = false;
+            }
+        }
         peer_ = context.peer;
     }
     const bool available = canSend(context) && !transportFailed_;
@@ -124,10 +174,14 @@ void ChatWidget::poll()
         renewDelivery();
         finishDraft();
     }
-    if (sendNow && !sending_)
-        host_.send(peer_, { Event::Init, 0, {} });
-    else if (!sendNow && sending_ && available)
+    if (sendNow && !sending_) {
+        if (!host_.send(peer_, { Event::Init, 0, {} })) {
+            deliveryFailed();
+            return;
+        }
+    } else if (!sendNow && sending_ && canSendControl(context) && !transportFailed_) {
         host_.send(peer_, { Event::Cancel, 0, {} });
+    }
     sending_ = sendNow;
     // The checkbox is always a local choice, never a capability indicator.
     QString status = tr("Live text sharing is off. You can enable it at any time.");
@@ -169,7 +223,7 @@ void ChatWidget::poll()
             } else {
                 if (const auto packet = sender_.update(codePoints(text), now)) {
                     if (!host_.send(peer_, *packet)) {
-                        reset(false);
+                        deliveryFailed();
                         return;
                     }
                     lastDraftSent_ = now;
@@ -259,7 +313,12 @@ ChatContext ChatWidget::resolvedContext() const
 
 bool ChatWidget::canSend(const ChatContext &c) const
 {
-    return c.connected && c.eligible && (!c.encrypted || c.encryptedTransport) && c.peer.contains(QLatin1Char('/'))
+    return c.eligible && canSendControl(c);
+}
+
+bool ChatWidget::canSendControl(const ChatContext &c) const
+{
+    return c.connected && (!c.encrypted || c.encryptedTransport) && c.peer.contains(QLatin1Char('/'))
         && (c.supported || observed_.count(c.peer));
 }
 

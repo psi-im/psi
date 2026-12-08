@@ -38,13 +38,16 @@ public:
         std::function<bool(const QString &, const XMPP::Rtt::Packet &)> send;
         std::function<void(const std::vector<Draft> &)>                 preview;
         std::function<void()>                                           invalidate;
+        // Best-effort cancellation of an old resource, independent of the new draft queue.
+        std::function<void(const QString &, const QString &, std::function<bool()>)> retire;
     };
     explicit ChatWidget(Host host, QWidget *parent = nullptr);
     void reset(bool revokeConsent = true);
     void committed();
     // Queued encryption is allowed only for this consent epoch, contact/resource
     // and transport policy. Re-enabling sharing cannot revive an earlier draft.
-    std::function<bool()> deliveryGuard() const;
+    std::function<bool()> deliveryGuard(bool cancellation = false) const;
+    QString               finalPeer() const;
     void                  deliveryFailed();
     void                  peerChanged(const QString &peer);
     void                  poll();
@@ -60,6 +63,8 @@ public:
 private:
     ChatContext resolvedContext() const;
     bool        canSend(const ChatContext &c) const;
+    bool        canSendControl(const ChatContext &c) const;
+    void        retirePeer(const ChatContext &next);
     void        render(const QString &localDraft = {});
     void        finishDraft();
     struct Incoming {
@@ -74,6 +79,7 @@ private:
             host_.invalidate();
     }
     std::shared_ptr<bool>       delivery_ = std::make_shared<bool>(true);
+    std::shared_ptr<bool>       retiredDelivery_;
     Host                        host_;
     XMPP::Rtt::Sender           sender_;
     QString                     peer_;

@@ -57,6 +57,7 @@
 #include <QDateTime>
 #include <QKeyEvent>
 #include <QMessageBox>
+#include <QScopedValueRollback>
 #include <QTimer>
 #include <Qt>
 #ifdef Q_OS_WIN
@@ -143,7 +144,8 @@ void ChatDlg::init()
                         }
                     });
             }
-            return rttSendQueue_->enqueue(peer, packet, rttWidget_->deliveryGuard());
+            return rttSendQueue_->enqueue(peer, packet,
+                                          rttWidget_->deliveryGuard(packet.event == XMPP::Rtt::Event::Cancel));
         },
         [this](const std::vector<PsiRtt::Draft> &drafts) {
             QList<MamChatWidget::LiveDraft> bubbles;
@@ -153,7 +155,11 @@ void ChatDlg::init()
             }
             if (auto *timeline = chatTimeline()) timeline->setLiveDrafts(bubbles);
         },
-        [this] { if (rttSendQueue_) rttSendQueue_->invalidate(); }
+        [this] { if (rttSendQueue_) rttSendQueue_->invalidate(); },
+        [this](const QString &peer, const QString &method, std::function<bool()> allowed) {
+            account()->sendRttMessage(Jid(peer), { XMPP::Rtt::Event::Cancel, 0, {} }, method,
+                                      std::move(allowed), [](bool) {});
+        }
     }, this);
     if (auto *box = qobject_cast<QVBoxLayout *>(layout())) box->addWidget(rttWidget_);
     const auto refreshRtt = [this] { rttWidget_->poll(); };
@@ -261,6 +267,7 @@ PsiRtt::ChatContext ChatDlg::rttContext() const
     while (first < document->characterCount() - 1 && document->characterAt(first).isSpace())
         ++first;
     context.eligible = !account()->findGCContact(jid()) && !account()->groupchats().contains(jid().bare())
+        && chatEdit()->isEnabled() && !rttCommitting_ && (context.encrypted || !warnSend_)
         && !chatEdit()->isCorrection() && document->characterAt(first) != QLatin1Char('/');
     return context;
 }
@@ -807,8 +814,11 @@ void ChatDlg::doSend()
 
 void ChatDlg::sendComposedMessage(Message m)
 {
-    if (!chatEdit()->isEnabled() || !account()->loggedIn())
+    if (!chatEdit()->isEnabled() || !account()->loggedIn() || rttCommitting_)
         return;
+
+    const auto rttDestination = rttWidget_ ? rttWidget_->finalPeer() : QString();
+    const QScopedValueRollback<bool> committing(rttCommitting_, true);
 
     // Preserve the draft when the selected method cannot attempt encryption.
     auto *controller = account()->encryptionController();
@@ -824,12 +834,15 @@ void ChatDlg::sendComposedMessage(Message m)
                                              tr("<p>Encryption was recently disabled by the remote contact.  "
                                                     "Are you sure you want to send this message without encryption?</p>"),
                                              QMessageBox::Yes | QMessageBox::No);
-        if (n != 0) {
+        if (n != QMessageBox::Yes) {
             return;
         }
     }
 
-    m.setTo(jid());
+    // Finish at the resource that received this draft, rather than routing
+    // the final body to a potentially different priority resource.
+    m.setTo(rttDestination.isEmpty() || chatEdit()->isCorrection() || isPgpEncryptionEnabled()
+                ? jid() : Jid(rttDestination));
     m.setType(Message::Type::Chat);
     m.setTimeStamp(QDateTime::currentDateTime());
     if (isPgpEncryptionEnabled()) {
@@ -843,7 +856,8 @@ void ChatDlg::sendComposedMessage(Message m)
         m.setReplaceId(chatEdit()->correctionId());
     }
     chatEdit()->setLastMessageId(id);
-    chatEdit()->resetCorrection();
+    if (rttWidget_)
+        rttWidget_->committed();
     // xep-0184 Message Receipts
     if (PsiOptions::instance()->getOption("options.ui.notifications.request-receipts").toBool()) {
         QStringList sl;
@@ -903,6 +917,7 @@ void ChatDlg::doneSend()
     if (rttWidget_) rttWidget_->committed();
     disconnect(chatEdit(), SIGNAL(textChanged()), this, SLOT(setComposing()));
     chatEdit()->clear();
+    chatEdit()->resetCorrection();
 
     // Reset composing timer
     connect(chatEdit(), SIGNAL(textChanged()), this, SLOT(setComposing()));
@@ -1280,7 +1295,7 @@ bool ChatDlg::eventFilter(QObject *obj, QEvent *event)
 {
     if (rttWidget_ && obj == chatEdit() && event->type() == QEvent::DynamicPropertyChange
         && static_cast<QDynamicPropertyChangeEvent *>(event)->propertyName() == QByteArrayLiteral("correction"))
-        rttWidget_->poll();
+        QTimer::singleShot(0, rttWidget_, [widget = rttWidget_] { widget->poll(); });
 
     if (event->type() == QEvent::KeyPress) {
         keyPressEvent(static_cast<QKeyEvent *>(event));

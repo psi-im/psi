@@ -201,6 +201,7 @@ protected:
     XMPP::Jid rttPeer() const;
     PsiRtt::ChatContext rttContext() const;
     PsiRtt::ChatWidget *rttWidget_ = nullptr;
+    bool rttCommitting_ = false;
     std::shared_ptr<PsiRtt::SendQueue> rttSendQueue_;
 
     QString whoNick(bool local) const;

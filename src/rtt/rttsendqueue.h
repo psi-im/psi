@@ -2,6 +2,7 @@
 #ifndef PSI_RTT_SEND_QUEUE_H
 #define PSI_RTT_SEND_QUEUE_H
 #include <QString>
+#include <deque>
 #include <functional>
 #include <iris/xmpp_rtt.h>
 #include <memory>

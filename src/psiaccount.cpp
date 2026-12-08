@@ -3448,19 +3448,21 @@ void PsiAccount::checkLocalMessage(const AccountIncomingMessage &incoming, std::
 
 void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, bool suppressionChecked)
 {
-    if (!suppressionChecked) {
-        checkLocalMessage(incoming, [this, incoming](bool hidden) {
-            if (!hidden)
-                processIncomingMessage(incoming, true);
-        });
-        return;
-    }
     const Message &_m          = incoming.message;
     bool           selfMessage = _m.forwarded().type() == Forwarding::ForwardedCarbonsSent;
     Message        dm          = _m.displayMessage();
     const auto content          = incoming.content(dm);
     if (!content.normal && !content.liveRtt)
         return;
+    // Pure RTT is ephemeral and has no history identity to suppress. Do not
+    // queue it behind storage retries; mixed stanzas retain normal privacy checks.
+    if (!suppressionChecked && content.normal) {
+        checkLocalMessage(incoming, [this, incoming](bool hidden) {
+            if (!hidden)
+                processIncomingMessage(incoming, true);
+        });
+        return;
+    }
 
     // skip headlines?
     if (dm.type() == Message::Type::Headline
