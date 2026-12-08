@@ -274,8 +274,8 @@ class MessageReceiptTest : public QObject {
 private slots:
     void pluginRttRoundTrip()
     {
-        if (!QCA::isSupported(QCA::Cipher::withAlgorithms(QStringLiteral("aes256"),
-                                                          QCA::Cipher::GCM, QCA::Cipher::NoPadding)))
+        if (!QCA::isSupported(QStringList { QCA::Cipher::withAlgorithms(QStringLiteral("aes256"),
+                                                                       QCA::Cipher::GCM, QCA::Cipher::NoPadding) }))
             QSKIP("An AES-GCM provider is required for the plugin encryption integration");
         const QCA::SymmetricKey key(32);
         AeadPlugin aliceFull(key, true), bobFull(key, true), aliceBody(key, false), bobBody(key, false);
