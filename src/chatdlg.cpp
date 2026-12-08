@@ -489,7 +489,6 @@ void ChatDlg::setJid(const Jid &j)
         bool isPrivate = account()->groupchats().contains(jid().bare());
         account()->dialogRegister(this, isPrivate ? jid() : jid().withResource({}));
         updateContact(jid(), false);
-        refreshRttContext();
     }
 }
 
@@ -948,9 +947,7 @@ void ChatDlg::incomingMessage(const Message &m, RttDelivery rtt)
         && (autoSelectContact() || jid().resource().isEmpty() || dm.from().resource() == jid().resource())) {
         if (rtt == RttDelivery::Final) {
             rttController_->receive(dm.from().full(), {}, true);
-        } else if (rtt == RttDelivery::Protected
-                   || (!isPgpEncryptionEnabled() && encryptionMethodId().isEmpty()
-                       && account()->encryptionController()->selectedMethod(jid()).isEmpty())) {
+        } else if (rtt == RttDelivery::Protected || !rttContext_.encrypted) {
             const auto packet = dm.rtt();
             if (!dm.body().isNull() || (packet && packet->id.empty()))
                 rttController_->receive(dm.from().full(), packet, !dm.body().isNull());

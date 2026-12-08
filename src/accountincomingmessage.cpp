@@ -53,8 +53,9 @@ RttDelivery AccountIncomingMessage::rttDelivery(const XMPP::Message &display) co
     }
     if (encryption || message.wasEncrypted() || display.wasEncrypted())
         return RttDelivery::None;
-    return !display.body().isEmpty() ? RttDelivery::Final
-        : (display.rtt() || !display.body().isNull()) ? RttDelivery::Plain : RttDelivery::None;
+    if (!display.body().isEmpty())
+        return RttDelivery::Final;
+    return display.rtt() || !display.body().isNull() ? RttDelivery::Plain : RttDelivery::None;
 }
 
 bool AccountIncomingMessage::isLiveDirectMessage() const

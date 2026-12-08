@@ -2391,7 +2391,11 @@ void MamChatWidget::setLiveDrafts(const QList<LiveDraft> &drafts)
                 state->setToolTip(status);
                 state->setAccessibleName(status);
             }
-            if (auto *author = row->findChild<QLabel *>(QStringLiteral("mamAuthor"))) author->setText(next.nick);
+            if (auto *author = row->findChild<QLabel *>(QStringLiteral("mamAuthor"))) {
+                const auto *message = messageRow(row);
+                author->setText(message ? message->options.authorPrefix + next.nick + message->options.authorSuffix
+                                        : next.nick);
+            }
             itemsChanged(visual, visual);
         }
     }

@@ -6102,8 +6102,11 @@ void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationTy
             // PluginManager::instance()->message(this,e->from(),ulItem,((MessageEvent*)e)->message().body());
         }
 #endif
-        if (dm.messageReceipt() == ReceiptReceived || !dm.displayedMarkerId().isEmpty()) {
-            if (rtt != RttDelivery::None || o->getOption("options.ui.notifications.request-receipts").toBool()) {
+        // Receipts and transient chat events address existing matching dialogs;
+        // neither opens a window or changes its selected resource.
+        if (transient || dm.messageReceipt() == ReceiptReceived || !dm.displayedMarkerId().isEmpty()) {
+            if (transient || rtt != RttDelivery::None
+                || o->getOption("options.ui.notifications.request-receipts").toBool()) {
                 const auto &dialogs = findChatDialogs(e->from(), false);
                 for (ChatDlg *c : dialogs) {
                     if (c->autoSelectContact() || c->jid().resource().isEmpty()
@@ -6116,21 +6119,18 @@ void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationTy
         }
 
         // Pass message events to chat window
-        if (transient || ((dm.containsEvents() || dm.chatState() != StateNone) && dm.body().isEmpty()
-            && dm.type() != Message::Type::Groupchat)) {
+        if ((dm.containsEvents() || dm.chatState() != StateNone) && dm.body().isEmpty()
+            && dm.type() != Message::Type::Groupchat) {
             if (selfMessage) {
                 return; // ignore own composing for carbon. TODO should we?
             }
-            if (transient || rtt != RttDelivery::None || o->getOption("options.messages.send-composing-events").toBool()) {
+            if (rtt != RttDelivery::None || o->getOption("options.messages.send-composing-events").toBool()) {
                 ChatDlg *c = findChatDialogEx(e->from());
                 if (c) {
-                    if (!transient || c->autoSelectContact() || c->jid().resource().isEmpty())
-                        c->setJid(e->from());
+                    c->setJid(e->from());
                     c->incomingMessage(m, rtt);
                 }
             }
-            if (transient)
-                return; // No history, notifications or queued unread event.
             if (dm.chatState() == StateComposing) {
                 doPopup    = true;
                 putToQueue = false;
