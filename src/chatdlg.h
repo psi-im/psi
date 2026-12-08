@@ -198,7 +198,6 @@ protected:
 protected:
     virtual void nicksChanged();
 
-    XMPP::Jid rttPeer() const;
     PsiRtt::ChatContext rttContext() const;
     PsiRtt::ChatWidget *rttWidget_ = nullptr;
     std::shared_ptr<PsiRtt::SendQueue> rttSendQueue_;
@@ -227,6 +226,7 @@ private:
     int  pending_;
     bool keepOpen_;
     bool warnSend_;
+    bool committingComposer_ = false;
 
     bool trackBar_;
     void doTrackBar();

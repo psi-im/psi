@@ -24,8 +24,11 @@ AccountIncomingMessage::Content AccountIncomingMessage::content(const XMPP::Mess
 {
     using namespace XMPP;
     const auto body = display.body();
-    const bool liveRtt = display.type() == Message::Type::Chat && body.isEmpty()
-        && (display.rtt().has_value() || !body.isNull()) && !display.spooled() && !display.hasMUCUser()
+    const bool chat = display.type() == Message::Type::Chat;
+    const bool liveRtt = ((chat && (display.rtt().has_value() || !body.isNull()))
+                          || (display.type() == Message::Type::Normal && !body.isNull()))
+        && !display.spooled() && !display.hasMUCUser() && display.xencrypted().isEmpty()
+        && message.decryptionFailure() == Message::DecryptionFailure::None
         && message.forwarded().type() == Forwarding::ForwardedNone;
     const bool normal = display.type() == Message::Type::Error || !body.isEmpty() || display.containsHTML()
         || MessageFileShares::hasFileShares(display)

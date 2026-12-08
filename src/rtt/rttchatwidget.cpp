@@ -99,6 +99,12 @@ void ChatWidget::peerChanged(const QString &peer)
 void ChatWidget::poll()
 {
     const auto context = resolvedContext();
+    if (encryptedPolicy_ && !context.encrypted && share_->isChecked()) {
+        // A downgrade cannot authorize plaintext delivery of an encrypted draft.
+        updating_ = true;
+        share_->setChecked(false);
+        updating_ = false;
+    }
     if (context.encrypted != encryptedPolicy_ || context.encryptedTransport != securePolicy_
         || context.encryptionMethod != encryptionMethod_) {
         renewDelivery();
@@ -140,10 +146,10 @@ void ChatWidget::poll()
         else if (transportFailed_)
             status
                 = tr("Live text delivery paused. Check encryption and trust, then switch sharing off and on to retry.");
+        else if (!context.peer.contains(QLatin1Char('/')))
+            status = tr("Sharing enabled; select a device to share live text.");
         else if (!context.eligible)
             status = tr("Sharing enabled; sending paused in this conversation mode.");
-        else if (!context.peer.contains(QLatin1Char('/')))
-            status = tr("Sharing enabled; waiting for the contact's active device.");
         else if (!available)
             status = tr("Sharing enabled; waiting for the contact's live text support.");
     }
@@ -203,7 +209,8 @@ void ChatWidget::receive(const QString &from, const std::optional<Packet> &packe
     if (packet && packet->event != Event::Unknown && observed_.size() < 8)
         observed_.insert(from);
     if (hasBody || (packet && packet->event == Event::Cancel)) {
-        incoming_.erase(from);
+        if (!incoming_.erase(from) && !packet)
+            return;
     } else if (packet && packet->event != Event::Unknown && packet->event != Event::Init
                && (incoming_.count(from) || incoming_.size() < 8)) {
         auto &state       = incoming_[from];

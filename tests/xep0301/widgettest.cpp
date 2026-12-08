@@ -37,7 +37,9 @@ int main(int argc, char **argv)
         context.encrypted = true; widget.poll();
         check(widget.sharing() && sent.size() == 2, "encryption pauses without changing choice or leaking");
         context.encrypted = false; widget.poll();
-        check(widget.sharing() && sent.size() == 4, "explicit choice resumes after encryption");
+        check(!widget.sharing() && sent.size() == 2, "downgrade revokes sharing before plaintext dispatch");
+        widget.enableSharing(true);
+        check(widget.sharing() && sent.size() == 4, "plaintext requires a fresh explicit choice");
         widget.enableSharing(true); context.peer = QStringLiteral("bob@example.test/phone"); widget.poll();
         check(widget.sharing(), "same-contact resource switch retains local choice");
         const auto first = QStringLiteral("bob@example.test/desktop");

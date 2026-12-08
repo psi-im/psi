@@ -181,7 +181,7 @@ private slots:
         QVERIFY(classify(draft).liveRtt);
         QVERIFY(classify(draft).normal);
         draft.setBody(QStringLiteral("Final message"));
-        QVERIFY(!classify(draft).liveRtt);
+        QVERIFY(classify(draft).liveRtt);
         QVERIFY(classify(draft).normal);
     }
 

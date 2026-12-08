@@ -3317,7 +3317,7 @@ void PsiAccount::client_messageReceived(const Message &m)
     if (_m.decryptionFailure() != Message::DecryptionFailure::None)
         _m.setBody(HistoryMessageExtras::decryptionFailureText(_m.decryptionFailure()));
     Message                      dm = _m.displayMessage();
-    const AccountIncomingMessage incoming(_m, d->client->currentEncryptionMetadata());
+    AccountIncomingMessage incoming(_m, d->client->currentEncryptionMetadata());
 
     // check if it's a server message without a from, and set the from appropriately
     if (dm.from().isEmpty()) {
@@ -3345,6 +3345,23 @@ void PsiAccount::client_messageReceived(const Message &m)
                 metadata->senderDeviceId, metadata->details.value(QStringLiteral("omemoProtocol")).toString());
         }
     }
+
+    // Dispatch transients on arrival in the current connection. The persistent
+    // history and OpenPGP queues must not delay or replay draft state.
+    const auto content = incoming.content(dm);
+    if (content.liveRtt && isConnected() && loggedIn() && dm.from().isValid() && !dm.from().resource().isEmpty()
+        && !dm.from().compare(jid(), false) && !findGCContact(dm.from()) && !groupchats().contains(dm.from().bare())
+        && (!PsiOptions::instance()->getOption("options.messages.ignore-non-roster-contacts").toBool()
+            || !findRelevant(dm.from()).isEmpty())) {
+        incoming.dispatchLiveRtt(dm, [this, &incoming, &dm](bool protectedRtt, bool authenticatedFinalBody) {
+            for (auto *chat : findChatDialogs(dm.from(), false))
+                chat->incomingRttMessage(incoming.message, protectedRtt, authenticatedFinalBody);
+        });
+    }
+    if (content.liveRtt && !content.normal)
+        return;
+    if (content.liveRtt && dm.rtt())
+        incoming.message.clearRtt();
 
     // if the sender is already in the queue, then queue this message also
     for (const auto &mi : std::as_const(d->messageQueue)) {
@@ -3448,6 +3465,10 @@ void PsiAccount::checkLocalMessage(const AccountIncomingMessage &incoming, std::
 
 void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, bool suppressionChecked)
 {
+    const Message &_m = incoming.message;
+    Message        dm = _m.displayMessage();
+    if (!incoming.content(dm).normal)
+        return;
     if (!suppressionChecked) {
         checkLocalMessage(incoming, [this, incoming](bool hidden) {
             if (!hidden)
@@ -3455,12 +3476,7 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
         });
         return;
     }
-    const Message &_m          = incoming.message;
-    bool           selfMessage = _m.forwarded().type() == Forwarding::ForwardedCarbonsSent;
-    Message        dm          = _m.displayMessage();
-    const auto content          = incoming.content(dm);
-    if (!content.normal && !content.liveRtt)
-        return;
+    const bool selfMessage = _m.forwarded().type() == Forwarding::ForwardedCarbonsSent;
 
     // skip headlines?
     if (dm.type() == Message::Type::Headline
@@ -3537,18 +3553,6 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
         } else {
             return;
         }
-    }
-
-    // Process live drafts independently of normal message extensions.
-    if (content.liveRtt) {
-        if (!findGCContact(dm.from()) && !groupchats().contains(dm.from().bare())) {
-            incoming.dispatchLiveRtt(dm, [this, &_m, &dm](bool protectedRtt, bool authenticatedFinalBody) {
-                for (auto *chat : findChatDialogs(dm.from(), false))
-                    chat->incomingRttMessage(_m, protectedRtt, authenticatedFinalBody);
-            });
-        }
-        if (!content.normal)
-            return;
     }
 
     if (ul.isEmpty())
