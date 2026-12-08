@@ -12,8 +12,11 @@ AccountIncomingMessage::Content classifyContent(const XMPP::Message &message)
     using namespace XMPP;
     const auto display = message.displayMessage();
     const auto body = display.body();
-    const bool liveRtt = display.type() == Message::Type::Chat && body.isEmpty()
-        && (display.rtt().has_value() || !body.isNull()) && !display.spooled() && !display.hasMUCUser()
+    const bool liveRtt = body.isEmpty()
+        && ((display.type() == Message::Type::Chat && (display.rtt().has_value() || !body.isNull()))
+            || (display.type() == Message::Type::Normal && !body.isNull()))
+        && !display.spooled() && !display.hasMUCUser()
+        && display.xencrypted().isEmpty() && message.decryptionFailure() == Message::DecryptionFailure::None
         && message.forwarded().type() == Forwarding::ForwardedNone;
     const bool normal = display.type() == Message::Type::Error || !body.isEmpty() || display.containsHTML()
         || MessageFileShares::hasFileShares(display)
@@ -47,20 +50,22 @@ RttDelivery AccountIncomingMessage::classifyRttDelivery() const
 {
     using namespace XMPP;
     const auto display = message.displayMessage();
-    if (display.type() != Message::Type::Chat || display.spooled() || display.hasMUCUser()
+    const bool chat = display.type() == Message::Type::Chat;
+    if ((!chat && display.type() != Message::Type::Normal) || display.spooled() || display.hasMUCUser()
+        || !display.xencrypted().isEmpty() || message.decryptionFailure() != Message::DecryptionFailure::None
         || !display.replaceId().isEmpty() || message.forwarded().type() != Forwarding::ForwardedNone)
         return RttDelivery::None;
     const auto *metadata = liveEncryption();
     if (metadata) {
         if (!metadata->protocolOnly && !display.body().isNull())
             return RttDelivery::Final;
-        return metadata->fullContentAuthenticated && display.rtt() ? RttDelivery::Protected : RttDelivery::None;
+        return chat && metadata->fullContentAuthenticated && display.rtt() ? RttDelivery::Protected : RttDelivery::None;
     }
     if (encryption || message.wasEncrypted() || display.wasEncrypted())
         return RttDelivery::None;
     if (!display.body().isEmpty())
         return RttDelivery::Final;
-    return display.rtt() || !display.body().isNull() ? RttDelivery::Plain : RttDelivery::None;
+    return (chat && display.rtt()) || !display.body().isNull() ? RttDelivery::Plain : RttDelivery::None;
 }
 
 bool AccountIncomingMessage::isLiveDirectMessage() const

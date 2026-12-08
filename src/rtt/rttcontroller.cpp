@@ -133,7 +133,12 @@ void Controller::peerChanged(const QString &peer)
 
 void Controller::poll()
 {
-    const auto context = resolvedContext();
+    auto context = resolvedContext();
+    // Graceful logout may update activity before the stream disconnects.
+    if (!context.connected && (sending_ || !incoming_.empty() || !observed_.empty() || retiredDelivery_)) {
+        reset(false);
+        context = resolvedContext();
+    }
     if (context.encrypted != encryptedPolicy_ || context.encryptedTransport != securePolicy_
         || context.encryptionMethod != encryptionMethod_) {
         renewDelivery();
@@ -206,7 +211,7 @@ void Controller::poll()
     sender_.setEnabled(share_->isChecked() && available && (!context.encrypted || context.encryptedTransport));
     const std::int64_t now = clock_.elapsed();
     int wakeIn = 0;
-    const auto draft = context.eligible && share_->isChecked() && (sendNow || host_.preview)
+    const auto draft = context.connected && context.eligible && share_->isChecked() && (sendNow || host_.preview)
         ? host_.draft()
         : QString();
     if (sendNow) {

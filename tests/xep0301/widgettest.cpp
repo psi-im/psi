@@ -75,7 +75,11 @@ int main(int argc, char **argv)
         check(!widget.previewText().contains(first) && widget.previewText().contains(second), "body clears only sender resource");
         widget.receive(second, Packet { Event::Cancel, 0, {} }, false);
         check(widget.previewText().isEmpty() && widget.sharing(), "remote cancel does not change local choice");
-        widget.reset(false); context.connected = false; widget.poll();
+        widget.receive(first, Packet { Event::New, 46, { { Kind::Insert, U"waiting at logout", {}, 1 } } }, false);
+        check(!widget.previewText().isEmpty(), "draft visible before graceful logout");
+        const auto beforeLogout = widget.deliveryGuard();
+        context.connected = false; widget.poll();
+        check(!beforeLogout(), "logout revokes pending delivery");
         check(widget.sharing() && widget.previewText().isEmpty(), "disconnect clears transient state but retains choice");
         context.connected = true; context.supported = false; widget.poll(); widget.enableSharing(true);
         sent.clear(); widget.poll();
@@ -145,6 +149,11 @@ int main(int argc, char **argv)
         bubbleWidget.receive(live, Packet { Event::New, 20, { { Kind::Insert, U"Remote draft", {}, 1 } } }, false);
         bubbleWidget.poll();
         check(bubbles.size() == 2 && !bubbles[0].local && bubbles[1].local, "both sides have distinct live bubbles");
+        context.connected = false; bubbleWidget.poll();
+        check(bubbles.empty() && bubbleWidget.sharing() && draft == QStringLiteral("My unfinished text"),
+              "logout clears both previews without clearing composer or consent");
+        context.connected = true; bubbleWidget.poll();
+        bubbleWidget.receive(live, Packet { Event::New, 21, { { Kind::Insert, U"Remote draft", {}, 1 } } }, false);
         bubbleWidget.committed();
         check(bubbles.size() == 1 && !bubbles[0].local, "local commit removes only the local bubble");
         draft.clear(); bubbleWidget.receive(live, {}, true);

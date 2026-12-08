@@ -494,6 +494,7 @@ private slots:
         route(final, nullptr);
         QVERIFY(drafts[desktop.full()].text() == U"Typing");
 
+        final.setType(Message::Type::Normal);
         final.setMessageReceipt(ReceiptReceived);
         const auto mixed = AccountIncomingMessage(final, &bodyOnly).content();
         QVERIFY(mixed.normal);
