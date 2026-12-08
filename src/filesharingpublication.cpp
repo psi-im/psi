@@ -4,6 +4,7 @@
 #include "filesourceselector.h"
 #include <QFile>
 #include <QFileInfo>
+#include <QMimeDatabase>
 #include <algorithm>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
@@ -207,7 +208,7 @@ void FileSharingPublication::upload()
     }
 
     XMPP::HttpFileUpload *uploader = nullptr;
-    if (_mode == Mode::Aes256Gcm) {
+    if (_mode != Mode::Plain) {
         if (!_file.size() || !S::cipherSupported(S::Cipher::Aes256Gcm)) {
             complete(tr("Encrypted file publication is unavailable"));
             return;
@@ -223,8 +224,21 @@ void FileSharingPublication::upload()
             complete(tr("Cannot read the file for encrypted upload"));
             return;
         }
-        // The slot request must not reveal the original name or media type.
-        const QString name = QUuid::createUuid().toString(QUuid::WithoutBraces) + QStringLiteral(".bin");
+        // Never expose the original basename or send a plaintext media type.
+        // For a known body-only peer, an extension is the XEP-0454 preview hint.
+        QString suffix = QStringLiteral("bin");
+        if (_mode == Mode::Aes256GcmWithExtension) {
+            auto candidate = QMimeDatabase().mimeTypeForName(_file.mediaType()).preferredSuffix().toLower();
+            if (candidate.isEmpty())
+                candidate = QFileInfo(_file.name()).suffix().toLower();
+            if (!candidate.isEmpty() && candidate.size() <= 10
+                && std::all_of(candidate.cbegin(), candidate.cend(), [](QChar c) {
+                    return (c >= QLatin1Char('a') && c <= QLatin1Char('z'))
+                        || (c >= QLatin1Char('0') && c <= QLatin1Char('9'));
+                }))
+                suffix = candidate;
+        }
+        const QString name = QUuid::createUuid().toString(QUuid::WithoutBraces) + QLatin1Char('.') + suffix;
         uploader = manager->upload(_ciphertext, *wireSize, name, QStringLiteral("application/octet-stream"));
     } else {
         uploader = manager->upload(_path, _file.name(), _file.mediaType());
