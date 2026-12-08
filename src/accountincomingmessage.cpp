@@ -6,24 +6,11 @@
 #include <iris/xmpp_client.h>
 #include <iris/xmpp_forwarding.h>
 
-AccountIncomingMessage::AccountIncomingMessage(const XMPP::Message &message, const XMPP::EncryptionMetadata *metadata) :
-    message(message)
-{
-    if (metadata && !metadata->methodId.isEmpty())
-        encryption = *metadata;
-}
-
-const XMPP::EncryptionMetadata *AccountIncomingMessage::liveEncryption() const
-{
-    if (!encryption || encryption->details.value(QStringLiteral("archiveReplay")).toBool()
-        || encryption->details.value(QStringLiteral("localMucEcho")).toBool())
-        return nullptr;
-    return &*encryption;
-}
-
-AccountIncomingMessage::Content AccountIncomingMessage::content(const XMPP::Message &display) const
+namespace {
+AccountIncomingMessage::Content classifyContent(const XMPP::Message &message)
 {
     using namespace XMPP;
+    const auto display = message.displayMessage();
     const auto body = display.body();
     const bool liveRtt = display.type() == Message::Type::Chat && body.isEmpty()
         && (display.rtt().has_value() || !body.isNull()) && !display.spooled() && !display.hasMUCUser()
@@ -37,6 +24,22 @@ AccountIncomingMessage::Content AccountIncomingMessage::content(const XMPP::Mess
         || !display.reactions().targetId.isEmpty() || !display.retraction().isEmpty() || display.reply().isValid()
         || !display.pubSubEvents().isEmpty();
     return { normal, liveRtt };
+}
+} // namespace
+
+AccountIncomingMessage::AccountIncomingMessage(const XMPP::Message &message, const XMPP::EncryptionMetadata *metadata) :
+    message(message), content_(classifyContent(message))
+{
+    if (metadata && !metadata->methodId.isEmpty())
+        encryption = *metadata;
+}
+
+const XMPP::EncryptionMetadata *AccountIncomingMessage::liveEncryption() const
+{
+    if (!encryption || encryption->details.value(QStringLiteral("archiveReplay")).toBool()
+        || encryption->details.value(QStringLiteral("localMucEcho")).toBool())
+        return nullptr;
+    return &*encryption;
 }
 
 RttDelivery AccountIncomingMessage::rttDelivery(const XMPP::Message &display) const

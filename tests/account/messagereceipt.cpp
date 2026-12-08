@@ -407,12 +407,18 @@ private slots:
         draft.setType(Message::Type::Chat);
         draft.setRtt(Rtt::Event::New, 8, { { Rtt::Kind::Insert, U"Typing", {}, 1 } });
         const auto classify = [](const Message &message) {
-            return AccountIncomingMessage(message).content(message);
+            return AccountIncomingMessage(message).content();
         };
-        QVERIFY(classify(draft).liveRtt);
-        QVERIFY(!classify(draft).normal);
+        const AccountIncomingMessage incoming(draft);
+        QVERIFY(incoming.content().liveRtt);
+        QVERIFY(!incoming.content().normal);
 
         draft.setMessageReceipt(ReceiptReceived);
+        // The original classification travels with queued copies even when
+        // the explicitly shared Message is changed by subsequent processing.
+        const auto queued = incoming;
+        QVERIFY(queued.content().liveRtt);
+        QVERIFY(!queued.content().normal);
         QVERIFY(classify(draft).liveRtt);
         QVERIFY(classify(draft).normal);
 
@@ -484,7 +490,7 @@ private slots:
         QVERIFY(drafts[desktop.full()].text() == U"Typing");
 
         final.setMessageReceipt(ReceiptReceived);
-        const auto mixed = AccountIncomingMessage(final, &bodyOnly).content(final);
+        const auto mixed = AccountIncomingMessage(final, &bodyOnly).content();
         QVERIFY(mixed.normal);
         QVERIFY(mixed.liveRtt);
         route(final, &bodyOnly);

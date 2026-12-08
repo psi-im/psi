@@ -3346,7 +3346,7 @@ void PsiAccount::client_messageReceived(const Message &m)
 
     // Pure RTT is transient, including when an unrelated OpenPGP message is
     // waiting for decryption or storage. Never retain live drafts in that queue.
-    const auto content = incoming.content(dm);
+    const auto content = incoming.content();
     if (content.liveRtt && !content.normal && dm.xencrypted().isEmpty()) {
         processIncomingMessage(incoming);
         return;
@@ -3457,7 +3457,7 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
     const Message &_m          = incoming.message;
     bool           selfMessage = _m.forwarded().type() == Forwarding::ForwardedCarbonsSent;
     Message        dm          = _m.displayMessage();
-    const auto content          = incoming.content(dm);
+    const auto content          = incoming.content();
     if (!content.normal && !content.liveRtt)
         return;
     // Pure RTT is ephemeral and has no history identity to suppress. Do not
