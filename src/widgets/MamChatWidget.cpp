@@ -2364,7 +2364,7 @@ void MamChatWidget::setLiveDrafts(const QList<LiveDraft> &drafts)
     if (!structureChanged && !contentChanged)
         return;
 
-    const bool follow = isAtEnd();
+    const bool follow = followingInitialTail_ || isAtEnd();
     liveDrafts_ = bounded;
     const int count = historySource_.itemCount() + liveDrafts_.size();
     if (structureChanged) {

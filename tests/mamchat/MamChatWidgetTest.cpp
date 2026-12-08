@@ -185,9 +185,13 @@ private slots:
                                                    QStringLiteral("Remote draft"), false, true };
             const MamChatWidget::LiveDraft local { QStringLiteral("local"), QStringLiteral("Me"),
                                                   QStringLiteral("My draft"), true, true };
+            chat.setLiveDrafts({ local });
+            QTRY_VERIFY(chat.itemWidget(history));
             chat.setLiveDrafts({ remote, local });
-            chat.scrollToEnd();
             QTRY_VERIFY(chat.itemWidget(history) && chat.itemWidget(history + 1));
+            QTRY_VERIFY(chat.isAtEnd());
+            QCOMPARE(chat.itemWidget(history)->findChild<ChatMessageText *>(QStringLiteral("mamRttBody"))->toPlainText(),
+                     remote.text);
             chat.appendMessage(message(QStringLiteral("own-final"), local.text, 30, true));
             chat.setLiveDrafts({ remote });
             QTRY_VERIFY(chat.itemWidget(history + 1) && chat.itemWidget(history + 1)->property("rttDraft").toBool());

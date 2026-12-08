@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Test-only style plugin: exercises the real application without production test hooks.
 #include <QApplication>
+#include <QAbstractScrollArea>
+#include <QScrollBar>
 #include <QAction>
 #include <QContextMenuEvent>
 #include <QMenu>
@@ -37,6 +39,8 @@ public:
     bool              bounced = false;
     bool              checkedOtrSettings = false;
     bool              sentOtrReply = false;
+    bool              tracedOxDraft = false;
+    qint64            oxDraftStarted = -1;
     QString           lastRestartUiStatus;
     qint64            deletionStarted = -1;
     qint64            restartOnlineSince = -1;
@@ -401,9 +405,18 @@ public:
                 action->setChecked(true);
                 if (!action->statusTip().startsWith(QStringLiteral("Sharing live text.")))
                     return; // Wait for the peer's resource and advertised capabilities.
+                // Start at the live tail, not at an archived message selected
+                // by initial history restoration.
+                for (auto *area : chat->findChildren<QAbstractScrollArea *>()) {
+                    if (area->inherits("MamChatWidget")) {
+                        area->verticalScrollBar()->triggerAction(QAbstractSlider::SliderToMaximum);
+                        break;
+                    }
+                }
                 for (auto *editor : chat->findChildren<QTextEdit *>()) {
                     if (!editor->isReadOnly()) {
                         editor->setPlainText(alice ? QStringLiteral("private RTT alice") : QStringLiteral("private RTT bob"));
+                        oxDraftStarted = elapsed.elapsed();
                         stage = 10;
                         return;
                     }
@@ -416,10 +429,27 @@ public:
                 fail("Could not send initial OMEMO message");
         } else if (stage == 10) {
             const auto expected = alice ? QStringLiteral("private RTT bob") : QStringLiteral("private RTT alice");
-            if (!otrRenderedMessages().contains(expected))
+            const auto drafts = chat->findChildren<QTextEdit *>(QStringLiteral("mamRttBody"));
+            for (auto *body : drafts) {
+                if (!body->isReadOnly() || !body->isVisible() || !body->toPlainText().contains(expected))
+                    continue;
+                qInfo("UI-PROBE OX RTT DRAFT RECEIVED BEFORE SEND");
+                stage = 11;
                 return;
-            qInfo("UI-PROBE OX RTT DRAFT RECEIVED BEFORE SEND");
-            stage = 11;
+            }
+            if (!tracedOxDraft && elapsed.elapsed() - oxDraftStarted > 2000) {
+                tracedOxDraft = true;
+                for (auto *area : chat->findChildren<QAbstractScrollArea *>()) {
+                    if (area->inherits("MamChatWidget"))
+                        qInfo() << "UI-PROBE OX timeline" << area->viewport()->size()
+                                << area->verticalScrollBar()->value() << area->verticalScrollBar()->maximum();
+                }
+                qInfo() << "UI-PROBE OX materialized drafts" << drafts.size();
+                for (auto *body : drafts)
+                    qInfo() << "UI-PROBE OX draft widget" << body->isVisible() << body->isReadOnly()
+                            << body->toPlainText().size() << body->geometry();
+            }
+            return;
         } else if (stage == 11) {
             if (!omemoBarrier("commit-rtt"))
                 return;
