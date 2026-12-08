@@ -5499,11 +5499,6 @@ void PsiAccount::dj_sendMessage(Message &m, bool log)
     sendMessageInternal(m, log, nullptr, methodId, true);
 }
 
-bool PsiAccount::rttEncryptionAvailable(const Jid &peer, const QString &methodId) const
-{
-    return d->encryptionController && d->encryptionController->fullContentAvailable(peer, methodId);
-}
-
 void PsiAccount::sendRttMessage(const Jid &peer, const XMPP::Rtt::Packet &packet, const QString &methodId,
                                 std::function<bool()> allowed, std::function<void(bool)> completed)
 {
@@ -5511,7 +5506,8 @@ void PsiAccount::sendRttMessage(const Jid &peer, const XMPP::Rtt::Packet &packet
     if (!isConnected() || !loggedIn() || peer.resource().isEmpty() || peer.bare() == jid().bare()
         || findGCContact(peer) || groupchats().contains(peer.bare()) || !allowed()
         || (!selected.isEmpty() && selected != methodId)
-        || (!methodId.isEmpty() && !rttEncryptionAvailable(peer, methodId))) {
+        || (!methodId.isEmpty() && (!d->encryptionController
+                                    || !d->encryptionController->fullContentAvailable(peer, methodId)))) {
         completed(false);
         return;
     }

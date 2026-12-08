@@ -2405,18 +2405,19 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
     const int index = historySource_.knownIndex(logicalIndex);
     if (!draft && index < 0)
         return nullptr;
-    Row transient { {}, MessageView(MessageView::Message), {}, {} };
+    std::optional<Row> transient;
     if (draft) {
         const auto &data = liveDrafts_.at(draftIndex);
-        transient.key = QStringLiteral("rtt:draft:") + data.key;
-        transient.message.setDraft();
-        transient.message.setLocal(data.local);
-        transient.message.setNick(data.nick);
-        transient.message.setUserId(data.key);
-        transient.message.setText(data.text);
-        transient.message.setStylingDisabled(true);
+        MessageView view(MessageView::Message);
+        view.setDraft();
+        view.setLocal(data.local);
+        view.setNick(data.nick);
+        view.setUserId(data.key);
+        view.setText(data.text);
+        view.setStylingDisabled(true);
+        transient.emplace(Row { QStringLiteral("rtt:draft:") + data.key, std::move(view), {}, {} });
     }
-    const auto &entry = draft ? transient : items_.at(index);
+    const auto &entry = draft ? *transient : items_.at(index);
     const auto &mv = entry.message;
     auto       *row = new ChatMessageRow;
     row->setFrameShape(QFrame::NoFrame);
@@ -2445,22 +2446,22 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
     RowCanvas  canvas(row);
 
     if (!draft) {
-    auto *selection = new QCheckBox(row);
-    selection->setObjectName(QStringLiteral("mamMessageSelection"));
-    selection->setToolTip(tr("Select message"));
-    selection->setAccessibleName(tr("Select message"));
-    selection->setVisible(!selectedKeys_.isEmpty());
-    selection->setChecked(selectedKeys_.contains(entry.key));
-    canvas.add(NativeChatMessageCanvas::Selection, selection);
-    connect(selection, &QCheckBox::toggled, this, [this, row](bool checked) {
-        const QString key = row->property("_psiMamRowKey").toString();
-        const int at = indexOfKey(key);
-        if (at >= 0) {
-            if (checked)
-                selectionAnchorKey_ = key;
-            setMessageSelected(at, checked);
-        }
-    });
+        auto *selection = new QCheckBox(row);
+        selection->setObjectName(QStringLiteral("mamMessageSelection"));
+        selection->setToolTip(tr("Select message"));
+        selection->setAccessibleName(tr("Select message"));
+        selection->setVisible(!selectedKeys_.isEmpty());
+        selection->setChecked(selectedKeys_.contains(entry.key));
+        canvas.add(NativeChatMessageCanvas::Selection, selection);
+        connect(selection, &QCheckBox::toggled, this, [this, row](bool checked) {
+            const QString key = row->property("_psiMamRowKey").toString();
+            const int at = indexOfKey(key);
+            if (at >= 0) {
+                if (checked)
+                    selectionAnchorKey_ = key;
+                setMessageSelected(at, checked);
+            }
+        });
     }
     if (dateBoundary) {
         auto *date = new QLabel(QLocale().toString(mv.dateTime().toLocalTime().date(), QLocale::LongFormat), row);
@@ -3070,12 +3071,13 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
     // delta. Chips aggregate actors and toggling a chip updates our own set.
     const QString target = draft ? QString() : reactionKey(entry);
     QMap<QString, QStringList> counts;
-    if (!draft)
-    for (const auto &event : reactionEvents_.value(target))
-        for (const auto &emoji : event.message.reactions())
-            counts[emoji].append(event.message.isLocal()              ? tr("Me")
-                                     : event.message.nick().isEmpty() ? tr("Contact")
-                                                                      : event.message.nick());
+    if (!draft) {
+        for (const auto &event : reactionEvents_.value(target))
+            for (const auto &emoji : event.message.reactions())
+                counts[emoji].append(event.message.isLocal()              ? tr("Me")
+                                         : event.message.nick().isEmpty() ? tr("Contact")
+                                                                          : event.message.nick());
+    }
     if (!retracted && !counts.isEmpty()) {
         auto *chips = new QWidget(bodyPart);
         chips->setObjectName(QStringLiteral("mamReactions"));

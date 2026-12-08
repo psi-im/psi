@@ -1003,15 +1003,8 @@ QString PsiEncryptionController::explicitlySelectedMethod(const XMPP::Jid &jid) 
 
 bool PsiEncryptionController::fullContentAvailable(const XMPP::Jid &peer, const QString &methodId) const
 {
-    const auto *manager = client_->encryptionManager();
-    const auto *method = manager->method(methodId);
-    if (!method || !method->capabilities().testFlag(XMPP::EncryptionMethod::FullContent))
-        return false;
-#ifdef IRIS_ENABLE_OMEMO
-    if (methodId == XMPP::OmemoEncryption::methodId())
-        return omemo_ && (omemo_->protocolsFor(peer) & omemo_->readyProtocols()).testFlag(XMPP::OmemoProtocol::Omemo2);
-#endif
-    return manager->availability(methodId, peer) == XMPP::EncryptionMethod::Availability::Available;
+    const auto *method = client_->encryptionManager()->method(methodId);
+    return method && method->fullContentAvailable(peer);
 }
 
 QString PsiEncryptionController::selectedMethod(const XMPP::Jid &jid) const

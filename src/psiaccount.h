@@ -385,7 +385,6 @@ public slots:
 
     // dj_ originally referred to 'direct jabber', if you care
     void dj_sendMessage(Message &, bool log = true);
-    bool rttEncryptionAvailable(const Jid &peer, const QString &methodId) const;
     void sendRttMessage(const Jid &peer, const XMPP::Rtt::Packet &packet, const QString &methodId,
                         std::function<bool()> allowed, std::function<void(bool)> completed);
     void dj_sendMessage(Message &, bool log, XMPP::EncryptedSession *session, const QString &methodId);

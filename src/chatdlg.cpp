@@ -945,7 +945,7 @@ void ChatDlg::incomingMessage(const Message &m, RttDelivery rtt)
     // Routing and authentication are already established by PsiAccount.
     // A pinned-resource dialog must not consume another device's draft.
     if (rttController_ && rtt != RttDelivery::None
-        && (jid().resource().isEmpty() || dm.from().resource() == jid().resource())) {
+        && (autoSelectContact() || jid().resource().isEmpty() || dm.from().resource() == jid().resource())) {
         if (rtt == RttDelivery::Final) {
             rttController_->receive(dm.from().full(), {}, true);
         } else if (rtt == RttDelivery::Protected
