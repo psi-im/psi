@@ -37,6 +37,8 @@ int main(int argc, char **argv)
     if (mode == "qca" ? !setupOtrPeer(client, app) :
         mode == "libotr" ? !setupLibotrPeer(client, app) : true)
         return 2;
+    if (mode == "libotr")
+        client.setFeatures(XMPP::Features({ QStringLiteral("urn:xmpp:rtt:0") }));
     QObject::connect(&stream, &XMPP::ClientStream::needAuthParams, &app, [&](bool user, bool pass, bool realm) {
         if (user)
             stream.setUsername(jid.node());

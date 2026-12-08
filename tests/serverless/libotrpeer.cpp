@@ -102,6 +102,10 @@ public:
     }
     void receive(const XMPP::Message &message)
     {
+        if (message.rtt()) {
+            fail("Unencrypted RTT reached the libotr peer");
+            return;
+        }
         if (message.body().isEmpty())
             return;
         if (message.from().bare() != QString::fromLatin1(Remote))

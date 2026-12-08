@@ -127,10 +127,14 @@ public:
     bool claimFull = false;
 
 private:
-    static QByteArray payload(const QDomElement &stanza)
+    QString wireNamespace() const
+    {
+        return full_ ? QStringLiteral("urn:psi:test:aead:full") : QStringLiteral("urn:psi:test:aead:body");
+    }
+    QByteArray payload(const QDomElement &stanza) const
     {
         const auto encrypted = stanza.firstChildElement(QStringLiteral("encrypted"));
-        if (encrypted.namespaceURI() != QLatin1String("urn:psi:test:aead"))
+        if (encrypted.namespaceURI() != wireNamespace())
             return {};
         return QByteArray::fromBase64(encrypted.text().toLatin1());
     }
@@ -166,7 +170,7 @@ private:
             QDomDocument outer;
             auto message = outer.importNode(stanza, false).toElement();
             outer.appendChild(message);
-            auto encrypted = outer.createElementNS(QStringLiteral("urn:psi:test:aead"), QStringLiteral("encrypted"));
+            auto encrypted = outer.createElementNS(plugin_->wireNamespace(), QStringLiteral("encrypted"));
             encrypted.appendChild(outer.createTextNode(QString::fromLatin1(
                 (iv.toByteArray() + ciphertext.toByteArray() + cipher.tag().toByteArray()).toBase64())));
             message.appendChild(encrypted);
@@ -178,7 +182,7 @@ private:
         void decryptStanza(const QDomElement &stanza, const Context &, QObject *, Completion done) override
         {
             Result result;
-            const auto wire = payload(stanza);
+            const auto wire = plugin_->payload(stanza);
             if (wire.size() <= 28) {
                 result.error = Error::InvalidInput;
                 done(std::move(result));
@@ -264,7 +268,8 @@ class MessageReceiptTest : public QObject {
 private slots:
     void pluginRttRoundTrip()
     {
-        if (!QCA::isSupported("aes256-gcm"))
+        if (!QCA::isSupported(QCA::Cipher::withAlgorithms(QStringLiteral("aes256"),
+                                                          QCA::Cipher::GCM, QCA::Cipher::NoPadding)))
             QSKIP("An AES-GCM provider is required for the plugin encryption integration");
         const QCA::SymmetricKey key(32);
         AeadPlugin aliceFull(key, true), bobFull(key, true), aliceBody(key, false), bobBody(key, false);
@@ -306,6 +311,7 @@ private slots:
 
             QObject observer;
             int received = 0;
+            QSignalSpy failed(&recipient.client, &Client::stanzaDecryptionFailed);
             connect(&recipient.client, &Client::messageReceived, &observer, [&](const Message &m) {
                 const auto *metadata = recipient.client.currentEncryptionMetadata();
                 if (!metadata)
@@ -335,7 +341,7 @@ private slots:
             data[data.size() - 1] = char(data.at(data.size() - 1) ^ 1);
             encrypted.firstChild().setNodeValue(QString::fromLatin1(data.toBase64()));
             recipient.stream.inject(outer);
-            QCoreApplication::processEvents();
+            QTRY_COMPARE(failed.size(), 1);
             QCOMPARE(received, 1);
             job->deleteLater();
         };

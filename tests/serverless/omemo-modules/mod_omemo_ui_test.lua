@@ -34,6 +34,9 @@ local function audit_message(event)
     local from, to = jid.bare(stanza.attr.from), jid.bare(stanza.attr.to)
     if not ((from == "user01@localhost" and to == "user02@localhost")
         or (from == "user02@localhost" and to == "user01@localhost")) then return end
+    if stanza:get_child("rtt", "urn:xmpp:rtt:0") then
+        module:log("error", "OMEMO_UI_PLAINTEXT_RTT %s %s", from, to)
+    end
     local body = stanza:get_child_text("body") or ""
     if body:find("omemo-ui-first-contact-", 1, true) then
         module:log("error", "OMEMO_UI_PLAINTEXT %s %s", from, to)

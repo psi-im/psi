@@ -5,6 +5,7 @@
 #include <QContextMenuEvent>
 #include <QMenu>
 #include <QCheckBox>
+#include <QSignalBlocker>
 #include <QComboBox>
 #include <QElapsedTimer>
 #include <QDesktopServices>
@@ -161,6 +162,31 @@ public:
         }
         return checked == 1;
     }
+    bool checkPausedRtt(QWidget *widget)
+    {
+        auto *action = widget->findChild<QAction *>(QStringLiteral("chat_rtt"));
+        if (!action || !action->isCheckable())
+            return false;
+        for (auto *editor : widget->findChildren<QTextEdit *>()) {
+            if (editor->isReadOnly())
+                continue;
+            action->setChecked(true);
+            editor->setPlainText(QStringLiteral("private RTT probe must never reach the wire"));
+            {
+                const QSignalBlocker blocker(&timer);
+                QTest::qWait(800); // Longer than one RTT send interval.
+            }
+            const bool paused = action->isChecked()
+                && action->statusTip().contains(QStringLiteral("must protect extension content"));
+            editor->clear();
+            action->setChecked(false);
+            if (paused)
+                qInfo("UI-PROBE RTT BODY-ONLY PAUSED");
+            return paused;
+        }
+        return false;
+    }
+
     bool sendChatMessage(QWidget *widget, const QString &body)
     {
         auto *send = widget->findChild<QPushButton *>("pb_send");
@@ -352,6 +378,10 @@ public:
                     }
                     if (!hasEncryptionSelection(menu, method))
                         return;
+                }
+                if (pgp && !checkPausedRtt(chat)) {
+                    fail("OpenPGP must pause live text instead of exposing an unencrypted draft");
+                    return;
                 }
                 stage = 5;
                 qInfo("UI-PROBE OMEMO CHAT READY");
@@ -545,6 +575,10 @@ public:
                         }
                         if (!hasEncryptionSelection(menu, QStringLiteral("otr"))) {
                             fail("Selecting OTR did not update the checked encryption method");
+                            return;
+                        }
+                        if (!checkPausedRtt(widget)) {
+                            fail("OTR must pause live text instead of exposing an unencrypted draft");
                             return;
                         }
                     }

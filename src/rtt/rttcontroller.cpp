@@ -14,6 +14,7 @@ Controller::Controller(Host host, QObject *parent) :
 {
     share_ = new QAction(tr("Share text while typing (RTT)"), this);
     share_->setCheckable(true);
+    share_->setObjectName(QStringLiteral("chat_rtt"));
     clock_.start();
     connect(share_, &QAction::toggled, this, [this](bool) {
         if (updating_)
