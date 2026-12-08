@@ -8,12 +8,22 @@
 #include <memory>
 
 namespace PsiRtt {
+// The predicate belongs to Psi. The passive lifetime also protects a send
+// against reentrant invalidation inside Iris's existing outgoing signals.
+struct DeliveryGuard {
+    std::function<bool()> check;
+    std::weak_ptr<void> lifetime;
+
+    explicit operator bool() const { return bool(check); }
+    bool operator()() const { return check && !lifetime.expired() && check(); }
+};
+
 // Serialize asynchronous encryption without retaining a history of drafts.
 // The transport must test the supplied guard immediately before network send.
 // Completion means delivered or discarded, never a request to retry plaintext.
 class SendQueue : public std::enable_shared_from_this<SendQueue> {
 public:
-    using Guard = std::function<bool()>;
+    using Guard = DeliveryGuard;
     using Done  = std::function<void(bool)>;
     using Start = std::function<void(const QString &, const XMPP::Rtt::Packet &, Guard, Done)>;
     SendQueue(Start start, std::function<std::int64_t()> clock, std::function<void()> failed) :
@@ -21,7 +31,7 @@ public:
     {
     }
 
-    bool enqueue(const QString &peer, const XMPP::Rtt::Packet &packet, Guard allowed)
+    bool enqueue(const QString &peer, const XMPP::Rtt::Packet &packet, std::function<bool()> allowed)
     {
         if (!allowed() || pending_.size() >= 8) {
             invalidate();
@@ -34,6 +44,7 @@ public:
     void invalidate()
     {
         ++epoch_;
+        lifetime_ = std::make_shared<bool>(true);
         pending_.clear();
     }
 
@@ -41,7 +52,7 @@ private:
     struct Request {
         QString           peer;
         XMPP::Rtt::Packet packet;
-        Guard             allowed;
+        std::function<bool()> allowed;
         std::int64_t      created;
         std::uint64_t     epoch;
     };
@@ -60,12 +71,14 @@ private:
             }
             busy_            = true;
             const auto weak  = weak_from_this();
-            const auto guard = [weak, request] {
-                const auto self = weak.lock();
-                return self && self->epoch_ == request.epoch && request.allowed()
-                    && self->clock_() - request.created <= 2000;
+            Guard guard {
+                [weak, epoch = request.epoch, created = request.created, allowed = std::move(request.allowed)] {
+                    const auto self = weak.lock();
+                    return self && self->epoch_ == epoch && allowed() && self->clock_() - created <= 2000;
+                },
+                lifetime_
             };
-            start_(request.peer, request.packet, guard, [weak, epoch = request.epoch](bool ok) {
+            start_(request.peer, request.packet, std::move(guard), [weak, epoch = request.epoch](bool ok) {
                 if (const auto self = weak.lock()) {
                     self->busy_ = false;
                     if (!ok && self->epoch_ == epoch) {
@@ -83,6 +96,7 @@ private:
     std::function<void()>         failed_;
     std::deque<Request>           pending_;
     std::uint64_t                 epoch_ = 0;
+    std::shared_ptr<bool>         lifetime_ = std::make_shared<bool>(true);
     bool                          busy_ = false, pumping_ = false;
 };
 }

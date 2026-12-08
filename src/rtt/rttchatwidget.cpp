@@ -103,7 +103,7 @@ void ChatWidget::retirePeer(const ChatContext &next)
     retiredDelivery_ = std::make_shared<bool>(true);
     const std::weak_ptr<bool> epoch = retiredDelivery_;
     const auto previous = peer_;
-    host_.retire(previous, encryptionMethod_, [this, epoch, previous, next] {
+    host_.retire(previous, encryptionMethod_, { [this, epoch, previous, next] {
         if (epoch.expired())
             return false;
         const auto current = resolvedContext();
@@ -111,7 +111,7 @@ void ChatWidget::retirePeer(const ChatContext &next)
             && current.peer.section(QLatin1Char('/'), 0, 0) == previous.section(QLatin1Char('/'), 0, 0)
             && current.encrypted == next.encrypted && current.encryptionMethod == next.encryptionMethod
             && (!current.encrypted || current.encryptedTransport);
-    });
+    }, epoch });
 }
 
 void ChatWidget::deliveryFailed()

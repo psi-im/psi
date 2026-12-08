@@ -32,6 +32,7 @@
 #include "accountconnectionguard.h"
 #include "accountincomingmessage.h"
 #include "accountoutgoingmessage.h"
+#include "rtt/rttsendqueue.h"
 #include "historymessageextras.h"
 #include "accountmanagedlg.h"
 #include "accountmodifydlg.h"
@@ -113,6 +114,7 @@
 #include "iris/xmpp_encryption.h"
 #include "iris/xmpp_pubsub.h"
 #include "iris/xmpp_stanza.h"
+#include "iris/xmpp_stream.h"
 #include "iris/xmpp_forwarding.h"
 #include "iris/xmpp_serverinfomanager.h"
 #include "iris/xmpp_tasks.h"
@@ -5514,7 +5516,7 @@ bool PsiAccount::rttEncryptionAvailable(const Jid &peer, const QString &methodId
 }
 
 void PsiAccount::sendRttMessage(const Jid &peer, const XMPP::Rtt::Packet &packet, const QString &methodId,
-                                std::function<bool()> allowed, std::function<void(bool)> completed)
+                                PsiRtt::DeliveryGuard allowed, std::function<void(bool)> completed)
 {
     const auto selected = d->encryptionController ? d->encryptionController->selectedMethod(peer) : QString();
     if (!isConnected() || !loggedIn() || peer.resource().isEmpty() || peer.bare() == jid().bare()
@@ -5534,15 +5536,52 @@ void PsiAccount::sendRttMessage(const Jid &peer, const XMPP::Rtt::Packet &packet
     message.setType(Message::Type::Chat);
     message.setProcessingHints(Message::NoStore | Message::NoCopy);
     message.setCarbonsPrivate(true);
-    auto authorize = [this, peer, selected, allowed = std::move(allowed)] {
+    const QPointer<XMPP::Stream> stream = d->client->hasStream() ? &d->client->stream() : nullptr;
+    const auto lifetime = allowed.lifetime;
+    const auto authorize = [this, peer, selected, stream, allowed = std::move(allowed)] {
         return isConnected() && loggedIn() && d->encryptionController
-            && d->encryptionController->selectedMethod(peer) == selected && allowed();
+            && d->encryptionController->selectedMethod(peer) == selected && allowed()
+            && stream && d->client->hasStream() && &d->client->stream() == stream;
     };
-    if (methodId.isEmpty()) {
-        completed(d->client->sendMessage(message, authorize));
+    if (!authorize()) {
+        completed(false);
         return;
     }
-    sendEncryptedMessage(message, false, methodId, nullptr, true, std::move(authorize), std::move(completed));
+    if (methodId.isEmpty()) {
+        const auto stanza = message.toStanza(stream.data());
+        completed(!stanza.isNull() && authorize() && d->client->sendStanza(stanza.element(), lifetime));
+        return;
+    }
+
+    // RTT is encrypted by the same contact session as ordinary messages,
+    // but the application decides whether its asynchronous result is still relevant.
+    bool transient = false;
+    auto *session = outgoingEncryptionSession(methodId, peer, transient);
+    if (!session || !authorize()) {
+        if (transient && session)
+            session->close();
+        completed(false);
+        return;
+    }
+    XMPP::EncryptionContext operation;
+    operation.recipients = { peer };
+    auto *job = session->encrypt(message, *stream, operation);
+    if (transient)
+        session->close();
+    const auto finish = [this, job, authorize, lifetime, completed] {
+        const auto encrypted = job->success() ? job->stanza() : QDomElement();
+        job->deleteLater();
+        completed(!encrypted.isNull() && authorize() && d->client->sendStanza(encrypted, lifetime));
+    };
+    if (job->isFinished()) {
+        finish();
+    } else {
+        const auto destroyed = connect(job, &QObject::destroyed, this, [completed] { completed(false); });
+        connect(job, &XMPP::EncryptionJob::finished, this, [finish, destroyed] {
+            QObject::disconnect(destroyed);
+            finish();
+        });
+    }
 }
 
 void PsiAccount::dj_sendMessage(Message &m, bool log, XMPP::EncryptedSession *session, const QString &methodId)
@@ -5657,14 +5696,24 @@ void PsiAccount::finishSentMessage(const Message &sent, bool log, const QString 
     }
 }
 
+XMPP::EncryptedSession *PsiAccount::outgoingEncryptionSession(const QString &methodId, const Jid &peer,
+                                                               bool &transient)
+{
+    transient = false;
+    if (auto *session = encryptionSession(methodId, peer))
+        return session;
+    XMPP::EncryptionContext context;
+    context.recipients = { peer };
+    auto *session = d->client->encryptionManager()->startSession(methodId, XMPP::EncryptionMethod::XmppStanza, context);
+    transient = session != nullptr;
+    return session;
+}
+
 void PsiAccount::sendEncryptedMessage(const Message &message, bool log, const QString &methodId,
-                                      XMPP::EncryptedSession *session, bool allowTransientSession,
-                                      std::function<bool()> authorize, std::function<void(bool)> completed)
+                                      XMPP::EncryptedSession *session, bool allowTransientSession)
 {
     const auto fail = [&](const QString &reason) {
-        if (completed)
-            completed(false);
-        else if (d->encryptionController)
+        if (d->encryptionController)
             d->encryptionController->reportError(message.to(), reason);
     };
     if (!d->encryptionController) {
@@ -5680,58 +5729,25 @@ void PsiAccount::sendEncryptedMessage(const Message &message, bool log, const QS
 
     const bool                       boundToChatSession = session != nullptr;
     QPointer<XMPP::EncryptedSession> sessionGuard(session);
-    QPointer<XMPP::EncryptedSession> oneShotSession;
+    bool transient = false;
     Message                          sent = message;
     XMPP::EncryptionContext operation;
-    if (authorize)
-        operation.recipients = { sent.to() };
-    const auto encrypt = [&](XMPP::EncryptedSession *selected) {
-        return d->client->sendMessageEncrypted(sent, selected, operation, std::move(authorize));
-    };
     if (MessageFileShares::requiresEncryption(sent))
         operation.setBodyOnlyFallback();
-    XMPP::EncryptionJob             *job  = nullptr;
-    if (session) {
-        if (session->methodId() != methodId || session->isClosing()) {
-            fail(tr("The selected encryption session is unavailable."));
-            return;
-        }
-        job = encrypt(session);
-    } else if (allowTransientSession) {
-        XMPP::EncryptionContext context;
-        const auto              peer = authorize ? sent.to() : d->encryptionController->capabilityJid(sent.to());
-        context.recipients           = { peer };
-        // Reuse a session owned by an existing contact where possible.
-        // Otherwise request an operation-local session from Iris.
-        auto *selected = encryptionSession(methodId, peer);
-        if (!selected) {
-            selected
-                = d->client->encryptionManager()->startSession(methodId, XMPP::EncryptionMethod::XmppStanza, context);
-            oneShotSession = selected;
-        }
-        if (!selected) {
-            fail(tr("The encryption session could not be created."));
-            return;
-        }
-        job = encrypt(selected);
-        if (oneShotSession)
-            connect(job, &QObject::destroyed, oneShotSession.data(), &EncryptedSession::close);
-    } else {
-        fail(tr("The chat could not create an encryption session."));
+    if (!session && allowTransientSession)
+        session = outgoingEncryptionSession(methodId, d->encryptionController->capabilityJid(sent.to()), transient);
+    if (!session || session->methodId() != methodId || session->isClosing()) {
+        fail(tr("The selected encryption session is unavailable."));
         return;
     }
+    auto *job = d->client->sendMessageEncrypted(sent, session, operation);
+    if (transient)
+        session->close();
     const Jid  recipient       = sent.to();
-    const auto finishEncrypted = [this, job, recipient, sent, log, methodId, sessionGuard, oneShotSession,
-                                  boundToChatSession, completed = std::move(completed)] {
+    const auto finishEncrypted = [this, job, recipient, sent, log, methodId, sessionGuard, boundToChatSession] {
         const bool dispatched = job->success();
         // Release the completed operation even if trust recovery opens a dialog.
         job->deleteLater();
-        if (oneShotSession)
-            oneShotSession->close();
-        if (completed) {
-            completed(dispatched);
-            return;
-        }
         if (dispatched) {
             finishSentMessage(sent, log,
                               job->metadata().details.value(QStringLiteral("omemoCiphertextFingerprint")).toString());

@@ -43,11 +43,11 @@ int main(int argc, char **argv)
         check(widget.finalPeer() == context.peer, "final message uses the active RTT resource");
         // Retiring a resource must revoke its data queue and address the new draft separately.
         QString retiredPeer;
-        std::function<bool()> retiredGuard;
+        DeliveryGuard retiredGuard;
         ChatContext routeContext = context;
         ChatWidget routed({ [&] { return routeContext; }, [&] { return draft; },
             [](const QString &, const Packet &) { return true; }, {}, {},
-            [&](const QString &peer, const QString &, std::function<bool()> guard) {
+            [&](const QString &peer, const QString &, DeliveryGuard guard) {
                 retiredPeer = peer;
                 retiredGuard = std::move(guard);
             } });
@@ -62,7 +62,7 @@ int main(int argc, char **argv)
         const auto previousCancel = retiredGuard;
         routeContext.peer = oldPeer;
         routed.poll();
-        check(!previousCancel(), "late cancel cannot clear a newly resumed resource");
+        check(!previousCancel() && previousCancel.lifetime.expired(), "late cancel cannot clear a newly resumed resource");
         widget.enableSharing(true); context.peer = QStringLiteral("bob@example.test/phone"); widget.poll();
         check(widget.sharing(), "same-contact resource switch retains local choice");
         const auto first = QStringLiteral("bob@example.test/desktop");
@@ -191,7 +191,7 @@ int main(int argc, char **argv)
         (SendQueue::Done { completions[0] })(true);
         check(started.size() == 2 && started[1] == 2, "queued edit starts after preceding completion");
         queue->invalidate();
-        check(!guards[1](), "invalidated in-flight ciphertext cannot be sent");
+        check(!guards[1]() && guards[1].lifetime.expired(), "invalidated in-flight ciphertext cannot be sent");
         queue->enqueue(live, { Event::New, 3, {} }, allowed);
         (SendQueue::Done { completions[1] })(false);
         check(failures == 0 && started.back() == 3, "obsolete completion does not fail new consent epoch");

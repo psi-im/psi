@@ -84,6 +84,10 @@ class VoiceCaller;
 class WbManager;
 #endif
 
+namespace PsiRtt {
+struct DeliveryGuard;
+}
+
 namespace XMPP {
 class AdvancedConnector;
 class Client;
@@ -386,7 +390,7 @@ public slots:
     void dj_sendMessage(Message &, bool log = true);
     bool rttEncryptionAvailable(const Jid &peer, const QString &methodId) const;
     void sendRttMessage(const Jid &peer, const XMPP::Rtt::Packet &packet, const QString &methodId,
-                        std::function<bool()> allowed, std::function<void(bool)> completed);
+                        PsiRtt::DeliveryGuard allowed, std::function<void(bool)> completed);
     void dj_sendMessage(Message &, bool log, XMPP::EncryptedSession *session, const QString &methodId);
     void dj_newMessage(const Jid &jid, const QString &body, const QString &subject, const QString &thread);
     void dj_replyMessage(const Jid &jid, const QString &body);
@@ -581,9 +585,9 @@ private:
     void sendMessageInternal(Message &message, bool log, XMPP::EncryptedSession *session, const QString &methodId,
                              bool allowTransientSession);
     void finishSentMessage(const Message &message, bool log, const QString &omemoCiphertext = {});
+    XMPP::EncryptedSession *outgoingEncryptionSession(const QString &methodId, const Jid &peer, bool &transient);
     void sendEncryptedMessage(const Message &message, bool log, const QString &methodId,
-                              XMPP::EncryptedSession *session, bool allowTransientSession,
-                              std::function<bool()> authorize = {}, std::function<void(bool)> completed = {});
+                              XMPP::EncryptedSession *session, bool allowTransientSession);
     void verifyStatus(const Jid &j, const Status &s);
     bool passwordPrompt();
     void sentInitialPresence();

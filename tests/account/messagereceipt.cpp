@@ -256,18 +256,20 @@ private slots:
         QVERIFY(session);
 
         for (const bool revoke : { true, false }) {
-            bool allowed = true;
+            auto lifetime = std::make_shared<bool>(true);
             Message draft(peer);
             draft.setType(Message::Type::Chat);
             draft.setRtt(Rtt::Event::New, 8, { { Rtt::Kind::Insert, U"Private draft", {}, 1 } });
-            auto *job = f.client.sendMessageEncrypted(draft, session, operation, [&] { return allowed; });
+            const std::weak_ptr<void> permit = lifetime;
+            auto *job = session->encrypt(draft, f.stream, operation);
             QVERIFY(!job->isFinished());
             QVERIFY(method.lastContext.requireFullContent);
-            allowed = !revoke;
-            QTRY_VERIFY(job->isFinished());
-            QCOMPARE(job->success(), !revoke);
             if (revoke)
-                QCOMPARE(job->error(), EncryptionJob::Error::Cancelled);
+                lifetime.reset();
+            QTRY_VERIFY(job->isFinished());
+            QVERIFY(job->success());
+            QVERIFY(f.stream.written.isEmpty());
+            QCOMPARE(f.client.sendStanza(job->stanza(), permit), !revoke);
             QCOMPARE(f.stream.written.size(), revoke ? 0 : 1);
             job->deleteLater();
         }

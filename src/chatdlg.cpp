@@ -156,7 +156,7 @@ void ChatDlg::init()
             if (auto *timeline = chatTimeline()) timeline->setLiveDrafts(bubbles);
         },
         [this] { if (rttSendQueue_) rttSendQueue_->invalidate(); },
-        [this](const QString &peer, const QString &method, std::function<bool()> allowed) {
+        [this](const QString &peer, const QString &method, PsiRtt::DeliveryGuard allowed) {
             account()->sendRttMessage(Jid(peer), { XMPP::Rtt::Event::Cancel, 0, {} }, method,
                                       std::move(allowed), [](bool) {});
         }
