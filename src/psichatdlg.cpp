@@ -559,6 +559,8 @@ void PsiChatDlg::shareFiles(const QMimeData *data)
     };
     FileShareDlg::EncryptionOptions security;
     security.standaloneEncryptedUrls = true;
+    security.legacyFileExtension = !initialMethod.isEmpty()
+        && !controller->fullContentAvailable(controller->capabilityJid(jid()), initialMethod);
     security.selected = !initialMethod.isEmpty();
     for (const auto &info : controller->methods(Method::XmppStanza))
         security.available = security.available || canEncrypt(info.id);
