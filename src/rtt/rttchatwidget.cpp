@@ -127,8 +127,13 @@ void ChatWidget::peerChanged(const QString &peer)
 {
     // The host may normalize bare/full addressing around a final message.
     // Keep consent/capability when the resolved destination stays the same.
-    if (peer == peer_ || peer == peer_.section(QLatin1Char('/'), 0, 0))
+    if (peer == peer_)
         return;
+    if (peer == peer_.section(QLatin1Char('/'), 0, 0)) {
+        // Bare normalization can also resolve to a different priority resource.
+        QTimer::singleShot(0, this, [this] { poll(); });
+        return;
+    }
     renewDelivery();
     if (peer.section(QLatin1Char('/'), 0, 0) != peer_.section(QLatin1Char('/'), 0, 0))
         reset();

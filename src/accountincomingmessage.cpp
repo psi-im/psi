@@ -46,7 +46,7 @@ void AccountIncomingMessage::dispatchLiveRtt(const XMPP::Message &display, const
     const bool protectedRtt = metadata && metadata->fullContentAuthenticated;
     // Body-only encryption authenticates the final body, but not RTT actions
     // carried by the outer stanza.
-    const bool authenticatedFinalBody = metadata && !display.body().isNull();
+    const bool authenticatedFinalBody = metadata && !metadata->protocolOnly && !display.body().isNull();
     if (protectedRtt || authenticatedFinalBody || (!encryption && !message.wasEncrypted() && !display.wasEncrypted()))
         dispatch(protectedRtt, authenticatedFinalBody);
 }

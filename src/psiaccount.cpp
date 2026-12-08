@@ -3346,6 +3346,14 @@ void PsiAccount::client_messageReceived(const Message &m)
         }
     }
 
+    // Pure RTT is transient, including when an unrelated OpenPGP message is
+    // waiting for decryption or storage. Never retain live drafts in that queue.
+    const auto content = incoming.content(dm);
+    if (content.liveRtt && !content.normal && dm.xencrypted().isEmpty()) {
+        processIncomingMessage(incoming);
+        return;
+    }
+
     // if the sender is already in the queue, then queue this message also
     for (const auto &mi : std::as_const(d->messageQueue)) {
         if (mi.message.from().compare(dm.from())) {
@@ -3511,7 +3519,7 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
     QList<UserListItem *> ul;
     if (!selfMessage) {
         ul = findRelevant(dj);
-        if (!ul.isEmpty()) {
+        if (content.normal && !ul.isEmpty()) {
             if (dm.type() == Message::Type::Chat)
                 ul.first()->setLastMessageType(1);
             else
