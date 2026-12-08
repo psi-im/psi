@@ -1,12 +1,16 @@
 # RTT encryption and timed playback
 
-## OMEMO 2 through the existing encryption stack
+## Full-content encryption through the existing stack
 
 An encrypted final body does not protect a sibling RTT element. XEP-0301 section
-11.2 therefore requires protecting the draft too. Native Psi now permits encrypted
-RTT only when the local OMEMO 2 profile is ready and the destination resource
-advertises `urn:xmpp:omemo:2`. Normal RTT capability/consent checks still apply.
-Legacy OMEMO, OpenPGP and other encryption methods pause sharing.
+11.2 therefore requires protecting the draft too. Psi permits encrypted RTT
+when the selected provider advertises FullContent and reports support for the
+destination resource. Normal RTT capability and consent checks still apply.
+OMEMO 2 is one supported provider; legacy OMEMO, XEP-0027 OpenPGP and OTRv3
+are body-only and pause sharing rather than leak drafts.
+The plugin interface version 0.4 exposes the same capability, per-operation
+requireFullContent, authenticated-content metadata and ciphertext fingerprints.
+Existing encryption plugins must be rebuilt against the new headers.
 
 Psi serializes the RTT message and explicitly sets `requireFullContent` in the
 operation context before calling the existing `EncryptedSession::encrypt` API.
@@ -32,7 +36,7 @@ two seconds are discarded. Failure pauses sharing until the user checks setup/
 trust and switches sharing off and on. There is no plaintext retry or per-keypress
 trust dialog.
 
-Authenticated, live OMEMO 2 RTT follows the existing transient message route and
+Authenticated, live encrypted RTT follows the existing transient message route and
 does not enter history, notifications or unread counts. The account passes the
 authenticated profile metadata to the chat. Outer, unauthenticated RTT injected
 beside an encrypted envelope is discarded by SCE restoration. Plaintext RTT cannot
@@ -83,6 +87,11 @@ authenticated profile metadata, hidden RTT payloads, Unicode, waits, spaces,
 outer-element injection and legacy rejection. This is cryptographic integration
 coverage, not a third-party encrypted-client interoperability claim. A build
 without an OMEMO 2 backend explicitly skips this test (CTest exit code 77).
+
+The account regression suite also exercises the real plugin-to-Iris adapter
+with a test-only AES-GCM provider, including both directions, ciphertext
+identity, body-only rejection and ordinary body compatibility. This is not
+an additional production XMPP encryption protocol.
 
 Full Psi platform builds, a complete live encrypted/multi-device matrix and an
 accessibility audit remain open. The standalone StanzaJS/Prosody demonstration
