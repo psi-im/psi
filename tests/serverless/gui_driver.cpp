@@ -265,8 +265,10 @@ public:
             return;
         }
         const bool alice = qEnvironmentVariable("PSI_UI_OMEMO_ROLE") == "alice";
-        const bool pgp = qEnvironmentVariable("PSI_UI_OMEMO_PROFILE") == "openpgp";
-        const QString method = pgp ? QStringLiteral("openpgp") : QStringLiteral("omemo");
+        const auto profile = qEnvironmentVariable("PSI_UI_OMEMO_PROFILE");
+        const bool ox = profile == "openpgp-ox";
+        const bool pgp = ox || profile == "openpgp";
+        const QString method = pgp ? profile : QStringLiteral("omemo");
         const QString peer = alice ? QStringLiteral("user02@localhost") : QStringLiteral("user01@localhost");
         const QString first = QStringLiteral("omemo-ui-first-contact-alice");
         const QString reply = QStringLiteral("omemo-ui-first-contact-bob");
@@ -379,7 +381,7 @@ public:
                     if (!hasEncryptionSelection(menu, method))
                         return;
                 }
-                if (pgp && !checkPausedRtt(chat)) {
+                if (pgp && !ox && !checkPausedRtt(chat)) {
                     fail("OpenPGP must pause live text instead of exposing an unencrypted draft");
                     return;
                 }
@@ -390,9 +392,49 @@ public:
         } else if (stage == 5) {
             if (!omemoBarrier("send"))
                 return;
+            if (ox) {
+                auto *action = chat->findChild<QAction *>(QStringLiteral("chat_rtt"));
+                if (!action) {
+                    fail("OpenPGP RTT action missing");
+                    return;
+                }
+                action->setChecked(true);
+                if (!action->statusTip().startsWith(QStringLiteral("Sharing live text.")))
+                    return; // Wait for the peer's resource and advertised capabilities.
+                for (auto *editor : chat->findChildren<QTextEdit *>()) {
+                    if (!editor->isReadOnly()) {
+                        editor->setPlainText(alice ? QStringLiteral("private RTT alice") : QStringLiteral("private RTT bob"));
+                        stage = 10;
+                        return;
+                    }
+                }
+                fail("OpenPGP composer missing");
+                return;
+            }
             stage = pgp ? 7 : 6;
             if (alice && !sendChatMessage(chat, first))
                 fail("Could not send initial OMEMO message");
+        } else if (stage == 10) {
+            const auto expected = alice ? QStringLiteral("private RTT bob") : QStringLiteral("private RTT alice");
+            if (!otrRenderedMessages().contains(expected))
+                return;
+            qInfo("UI-PROBE OX RTT DRAFT RECEIVED BEFORE SEND");
+            stage = 11;
+        } else if (stage == 11) {
+            if (!omemoBarrier("commit-rtt"))
+                return;
+            if (!sendChatMessage(chat, alice ? first : reply)) {
+                fail("Could not commit OpenPGP live draft");
+                return;
+            }
+            stage = 12;
+        } else if (stage == 12) {
+            if (!otrRenderedMessages().contains(alice ? reply : first))
+                return;
+            if (otrRenderedMessages().contains(alice ? "private RTT bob" : "private RTT alice"))
+                return; // The received final message must replace the temporary draft.
+            qInfo("UI-PROBE OMEMO ROUNDTRIP");
+            stage = 9;
         } else if (stage == 6) {
             if (approveOmemo(peer))
                 stage = 7;

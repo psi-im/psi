@@ -86,7 +86,7 @@ jobs:
         if: env.ENCRYPTION_SUITE != 'omemo'
         with:
           repository: psi-im/plugins
-          ref: ${{ inputs.plugins_ref || env.PLUGINS_REF }}
+          ref: ${{ inputs.plugins_ref || 'eeee0a3419c86ced674ac4e3cf07ffd644a83bfc' }} # plugins #175; restore lock after merge
           path: encryption-plugins
       - name: Configure compiler cache
         run: |
@@ -199,7 +199,7 @@ jobs:
             profiles+=(legacy omemo2)
           fi
           if [[ "$ENCRYPTION_SUITE" == all || "$ENCRYPTION_SUITE" == openpgp ]]; then
-            profiles+=(openpgp)
+            profiles+=(openpgp openpgp-ox)
           fi
           for profile in "${profiles[@]}"; do
             output="$RUNNER_TEMP/encryption-ui/$profile"
@@ -213,7 +213,7 @@ jobs:
             docker exec omemo-ui-prosody prosodyctl register user01 localhost ci-pass-01
             docker exec omemo-ui-prosody prosodyctl register user02 localhost ci-pass-02
             flags=()
-            if [[ "$profile" == openpgp ]]; then
+            if [[ "$profile" == openpgp* ]]; then
               plugin="$(find build -name 'libopenpgpplugin.so' -print -quit)"
               test -f "$plugin"
               flags+=(--plugin "$plugin")
@@ -225,8 +225,13 @@ jobs:
             ns=urn:xmpp:omemo:2
             if [[ "$profile" == legacy ]]; then ns=eu.siacs.conversations.axolotl; fi
             if [[ "$profile" == openpgp ]]; then ns=jabber:x:encrypted; fi
+            if [[ "$profile" == openpgp-ox ]]; then ns=urn:xmpp:openpgp:0; fi
             grep -F "OMEMO_UI_WIRE user01@localhost user02@localhost $ns" "$output/prosody.log" || failed=1
             grep -F "OMEMO_UI_WIRE user02@localhost user01@localhost $ns" "$output/prosody.log" || failed=1
+            if [[ "$profile" == openpgp-ox ]]; then
+              grep -F "OX_BODYLESS_WIRE user01@localhost user02@localhost" "$output/prosody.log" || failed=1
+              grep -F "OX_BODYLESS_WIRE user02@localhost user01@localhost" "$output/prosody.log" || failed=1
+            fi
             if grep -E 'OMEMO_UI_(PLAINTEXT|WRONG_PROFILE)' "$output/prosody.log"; then failed=1; fi
             docker rm -f omemo-ui-prosody
             trap - EXIT

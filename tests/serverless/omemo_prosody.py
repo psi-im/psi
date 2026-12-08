@@ -107,7 +107,8 @@ def run(args, base):
     processes = []
     clients = []
     keyrings = {}
-    pgp = args.profile == "openpgp"
+    ox = args.profile == "openpgp-ox"
+    pgp = ox or args.profile == "openpgp"
     try:
         if pgp:
             if not args.plugin:
@@ -116,6 +117,10 @@ def run(args, base):
             for role, user in roles.items():
                 keyrings[role] = base / role / ".gnupg"
                 keys[role] = generate_key(keyrings[role], f"{role} <{user}@localhost>")
+                if ox:
+                    gpg(keyrings[role], "--pinentry-mode", "loopback", "--passphrase", "",
+                        "--allow-freeform-uid", "--quick-add-uid", keys[role][0], f"xmpp:{user}@localhost")
+                    keys[role] = (keys[role][0], gpg(keyrings[role], "--armor", "--export", keys[role][0]).stdout)
             for role, other in (("alice", "bob"), ("bob", "alice")):
                 gpg(keyrings[role], "--import", data=keys[other][1])
             keyrings["import"] = base / "import-key"
@@ -214,15 +219,20 @@ def run(args, base):
         (barriers / "chat").touch()
         wait_for(lambda: marker("UI-PROBE OMEMO CHAT READY"), "both new chats", processes)
         (barriers / "send").touch()
+        if ox:
+            wait_for(lambda: marker("UI-PROBE OX RTT DRAFT RECEIVED BEFORE SEND"),
+                     "both authenticated drafts before Send", processes, 45)
+            (barriers / "commit-rtt").touch()
         wait_for(lambda: marker("UI-PROBE OMEMO ROUNDTRIP"), "trust approval and encrypted replies", processes, 75)
         for role in roles:
             log = (logs / (role + ".log")).read_text()
             if pgp:
-                if "UI-PROBE RTT BODY-ONLY PAUSED" not in log:
+                if not ox and "UI-PROBE RTT BODY-ONLY PAUSED" not in log:
                     raise RuntimeError("OpenPGP live-text pause was not tested")
                 if "UI-PROBE OPENPGP SIGNED PRESENCE" not in log:
                     raise RuntimeError(f"{role}: signed presence did not assign the peer key")
-                if "encrypted body through provider" not in log or "decrypted body through provider" not in log:
+                content = "full content" if ox else "body"
+                if f"encrypted {content} through provider" not in log or f"decrypted {content} through provider" not in log:
                     raise RuntimeError(f"{role}: native OpenPGP provider path was not exercised")
             elif log.count("UI-PROBE OMEMO TRUST") != 1:
                 raise RuntimeError(f"{role}: expected exactly one explicit identity approval")
@@ -250,7 +260,7 @@ def main():
     for name in ("psi", "probe", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--port", type=int, default=55323)
-    parser.add_argument("--profile", choices=("legacy", "omemo2", "openpgp"), required=True)
+    parser.add_argument("--profile", choices=("legacy", "omemo2", "openpgp", "openpgp-ox"), required=True)
     parser.add_argument("--plugin", type=Path, help="Real OpenPGP plugin library for the openpgp case")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="psi-omemo-ui-") as temporary:
