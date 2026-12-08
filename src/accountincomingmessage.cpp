@@ -32,6 +32,7 @@ AccountIncomingMessage::AccountIncomingMessage(const XMPP::Message &message, con
 {
     if (metadata && !metadata->methodId.isEmpty())
         encryption = *metadata;
+    rttDelivery_ = classifyRttDelivery();
 }
 
 const XMPP::EncryptionMetadata *AccountIncomingMessage::liveEncryption() const
@@ -42,9 +43,10 @@ const XMPP::EncryptionMetadata *AccountIncomingMessage::liveEncryption() const
     return &*encryption;
 }
 
-RttDelivery AccountIncomingMessage::rttDelivery(const XMPP::Message &display) const
+RttDelivery AccountIncomingMessage::classifyRttDelivery() const
 {
     using namespace XMPP;
+    const auto display = message.displayMessage();
     if (display.type() != Message::Type::Chat || display.spooled() || display.hasMUCUser()
         || !display.replaceId().isEmpty() || message.forwarded().type() != Forwarding::ForwardedNone)
         return RttDelivery::None;

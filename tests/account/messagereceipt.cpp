@@ -326,7 +326,7 @@ private slots:
                 QCOMPARE(metadata->methodId, method->id());
                 QCOMPARE(metadata->ciphertextFingerprint, expectedFingerprint);
                 QVERIFY(metadata->fullContentAuthenticated);
-                QCOMPARE(AccountIncomingMessage(m, metadata).rttDelivery(m), RttDelivery::Protected);
+                QCOMPARE(AccountIncomingMessage(m, metadata).rttDelivery(), RttDelivery::Protected);
                 QVERIFY(m.rtt());
                 QCOMPARE(m.rtt()->sequence, std::uint32_t(7));
                 QVERIFY(m.rtt()->actions.front().text == U"private draft \U0001f600");
@@ -388,7 +388,7 @@ private slots:
             QCOMPARE(m.body(), final.body());
             QVERIFY(!m.rtt());
             QVERIFY(!metadata->fullContentAuthenticated);
-            QCOMPARE(AccountIncomingMessage(m, metadata).rttDelivery(m), RttDelivery::Final);
+            QCOMPARE(AccountIncomingMessage(m, metadata).rttDelivery(), RttDelivery::Final);
             received = true;
         });
         QDomDocument hostile;
@@ -419,6 +419,11 @@ private slots:
         const auto queued = incoming;
         QVERIFY(queued.content().liveRtt);
         QVERIFY(!queued.content().normal);
+        QCOMPARE(queued.rttDelivery(), RttDelivery::Plain);
+        draft.setType(Message::Type::Normal);
+        QCOMPARE(queued.rttDelivery(), RttDelivery::Plain);
+        QCOMPARE(AccountIncomingMessage(draft).rttDelivery(), RttDelivery::None);
+        draft.setType(Message::Type::Chat);
         QVERIFY(classify(draft).liveRtt);
         QVERIFY(classify(draft).normal);
 
@@ -457,7 +462,7 @@ private slots:
         QHash<QString, Rtt::Receiver> drafts;
         const auto route = [&drafts](const Message &message, const EncryptionMetadata *metadata) {
             AccountIncomingMessage incoming(message, metadata);
-            const auto delivery = incoming.rttDelivery(message);
+            const auto delivery = incoming.rttDelivery();
             if (delivery == RttDelivery::Final)
                 drafts[message.from().full()].finish();
             else if (delivery == RttDelivery::Protected && message.rtt())

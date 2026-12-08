@@ -199,6 +199,7 @@ typedef int socklen_t;
 using namespace XMPP;
 
 Q_LOGGING_CATEGORY(serverlessLifecycleLog, "psi.serverless.lifecycle", QtWarningMsg)
+Q_LOGGING_CATEGORY(rttDeliveryLog, "psi.rtt.delivery", QtWarningMsg)
 
 static AdvancedConnector::Proxy convert_proxy(const UserAccount &acc, const Jid &jid)
 {
@@ -3347,6 +3348,9 @@ void PsiAccount::client_messageReceived(const Message &m)
     // Pure RTT is transient, including when an unrelated OpenPGP message is
     // waiting for decryption or storage. Never retain live drafts in that queue.
     const auto content = incoming.content();
+    if (rttDeliveryLog().isDebugEnabled() && (dm.rtt() || (incoming.encryption && dm.body().isEmpty())))
+        qCDebug(rttDeliveryLog) << "intake" << bool(dm.rtt()) << content.normal << content.liveRtt
+                                << int(incoming.rttDelivery()) << int(dm.type()) << dm.spooled();
     if (content.liveRtt && !content.normal && dm.xencrypted().isEmpty()) {
         processIncomingMessage(incoming);
         return;
@@ -3592,7 +3596,8 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
         }
 
         // change the type?
-        if (dm2.type() != Message::Type::Headline && dm2.invite().isEmpty() && dm2.mucInvites().isEmpty()) {
+        if (content.normal && dm2.type() != Message::Type::Headline && dm2.invite().isEmpty()
+            && dm2.mucInvites().isEmpty()) {
             const QString type
                 = PsiOptions::instance()->getOption("options.messages.force-incoming-message-type").toString();
             if (type == "message")
@@ -6079,7 +6084,7 @@ void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationTy
         const Message &m           = me->message();
         const Message  dm          = m.displayMessage();
         bool           selfMessage = m.forwarded().type() == Forwarding::ForwardedCarbonsSent;
-        auto rtt = incoming ? incoming->rttDelivery(dm) : RttDelivery::None;
+        auto rtt = incoming ? incoming->rttDelivery() : RttDelivery::None;
         if (rtt != RttDelivery::None
             && (dm.from().resource().isEmpty() || dm.from().bare() == jid().bare()
                 || findGCContact(dm.from()) || groupchats().contains(dm.from().bare())))
@@ -6105,6 +6110,8 @@ void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationTy
             if (transient || rtt != RttDelivery::None
                 || o->getOption("options.ui.notifications.request-receipts").toBool()) {
                 const auto &dialogs = findChatDialogs(e->from(), false);
+                if (rtt != RttDelivery::None)
+                    qCDebug(rttDeliveryLog) << "transient route" << int(rtt) << dialogs.size();
                 for (ChatDlg *c : dialogs) {
                     if (c->autoSelectContact() || c->jid().resource().isEmpty()
                         || e->from().resource() == c->jid().resource()) {

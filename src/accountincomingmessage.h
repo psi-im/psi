@@ -27,7 +27,7 @@ struct AccountIncomingMessage {
     };
     // Classification at intake, before application-level message type overrides.
     Content content() const { return content_; }
-    RttDelivery rttDelivery(const XMPP::Message &display) const;
+    RttDelivery rttDelivery() const { return rttDelivery_; }
     // True for live direct messages carrying ordinary user text.
     bool isLiveDirectMessage() const;
     bool isPlaintextDirectMessage() const;
@@ -36,5 +36,7 @@ struct AccountIncomingMessage {
     std::optional<XMPP::EncryptionMetadata> encryption;
 
 private:
+    RttDelivery classifyRttDelivery() const;
     Content content_;
+    RttDelivery rttDelivery_;
 };

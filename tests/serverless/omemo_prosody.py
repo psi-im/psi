@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Two real Psi GUI clients; fresh accounts and keys, OMEMO or OpenPGP."""
 import argparse
+import base64
+from datetime import datetime, timezone
 import os
 from pathlib import Path
 import re
@@ -164,7 +166,7 @@ def run(args, base):
             if pgp:
                 env.update({key: gpg_env(keyrings[role])[key]
                             for key in ("HOME", "GNUPGHOME", "XDG_RUNTIME_DIR")})
-                env["QT_LOGGING_RULES"] += ";psi.openpgp.provider.debug=true"
+                env["QT_LOGGING_RULES"] += ";psi.openpgp.provider.debug=true;psi.rtt.delivery.debug=true"
                 # Sign using exactly the environment inherited by the plugin,
                 # not just a separately invoked gpg --homedir command.
                 probe = subprocess.run(
@@ -236,6 +238,29 @@ def run(args, base):
                     raise RuntimeError(f"{role}: native OpenPGP provider path was not exercised")
             elif log.count("UI-PROBE OMEMO TRUST") != 1:
                 raise RuntimeError(f"{role}: expected exactly one explicit identity approval")
+        if ox:
+            # Send valid OpenPGP signatures under the wrong key, and an old
+            # correctly signed draft. Both must be rejected by the receiver.
+            gpg(keyrings["import"], "--import", data=keys["bob"][1])
+            probe = fixture(args.port, roles["alice"])
+            clients.append(probe)
+            for home, signer, stamp, reason in (
+                (keyrings["import"], import_id, datetime.now(timezone.utc).isoformat(),
+                 "The signing key does not match the assigned OpenPGP key and XMPP user ID"),
+                (keyrings["alice"], keys["alice"][0], "2000-01-01T00:00:00Z",
+                 "Invalid OpenPGP signcrypt payload or recipient"),
+            ):
+                payload = (f'<signcrypt xmlns="urn:xmpp:openpgp:0"><to jid="user02@localhost"/>'
+                           f'<time stamp="{stamp}"/><payload>'
+                           '<rtt xmlns="urn:xmpp:rtt:0" event="new" seq="42"><t>rejected draft</t></rtt>'
+                           '</payload></signcrypt>').encode()
+                cipher = gpg(home, "--no-armor", "--always-trust", "--local-user", signer,
+                             "--sign", "--encrypt", "--recipient", keys["bob"][0], data=payload).stdout
+                wire = base64.b64encode(cipher).decode("ascii")
+                probe.send(f"<message to='user02@localhost/psi-runtime' type='chat'>"
+                           f"<openpgp xmlns='urn:xmpp:openpgp:0'>{wire}</openpgp></message>")
+                wait_for(lambda: reason in (logs / "bob.log").read_text(), reason, processes, 15)
+            print("OPENPGP_OX_REJECTED_WRONG_SIGNER_AND_STALE_RTT", flush=True)
         (barriers / "finish").touch()
         for process in processes:
             if process.wait(timeout=15):
