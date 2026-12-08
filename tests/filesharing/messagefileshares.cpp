@@ -238,8 +238,17 @@ private slots:
         const auto encrypted = sfs.sources().items().first().encrypted();
         QCOMPARE(encrypted.cipher(), StatelessFileSharing::Cipher::Aes256Gcm);
         QCOMPARE(encrypted.sources().items().first().url(), QUrl("https://files.example.org/random.bin"));
+        // Metadata children inherit their namespace on the wire. Test the
+        // actual serialized stanza, not an unparsed builder DOM.
         QDomDocument doc;
-        const StatelessFileSharing::FileSharing restored(sfs.toXml(&doc));
+        doc.appendChild(sfs.toXml(&doc));
+        QDomDocument wire;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+        QVERIFY(bool(wire.setContent(doc.toByteArray(), QDomDocument::ParseOption::UseNamespaceProcessing)));
+#else
+        QVERIFY(wire.setContent(doc.toByteArray(), true));
+#endif
+        const StatelessFileSharing::FileSharing restored(wire.documentElement());
         QVERIFY(restored.isValid());
         Message incoming;
         incoming.addFileSharing(restored);
