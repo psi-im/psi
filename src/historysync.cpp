@@ -579,24 +579,24 @@ void HistorySync::decodeNext()
         auto *crypto = context_.client->encryptionManager();
         auto *method = crypto ? crypto->methodForStanza(stanza) : nullptr;
         const bool supported = method != nullptr;
-        const auto identityFingerprint = method
-            ? HistoryArchive::ciphertextIdentity(method->id(), method->stanzaFingerprint(stanza)) : QString();
-        const bool    omemo
-            = !childElementsByTagNameNS(stanza, QStringLiteral("urn:xmpp:omemo:2"), QStringLiteral("encrypted"))
+        // Recognize legacy OMEMO envelopes even without a registered provider,
+        // so an unavailable method is not mistaken for a plaintext message.
+        if (!supported
+            && childElementsByTagNameNS(stanza, QStringLiteral("urn:xmpp:omemo:2"), QStringLiteral("encrypted"))
                    .isEmpty()
-            || !childElementsByTagNameNS(stanza, QStringLiteral("eu.siacs.conversations.axolotl"),
-                                         QStringLiteral("encrypted"))
-                    .isEmpty();
-        if (!supported && !omemo)
+            && childElementsByTagNameNS(stanza, QStringLiteral("eu.siacs.conversations.axolotl"),
+                                        QStringLiteral("encrypted")).isEmpty())
             continue;
-        if (key_.room && method && !identityFingerprint.isEmpty()) {
+        if (key_.room && method) {
             const auto    plain = context_.client->archivedGroupchatEcho(stanza, uid);
             XMPP::Message message;
             if (!plain.isNull() && message.fromStanza(XMPP::Stanza::fromXml(plain.documentElement()))) {
                 documents_.append(plain);
                 message.setWasEncrypted(true);
                 message.setEncryptionProtocol(method->id());
-                authenticatedFingerprints_.insert(uid, identityFingerprint);
+                const auto fingerprint = HistoryArchive::ciphertextIdentity(method->id(), method->stanzaFingerprint(stanza));
+                if (!fingerprint.isEmpty())
+                    authenticatedFingerprints_.insert(uid, fingerprint);
                 if (!message.body().isNull())
                     bodyElements_.insert(uid);
                 decoded_.insert(uid, message);
@@ -631,8 +631,11 @@ void HistorySync::decodeNext()
         // and a sent stanza need not contain a key for the sending device.
         const XMPP::Jid from(stanza.attribute(QStringLiteral("from"))), to(stanza.attribute(QStringLiteral("to")));
         const bool      own = from.compare(context_.owner, false);
-        if (!key_.room && (own || !identityFingerprint.isEmpty()) && (context_.localPlaintext || context_.localPlaintextAsync)
-            && PsiMam::belongsToConversation(context_.owner.bare(), key_.peer, from.bare(), to.bare())) {
+        const bool lookupLocal = !key_.room && (context_.localPlaintext || context_.localPlaintextAsync)
+            && PsiMam::belongsToConversation(context_.owner.bare(), key_.peer, from.bare(), to.bare());
+        const auto identityFingerprint = lookupLocal && method
+            ? HistoryArchive::ciphertextIdentity(method->id(), method->stanzaFingerprint(stanza)) : QString();
+        if (lookupLocal && (own || !identityFingerprint.isEmpty())) {
             if (!localLookups_.contains(uid)) {
                 XMPP::Message envelope;
                 if (!envelope.fromStanza(XMPP::Stanza::fromXml(stanza))) {
