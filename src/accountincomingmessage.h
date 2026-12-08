@@ -28,6 +28,8 @@ struct AccountIncomingMessage {
     // Classification at intake, before application-level message type overrides.
     Content content() const { return content_; }
     RttDelivery rttDelivery() const { return rttDelivery_; }
+    // Split live state from ordinary delivery before it can enter a retry queue.
+    std::optional<AccountIncomingMessage> takeTransientRtt();
     // True for live direct messages carrying ordinary user text.
     bool isLiveDirectMessage() const;
     bool isPlaintextDirectMessage() const;

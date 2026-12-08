@@ -62,6 +62,24 @@ int main(int argc, char **argv)
         routeContext.peer = oldPeer;
         routed.poll();
         check(!previousCancel(), "late cancel cannot clear a newly resumed resource");
+        routeContext.encrypted = true;
+        routeContext.encryptedTransport = true;
+        routeContext.encryptionMethod = QStringLiteral("test-provider");
+        routed.poll();
+        oldGuard = routed.deliveryGuard();
+        check(oldGuard(), "encrypted RTT delivery active on original resource");
+        routeContext.peer = QStringLiteral("bob@example.test/unsupported");
+        routeContext.encryptedTransport = false;
+        routeContext.supported = false;
+        routed.poll();
+        check(!oldGuard() && retiredPeer == oldPeer && retiredGuard && retiredGuard(),
+              "unsupported replacement resource still permits secure cancellation of old draft");
+        check(routed.finalPeer().isEmpty() && routed.sharing(),
+              "unsupported replacement pauses sharing without revoking same-contact choice");
+        const auto secureCancel = retiredGuard;
+        routeContext.encryptionMethod = QStringLiteral("other-provider");
+        routed.poll();
+        check(!secureCancel(), "method change revokes retired cancellation");
         widget.enableSharing(true); context.peer = QStringLiteral("bob@example.test/phone"); widget.poll();
         check(widget.sharing(), "same-contact resource switch retains local choice");
         const auto first = QStringLiteral("bob@example.test/desktop");

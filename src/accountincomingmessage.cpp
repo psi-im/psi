@@ -38,6 +38,34 @@ AccountIncomingMessage::AccountIncomingMessage(const XMPP::Message &message, con
     rttDelivery_ = classifyRttDelivery();
 }
 
+std::optional<AccountIncomingMessage> AccountIncomingMessage::takeTransientRtt()
+{
+    if (!content_.normal || rttDelivery_ == RttDelivery::None)
+        return std::nullopt;
+
+    const auto display = message.displayMessage();
+    // Do not copy the final body, receipt, subject or any other ordinary
+    // payload into the transient event. In particular, a final body is only
+    // a marker to retire the live draft, not permission to display history.
+    XMPP::Message transient(display.to());
+    transient.setFrom(display.from());
+    transient.setType(XMPP::Message::Type::Chat);
+    transient.setId(display.id());
+    if (rttDelivery_ != RttDelivery::Final) {
+        if (const auto packet = display.rtt())
+            transient.setRtt(packet->event, packet->sequence, packet->actions, packet->id);
+        if (!display.body().isNull())
+            transient.setBody(QStringLiteral(""));
+    }
+    AccountIncomingMessage result(transient);
+    result.content_ = { false, true };
+    result.rttDelivery_ = rttDelivery_;
+    rttDelivery_ = RttDelivery::None;
+    // A direct stanza's live packet must not persist with its ordinary part.
+    message.clearRtt();
+    return result;
+}
+
 const XMPP::EncryptionMetadata *AccountIncomingMessage::liveEncryption() const
 {
     if (!encryption || encryption->details.value(QStringLiteral("archiveReplay")).toBool()
