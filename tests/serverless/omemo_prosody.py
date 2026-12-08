@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Two real Psi GUI clients; fresh accounts and keys, OMEMO or OpenPGP."""
+"""Two real Psi GUI clients; fresh accounts and keys, OMEMO, OpenPGP or OTR."""
 import argparse
 import base64
 from datetime import datetime, timezone
@@ -38,7 +38,7 @@ def devices_ready(client, wire_profile):
     return any(element.tag.endswith("}device") for element in response.iter())
 
 
-def signed_presence_ready(client, user):
+def signed_presence_ready(client, user, require_signature=True):
     # The resource must have sent initial available presence, not merely
     # answered disco after binding. The latter can precede account readiness.
     expected = f"{user}@localhost/psi-runtime".encode()
@@ -54,7 +54,7 @@ def signed_presence_ready(client, user):
                 presence = ET.fromstring(raw)
                 if (presence.get("from", "").encode() == expected
                         and presence.get("type", "available") == "available"):
-                    if presence.find("{jabber:x:signed}x") is None:
+                    if require_signature and presence.find("{jabber:x:signed}x") is None:
                         raise RuntimeError(f"{user}: initial presence was not signed by OpenPGP")
                     return True
                 continue
@@ -111,7 +111,10 @@ def run(args, base):
     keyrings = {}
     ox = args.profile == "openpgp-ox"
     pgp = ox or args.profile == "openpgp"
+    otr = args.profile == "otr"
     try:
+        if (pgp or otr) and not args.plugin:
+            raise RuntimeError(f"{args.profile} requires the real plugin library")
         if pgp:
             if not args.plugin:
                 raise RuntimeError("OpenPGP requires the real plugin library")
@@ -142,12 +145,13 @@ def run(args, base):
             subscriptions = ET.SubElement(options, ns + "subscriptions")
             ET.SubElement(subscriptions, ns + "automatically-allow-authorization", type="bool").text = "true"
             ET.register_namespace("", "http://psi-im.org/options")
-            if pgp:
+            if pgp or otr:
                 plugins = home / "plugins"
                 plugins.mkdir()
                 (plugins / args.plugin.name).symlink_to(args.plugin.resolve(strict=True))
                 autoload = ET.SubElement(ET.SubElement(xml, ns + "plugins"), ns + "auto-load")
-                ET.SubElement(autoload, ns + "openpgp", type="bool").text = "true"
+                ET.SubElement(autoload, ns + ("otr" if otr else "openpgp"), type="bool").text = "true"
+            if pgp:
                 pgp_options = ET.SubElement(options, ns + "pgp")
                 ET.SubElement(pgp_options, ns + "auto-assign", type="bool").text = "true"
                 account_path = home / "profiles/default/accounts.xml"
@@ -163,6 +167,8 @@ def run(args, base):
                        LANG="C.UTF-8", PSI_UI_OMEMO_ROLE=role,
                        PSI_UI_OMEMO_PROFILE=args.profile, PSI_UI_OMEMO_BARRIERS=str(barriers),
                        QT_LOGGING_RULES="psi.omemo.trust.debug=true")
+            if otr:
+                env["QT_LOGGING_RULES"] += ";psi.rtt.delivery.debug=true"
             if pgp:
                 env.update({key: gpg_env(keyrings[role])[key]
                             for key in ("HOME", "GNUPGHOME", "XDG_RUNTIME_DIR")})
@@ -188,10 +194,10 @@ def run(args, base):
         def marker(text):
             return all(text in (logs / (role + ".log")).read_text() for role in roles)
 
-        if pgp:
+        if pgp or otr:
             for client, user in zip(clients, roles.values()):
-                signed_presence_ready(client, user)
-            print("OPENPGP_UI_SIGNED_PRESENCE_READY", flush=True)
+                signed_presence_ready(client, user, require_signature=pgp)
+            print("OPENPGP_UI_SIGNED_PRESENCE_READY" if pgp else "OTR_UI_PRESENCE_READY", flush=True)
         else:
             wait_for(lambda: all(devices_ready(client, args.profile) for client in clients),
                      "real PEP device lists", processes, 60)
@@ -221,6 +227,15 @@ def run(args, base):
         (barriers / "chat").touch()
         wait_for(lambda: marker("UI-PROBE OMEMO CHAT READY"), "both new chats", processes)
         (barriers / "send").touch()
+        if otr:
+            wait_for(lambda: marker("UI-PROBE OTR RTT SESSION READY"), "both established OTR sessions", processes)
+            (barriers / "rtt").touch()
+            wait_for(lambda: marker("UI-PROBE OTR RTT DRAFT RECEIVED BEFORE SEND"),
+                     "both authenticated OTR drafts before Send", processes)
+            (barriers / "edit-rtt").touch()
+            wait_for(lambda: marker("UI-PROBE OTR RTT EDIT RECEIVED BEFORE SEND"),
+                     "both authenticated OTR edits before Send", processes)
+            (barriers / "commit-rtt").touch()
         if ox:
             wait_for(lambda: marker("UI-PROBE OX RTT DRAFT RECEIVED BEFORE SEND"),
                      "both authenticated drafts before Send", processes, 45)
@@ -236,6 +251,9 @@ def run(args, base):
                 content = "full content" if ox else "body"
                 if f"encrypted {content} through provider" not in log or f"decrypted {content} through provider" not in log:
                     raise RuntimeError(f"{role}: native OpenPGP provider path was not exercised")
+            elif otr:
+                if "UI-PROBE OTR RTT FINAL REPLACED DRAFT" not in log:
+                    raise RuntimeError(f"{role}: OTR final did not replace the remote draft")
             elif log.count("UI-PROBE OMEMO TRUST") != 1:
                 raise RuntimeError(f"{role}: expected exactly one explicit identity approval")
         if ox:
@@ -267,7 +285,7 @@ def run(args, base):
                 raise RuntimeError("Psi exited unsuccessfully")
         if not marker("UI-PROBE PASS: first-contact OMEMO"):
             raise RuntimeError("Missing GUI pass marker")
-        print(f"{'OPENPGP' if pgp else 'OMEMO'}_UI_PASS={args.profile}", flush=True)
+        print(f"{'OPENPGP' if pgp else 'OTR' if otr else 'OMEMO'}_UI_PASS={args.profile}", flush=True)
     finally:
         for process in processes:
             stop(process)
@@ -285,8 +303,8 @@ def main():
     for name in ("psi", "probe", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--port", type=int, default=55323)
-    parser.add_argument("--profile", choices=("legacy", "omemo2", "openpgp", "openpgp-ox"), required=True)
-    parser.add_argument("--plugin", type=Path, help="Real OpenPGP plugin library for the openpgp case")
+    parser.add_argument("--profile", choices=("legacy", "omemo2", "openpgp", "openpgp-ox", "otr"), required=True)
+    parser.add_argument("--plugin", type=Path, help="Real plugin library for OpenPGP or OTR")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="psi-omemo-ui-") as temporary:
         run(args, Path(temporary))

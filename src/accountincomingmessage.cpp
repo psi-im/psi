@@ -12,8 +12,11 @@ AccountIncomingMessage::Content classifyContent(const XMPP::Message &message)
     using namespace XMPP;
     const auto display = message.displayMessage();
     const auto body = display.body();
-    const bool liveRtt = display.type() == Message::Type::Chat && body.isEmpty()
-        && (display.rtt().has_value() || !body.isNull()) && !display.spooled() && !display.hasMUCUser()
+    const bool liveRtt = body.isEmpty()
+        && ((display.type() == Message::Type::Chat && (display.rtt().has_value() || !body.isNull()))
+            || (display.type() == Message::Type::Normal && !body.isNull()))
+        && !display.spooled() && !display.hasMUCUser()
+        && display.xencrypted().isEmpty() && message.decryptionFailure() == Message::DecryptionFailure::None
         && message.forwarded().type() == Forwarding::ForwardedNone;
     const bool normal = display.type() == Message::Type::Error || !body.isEmpty() || display.containsHTML()
         || MessageFileShares::hasFileShares(display)
@@ -35,6 +38,34 @@ AccountIncomingMessage::AccountIncomingMessage(const XMPP::Message &message, con
     rttDelivery_ = classifyRttDelivery();
 }
 
+std::optional<AccountIncomingMessage> AccountIncomingMessage::takeTransientRtt()
+{
+    if (!content_.normal || rttDelivery_ == RttDelivery::None)
+        return std::nullopt;
+
+    const auto display = message.displayMessage();
+    // Do not copy the final body, receipt, subject or any other ordinary
+    // payload into the transient event. In particular, a final body is only
+    // a marker to retire the live draft, not permission to display history.
+    XMPP::Message transient(display.to());
+    transient.setFrom(display.from());
+    transient.setType(XMPP::Message::Type::Chat);
+    transient.setId(display.id());
+    if (rttDelivery_ != RttDelivery::Final) {
+        if (const auto packet = display.rtt())
+            transient.setRtt(packet->event, packet->sequence, packet->actions, packet->id);
+        if (!display.body().isNull())
+            transient.setBody(QStringLiteral(""));
+    }
+    AccountIncomingMessage result(transient);
+    result.content_ = { false, true };
+    result.rttDelivery_ = rttDelivery_;
+    rttDelivery_ = RttDelivery::None;
+    // A direct stanza's live packet must not persist with its ordinary part.
+    message.clearRtt();
+    return result;
+}
+
 const XMPP::EncryptionMetadata *AccountIncomingMessage::liveEncryption() const
 {
     if (!encryption || encryption->details.value(QStringLiteral("archiveReplay")).toBool()
@@ -47,20 +78,22 @@ RttDelivery AccountIncomingMessage::classifyRttDelivery() const
 {
     using namespace XMPP;
     const auto display = message.displayMessage();
-    if (display.type() != Message::Type::Chat || display.spooled() || display.hasMUCUser()
+    const bool chat = display.type() == Message::Type::Chat;
+    if ((!chat && display.type() != Message::Type::Normal) || display.spooled() || display.hasMUCUser()
+        || !display.xencrypted().isEmpty() || message.decryptionFailure() != Message::DecryptionFailure::None
         || !display.replaceId().isEmpty() || message.forwarded().type() != Forwarding::ForwardedNone)
         return RttDelivery::None;
     const auto *metadata = liveEncryption();
     if (metadata) {
         if (!metadata->protocolOnly && !display.body().isNull())
             return RttDelivery::Final;
-        return metadata->fullContentAuthenticated && display.rtt() ? RttDelivery::Protected : RttDelivery::None;
+        return chat && metadata->fullContentAuthenticated && display.rtt() ? RttDelivery::Protected : RttDelivery::None;
     }
     if (encryption || message.wasEncrypted() || display.wasEncrypted())
         return RttDelivery::None;
     if (!display.body().isEmpty())
         return RttDelivery::Final;
-    return display.rtt() || !display.body().isNull() ? RttDelivery::Plain : RttDelivery::None;
+    return (chat && display.rtt()) || !display.body().isNull() ? RttDelivery::Plain : RttDelivery::None;
 }
 
 bool AccountIncomingMessage::isLiveDirectMessage() const

@@ -186,8 +186,8 @@ jobs:
             done
           done
           exit "$failed"
-      - name: OMEMO and OpenPGP runtime against fresh Prosody servers
-        if: ${{ !cancelled() && steps.linkage.outcome == 'success' && env.ENCRYPTION_SUITE != 'otr' }}
+      - name: Two-client encryption and RTT runtime against fresh Prosody servers
+        if: ${{ !cancelled() && steps.linkage.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -200,6 +200,9 @@ jobs:
           fi
           if [[ "$ENCRYPTION_SUITE" == all || "$ENCRYPTION_SUITE" == openpgp ]]; then
             profiles+=(openpgp openpgp-ox)
+          fi
+          if [[ "$ENCRYPTION_SUITE" == all || "$ENCRYPTION_SUITE" == otr ]]; then
+            profiles+=(otr)
           fi
           for profile in "${profiles[@]}"; do
             output="$RUNNER_TEMP/encryption-ui/$profile"
@@ -217,6 +220,10 @@ jobs:
               plugin="$(find build -name 'libopenpgpplugin.so' -print -quit)"
               test -f "$plugin"
               flags+=(--plugin "$plugin")
+            elif [[ "$profile" == otr ]]; then
+              plugin="$(find build -name 'libotrplugin.so' -print -quit)"
+              test -f "$plugin"
+              flags+=(--plugin "$plugin")
             fi
             python3 tests/serverless/omemo_prosody.py --psi build/psi/psi \
               --probe build/tests/serverless --output "$output" --profile "$profile" "${flags[@]}" || failed=1
@@ -226,11 +233,18 @@ jobs:
             if [[ "$profile" == legacy ]]; then ns=eu.siacs.conversations.axolotl; fi
             if [[ "$profile" == openpgp ]]; then ns=jabber:x:encrypted; fi
             if [[ "$profile" == openpgp-ox ]]; then ns=urn:xmpp:openpgp:0; fi
+            if [[ "$profile" == otr ]]; then ns=urn:xmpp:otr:0; fi
             grep -F "OMEMO_UI_WIRE user01@localhost user02@localhost $ns" "$output/prosody.log" || failed=1
             grep -F "OMEMO_UI_WIRE user02@localhost user01@localhost $ns" "$output/prosody.log" || failed=1
             if [[ "$profile" == openpgp-ox ]]; then
               grep -F "OX_BODYLESS_WIRE user01@localhost user02@localhost" "$output/prosody.log" || failed=1
               grep -F "OX_BODYLESS_WIRE user02@localhost user01@localhost" "$output/prosody.log" || failed=1
+            fi
+            if [[ "$profile" == otr ]]; then
+              for direction in "user01@localhost user02@localhost" "user02@localhost user01@localhost"; do
+                count=$(grep -Fc "OTR_RTT_WIRE $direction" "$output/prosody.log" || true)
+                if [[ "$count" -lt 3 ]]; then failed=1; fi # init, new, edit
+              done
             fi
             if grep -E 'OMEMO_UI_(PLAINTEXT|WRONG_PROFILE)' "$output/prosody.log"; then failed=1; fi
             docker rm -f omemo-ui-prosody

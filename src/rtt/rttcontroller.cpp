@@ -88,8 +88,7 @@ void Controller::retirePeer(const ChatContext &next)
     retiredDelivery_.reset();
     if (!sending_ || !host_.retire || !next.connected || peer_.isEmpty()
         || peer_.section(QLatin1Char('/'), 0, 0) != next.peer.section(QLatin1Char('/'), 0, 0)
-        || next.encrypted != encryptedPolicy_ || next.encryptionMethod != encryptionMethod_
-        || (next.encrypted && !next.encryptedTransport))
+        || next.encrypted != encryptedPolicy_ || next.encryptionMethod != encryptionMethod_)
         return;
     retiredDelivery_ = std::make_shared<bool>(true);
     const std::weak_ptr<bool> epoch = retiredDelivery_;
@@ -100,8 +99,9 @@ void Controller::retirePeer(const ChatContext &next)
         const auto current = resolvedContext();
         return current.connected && current.peer != previous
             && current.peer.section(QLatin1Char('/'), 0, 0) == previous.section(QLatin1Char('/'), 0, 0)
-            && current.encrypted == next.encrypted && current.encryptionMethod == next.encryptionMethod
-            && (!current.encrypted || current.encryptedTransport);
+            && current.encrypted == next.encrypted && current.encryptionMethod == next.encryptionMethod;
+        // The host checks full-content availability for the retired peer, not
+        // the new resource (which may not support encrypted RTT at all).
     });
 }
 
@@ -133,22 +133,11 @@ void Controller::peerChanged(const QString &peer)
 
 void Controller::poll()
 {
-    const auto context = resolvedContext();
-    if (context.encrypted != encryptedPolicy_ || context.encryptedTransport != securePolicy_
-        || context.encryptionMethod != encryptionMethod_) {
-        renewDelivery();
-        retiredDelivery_.reset();
-        finishDraft();
-        sending_          = false;
-        // Consent to encrypted live text never authorizes plaintext after a downgrade.
-        if (encryptedPolicy_ && !context.encrypted) {
-            updating_ = true;
-            share_->setChecked(false);
-            updating_ = false;
-        }
-        encryptedPolicy_  = context.encrypted;
-        securePolicy_     = context.encryptedTransport;
-        encryptionMethod_ = context.encryptionMethod;
+    auto context = resolvedContext();
+    // Graceful logout may update activity before the stream disconnects.
+    if (!context.connected && (sending_ || !incoming_.empty() || !observed_.empty() || retiredDelivery_)) {
+        reset(false);
+        context = resolvedContext();
     }
     if (context.peer != peer_) {
         // Learning the live resource of a bare conversation must preserve
@@ -167,6 +156,23 @@ void Controller::poll()
             }
         }
         peer_ = context.peer;
+    }
+    if (context.encrypted != encryptedPolicy_ || context.encryptedTransport != securePolicy_
+        || context.encryptionMethod != encryptionMethod_) {
+        renewDelivery();
+        if (context.encrypted != encryptedPolicy_ || context.encryptionMethod != encryptionMethod_)
+            retiredDelivery_.reset();
+        finishDraft();
+        sending_          = false;
+        // Consent to encrypted live text never authorizes plaintext after a downgrade.
+        if (encryptedPolicy_ && !context.encrypted) {
+            updating_ = true;
+            share_->setChecked(false);
+            updating_ = false;
+        }
+        encryptedPolicy_  = context.encrypted;
+        securePolicy_     = context.encryptedTransport;
+        encryptionMethod_ = context.encryptionMethod;
     }
     const bool available = canSend(context) && !transportFailed_;
     const bool sendNow   = available && share_->isChecked();
@@ -206,7 +212,7 @@ void Controller::poll()
     sender_.setEnabled(share_->isChecked() && available && (!context.encrypted || context.encryptedTransport));
     const std::int64_t now = clock_.elapsed();
     int wakeIn = 0;
-    const auto draft = context.eligible && share_->isChecked() && (sendNow || host_.preview)
+    const auto draft = context.connected && context.eligible && share_->isChecked() && (sendNow || host_.preview)
         ? host_.draft()
         : QString();
     if (sendNow) {

@@ -3,7 +3,7 @@
 local st = require "util.stanza"
 local jid = require "util.jid"
 local profile = assert(os.getenv("OMEMO_TEST_PROFILE"))
-assert(profile == "legacy" or profile == "omemo2" or profile == "openpgp" or profile == "openpgp-ox")
+assert(profile == "legacy" or profile == "omemo2" or profile == "openpgp" or profile == "openpgp-ox" or profile == "otr")
 local modern = "urn:xmpp:omemo:2"
 local legacy = "eu.siacs.conversations.axolotl"
 local pgp = "jabber:x:encrypted"
@@ -39,7 +39,7 @@ local function audit_message(event)
         module:log("error", "OMEMO_UI_PLAINTEXT_RTT %s %s", from, to)
     end
     local body = stanza:get_child_text("body") or ""
-    if body:find("omemo-ui-first-contact-", 1, true) then
+    if body:find("omemo-ui-first-contact-", 1, true) or body:find("otr-ui-first-contact-", 1, true) then
         module:log("error", "OMEMO_UI_PLAINTEXT %s %s", from, to)
     end
     if stanza:get_child("openpgp", ox) and not stanza:get_child("body") then
@@ -48,10 +48,23 @@ local function audit_message(event)
     if body:find("private RTT ", 1, true) then
         module:log("error", "OMEMO_UI_PLAINTEXT_RTT %s %s", from, to)
     end
+    if profile == "otr" and body:sub(1, 5) == "?OTR:" then
+        module:log("info", "OMEMO_UI_WIRE %s %s urn:xmpp:otr:0", from, to)
+        if stanza:get_child("no-store", "urn:xmpp:hints") then
+            local eme = stanza:get_child("encryption", "urn:xmpp:eme:0")
+            if not eme or eme.attr.namespace ~= "urn:xmpp:otr:0"
+                or not stanza:get_child("private", "urn:xmpp:carbons:2")
+                or not stanza:get_child("no-copy", "urn:xmpp:hints")
+                or not stanza:get_child("no-permanent-store", "urn:xmpp:hints") then
+                module:log("error", "OMEMO_UI_WRONG_PROFILE OTR RTT missing privacy hints")
+            end
+            module:log("info", "OTR_RTT_WIRE %s %s", from, to)
+        end
+    end
     for _, ns in ipairs({ modern, legacy, pgp, ox }) do
         if stanza:get_child(ns == pgp and "x" or (ns == ox and "openpgp" or "encrypted"), ns) then
             module:log("info", "OMEMO_UI_WIRE %s %s %s", from, to, ns)
-            if ns ~= expected then
+            if profile == "otr" or ns ~= expected then
                 module:log("error", "OMEMO_UI_WRONG_PROFILE %s", ns)
             end
         end

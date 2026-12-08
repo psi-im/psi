@@ -427,6 +427,21 @@ private slots:
         QVERIFY(classify(draft).liveRtt);
         QVERIFY(classify(draft).normal);
 
+        AccountIncomingMessage mixedDraft(draft);
+        const auto liveDraft = mixedDraft.takeTransientRtt();
+        QVERIFY(liveDraft);
+        QVERIFY(liveDraft->content().liveRtt);
+        QVERIFY(!liveDraft->content().normal);
+        QCOMPARE(liveDraft->rttDelivery(), RttDelivery::Plain);
+        QVERIFY(liveDraft->message.rtt());
+        QCOMPARE(liveDraft->message.messageReceipt(), ReceiptNone);
+        QCOMPARE(mixedDraft.rttDelivery(), RttDelivery::None);
+        QVERIFY(!mixedDraft.takeTransientRtt());
+        QVERIFY(!mixedDraft.message.rtt());
+        QCOMPARE(mixedDraft.message.messageReceipt(), ReceiptReceived);
+        // The Message value is explicitly shared. Restore the fixture's RTT.
+        draft.setRtt(Rtt::Event::New, 8, { { Rtt::Kind::Insert, U"Typing", {}, 1 } });
+
         draft.setMessageReceipt(ReceiptNone);
         draft.setRetraction(QStringLiteral("other-message"));
         QVERIFY(classify(draft).liveRtt);
@@ -494,10 +509,18 @@ private slots:
         route(final, nullptr);
         QVERIFY(drafts[desktop.full()].text() == U"Typing");
 
+        final.setType(Message::Type::Normal);
         final.setMessageReceipt(ReceiptReceived);
         const auto mixed = AccountIncomingMessage(final, &bodyOnly).content();
         QVERIFY(mixed.normal);
         QVERIFY(mixed.liveRtt);
+        AccountIncomingMessage queuedFinal(final, &bodyOnly);
+        const auto liveFinal = queuedFinal.takeTransientRtt();
+        QVERIFY(liveFinal);
+        QCOMPARE(liveFinal->rttDelivery(), RttDelivery::Final);
+        QVERIFY(liveFinal->message.body().isNull());
+        QCOMPARE(queuedFinal.rttDelivery(), RttDelivery::None);
+        QCOMPARE(queuedFinal.message.messageReceipt(), ReceiptReceived);
         route(final, &bodyOnly);
         QVERIFY(drafts[desktop.full()].text().empty());
         QVERIFY(drafts[phone.full()].text() == U"Typing");
