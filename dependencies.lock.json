@@ -22,7 +22,7 @@
     }
   },
   "plugins": {
-    "commit": "f0f97e9cfb3b85d4932707c5c7e26944d78eecd4",
+    "commit": "9e3045598086fb7a5646d49ada48c4b081fe6041",
     "release_tag": "1.6.2"
   },
   "qt": {
