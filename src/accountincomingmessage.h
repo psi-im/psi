@@ -10,6 +10,8 @@ namespace XMPP {
 class Client;
 }
 
+enum class RttDelivery { None, Plain, Protected, Final };
+
 // Retain authenticated encryption context while a message waits behind an
 // asynchronous OpenPGP decryption. EME labels alone do not establish this context.
 struct AccountIncomingMessage {
@@ -24,8 +26,7 @@ struct AccountIncomingMessage {
         bool liveRtt;
     };
     Content content(const XMPP::Message &display) const;
-    using LiveRttDispatch = std::function<void(bool protectedRtt, bool authenticatedFinalBody)>;
-    void dispatchLiveRtt(const XMPP::Message &display, const LiveRttDispatch &dispatch) const;
+    RttDelivery rttDelivery(const XMPP::Message &display) const;
     // True for live direct messages carrying ordinary user text.
     bool isLiveDirectMessage() const;
     bool isPlaintextDirectMessage() const;

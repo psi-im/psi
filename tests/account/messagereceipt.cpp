@@ -193,12 +193,11 @@ private slots:
         QHash<QString, Rtt::Receiver> drafts;
         const auto route = [&drafts](const Message &message, const EncryptionMetadata *metadata) {
             AccountIncomingMessage incoming(message, metadata);
-            incoming.dispatchLiveRtt(message, [&](bool protectedRtt, bool authenticatedFinalBody) {
-                if (authenticatedFinalBody)
-                    drafts[message.from().full()].finish();
-                else if (protectedRtt && message.rtt())
-                    drafts[message.from().full()].receive(*message.rtt());
-            });
+            const auto delivery = incoming.rttDelivery(message);
+            if (delivery == RttDelivery::Final)
+                drafts[message.from().full()].finish();
+            else if (delivery == RttDelivery::Protected && message.rtt())
+                drafts[message.from().full()].receive(*message.rtt());
         };
         EncryptionMetadata full;
         full.methodId = QStringLiteral("omemo");

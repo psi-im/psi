@@ -274,27 +274,6 @@ PsiRtt::ChatContext ChatDlg::rttContext() const
     return context;
 }
 
-void ChatDlg::incomingRttMessage(const Message &message, bool protectedRtt, bool authenticatedFinalBody)
-{
-    if (!rttWidget_ || message.forwarded().type() != Forwarding::ForwardedNone) return;
-    const auto dm = message.displayMessage();
-    if (dm.spooled() || dm.type() != Message::Type::Chat || dm.hasMUCUser()
-        || account()->findGCContact(dm.from()) || account()->groupchats().contains(dm.from().bare())
-        || dm.from().resource().isEmpty() || dm.from().bare() != jid().bare()
-        || dm.from().bare() == account()->jid().bare()) return;
-    if ((!jid().resource().isEmpty() && dm.from().resource() != jid().resource()) || !dm.replaceId().isEmpty())
-        return;
-
-    const bool authorized = protectedRtt
-        || (!authenticatedFinalBody && !message.wasEncrypted() && !dm.wasEncrypted() && !rttContext().encrypted);
-    const bool committed = authenticatedFinalBody || (authorized && !dm.body().isNull()) || !dm.body().isEmpty();
-    std::optional<XMPP::Rtt::Packet> packet;
-    if (authorized && dm.rtt() && dm.rtt()->id.empty())
-        packet = dm.rtt();
-    if (packet || committed)
-        rttWidget_->receive(dm.from().full(), packet, committed);
-}
-
 void ChatDlg::sendMessage(Message &message, bool log)
 {
     account()->dj_sendMessage(message, log, encryptionSession(), encryptionMethodId());
@@ -962,9 +941,23 @@ void ChatDlg::encryptedMessageSent(int x, bool b, int e, const QString &dtext)
     chatEdit()->setFocus();
 }
 
-void ChatDlg::incomingMessage(const Message &m)
+void ChatDlg::incomingMessage(const Message &m, RttDelivery rtt)
 {
-    Message dm   = m.displayMessage();
+    Message dm = m.displayMessage();
+    // Routing and authentication are already established by PsiAccount.
+    // A pinned-resource dialog must not consume another device's draft.
+    if (rttWidget_ && rtt != RttDelivery::None
+        && (jid().resource().isEmpty() || dm.from().resource() == jid().resource())) {
+        if (rtt == RttDelivery::Final) {
+            rttWidget_->receive(dm.from().full(), {}, true);
+        } else if (rtt == RttDelivery::Protected
+                   || (!isPgpEncryptionEnabled() && encryptionMethodId().isEmpty()
+                       && account()->encryptionController()->selectedMethod(jid()).isEmpty())) {
+            const auto packet = dm.rtt();
+            if (!dm.body().isNull() || (packet && packet->id.empty()))
+                rttWidget_->receive(dm.from().full(), packet, !dm.body().isNull());
+        }
+    }
     historyState = false;
     if (dm.body().isEmpty() && dm.subject().isEmpty() && !MessageFileShares::hasFileShares(dm)) {
         // Event message
@@ -993,8 +986,6 @@ void ChatDlg::incomingMessage(const Message &m)
             setContactChatState(XMPP::StateNone);
         }
         appendMessage(m, m.forwarded().type() == Forwarding::ForwardedCarbonsSent);
-        if (!dm.body().isEmpty() && dm.replaceId().isEmpty())
-            incomingRttMessage(m);
     }
 }
 

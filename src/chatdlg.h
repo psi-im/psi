@@ -20,6 +20,7 @@
 #ifndef CHATDLG_H
 #define CHATDLG_H
 
+#include "accountincomingmessage.h"
 #include "advwidget.h"
 #include "messageview.h"
 #include "tabbablewidget.h"
@@ -98,8 +99,6 @@ public:
                                                             const QString &protocol);
     virtual XMPP::EncryptedSession *encryptionSession() const;
     virtual QString                 encryptionMethodId() const;
-    void                            incomingRttMessage(const XMPP::Message &message, bool protectedRtt = false,
-                                                        bool authenticatedFinalBody = false);
     void applyDisplayedSyncUnreadCount(int count);
 
 signals:
@@ -137,7 +136,7 @@ public slots:
 
     virtual void optionsUpdate();
     void         updateContact(const XMPP::Jid &, bool);
-    void         incomingMessage(const XMPP::Message &);
+    void         incomingMessage(const XMPP::Message &, RttDelivery rtt = RttDelivery::None);
     virtual void updateAvatar() = 0;
     // AvatarFactory change handler; acts only on the peer and our own account.
     virtual void updateAvatar(const XMPP::Jid &);

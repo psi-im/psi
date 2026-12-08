@@ -3550,17 +3550,6 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
         }
     }
 
-    // Process live drafts independently of normal message extensions.
-    if (content.liveRtt) {
-        if (!findGCContact(dm.from()) && !groupchats().contains(dm.from().bare())) {
-            incoming.dispatchLiveRtt(dm, [this, &_m, &dm](bool protectedRtt, bool authenticatedFinalBody) {
-                for (auto *chat : findChatDialogs(dm.from(), false))
-                    chat->incomingRttMessage(_m, protectedRtt, authenticatedFinalBody);
-            });
-        }
-        if (!content.normal)
-            return;
-    }
 
     if (ul.isEmpty())
         dj = dj.bare();
@@ -3673,7 +3662,7 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
         : QString();
     MessageEvent::Ptr me(new MessageEvent(m, this, ciphertextIdentity));
     me->setOriginLocal(selfMessage);
-    handleEvent(me, IncomingStanza);
+    handleEvent(me, IncomingStanza, &incoming, !content.normal);
 }
 
 void PsiAccount::client_subscription(const Jid &j, const QString &str, const QString &nick)
@@ -6003,7 +5992,8 @@ void PsiAccount::createNewMessageEvent(const QDomElement &element)
 #endif
 
 // handle an incoming event
-void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationType)
+void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationType,
+                             const AccountIncomingMessage *incoming, bool transient)
 {
     PsiOptions *o = PsiOptions::instance();
     if (e && activationType != FromXml) {
@@ -6062,7 +6052,7 @@ void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationTy
     if (e->type() == PsiEvent::Message)
         me = e.staticCast<MessageEvent>();
 
-    if (activationType != FromXml) {
+    if (activationType != FromXml && !transient) {
         if (e->type() == PsiEvent::Message || e->type() == PsiEvent::Auth) {
             if (!me || !me->message().displayMessage().body().isEmpty()
                 || MessageFileShares::hasFileShares(me->message().displayMessage())
@@ -6096,6 +6086,13 @@ void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationTy
         const Message &m           = me->message();
         const Message  dm          = m.displayMessage();
         bool           selfMessage = m.forwarded().type() == Forwarding::ForwardedCarbonsSent;
+        auto rtt = incoming ? incoming->rttDelivery(dm) : RttDelivery::None;
+        if (rtt != RttDelivery::None
+            && (dm.from().resource().isEmpty() || dm.from().bare() == jid().bare()
+                || findGCContact(dm.from()) || groupchats().contains(dm.from().bare())))
+            rtt = RttDelivery::None;
+        if (transient && rtt == RttDelivery::None)
+            return;
 
 #ifdef PSI_PLUGINS
         // TODO(mck): clean up
@@ -6110,12 +6107,12 @@ void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationTy
         }
 #endif
         if (dm.messageReceipt() == ReceiptReceived || !dm.displayedMarkerId().isEmpty()) {
-            if (o->getOption("options.ui.notifications.request-receipts").toBool()) {
+            if (rtt != RttDelivery::None || o->getOption("options.ui.notifications.request-receipts").toBool()) {
                 const auto &dialogs = findChatDialogs(e->from(), false);
                 for (ChatDlg *c : dialogs) {
                     if (c->autoSelectContact() || c->jid().resource().isEmpty()
                         || e->from().resource() == c->jid().resource()) {
-                        c->incomingMessage(m);
+                        c->incomingMessage(m, rtt);
                     }
                 }
             }
@@ -6123,18 +6120,21 @@ void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationTy
         }
 
         // Pass message events to chat window
-        if ((dm.containsEvents() || dm.chatState() != StateNone) && dm.body().isEmpty()
-            && dm.type() != Message::Type::Groupchat) {
+        if (transient || ((dm.containsEvents() || dm.chatState() != StateNone) && dm.body().isEmpty()
+            && dm.type() != Message::Type::Groupchat)) {
             if (selfMessage) {
                 return; // ignore own composing for carbon. TODO should we?
             }
-            if (o->getOption("options.messages.send-composing-events").toBool()) {
+            if (transient || rtt != RttDelivery::None || o->getOption("options.messages.send-composing-events").toBool()) {
                 ChatDlg *c = findChatDialogEx(e->from());
                 if (c) {
-                    c->setJid(e->from());
-                    c->incomingMessage(m);
+                    if (!transient || c->autoSelectContact() || c->jid().resource().isEmpty())
+                        c->setJid(e->from());
+                    c->incomingMessage(m, rtt);
                 }
             }
+            if (transient)
+                return; // No history, notifications or queued unread event.
             if (dm.chatState() == StateComposing) {
                 doPopup    = true;
                 putToQueue = false;
@@ -6163,7 +6163,7 @@ void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationTy
             // if the chat exists, and is either open in a tab,
             // or in a window
             if (c && (d->tabManager->isChatTabbed(c) || !c->isHidden())) {
-                c->incomingMessage(m);
+                c->incomingMessage(m, rtt);
                 soundType = eChat2;
                 if (!selfMessage
                     && ((o->getOption("options.ui.chat.alert-for-already-open-chats").toBool() && !c->isActiveTab())

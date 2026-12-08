@@ -42,6 +42,7 @@
 
 class AvatarFactory;
 struct AccountIncomingMessage;
+enum class RttDelivery;
 class AvCallManager;
 class BookmarkManager;
 class ChatDlg;
@@ -555,7 +556,8 @@ private:
     friend class Private;
     Private *d;
 
-    void handleEvent(const PsiEvent::Ptr &e, ActivationType activationType);
+    void handleEvent(const PsiEvent::Ptr &e, ActivationType activationType,
+                     const AccountIncomingMessage *incoming = nullptr, bool transient = false);
 
     void login();
     void loginServerless();

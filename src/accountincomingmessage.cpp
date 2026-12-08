@@ -39,17 +39,22 @@ AccountIncomingMessage::Content AccountIncomingMessage::content(const XMPP::Mess
     return { normal, liveRtt };
 }
 
-void AccountIncomingMessage::dispatchLiveRtt(const XMPP::Message &display, const LiveRttDispatch &dispatch) const
+RttDelivery AccountIncomingMessage::rttDelivery(const XMPP::Message &display) const
 {
-    if (!content(display).liveRtt)
-        return;
+    using namespace XMPP;
+    if (display.type() != Message::Type::Chat || display.spooled() || display.hasMUCUser()
+        || !display.replaceId().isEmpty() || message.forwarded().type() != Forwarding::ForwardedNone)
+        return RttDelivery::None;
     const auto *metadata = liveEncryption();
-    const bool protectedRtt = metadata && metadata->fullContentAuthenticated;
-    // Body-only encryption authenticates the final body, but not RTT actions
-    // carried by the outer stanza.
-    const bool authenticatedFinalBody = metadata && !metadata->protocolOnly && !display.body().isNull();
-    if (protectedRtt || authenticatedFinalBody || (!encryption && !message.wasEncrypted() && !display.wasEncrypted()))
-        dispatch(protectedRtt, authenticatedFinalBody);
+    if (metadata) {
+        if (!metadata->protocolOnly && !display.body().isNull())
+            return RttDelivery::Final;
+        return metadata->fullContentAuthenticated && display.rtt() ? RttDelivery::Protected : RttDelivery::None;
+    }
+    if (encryption || message.wasEncrypted() || display.wasEncrypted())
+        return RttDelivery::None;
+    return !display.body().isEmpty() ? RttDelivery::Final
+        : (display.rtt() || !display.body().isNull()) ? RttDelivery::Plain : RttDelivery::None;
 }
 
 bool AccountIncomingMessage::isLiveDirectMessage() const
