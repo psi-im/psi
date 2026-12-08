@@ -697,6 +697,34 @@ bool PsiEncryptionController::fullContentAvailable(const XMPP::Jid &peer, const 
     return method && method->fullContentAvailable(peer);
 }
 
+bool PsiEncryptionController::fileExtensionFallbackNeeded(const XMPP::Jid &peer, const QString &methodId) const
+{
+    const auto *method = client_->encryptionManager()->method(methodId);
+    if (!method)
+        return false;
+    if (!method->capabilities().testFlag(XMPP::EncryptionMethod::FullContent))
+        return true;
+#ifdef IRIS_ENABLE_OMEMO
+    if (method == omemoEncryption()) {
+        const auto *omemo = omemoEncryption();
+        const auto preferred = omemo->preferredProtocolFor(capabilityJid(peer));
+        if (preferred)
+            return *preferred == XMPP::OmemoProtocol::Legacy;
+        // An offline contact can still have a known active device profile.
+        bool legacy = false;
+        for (const auto &device : omemo->devices(peer)) {
+            if (!device.active)
+                continue;
+            if (device.protocol == XMPP::OmemoProtocol::Omemo2)
+                return false;
+            legacy |= device.protocol == XMPP::OmemoProtocol::Legacy;
+        }
+        return legacy;
+    }
+#endif
+    return false;
+}
+
 QString PsiEncryptionController::selectedMethod(const XMPP::Jid &jid) const
 {
     const QString bare = jid.bare();
