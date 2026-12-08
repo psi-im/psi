@@ -86,7 +86,7 @@ jobs:
         if: env.ENCRYPTION_SUITE != 'omemo'
         with:
           repository: psi-im/plugins
-          ref: ${{ inputs.plugins_ref || 'eeee0a3419c86ced674ac4e3cf07ffd644a83bfc' }} # plugins #175; restore lock after merge
+          ref: ${{ inputs.plugins_ref || env.PLUGINS_REF }}
           path: encryption-plugins
       - name: Configure compiler cache
         run: |
