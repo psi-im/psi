@@ -53,7 +53,9 @@ int main(int argc, char **argv)
         check(!widget.previewText().contains(first) && widget.previewText().contains(second), "body clears only sender resource");
         widget.receive(second, Packet { Event::Cancel, 0, {} }, false);
         check(widget.previewText().isEmpty() && widget.sharing(), "remote cancel does not change local choice");
-        widget.reset(false); context.connected = false; widget.poll();
+        widget.receive(first, Packet { Event::New, 46, { { Kind::Insert, U"waiting at logout", {}, 1 } } }, false);
+        check(!widget.previewText().isEmpty(), "draft visible before graceful logout");
+        context.connected = false; widget.poll();
         check(widget.sharing() && widget.previewText().isEmpty(), "disconnect clears transient state but retains choice");
         context.connected = true; context.supported = false; widget.poll(); widget.enableSharing(true);
         sent.clear(); widget.poll();

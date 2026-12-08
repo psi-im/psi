@@ -99,6 +99,9 @@ void ChatWidget::peerChanged(const QString &peer)
 void ChatWidget::poll()
 {
     const auto context = resolvedContext();
+    // Graceful logout may update account activity without a disconnected signal.
+    if (!context.connected && (sending_ || !incoming_.empty() || !observed_.empty()))
+        reset(false);
     if (encryptedPolicy_ && !context.encrypted && share_->isChecked()) {
         // A downgrade cannot authorize plaintext delivery of an encrypted draft.
         updating_ = true;
@@ -158,7 +161,7 @@ void ChatWidget::poll()
     sender_.setEnabled(share_->isChecked() && available && (!context.encrypted || context.encryptedTransport));
     const auto now    = clock_.elapsed();
     int        wakeIn = 0;
-    const auto draft = context.eligible && share_->isChecked() && (sendNow || host_.preview)
+    const auto draft = context.connected && context.eligible && share_->isChecked() && (sendNow || host_.preview)
         ? host_.draft()
         : QString();
     if (sendNow) {
