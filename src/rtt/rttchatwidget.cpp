@@ -213,8 +213,8 @@ void ChatWidget::poll()
     status_->setText(status);
     status_->setVisible(share_->isChecked());
     sender_.setEnabled(share_->isChecked() && available && (!context.encrypted || context.encryptedTransport));
-    const auto now    = clock_.elapsed();
-    int        wakeIn = 0;
+    const std::int64_t now = clock_.elapsed();
+    int wakeIn = 0;
     const auto draft = context.eligible && share_->isChecked() && (sendNow || host_.preview)
         ? host_.draft()
         : QString();
