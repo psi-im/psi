@@ -174,6 +174,11 @@ public:
 
     void rememberHash(const Jid &j, const QByteArray &hash) { jid2hash[j] = hash; }
     void removeHash(const Jid &j) { jid2hash.remove(j); }
+    bool hasObservedHash(const Jid &j, const QByteArray &hash) const
+    {
+        const auto it = jid2hash.constFind(j);
+        return it != jid2hash.constEnd() && *it == hash;
+    }
 
     // A MUC full JID is not a permanent identity: a different occupant can
     // reuse room@service/nick. Discard both positive and negative state when
@@ -986,9 +991,18 @@ private:
             jids.removeOne(typedJid(AvatarFromVCardType, jid));
         }
 
+        const bool muc = !Jid(jid).resource().isEmpty() && iconType != CustomType;
+        if (muc)
+            md.insert(QStringLiteral("mucBlob"), true);
         if (jids.empty()) {
-            item->setUndeletable(false); // it's not necessary actually
-            FileCache::removeItem(item, true);
+            item->setUndeletable(false);
+            if (!md.value(QStringLiteral("mucBlob")).toBool()) {
+                FileCache::removeItem(item, true);
+                return;
+            }
+            md.insert(QLatin1String("jids"), jids);
+            item->setMetadata(md);
+            lazySync();
         } else {
             md.insert(QLatin1String("jids"), jids);
             item->setMetadata(md);
@@ -1036,9 +1050,10 @@ private:
             it.next();
             QVariantMap md(it.value()->metadata());
             QStringList jids = md.value(QLatin1String("jids")).toStringList();
-            if (jids.count() == 0) {
-                // no users of the icon
-                FileCache::removeItem(it.value(), true);
+            if (jids.isEmpty()) {
+                // Detached MUC blobs remain subject to ordinary cache eviction.
+                if (!md.value(QStringLiteral("mucBlob")).toBool())
+                    FileCache::removeItem(it.value(), true);
                 continue;
             }
             QMutableStringListIterator jIt(jids);
@@ -1048,6 +1063,13 @@ private:
                 IconType itype   = extractIconType(jid);
                 QString  realJid = extractIconJid(jid);
 
+                // A room/nick is not a persistent identity across joins.
+                if (!Jid(realJid).resource().isEmpty() && itype != CustomType) {
+                    md.insert(QStringLiteral("mucBlob"), true);
+                    jidsChanged = true;
+                    jIt.remove();
+                    continue;
+                }
                 switch (itype) {
                 case NoneType:
                     jidsChanged = true;
@@ -1319,23 +1341,50 @@ bool AvatarFactory::hasManualAvatar(const Jid &j)
     return bool(AvatarCache::instance()->icons(j.bare()).customAvatar);
 }
 
+void AvatarFactory::forgetMucOccupant(const Jid &jid)
+{
+    VCardFactory::instance()->forgetMucVCard(jid);
+    AvatarCache::instance()->forgetMucOccupant(jid);
+}
+
+bool AvatarFactory::requestMucAvatar(const Jid &jid, const QByteArray &hash, std::function<bool()> stillNeeded)
+{
+    auto *cache = AvatarCache::instance();
+    if (hash.size() != 20 || !cache->hasObservedHash(jid, hash)
+        || cache->ensureVCardUpdated(jid, hash, MucUser) != AvatarCache::NoData)
+        return false;
+    VCardFactory::instance()->ensureVCardPhotoUpdated(d->pa_, jid, VCardFactory::MucUser, hash,
+        [jid, hash, stillNeeded = std::move(stillNeeded)] {
+            auto *cache = AvatarCache::instance();
+            return stillNeeded() && cache->hasObservedHash(jid, hash)
+                && cache->ensureVCardUpdated(jid, hash, MucUser) == AvatarCache::NoData;
+        });
+    return true;
+}
+
 void AvatarFactory::statusUpdate(const Jid &jid, const XMPP::Status &status, Flags flags)
 {
-    if (status.type() == Status::Offline) {
-        if (flags & MucUser) {
-            // Drop the vCard first. The avatarChanged signal emitted by
-            // forgetMucOccupant can immediately cause a UI lookup.
-            VCardFactory::instance()->forgetMucVCard(jid);
-            AvatarCache::instance()->forgetMucOccupant(jid);
-        } else {
-            AvatarCache::instance()->removeHash(jid.withResource({}));
+    if (flags & MucUser) {
+        if (!status.isAvailable()) {
+            forgetMucOccupant(jid);
+            return;
         }
+        if (status.photoHash()) {
+            const auto hash = *status.photoHash();
+            auto *cache = AvatarCache::instance();
+            if (!cache->hasObservedHash(jid, hash)) {
+                forgetMucOccupant(jid);
+                cache->rememberHash(jid, hash);
+                cache->ensureVCardUpdated(jid, hash, flags);
+            }
+        }
+        // Presence only records metadata and binds existing bytes. Network
+        // demand is driven by the room's visible participants after joining.
+        return;
+    }
+    if (status.type() == Status::Offline) {
+        AvatarCache::instance()->removeHash(jid.withResource({}));
     } else {
-        // A fresh occupant presence may represent a different user of the
-        // same room/nick even if no photo hash was advertised. Do not reuse
-        // a stale negative lookup made while this nick was unoccupied.
-        if (flags & MucUser)
-            AvatarCache::instance()->clearMucNegative(jid);
         if (status.photoHash()) { // even if it's empty. user adretises something.
             auto hash = *status.photoHash();
             ensureVCardUpdated(jid, hash, flags);

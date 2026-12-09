@@ -18,6 +18,7 @@
  */
 
 #include "vcardfactory.h"
+#include <utility>
 
 #include "applicationinfo.h"
 #include "iris/xmpp_client.h"
@@ -57,6 +58,7 @@ class VCardFactory::QueuedLoader : public QObject {
     QHash<Jid, VCardRequest *> jid2req;
     QHash<Jid, VCardRequest *> photoReqs_; // independent of full-card requests
     QTimer                     timer_;
+    QHash<VCardRequest *, std::function<bool()>> optionalRequests_;
 
 signals:
     void vcardReceived(const VCardRequest *);
@@ -66,7 +68,9 @@ public:
 
     QueuedLoader(VCardFactory *vcf);
     ~QueuedLoader();
-    VCardRequest *enqueue(PsiAccount *acc, const Jid &jid, Flags flags, Priority prio);
+    VCardRequest *enqueue(PsiAccount *acc, const Jid &jid, Flags flags, Priority prio,
+                          std::function<bool()> stillNeeded = {});
+    void forgetOptionalPhoto(const Jid &jid);
 };
 
 /**
@@ -192,6 +196,7 @@ const VCard4::VCard VCardFactory::mucVcard(const Jid &j) const
 
 void VCardFactory::forgetMucVCard(const Jid &j)
 {
+    queuedLoader_->forgetOptionalPhoto(j);
     // MUC vCards are keyed by room and nickname, not a stable occupant ID.
     // An unavailable presence makes the stored PHOTO unsafe for a later
     // participant who happens to reuse the same nickname.
@@ -307,7 +312,8 @@ void VCardFactory::deletePhoto(const Jid &j, Flags flags)
     }
 }
 
-void VCardFactory::ensureVCardPhotoUpdated(PsiAccount *acc, const Jid &jid, Flags flags, const QByteArray &newPhotoHash)
+void VCardFactory::ensureVCardPhotoUpdated(PsiAccount *acc, const Jid &jid, Flags flags, const QByteArray &newPhotoHash,
+                                           std::function<bool()> stillNeeded)
 {
     VCard4::VCard vc;
     if (flags & MucUser) {
@@ -332,7 +338,7 @@ void VCardFactory::ensureVCardPhotoUpdated(PsiAccount *acc, const Jid &jid, Flag
         if (!newPhotoHash.isEmpty()) {
             flags |= VCardFactory::ForceVCardTemp;
         }
-        queuedLoader_->enqueue(acc, jid, flags | PhotoOnly, QueuedLoader::NormalPriority);
+        queuedLoader_->enqueue(acc, jid, flags | PhotoOnly, QueuedLoader::NormalPriority, std::move(stillNeeded));
     }
 }
 
@@ -455,16 +461,27 @@ VCardFactory::QueuedLoader::QueuedLoader(VCardFactory *vcf) : QObject(vcf)
             return;
         }
         auto request = queue_.takeFirst();
+        const auto stillNeeded = optionalRequests_.value(request);
+        if (stillNeeded && !stillNeeded()) {
+            optionalRequests_.remove(request);
+            (request->flags() & PhotoOnly ? photoReqs_ : jid2req).remove(request->jid());
+            request->deleteLater();
+            if (queue_.isEmpty())
+                timer_.stop();
+            return;
+        }
         connect(request, &VCardRequest::finished, this, [this, request]() {
 #ifdef VCF_DEBUG
             qDebug() << "received VCardRequest" << request->jid().full();
 #endif
-            emit vcardReceived(request);
+            optionalRequests_.remove(request);
             (request->flags() & PhotoOnly ? photoReqs_ : jid2req).remove(request->jid());
+            emit vcardReceived(request);
             request->deleteLater();
         });
         auto started = request->execute();
         if (!started) {
+            optionalRequests_.remove(request);
             (request->flags() & PhotoOnly ? photoReqs_ : jid2req).remove(request->jid());
             request->deleteLater();
         }
@@ -480,7 +497,22 @@ VCardFactory::QueuedLoader::~QueuedLoader()
     qDeleteAll(photoReqs_);
 }
 
-VCardRequest *VCardFactory::QueuedLoader::enqueue(PsiAccount *acc, const Jid &jid, Flags flags, Priority prio)
+void VCardFactory::QueuedLoader::forgetOptionalPhoto(const Jid &jid)
+{
+    auto *request = photoReqs_.value(jid);
+    if (!request || !optionalRequests_.remove(request))
+        return;
+    photoReqs_.remove(jid);
+    queue_.removeAll(request);
+    disconnect(request, nullptr, this, nullptr);
+    // Ignore a response to the previous occupant even if its IQ was already sent.
+    delete request;
+    if (queue_.isEmpty())
+        timer_.stop();
+}
+
+VCardRequest *VCardFactory::QueuedLoader::enqueue(PsiAccount *acc, const Jid &jid, Flags flags, Priority prio,
+                                                  std::function<bool()> stillNeeded)
 {
     auto sanitized_jid = jid;
     if (!(flags & MucUser)) {
@@ -494,6 +526,8 @@ VCardRequest *VCardFactory::QueuedLoader::enqueue(PsiAccount *acc, const Jid &ji
 #endif
         req                    = new VCardRequest(acc, sanitized_jid, flags);
         requests.insert(sanitized_jid, req);
+        if (stillNeeded)
+            optionalRequests_.insert(req, std::move(stillNeeded));
         if (prio == HighPriority) {
             queue_.prepend(req);
         } else {
@@ -504,6 +538,17 @@ VCardRequest *VCardFactory::QueuedLoader::enqueue(PsiAccount *acc, const Jid &ji
         qDebug() << "merge VCardRequest" << sanitized_jid.full() << flags;
 #endif
         req->merge(acc, sanitized_jid, flags);
+        // Explicit requests must not be cancelled by an optional viewport request.
+        if (!stillNeeded) {
+            optionalRequests_.remove(req);
+        } else if (optionalRequests_.contains(req)) {
+            auto previous = optionalRequests_.value(req);
+            optionalRequests_[req] = [previous, stillNeeded] {
+                const bool first = previous();
+                const bool second = stillNeeded();
+                return first || second;
+            };
+        }
     }
 
     if (!timer_.isActive()) {

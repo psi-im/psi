@@ -164,6 +164,7 @@
 #include <QLayout>
 #include <QList>
 #include <QLoggingCategory>
+#include "mucmetadatalog.h"
 #include <QMap>
 #include <QMessageBox>
 #include <QNetworkProxy>
@@ -818,6 +819,18 @@ public slots:
 
     void client_stanzaElementOutgoing(QDomElement &s)
     {
+        if (MucMetadata::log().isDebugEnabled() && s.tagName() == QLatin1String("iq")
+            && s.attribute(QStringLiteral("type")) == QLatin1String("get")) {
+            const Jid to(s.attribute(QStringLiteral("to")));
+            const auto child = s.firstChildElement();
+            const auto ns = child.namespaceURI().isEmpty() ? child.attribute(QStringLiteral("xmlns")) : child.namespaceURI();
+            if (!to.resource().isEmpty()) {
+                if (ns == QLatin1String("http://jabber.org/protocol/disco#info"))
+                    qCDebug(MucMetadata::log).noquote() << "MUC_METADATA_IQ disco" << to.full();
+                else if (ns == QLatin1String("vcard-temp"))
+                    qCDebug(MucMetadata::log).noquote() << "MUC_METADATA_IQ vcard" << to.full();
+            }
+        }
 #ifdef PSI_PLUGINS
         PluginManager::instance()->processOutgoingStanza(account, s);
 #endif

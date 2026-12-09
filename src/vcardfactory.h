@@ -26,6 +26,7 @@
 #include <QStringList>
 
 #include <memory>
+#include <functional>
 
 class PsiAccount;
 
@@ -69,7 +70,8 @@ public:
     // 1. check if it's needed to do a request,
     // 2. enqueue request if necessary (no vcard, or if hash doesn't match)
     // 3. vcardChanged() will be sent as usually when vcard is updated
-    void ensureVCardPhotoUpdated(PsiAccount *acc, const Jid &jid, Flags flags, const QByteArray &newPhotoHash);
+    void ensureVCardPhotoUpdated(PsiAccount *acc, const Jid &jid, Flags flags, const QByteArray &newPhotoHash,
+                                 std::function<bool()> stillNeeded = {});
 
 signals:
     void vcardChanged(const Jid &, VCardFactory::Flags);

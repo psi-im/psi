@@ -21,6 +21,7 @@
 #define AVATARS_H
 
 #include <QByteArray>
+#include <functional>
 #include <QMap>
 #include <QPixmap>
 #include <QQueue>
@@ -85,6 +86,8 @@ public:
     bool hasManualAvatar(const Jid &j);
 
     QPixmap getMucAvatar(const Jid &jid);
+    bool requestMucAvatar(const Jid &jid, const QByteArray &hash, std::function<bool()> stillNeeded);
+    void forgetMucOccupant(const Jid &jid);
 
     static QString getCacheDir();
     static int     maxAvatarSize();

@@ -364,7 +364,7 @@ QVariant GCUserModel::data(const QModelIndex &index, int role) const
         case StatusRole:
             return QVariant::fromValue<Status>(contact.status);
         case AvatarRole:
-            return contact.avatar;
+            return _account->avatarFactory()->getMucAvatar(_selfJid.withResource(contact.name));
         case ClientIconRole: {
             UserListItem u;
             Jid          jid = _selfJid.withResource(contact.name);
@@ -418,11 +418,8 @@ GCUserModel::MUCContact *GCUserModel::selfContact() const { return _selfContact.
 void GCUserModel::updateAvatar(const QString &nick)
 {
     QModelIndex index = findIndex(nick);
-    if (index.isValid()) {
-        contacts[index.parent().row()][index.row()]->avatar
-            = _account->avatarFactory()->getMucAvatar(_selfJid.withResource(nick));
+    if (index.isValid())
         emit dataChanged(index, index);
-    }
 }
 
 QString GCUserModel::makeToolTip(const MUCContact &contact) const
@@ -579,7 +576,6 @@ void GCUserModel::updateEntry(const QString &nick, const Status &s)
             auto contact    = MUCContact::Ptr(new MUCContact);
             contact->name   = nick;
             contact->status = s;
-            contact->avatar = _account->avatarFactory()->getMucAvatar(_selfJid.withResource(nick));
             contacts[newGroupRole].insert(insertRowNum, contact);
             if (nick == _selfJid.resource()) {
                 _selfContact = contact;
@@ -590,13 +586,13 @@ void GCUserModel::updateEntry(const QString &nick, const Status &s)
         // just changed status. delegate will decide how to redraw properly
         auto contact    = contacts[contactIndex.parent().row()].at(contactIndex.row());
         contact->status = s;
-        contact->avatar = _account->avatarFactory()->getMucAvatar(_selfJid.withResource(nick));
         emit dataChanged(contactIndex, contactIndex);
     }
 }
 
 void GCUserModel::clear()
 {
+    _selfContact.clear();
     for (int i = LastGroupRole - 1; i >= 0; i--) {
         if (contacts[i].size()) {
             beginRemoveRows(index(i, 0), 0, contacts[i].size() - 1);
@@ -687,6 +683,29 @@ GCUserView::GCUserView(QWidget *parent) : QTreeView(parent)
 }
 
 GCUserView::~GCUserView() { }
+
+QStringList GCUserView::visibleNicks() const
+{
+    QStringList result;
+    if (!isVisible() || window()->isMinimized() || viewport()->height() <= 0)
+        return result;
+    const QRect visible = viewport()->rect();
+    QModelIndex index = indexAt(QPoint(visible.center().x(), 0));
+    for (; index.isValid(); index = indexBelow(index)) {
+        const auto rect = visualRect(index);
+        if (rect.top() >= visible.height())
+            break;
+        if (index.parent().isValid() && rect.intersects(visible))
+            result.append(index.data(Qt::DisplayRole).toString());
+    }
+    return result;
+}
+
+void GCUserView::paintEvent(QPaintEvent *event)
+{
+    QTreeView::paintEvent(event);
+    emit visibleRowsPainted();
+}
 
 void GCUserView::mousePressEvent(QMouseEvent *event)
 {

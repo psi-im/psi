@@ -13,6 +13,7 @@
 #include <QScrollBar>
 #include <QTextEdit>
 #include <QTimer>
+#include <QTreeView>
 #include <QUuid>
 #include <QtTest>
 
@@ -119,8 +120,57 @@ private:
         }
     }
 
+    QString trafficCommand_, trafficReport_;
+    void mucTraffic()
+    {
+        QTreeView *view = nullptr;
+        for (auto *widget : QApplication::allWidgets())
+            if (widget->inherits("GCUserView") && widget->isVisible()) {
+                view = qobject_cast<QTreeView *>(widget);
+                break;
+            }
+        if (!view || !view->model())
+            return;
+        QFile control(qEnvironmentVariable("MUC_TRAFFIC_CONTROL"));
+        if (!control.open(QIODevice::ReadOnly))
+            return;
+        const QString command = QString::fromUtf8(control.readAll()).trimmed();
+        if (command != trafficCommand_) {
+            if (command == QStringLiteral("bottom"))
+                view->scrollToBottom();
+            else if (command == QStringLiteral("top"))
+                view->scrollToTop();
+            trafficCommand_ = command;
+        }
+        QStringList nicks;
+        auto *model = view->model();
+        int total = 0;
+        for (int i = 0; i < model->rowCount(); ++i) {
+            const auto group = model->index(i, 0);
+            total += model->rowCount(group);
+            if (!view->isExpanded(group))
+                continue;
+            for (int j = 0; j < model->rowCount(group); ++j) {
+                const auto row = model->index(j, 0, group);
+                if (view->visualRect(row).intersects(view->viewport()->rect()))
+                    nicks.append(row.data().toString());
+            }
+        }
+        nicks.sort();
+        const auto report = QStringLiteral("MUC_TRAFFIC_VISIBLE mode=%1 total=%2 nicks=%3")
+                                .arg(command).arg(total).arg(nicks.join(QLatin1Char(',')));
+        if (trafficReport_ != report) {
+            trafficReport_ = report;
+            qInfo().noquote() << report;
+        }
+    }
+
     void tick()
     {
+        if (qEnvironmentVariable("MAM_RUNTIME_PROBE_MODE") == QStringLiteral("muc-traffic")) {
+            mucTraffic();
+            return;
+        }
         if (phase_ == 2)
             return;
         QAbstractScrollArea *area = nullptr;
