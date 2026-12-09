@@ -227,6 +227,12 @@ public:
         actions = new ActionList("", 0, false);
         selfPingIdle_.setSingleShot(true);
         selfPingIdle_.setInterval(15 * 60 * 1000);
+#ifdef PSI_RC_MUC_RUNTIME_TEST
+        // Only the disposable integration build can shorten the idle timer.
+        const int testInterval = qEnvironmentVariableIntValue("PSI_RC_MUC_PING_INTERVAL_MS");
+        if (testInterval > 0)
+            selfPingIdle_.setInterval(testInterval);
+#endif
         connect(&selfPingIdle_, &QTimer::timeout, this, &Private::automaticSelfPing);
     }
 
@@ -1019,6 +1025,10 @@ GCMainDlg::GCMainDlg(PsiAccount *pa, const Jid &j, TabManager *tabManager) :
     connect(account()->displayedSync(), &PsiDisplayedSync::readyChanged, this, &GCMainDlg::updateDisplayedSync,
             Qt::QueuedConnection);
     connect(nativeTimeline_, &Mattermost::LongListWidget::visibleRangeChanged, this,
+            [this](int, int) { QTimer::singleShot(0, this, &GCMainDlg::updateDisplayedSync); });
+    // A logical range can become visible before its concrete rows exist.
+    // Re-evaluate displayed state once those rows are materialized.
+    connect(nativeTimeline_, &Mattermost::LongListWidget::materializedRangeChanged, this,
             [this](int, int) { QTimer::singleShot(0, this, &GCMainDlg::updateDisplayedSync); });
     nativeTimeline_->setModerationPermissionResolver([this] { return canModerateMessages(); });
     connect(nativeTimeline_, &MamChatWidget::unreadIncomingCountChanged, this,
@@ -2817,10 +2827,17 @@ void GCMainDlg::updateDisplayedSync()
         invalidateTab();
         emit unreadStateChanged();
     }
-    if (isActiveTab() && mamArchiveReady_ && account()->displayedSync()->ready()
-        && (!mamBeforeId_.isEmpty() || mamExhausted_)) {
+    const bool active = isActiveTab();
+    const bool ready = account()->displayedSync()->ready();
+    const bool archiveSettled = !mamBeforeId_.isEmpty() || mamExhausted_;
+    if (active && mamArchiveReady_ && ready && archiveSettled) {
         const auto position = nativeTimeline_->visibleDisplayedSyncPosition(account()->displayedSync()->knownTime(room, true));
+        qCDebug(PsiMam::historyLog) << "room-mds candidate=" << !position.first.isEmpty()
+                                    << "timeValid=" << position.second.isValid();
         account()->displayedSync()->publish(room, true, position.first, position.second);
+    } else {
+        qCDebug(PsiMam::historyLog) << "room-mds blocked active=" << active << "archiveReady=" << mamArchiveReady_
+                                    << "pepReady=" << ready << "archiveSettled=" << archiveSettled;
     }
 }
 
@@ -2863,6 +2880,7 @@ void GCMainDlg::loadOlderMamMessages()
                     && d->state == Private::Connected && (!mamExhausted_ || mamRefreshTail_);
                 nativeTimeline_->setHistoryExhausted(localExhausted_ && !archiveAvailable);
                 nativeTimeline_->maybeContinueInitialHistoryFill();
+                updateDisplayedSync();
                 return;
             }
             if ((mamExhausted_ && !mamRefreshTail_) || !mamArchiveReady_ || !account()->isConnected() || d->state != Private::Connected) {

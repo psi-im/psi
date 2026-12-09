@@ -20,6 +20,9 @@ Component "conference.localhost" "muc"
     if os.getenv("MAM_TEST_INDEX") == "1" then
         modules_enabled = { "muc_mam"; "mam_test_index"; }
     end
+    if os.getenv("MUC_RC_TEST") == "1" then
+        modules_enabled = { "muc_mam"; "muc_rc_test"; }
+    end
     storage = { muc_log = "sql"; }
     sql = { driver = "SQLite3"; database = "/var/lib/prosody/muc-log.sqlite"; }
     storage_archive_item_limit = 100000
