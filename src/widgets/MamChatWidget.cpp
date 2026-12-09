@@ -183,13 +183,15 @@ protected:
         painter.setRenderHint(QPainter::Antialiasing);
         const qreal baseline = textBaseline();
         const qreal half     = penWidth_ / 2.0;
-        painter.translate(half - designLeft * scale_, baseline - half - designVertex * scale_);
-        painter.scale(scale_, scale_);
+        QTransform shape;
+        shape.translate(half - designLeft * scale_, baseline - half - designVertex * scale_);
+        shape.scale(scale_, scale_);
 
         QColor color = palette().color(QPalette::Text);
         color.setAlpha(155); // Keep each narrow diagonal distinct at small sizes.
         QPen pen(color, penWidth_, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
-        pen.setCosmetic(true); // Device pixels, so the edge math above holds at any scale.
+        // Transform the path, not the pen: its logical width and round caps
+        // must scale with the display DPR, just like the adjacent text.
         painter.setPen(pen);
 
         // Keep the long rising strokes separated. The former geometry put
@@ -199,7 +201,7 @@ protected:
         first.moveTo(designLeft, 6.0);
         first.lineTo(4.0, designVertex);
         first.lineTo(10.7, designTip);
-        painter.drawPath(first);
+        painter.drawPath(shape.map(first));
 
         if (read_) {
             // Only the short exposed portion of the second downstroke is
@@ -210,7 +212,7 @@ protected:
             second.moveTo(7.4, 7.9);
             second.lineTo(8.5, designVertex);
             second.lineTo(15.2, designTip);
-            painter.drawPath(second);
+            painter.drawPath(shape.map(second));
         }
     }
 
@@ -4815,6 +4817,16 @@ void MamChatWidget::hideEvent(QHideEvent *event)
     timestampTimer_->stop();
     rangeDemandAllowed_ = false;
     Mattermost::LongListWidget::hideEvent(event);
+}
+
+bool MamChatWidget::event(QEvent *event)
+{
+    if (event->type() == QEvent::WindowDeactivate) {
+        // Windows can still report an active window during this transition.
+        setHoveredRow(nullptr);
+        clearHoveredItem();
+    }
+    return Mattermost::LongListWidget::event(event);
 }
 
 bool MamChatWidget::eventFilter(QObject *target, QEvent *event)

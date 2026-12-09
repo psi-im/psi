@@ -816,13 +816,18 @@ void LongListWidget::setHoverHighlightEnabled(bool enabled)
     hoverHighlightEnabled = enabled;
     if (!hoverHighlightEnabled) {
         hoverHighlightOverride.clear();
-        if (hoveredWidget) {
-            const int previousIndex =
-                widgetIndexes.value(hoveredWidget.data(), -1);
-            hoveredWidget.clear();
-            emit hoveredItemChanged(previousIndex, -1);
-        }
+        clearHoveredItem();
     }
+    viewport()->update();
+}
+
+void LongListWidget::clearHoveredItem()
+{
+    if (!hoveredWidget)
+        return;
+    const int previousIndex = widgetIndexes.value(hoveredWidget.data(), -1);
+    hoveredWidget.clear();
+    emit hoveredItemChanged(previousIndex, -1);
     viewport()->update();
 }
 
