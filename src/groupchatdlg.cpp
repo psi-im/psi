@@ -227,6 +227,12 @@ public:
         actions = new ActionList("", 0, false);
         selfPingIdle_.setSingleShot(true);
         selfPingIdle_.setInterval(15 * 60 * 1000);
+#ifdef PSI_RC_MUC_RUNTIME_TEST
+        // Only the disposable integration build can shorten the idle timer.
+        const int testInterval = qEnvironmentVariableIntValue("PSI_RC_MUC_PING_INTERVAL_MS");
+        if (testInterval > 0)
+            selfPingIdle_.setInterval(testInterval);
+#endif
         connect(&selfPingIdle_, &QTimer::timeout, this, &Private::automaticSelfPing);
     }
 
