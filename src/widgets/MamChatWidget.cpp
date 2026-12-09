@@ -2537,17 +2537,6 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
         noticeTime->setGraphicsEffect(opacity);
         auto *fade = new QPropertyAnimation(opacity, "opacity", noticeTime);
         fade->setObjectName(QStringLiteral("mamNoticeTimestampFade"));
-        if (qEnvironmentVariableIsSet("PSI_DEBUG_NOTICE_HOVER")) {
-            connect(fade, &QPropertyAnimation::stateChanged, noticeTime,
-                    [fade, opacity](QAbstractAnimation::State state, QAbstractAnimation::State previous) {
-                        qInfo() << "NOTICE_HOVER animation state" << fade << previous << state
-                                << "time" << fade->currentTime() << "opacity" << opacity->opacity()
-                                << "end" << fade->endValue();
-                    });
-            connect(fade, &QPropertyAnimation::finished, noticeTime, [fade, opacity] {
-                qInfo() << "NOTICE_HOVER animation finished" << fade << opacity->opacity();
-            });
-        }
         fade->setDuration(160);
         fade->setEasingCurve(QEasingCurve::OutCubic);
         canvas.add(NativeChatMessageCanvas::NoticeTimestamp, noticeTime);
@@ -4642,9 +4631,6 @@ void MamChatWidget::updateRowSelection(QFrame *row, bool selected)
 
 void MamChatWidget::setHoveredNoticeTimestamp(QFrame *row)
 {
-    if (qEnvironmentVariableIsSet("PSI_DEBUG_NOTICE_HOVER"))
-        qInfo() << "NOTICE_HOVER transition" << this << hoveredNoticeTimestampRow_.data() << row
-                << "active" << isActiveWindow();
     if (hoveredNoticeTimestampRow_ == row)
         return;
     const auto animate = [](QFrame *target, qreal end) {
@@ -4655,9 +4641,6 @@ void MamChatWidget::setHoveredNoticeTimestamp(QFrame *row)
             return;
         auto *effect = qobject_cast<QGraphicsOpacityEffect *>(label->graphicsEffect());
         auto *fade = label->findChild<QPropertyAnimation *>(QStringLiteral("mamNoticeTimestampFade"));
-        if (qEnvironmentVariableIsSet("PSI_DEBUG_NOTICE_HOVER"))
-            qInfo() << "NOTICE_HOVER animate" << target << label << effect << fade
-                    << "from" << (effect ? effect->opacity() : -1.0) << "to" << end;
         if (!effect || !fade)
             return;
         fade->stop();
@@ -4848,12 +4831,6 @@ bool MamChatWidget::event(QEvent *event)
 
 bool MamChatWidget::eventFilter(QObject *target, QEvent *event)
 {
-    if ((event->type() == QEvent::Enter || event->type() == QEvent::Leave)
-        && qEnvironmentVariableIsSet("PSI_DEBUG_NOTICE_HOVER"))
-        qInfo() << "NOTICE_HOVER event" << this << target << event->type()
-                << "spontaneous" << event->spontaneous() << "row" << eventRow(target)
-                << "viewport" << (target == viewport()) << "active" << isActiveWindow()
-                << "cursor" << QCursor::pos();
     if (event->type() == QEvent::Enter
         && Mattermost::OverlayScrollBarManager::isEdgeNavigationExclusion(target)) {
         // A navigation control owns this whole invisible halo. Drop the

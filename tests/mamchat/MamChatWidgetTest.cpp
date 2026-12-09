@@ -3217,17 +3217,6 @@ private slots:
 
     void hoverClockOnNoticesAndThemeAlerts()
     {
-        struct NoticeHoverTrace {
-            QByteArray previous = qgetenv("PSI_DEBUG_NOTICE_HOVER");
-            NoticeHoverTrace() { qputenv("PSI_DEBUG_NOTICE_HOVER", "1"); }
-            ~NoticeHoverTrace()
-            {
-                if (previous.isNull())
-                    qunsetenv("PSI_DEBUG_NOTICE_HOVER");
-                else
-                    qputenv("PSI_DEBUG_NOTICE_HOVER", previous);
-            }
-        } trace;
         for (const QString &themeId : { QStringLiteral("classic"), QStringLiteral("modern"),
                                         QStringLiteral("bubble") }) {
             const bool bubble = themeId == QLatin1String("bubble");
@@ -3269,18 +3258,23 @@ private slots:
                 };
                 QTRY_VERIFY(centred());
                 QVERIFY(time->x() + time->width() <= noticeBubble->mapTo(row, QPoint()).x());
-                // Establish the window state before injecting a synthetic
-                // enter; Windows may deliver activation after show().
                 QApplication::setActiveWindow(&chat);
                 QTRY_VERIFY(chat.isActiveWindow());
-                qInfo() << "NOTICE_HOVER test enter" << &chat << row << time
-                        << "cursor" << QCursor::pos() << "row geometry" << row->geometry()
-                        << "visible" << row->isVisible();
-                enterWidget(row);
-                qInfo() << "NOTICE_HOVER test after enter" << effect->opacity();
-                QTRY_VERIFY(effect->opacity() > 0.99);
-                QEvent leave(QEvent::Leave);
-                QApplication::sendEvent(row, &leave);
+                if (QGuiApplication::platformName() == QLatin1String("windows")) {
+                    // Windows delivers queued enter events for the real cursor
+                    // after show(). A fabricated enter on another row can be
+                    // immediately overwritten by that pending pointer update.
+                    QCursor::setPos(row->mapToGlobal(row->rect().center()));
+                    QTRY_VERIFY(effect->opacity() > 0.99);
+                    auto *other = chat.itemWidget(3);
+                    QCursor::setPos(other->mapToGlobal(other->rect().center()));
+                } else {
+                    // Offscreen backends do not necessarily support cursor warping.
+                    enterWidget(row);
+                    QTRY_VERIFY(effect->opacity() > 0.99);
+                    QEvent leave(QEvent::Leave);
+                    QApplication::sendEvent(row, &leave);
+                }
                 QTRY_VERIFY(effect->opacity() < 0.01);
                 QVERIFY(centred());
                 chat.setLayoutDirection(Qt::RightToLeft);

@@ -197,16 +197,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build build-mam-widgets --target mam_chat_widget_test --parallel 4
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Test notice hover in isolation
-        env:
-          PSI_DEBUG_NOTICE_HOVER: '1'
-        run: |
-          $log = Join-Path $PWD 'native-chat-notice-isolated.txt'
-          & build-mam-widgets/mam_chat_widget_test.exe -o "$log,txt" hoverClockOnNoticesAndThemeAlerts
-          $code = $LASTEXITCODE
-          if (Test-Path $log) { Get-Content $log }
-          Write-Host "Isolated notice hover exit code: $code"
-          # Diagnostic only; the complete test suite below remains authoritative.
       - name: Test native chat
         id: native-test
         run: |
