@@ -253,11 +253,11 @@ PsiChatDlg::PsiChatDlg(const Jid &jid, PsiAccount *pa, TabManager *tabManager) :
     }
 }
 
-bool PsiChatDlg::displayNativeMessage(const MessageView &mv)
+bool PsiChatDlg::displayNativeMessage(const MessageView &mv, const MessageEvent::Ptr &delivery)
 {
     if (!nativeTimeline_)
         return false;
-    nativeTimeline_->appendMessage(mv);
+    appendLiveHistoryMessage(nativeTimeline_, mv, delivery);
     if (mv.type() == MessageView::Message)
         QTimer::singleShot(0, this, [this] { updateDisplayedState(); });
     return true;

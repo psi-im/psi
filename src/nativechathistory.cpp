@@ -14,6 +14,25 @@
 #include "pluginmanager.h"
 #endif
 
+void appendLiveHistoryMessage(MamChatWidget *timeline, const MessageView &view, const MessageEvent::Ptr &delivery)
+{
+    if (!timeline)
+        return;
+    const auto generation = timeline->historyGeneration();
+    const auto key = timeline->appendMessage(view);
+    if (!delivery || view.type() != MessageView::Message || key.isEmpty())
+        return;
+    // The context disconnects on teardown; the generation rejects clears.
+    if (delivery->historyCommitPending()) {
+        QObject::connect(delivery.data(), &MessageEvent::historyCommitted, timeline,
+                         [timeline, generation, key](qint64 id) {
+                             timeline->confirmHistoryId(generation, key, id);
+                         });
+    } else {
+        timeline->confirmHistoryId(generation, key, delivery->committedHistoryId());
+    }
+}
+
 MessageView nativeHistoryMessage(PsiAccount *account, const XMPP::Jid &peer, const XMPP::Message &message, bool local, bool applyPlugins)
 {
     const bool subject = message.body().isEmpty() && !message.subject().isNull()

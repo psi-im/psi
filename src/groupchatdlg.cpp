@@ -2800,21 +2800,7 @@ void GCMainDlg::dispatchMessage(const MessageView &mv, const MessageEvent::Ptr &
         d->doTrackBar();
 
     if (nativeTimeline_) {
-        const auto generation = nativeTimeline_->historyGeneration();
-        const auto key = nativeTimeline_->appendMessage(mv);
-        if (delivery && mv.type() == MessageView::Message && !key.isEmpty()) {
-            // This is the actual event sent to EDB, not a lookup by stanza ID,
-            // sender, text or timestamp. The context disconnects on teardown.
-            auto *timeline = nativeTimeline_;
-            if (delivery->historyCommitPending()) {
-                connect(delivery.data(), &MessageEvent::historyCommitted, timeline,
-                        [timeline, generation, key](qint64 id) {
-                            timeline->confirmHistoryId(generation, key, id);
-                        });
-            } else {
-                timeline->confirmHistoryId(generation, key, delivery->committedHistoryId());
-            }
-        }
+        appendLiveHistoryMessage(nativeTimeline_, mv, delivery);
         if (mv.type() == MessageView::Message)
             QTimer::singleShot(0, this, &GCMainDlg::updateDisplayedSync);
     }

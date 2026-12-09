@@ -567,7 +567,7 @@ private:
     void          simulateRosterOffline();
     void          cpUpdate(const UserListItem &, const QString &rname = "", bool fromPresence = false);
     UserListItem *addUserListItem(const Jid &jid, const QString &nick = "");
-    void          logEvent(const Jid &, const PsiEvent::Ptr &, int);
+    void          logEvent(const Jid &, const PsiEvent::Ptr &, int, bool trackDelivery = false);
     void          queueEvent(const PsiEvent::Ptr &e, ActivationType activationType);
     void          openNextEvent(const UserListItem &, ActivationType activationType);
     void          updateReadNext(const Jid &);

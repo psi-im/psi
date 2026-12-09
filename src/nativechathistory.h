@@ -13,6 +13,10 @@ class Message;
 class Jid;
 }
 
+// Attach the exact live event's EDB acknowledgement to the row created by
+// this delivery. The widget remains independent of account/event types.
+void appendLiveHistoryMessage(MamChatWidget *, const MessageView &, const MessageEvent::Ptr & = {});
+
 // The same content/extension projection is used for EDB and MAM replay.
 MessageView nativeHistoryMessage(PsiAccount *, const XMPP::Jid &peer, const XMPP::Message &, bool local,
                                  bool applyPlugins = true);

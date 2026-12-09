@@ -951,7 +951,7 @@ void ChatDlg::encryptedMessageSent(int x, bool b, int e, const QString &dtext)
     chatEdit()->setFocus();
 }
 
-void ChatDlg::incomingMessage(const Message &m, RttDelivery rtt)
+void ChatDlg::incomingMessage(const Message &m, RttDelivery rtt, const MessageEvent::Ptr &delivery)
 {
     Message dm = m.displayMessage();
     // Routing and authentication are already established by PsiAccount.
@@ -1005,7 +1005,7 @@ void ChatDlg::incomingMessage(const Message &m, RttDelivery rtt)
         } else {
             setContactChatState(XMPP::StateNone);
         }
-        appendMessage(m, m.forwarded().type() == Forwarding::ForwardedCarbonsSent);
+        appendMessage(m, m.forwarded().type() == Forwarding::ForwardedCarbonsSent, 0, {}, {}, delivery);
     }
 }
 
@@ -1023,7 +1023,7 @@ QString ChatDlg::whoNick(bool local) const
 }
 
 void ChatDlg::appendMessage(const Message &m, bool local, qint64 historyId, const QString &archiveId,
-                            MessageState::Flags messageState)
+                            MessageState::Flags messageState, const MessageEvent::Ptr &delivery)
 {
     Message dm = m.displayMessage();
     MessageView protocol(MessageView::System);
@@ -1115,7 +1115,7 @@ void ChatDlg::appendMessage(const Message &m, bool local, qint64 historyId, cons
     account()->psi()->fileSharingManager()->fillMessageView(mv, dm, account());
     mv.setReplyMetadata(dm);
 
-    dispatchMessage(mv);
+    dispatchMessage(mv, delivery);
     emit messageAppended(body, chatTimeline());
 }
 
@@ -1123,27 +1123,27 @@ void ChatDlg::holdMessages(bool hold)
 {
     if (hold) {
         if (!delayedMessages)
-            delayedMessages = new QList<MessageView>();
+            delayedMessages = new QList<DelayedMessage>();
     } else if (delayedMessages) {
-        for (const MessageView &mv : std::as_const(*delayedMessages)) {
-            if (mv.isSpooled())
-                displayMessage(mv);
+        for (const auto &entry : std::as_const(*delayedMessages)) {
+            if (entry.view.isSpooled())
+                displayMessage(entry.view, entry.delivery);
         }
-        for (const MessageView &mv : std::as_const(*delayedMessages)) {
-            if (!mv.isSpooled())
-                displayMessage(mv);
+        for (const auto &entry : std::as_const(*delayedMessages)) {
+            if (!entry.view.isSpooled())
+                displayMessage(entry.view, entry.delivery);
         }
         delete delayedMessages;
         delayedMessages = nullptr;
     }
 }
 
-void ChatDlg::dispatchMessage(const MessageView &mv)
+void ChatDlg::dispatchMessage(const MessageView &mv, const MessageEvent::Ptr &delivery)
 {
     if (delayedMessages)
-        delayedMessages->append(mv);
+        delayedMessages->append(DelayedMessage { mv, delivery });
     else
-        displayMessage(mv);
+        displayMessage(mv, delivery);
 }
 
 void ChatDlg::outgoingMessageSecurity(const QString &messageId, bool encrypted, const QString &protocol)
@@ -1152,7 +1152,7 @@ void ChatDlg::outgoingMessageSecurity(const QString &messageId, bool encrypted, 
         dispatchMessage(MessageView::securityMessage(messageId, encrypted, protocol));
 }
 
-void ChatDlg::displayMessage(const MessageView &mv)
+void ChatDlg::displayMessage(const MessageView &mv, const MessageEvent::Ptr &delivery)
 {
     if (mv.type() == MessageView::DisplayedMarker || mv.type() == MessageView::MessageSecurity) {
         displayNativeMessage(mv);
@@ -1162,7 +1162,7 @@ void ChatDlg::displayMessage(const MessageView &mv)
         displayNativeMessage(mv);
         return;
     }
-    displayNativeMessage(mv);
+    displayNativeMessage(mv, delivery);
     if (mv.type() == MessageView::Reactions || mv.type() == MessageView::MessageRetraction)
         return;
 

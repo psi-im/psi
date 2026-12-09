@@ -6091,7 +6091,7 @@ void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationTy
                 if (!isMuc) {
                     Jid chatJid = e->from();
                     int type    = findGCContact(chatJid) ? EDB::GroupChatContact : EDB::Contact;
-                    logEvent(chatJid, e, type);
+                    logEvent(chatJid, e, type, true);
                 } else {
                     // Live messages and the history delivered at room join use
                     // the same opt-in local history policy. A stanza ID helps
@@ -6099,7 +6099,7 @@ void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationTy
                     const auto message = me->message().displayMessage();
                     const auto room = message.from().withResource({});
                     if (!(message.processingHints() & (Message::NoStore | Message::NoPermanentStore)))
-                        logEvent(room, e, EDB::GroupChat);
+                        logEvent(room, e, EDB::GroupChat, true);
                 }
             }
         }
@@ -6189,7 +6189,7 @@ void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationTy
             // if the chat exists, and is either open in a tab,
             // or in a window
             if (c && (d->tabManager->isChatTabbed(c) || !c->isHidden())) {
-                c->incomingMessage(m, rtt);
+                c->incomingMessage(m, rtt, me);
                 soundType = eChat2;
                 if (!selfMessage
                     && ((o->getOption("options.ui.chat.alert-for-already-open-chats").toBool() && !c->isActiveTab())
@@ -6695,7 +6695,7 @@ void PsiAccount::processChatsHelper(const Jid &j, bool removeEvents)
                 MessageEvent::Ptr me = e.staticCast<MessageEvent>();
                 // process the message
                 if (!me->sentToChatWindow()) {
-                    c->incomingMessage(me->message());
+                    c->incomingMessage(me->message(), RttDelivery::None, me);
                     me->setSentToChatWindow(true);
                 }
             }
@@ -6752,7 +6752,7 @@ void PsiAccount::groupChatMessagesRead(const Jid &j)
 }
 #endif
 
-void PsiAccount::logEvent(const Jid &j, const PsiEvent::Ptr &e, int type)
+void PsiAccount::logEvent(const Jid &j, const PsiEvent::Ptr &e, int type, bool trackDelivery)
 {
     if (!d->acc.opt_log)
         return;
@@ -6769,7 +6769,7 @@ void PsiAccount::logEvent(const Jid &j, const PsiEvent::Ptr &e, int type)
     }
 
     EDBHandle *h = new EDBHandle(d->psi->edb());
-    const auto delivery = type == EDB::GroupChat && e->type() == PsiEvent::Message
+    const auto delivery = trackDelivery && e->type() == PsiEvent::Message
         ? e.staticCast<MessageEvent>() : MessageEvent::Ptr();
     if (delivery)
         delivery->beginHistoryCommit();
