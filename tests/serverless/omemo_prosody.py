@@ -279,6 +279,45 @@ def run(args, base):
                            f"<openpgp xmlns='urn:xmpp:openpgp:0'>{wire}</openpgp></message>")
                 wait_for(lambda: reason in (logs / "bob.log").read_text(), reason, processes, 15)
             print("OPENPGP_OX_REJECTED_WRONG_SIGNER_AND_STALE_RTT", flush=True)
+            # Replay the same signed payload with a different outer stanza ID,
+            # then re-encrypt the same plaintext to produce a different ciphertext.
+            # Both must be suppressed after successful signature/key validation.
+            payload = (f'<signcrypt xmlns="urn:xmpp:openpgp:0"><to jid="user02@localhost"/>'
+                       f'<time stamp="{datetime.now(timezone.utc).isoformat()}"/><payload>'
+                       '<rtt xmlns="urn:xmpp:rtt:0" event="new" seq="57"><t>live replay probe</t></rtt>'
+                       '</payload></signcrypt>').encode()
+            def encrypt_probe(data):
+                return base64.b64encode(gpg(
+                    keyrings["alice"], "--no-armor", "--always-trust", "--local-user", keys["alice"][0],
+                    "--sign", "--encrypt", "--recipient", keys["bob"][0], data=data).stdout).decode("ascii")
+
+            def send_probe(wire, identifier, extra=""):
+                probe.send(f"<message to='user02@localhost/psi-runtime' type='chat' id='{identifier}'>"
+                           f"<openpgp xmlns='urn:xmpp:openpgp:0'>{wire}</openpgp>{extra}</message>")
+
+            def count_marker(text):
+                return (logs / "bob.log").read_text().count(text)
+
+            decoded = "decrypted full content through provider"
+            suppressed = "suppressed replayed or non-live OpenPGP RTT"
+            before = count_marker(decoded)
+            blocked = count_marker(suppressed)
+            wire = encrypt_probe(payload)
+            send_probe(wire, "fresh-rtt")
+            wait_for(lambda: count_marker(decoded) > before, "first live signed RTT accepted", processes, 15)
+            if count_marker(suppressed) != blocked:
+                raise RuntimeError("First live signed RTT was suppressed")
+            send_probe(wire, "replayed-rtt")
+            wait_for(lambda: count_marker(suppressed) == blocked + 1, "same ciphertext replay suppressed", processes, 15)
+            rewrapped = encrypt_probe(payload)
+            if rewrapped == wire:
+                raise RuntimeError("Expected distinct OpenPGP ciphertext")
+            send_probe(rewrapped, "rewrapped-rtt")
+            wait_for(lambda: count_marker(suppressed) == blocked + 2, "rewrapped signed payload suppressed", processes, 15)
+            delayed = encrypt_probe(payload.replace(b'seq="57"', b'seq="58"'))
+            send_probe(delayed, "delayed-rtt", "<delay xmlns='urn:xmpp:delay' stamp='2000-01-01T00:00:00Z'/>")
+            wait_for(lambda: count_marker(suppressed) == blocked + 3, "delayed live RTT suppressed", processes, 15)
+            print("OPENPGP_OX_RTT_REPLAY_PASS", flush=True)
         (barriers / "finish").touch()
         for process in processes:
             if process.wait(timeout=15):
