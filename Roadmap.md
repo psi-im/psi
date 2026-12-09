@@ -39,5 +39,14 @@
 - [x] #1230 merged: XEP-0490 and both RC runtime scenarios passed in run 48335075017; macOS job cancelled, exception approved by maintainer.
 - [x] Extend real Prosody fixture with ordinary XEP-0045 kick (role none), not silent removal.
 - [x] Exercise normal Join dialog via the application's XMPP URI handler, both with the old dialog retained and after destroying it; verify composer and new live message.
-- [ ] Validate both rejoin paths without resetting the account session in CI.
+- [x] Both rejoin paths passed in run 48340169224; #1232 merged at fc89d30.
 - [ ] Fix only reproduced failures; do not auto-rejoin administrative kicks or bans.
+
+## RC history residency attribution (#1126)
+
+- [x] Existing widget virtualization is bounded; payloads are retained in MamHistorySource::rows_ together with source aliases, archive coordinates and protocol projections.
+- [x] Add integration-only snapshots of actual container sizes, UTF-16 text units and process allocator usage at existing settled measurement checkpoints.
+- [x] Run 48364524486 passed. At 2500 messages: 2500 rows, keys, positions, known indexes and each row-ID set; 2501 unread suffix entries; search/height/protocol caches and archive rank indexes empty. Process allocator in-use bytes 13517440 (20), 35977568 (2500), 16799088 (clear), 38111088/38114768/38085664 (refills). No substantial repeated-cycle growth; remaining attribution is process-wide, not per-model heap profiling.
+- [ ] Select a narrowly scoped retention mitigation; do not silently discard persistent or no-store history, alter logical archive ranks, or add a parallel cache.
+- [ ] Verify navigation, unread markers, revisions, reactions, theme rebuild and media access before enabling any message eviction.
+- [x] First diagnostic run 48343071012 aborted at the first model snapshot. The likely cause is a compile definition passed via CMAKE_CXX_FLAGS rather than the directory definitions consumed by AUTOMOC. Use a default-off CMake option, explicitly verify the generated moc and print the Psi log on runtime failure. Generated moc check and all runtime scenarios passed in run 48364524486; macOS job cancelled.

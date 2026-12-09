@@ -76,6 +76,10 @@ public:
     void stopHistoryFill();
     bool historyExhausted() const { return historyExhausted_; }
     int  messageCount() const { return items_.size(); }
+#ifdef PSI_RC_MUC_RUNTIME_TEST
+    // Integration-only snapshot; no data is retained or copied by the probe.
+    Q_INVOKABLE QString rcMemoryStats() const;
+#endif
     // File items from the loaded message model, including non-materialized rows.
     // Used only for a group chat whose MAM/EDB media index has no matching item.
     QList<QPointer<FileSharingItem>> loadedMediaItems() const;

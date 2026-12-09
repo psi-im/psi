@@ -147,6 +147,14 @@ def main():
                         values[match[1]] = int(match[2])
                 return values["Rss"], values["Pss"], values["Private_Clean"] + values["Private_Dirty"]
 
+            def model_stats(stage):
+                command = f"stats:{stage}"
+                control.write_text(command)
+                pattern = re.compile(r"RC_MODEL_STATS " + re.escape(command) + r" ((?:\w+=\d+ ?)+)")
+                wait(lambda: pattern.search(text()), f"model stats {stage}")
+                values = pattern.search(text()).group(1).strip()
+                print(f"RC_MODEL_STATS {stage} {values}", flush=True)
+
             with (args.output / "memory.csv").open("w", newline="") as file:
                 writer = csv.writer(file)
                 writer.writerow(["messages_sent", "rss_kib", "pss_kib", "private_kib", "materialized_widgets"])
@@ -160,6 +168,7 @@ def main():
                         time.sleep(.5)
                         samples.append(memory())
                     rss, pss, private = map(int, map(statistics.median, zip(*samples)))
+                    model_stats(f"loaded-{target}")
                     reports = re.findall(r"RC_MUC_PROBE last=(\d+) widgets=(\d+)", text())
                     widgets = int(reports[-1][1])
                     writer.writerow([target, rss, pss, private, widgets])
@@ -175,6 +184,8 @@ def main():
                     time.sleep(.5)
                     samples.append(memory())
                 rss, pss, private = map(int, map(statistics.median, zip(*samples)))
+                if stage != "destroyed":
+                    model_stats(f"{stage}-{cycle}")
                 print(f"RC_HISTORY_LIFECYCLE stage={stage} cycle={cycle} messages={count} "
                       f"rss_kib={rss} pss_kib={pss} private_kib={private}", flush=True)
                 return (stage, cycle, count, rss, pss, private)

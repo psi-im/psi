@@ -93,6 +93,11 @@ option( PLUGINS_NO_DEBUG "Add -DPLUGINS_NO_DEBUG definition" OFF )
 # Developers options
 option( DEV_MODE "Enable prepare-bin-libs target for MS Windows only. Set PSI_DATADIR and PSI_LIBDIR to CMAKE_RUNTIME_OUTPUT_DIRECTORY to debug plugins for Linux only" OFF )
 option( PSI_ENABLE_SERVERLESS_UI_TEST "Test the real serverless settings/roster on isolated Linux loopback profiles" OFF )
+option( PSI_RC_MUC_RUNTIME_TEST "Enable integration-only MUC recovery and memory diagnostics" OFF )
+if(PSI_RC_MUC_RUNTIME_TEST)
+    # Directory compile definitions reach both the C++ compiler and Qt moc.
+    add_definitions(-DPSI_RC_MUC_RUNTIME_TEST)
+endif()
 # Iris options
 option( BUNDLED_IRIS "Build iris library bundled" ON )
 option( BUNDLED_IRIS_ALL "Build bundled iris library with bundled QCA and bundled USRSCTP" OFF )
