@@ -72,6 +72,10 @@ class GCMainDlg : public TabbableWidget {
     bool mamExhausted_ = false;
     bool mamArchiveReady_ = false;
     void updateDisplayedSync();
+    void scheduleOccupantMetadata();
+    void requestVisibleOccupantMetadata();
+    void resetOccupantMetadata();
+    bool needsOccupantAvatar(const QString &nick, const QByteArray &hash) const;
 public:
     GCMainDlg(PsiAccount *, const Jid &, TabManager *tabManager);
     ~GCMainDlg();

@@ -3798,6 +3798,24 @@ void MamChatWidget::updateAvatar(QLabel *label, const MessageView &message)
     label->setPixmap(picture);
 }
 
+QSet<QString> MamChatWidget::visibleAvatarNicks() const
+{
+    QSet<QString> nicks;
+    if (!isVisible() || window()->isMinimized())
+        return nicks;
+    const auto range = knownVisibleRange();
+    if (!range.isValid())
+        return nicks;
+    for (int i = range.first; i <= range.last; ++i) {
+        const auto *row = rowWidget(i);
+        const auto *avatar = row ? row->findChild<QLabel *>(QStringLiteral("mamAvatar")) : nullptr;
+        if (avatar && avatar->isVisibleTo(viewport())
+            && QRect(avatar->mapTo(viewport(), QPoint()), avatar->size()).intersects(viewport()->rect()))
+            nicks.insert(items_.at(i).message.nick());
+    }
+    return nicks;
+}
+
 void MamChatWidget::refreshAvatars()
 {
     for (int i : materializedRows()) {

@@ -268,6 +268,10 @@ public:
     bool   forceQuit               = false; // ignore hide-when-closing option
     QTimer selfPingIdle_;
     bool selfPingPending_ = false;
+    QTimer occupantMetadataTimer_;
+    bool initialRosterReady_ = false;
+    QHash<QString, QByteArray> requestedAvatars_;
+    QSet<QString> requestedCaps_;
 
     QStringList hist;
     int         histAt;
@@ -1107,6 +1111,16 @@ GCMainDlg::GCMainDlg(PsiAccount *pa, const Jid &j, TabManager *tabManager) :
 
 
     ui_.lv_users->setModel(d->usersModel);
+    d->occupantMetadataTimer_.setSingleShot(true);
+    d->occupantMetadataTimer_.setInterval(500);
+    connect(&d->occupantMetadataTimer_, &QTimer::timeout, this, &GCMainDlg::requestVisibleOccupantMetadata);
+    connect(ui_.lv_users, &GCUserView::visibleRowsPainted, this, &GCMainDlg::scheduleOccupantMetadata);
+    connect(nativeTimeline_, &Mattermost::LongListWidget::visibleRangeChanged, this,
+            [this](int, int) { scheduleOccupantMetadata(); });
+    connect(pa->client()->capsManager(), &CapsManager::capsChanged, this, [this](const Jid &address) {
+        if (address.compare(jid(), false) && !address.resource().isEmpty())
+            d->usersModel->updateAvatar(address.resource());
+    });
     connect(ui_.lv_users, SIGNAL(contextMenuRequested(const QString &)), SLOT(doContactContextMenu(const QString &)));
     connect(ui_.lv_users, SIGNAL(action(const QString &, const Status &, int)),
             SLOT(lv_action(const QString &, const Status &, int)));
@@ -1312,6 +1326,7 @@ GCMainDlg::GCMainDlg(PsiAccount *pa, const Jid &j, TabManager *tabManager) :
 
 GCMainDlg::~GCMainDlg()
 {
+    resetOccupantMetadata();
     for (auto *job : std::as_const(pendingEncryptedMessages_))
         disconnect(job, nullptr, this, nullptr);
     closeRoomEncryptionSession();
@@ -1491,6 +1506,7 @@ void GCMainDlg::activated()
     // once the window is active and its viewport has settled.
     QTimer::singleShot(0, nativeTimeline_, &MamChatWidget::refreshVisibleUnreadState);
     QTimer::singleShot(0, this, &GCMainDlg::updateDisplayedSync);
+    scheduleOccupantMetadata();
 
     if (d->pending > 0) {
         d->pending      = 0;
@@ -2021,6 +2037,7 @@ void GCMainDlg::configureRoom()
 
 void GCMainDlg::goDisc()
 {
+    resetOccupantMetadata();
     if (d->state != Private::Idle && d->state != Private::ForcedLeave) {
         d->state = Private::Idle;
         invalidateRoomConfiguration();
@@ -2052,6 +2069,7 @@ void GCMainDlg::reactivate()
 void GCMainDlg::goConn()
 {
     if (d->state == Private::Idle) {
+        resetOccupantMetadata();
         d->state = Private::Connecting;
         appendSysMsg(tr("Reconnecting..."), true);
 
@@ -2116,6 +2134,7 @@ void GCMainDlg::error(int, const QString &str)
     else
         appendSysMsg(tr("Unexpected groupchat error: %1").arg(str), true);
 
+    resetOccupantMetadata();
     d->state = Private::Idle;
     invalidateRoomConfiguration();
 }
@@ -2405,17 +2424,113 @@ void GCMainDlg::presence(const QString &nick, const Status &s)
 
     if (isSelf)
         nativeTimeline_->refreshRetractionActions();
-    if (s.caps().isValid()) {
-        Jid caps_jid(s.mucItem().jid().isEmpty() || !d->nonAnonymous ? Jid(jid()).withResource(nick)
-                                                                     : s.mucItem().jid());
-        account()->client()->capsManager()->updateCaps(caps_jid, s.caps());
+    if (!nick.isEmpty()) {
+        const Jid occupant = jidForNick(nick);
+        auto *caps = account()->client()->capsManager();
+        if (s.isAvailable() && s.caps().isValid()) {
+            caps->observeCaps(occupant, s.caps());
+            if (d->nonAnonymous && s.mucItem().jid().isValid())
+                caps->observeCaps(s.mucItem().jid(), s.caps());
+        } else if (!s.isAvailable()) {
+            caps->disableCaps(occupant);
+            d->requestedAvatars_.remove(nick);
+        }
+        account()->avatarFactory()->statusUpdate(occupant, s, AvatarFactory::MucUser);
     }
-
-    if (!nick.isEmpty())
-        account()->avatarFactory()->statusUpdate(jidForNick(nick), s, AvatarFactory::MucUser);
+    // XEP-0045: the room sends the initial occupant presences before our
+    // available self-presence (110). Do not infer readiness from a timer.
+    if (isSelf && s.isAvailable() && s.getMUCStatuses().contains(110))
+        d->initialRosterReady_ = true;
+    scheduleOccupantMetadata();
 }
 
 XMPP::Jid GCMainDlg::jidForNick(const QString &nick) const { return Jid(jid()).withResource(nick); }
+
+void GCMainDlg::resetOccupantMetadata()
+{
+    d->initialRosterReady_ = false;
+    d->occupantMetadataTimer_.stop();
+    d->requestedAvatars_.clear();
+    d->requestedCaps_.clear();
+    auto *caps = account()->client()->capsManager();
+    for (const auto &nick : d->usersModel->nickList()) {
+        const auto occupant = jidForNick(nick);
+        caps->disableCaps(occupant);
+        account()->avatarFactory()->forgetMucOccupant(occupant);
+    }
+}
+
+void GCMainDlg::scheduleOccupantMetadata()
+{
+    if (d->initialRosterReady_ && d->state == Private::Connected && account()->isConnected()
+        && isVisible() && !window()->isMinimized() && !d->occupantMetadataTimer_.isActive())
+        d->occupantMetadataTimer_.start();
+}
+
+bool GCMainDlg::needsOccupantAvatar(const QString &nick, const QByteArray &hash) const
+{
+    if (!d->initialRosterReady_ || d->state != Private::Connected || !account()->isConnected()
+        || !isVisible() || window()->isMinimized())
+        return false;
+    const auto *contact = d->usersModel->findEntry(nick);
+    if (!contact || !contact->status.isAvailable() || !contact->status.photoHash()
+        || *contact->status.photoHash() != hash)
+        return false;
+    return (options_->getOption("options.ui.muc.userlist.avatars.show").toBool()
+            && ui_.lv_users->visibleNicks().contains(nick))
+        || nativeTimeline_->visibleAvatarNicks().contains(nick);
+}
+
+void GCMainDlg::requestVisibleOccupantMetadata()
+{
+    if (!d->initialRosterReady_ || d->state != Private::Connected || !account()->isConnected()
+        || !isVisible() || window()->isMinimized())
+        return;
+    const auto roster = ui_.lv_users->visibleNicks();
+    auto avatars = nativeTimeline_->visibleAvatarNicks();
+    if (options_->getOption("options.ui.muc.userlist.avatars.show").toBool())
+        for (const auto &nick : roster)
+            avatars.insert(nick);
+
+    for (const auto &nick : avatars) {
+        const auto *contact = d->usersModel->findEntry(nick);
+        if (!contact || !contact->status.isAvailable() || !contact->status.photoHash())
+            continue;
+        const auto hash = *contact->status.photoHash();
+        if (hash.size() != 20 || d->requestedAvatars_.value(nick) == hash)
+            continue;
+        d->requestedAvatars_.insert(nick, hash);
+        const QPointer<GCMainDlg> guard(this);
+        if (account()->avatarFactory()->requestMucAvatar(jidForNick(nick), hash, [guard, nick, hash] {
+                if (!guard)
+                    return false;
+                if (guard->needsOccupantAvatar(nick, hash))
+                    return true;
+                if (guard->d->requestedAvatars_.value(nick) == hash)
+                    guard->d->requestedAvatars_.remove(nick);
+                return false;
+            })) {
+            scheduleOccupantMetadata();
+            return;
+        }
+    }
+    // Client icons are optional too. Discover only a currently visible row
+    // when the user enabled them, at most one new request per timer tick.
+    if (options_->getOption("options.ui.muc.userlist.show-client-icons").toBool()) {
+        auto *caps = account()->client()->capsManager();
+        for (const auto &nick : roster) {
+            const auto occupant = jidForNick(nick);
+            const auto spec = caps->capsSpec(occupant);
+            if (!spec.isValid() || d->requestedCaps_.contains(spec.flatten()))
+                continue;
+            d->requestedCaps_.insert(spec.flatten());
+            if (caps->requestCaps(occupant)) {
+                scheduleOccupantMetadata();
+                return;
+            }
+        }
+    }
+}
 
 void GCMainDlg::avatarUpdated(const Jid &jid_)
 {
@@ -2617,6 +2732,7 @@ void GCMainDlg::joined()
         nativeTimeline_->setHistoryExhausted(false);
         nativeTimeline_->maybeContinueInitialHistoryFill();
     }
+    scheduleOccupantMetadata();
     qCDebug(PsiMam::historyLog) << "room-joined account=" << account()->id() << "peer=" << jid().bare()
                                 << "widget=" << nativeTimeline_ << "archiveReady=" << mamArchiveReady_;
 }
@@ -3066,6 +3182,8 @@ void GCMainDlg::optionsUpdate()
 
 void GCMainDlg::lv_action(const QString &nick, const Status &s, int x)
 {
+    if (d->initialRosterReady_ && (x == 0 || x == 1))
+        account()->client()->capsManager()->requestCaps(jidForNick(nick));
     if (x == 0) {
         account()->invokeGCMessage(jid().withResource(nick));
     } else if (x == 1) {

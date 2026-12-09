@@ -52,7 +52,6 @@ public:
         typedef QSharedPointer<MUCContact> Ptr;
         QString                            name;
         Status                             status;
-        QPixmap                            avatar;
     };
 
     GCUserModel(PsiAccount *account, const Jid selfJid, QObject *parent);
@@ -101,12 +100,15 @@ public:
     ~GCUserView();
 
     void setLooks();
+    QStringList visibleNicks() const;
 
 protected:
+    void paintEvent(QPaintEvent *event) override;
     void mousePressEvent(QMouseEvent *event);
     void contextMenuEvent(QContextMenuEvent *cm);
 
 signals:
+    void visibleRowsPainted();
     void action(const QString &nick, const Status &, int actionType);
     void insertNick(const QString &nick);
     void contextMenuRequested(const QString &nick);

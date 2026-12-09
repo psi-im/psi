@@ -114,6 +114,7 @@ public:
     void           setNicknameColorResolver(std::function<QColor(const MessageView &)> resolver);
     void           refreshNicknameColors();
     void           refreshAvatars();
+    QSet<QString>  visibleAvatarNicks() const;
     void           setMediaOpener(FileSharingDeviceOpener *opener);
     using MediaOpenHandler = std::function<void(const QImage &, const QString &, const QString &, qint64, bool)>;
     void           setMediaOpenHandler(MediaOpenHandler handler) { mediaOpenHandler_ = std::move(handler); }
