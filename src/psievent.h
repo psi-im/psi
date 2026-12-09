@@ -153,12 +153,14 @@ public:
     // Process-local acknowledgement of an exact live delivery/echo. Not serialized.
     bool historyCommitPending() const { return historyCommitPending_; }
     qint64 committedHistoryId() const { return committedHistoryId_; }
-    void beginHistoryCommit() { historyCommitPending_ = true; committedHistoryId_ = 0; }
-    void finishHistoryCommit(qint64 id)
+    bool sessionOnlyHistory() const { return sessionOnlyHistory_; }
+    void beginHistoryCommit() { historyCommitPending_ = true; committedHistoryId_ = 0; sessionOnlyHistory_ = false; }
+    void finishHistoryCommit(qint64 id, bool sessionOnly = false)
     {
         historyCommitPending_ = false;
         committedHistoryId_ = id;
-        emit historyCommitted(id);
+        sessionOnlyHistory_ = sessionOnly && id <= 0;
+        emit historyCommitted(id, sessionOnlyHistory_);
     }
 
     void setSentToChatWindow(bool b);
@@ -174,7 +176,7 @@ public:
     virtual PsiEvent *copy() const;
 
 signals:
-    void historyCommitted(qint64 eventId);
+    void historyCommitted(qint64 eventId, bool sessionOnly);
 
 private:
     XMPP::Message v_m;
@@ -182,6 +184,7 @@ private:
     QString       ciphertextIdentity_;
     bool          historyCommitPending_ = false;
     qint64        committedHistoryId_ = 0;
+    bool          sessionOnlyHistory_ = false;
 };
 
 // subscribe, subscribed, unsubscribe, unsubscribed

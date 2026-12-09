@@ -7654,6 +7654,31 @@ private slots:
         QCOMPARE(chat.itemCount(), 400);
     }
 
+    void sessionOnlyHistoryDoesNotRetainOldMessagesOrReadStorage()
+    {
+        MamChatWidget chat;
+        chat.resize(380, 200);
+        int reads = 0;
+        chat.setHistoryPayloadLoader([&](const QList<qint64> &, MamChatWidget::PayloadResult done) {
+            ++reads;
+            done({}, false);
+        });
+        chat.setHistoryLoading(true);
+        for (int i = 1; i <= 500; ++i) {
+            quint64 revision = 0;
+            const auto key = chat.appendMessage(message(QString::number(i), QStringLiteral("session only"), i), &revision);
+            chat.confirmHistoryId(chat.historyGeneration(), key, revision, 0, true);
+        }
+        chat.setHistoryLoading(false);
+        chat.show();
+        chat.scrollToEnd();
+        QTRY_VERIFY(chat.messageCount() <= MamChatWidget::RecentPayloadLimit + chat.materializationLimit() + 10);
+        QCOMPARE(chat.residentMessageCount(), chat.messageCount());
+        QCOMPARE(reads, 0);
+        QCOMPARE(chat.historySource().rows().last().message.messageId(), QStringLiteral("500"));
+        QCOMPARE(chat.itemCount(), chat.messageCount());
+    }
+
     void nativeSearchNavigatesLoadedModelRows()
     {
         MamChatWidget list;

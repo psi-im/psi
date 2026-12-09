@@ -128,6 +128,8 @@ public:
         if (_references.isEmpty())
             _references = source._references;
     }
+    void setSessionOnlyHistory(bool value) { sessionOnlyHistory_ = value; }
+    bool sessionOnlyHistory() const { return sessionOnlyHistory_; }
     QString formattedText() const;
     QString formattedUserText() const;
     bool    hasStatus() const;
@@ -258,6 +260,7 @@ private:
     };
     QSharedDataPointer<ReplyData> _replyData;
     bool                     _markable = false;
+    bool                     sessionOnlyHistory_ = false;
     bool                     _stylingDisabled = false;
     QString                  _encryptionProtocol;
 };

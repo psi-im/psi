@@ -77,3 +77,6 @@
 - [x] Scan evicted search rows in bounded batches and asynchronously restore selected rows before copying. Preserve reply navigation to known evicted rows.
 - [x] Add widget regression for resident limit, preserved logical count, async search and scroll restoration.
 - [ ] Full CI / live 10k measurement, no-store retention policy, reply target prefetch, projection equality for plugins and edited rows, and bounding remaining identity/protocol metadata. This patch deliberately retains uncommitted bodies and does not claim constant total history metadata memory.
+- [x] Explicit session-only policy travels separately from a failed append. Drop old unrecoverable rows only when local logging/no-store policy authorizes it; never write a hidden cache, never discard a failed/pending append. Remove dropped aliases and unreferenced protocol targets.
+- [x] Remove duplicate key set; dense timelines no longer allocate position/inverse-position collections. Append dense live rows incrementally. Hydrate visible reply targets and keep viewport restoration pins until list synchronization.
+- [ ] Remaining work: sparse stored identity/rank and protocol-state retention must be bounded without breaking deduplication or losing reactions. Test runtime and edge cases before merging.

@@ -6,9 +6,16 @@
 
 int MamHistorySource::logicalIndex(int knownIndex) const
 {
-    return knownIndex >= 0 && knownIndex < positions_.size() ? positions_.at(knownIndex) : -1;
+    if (knownIndex < 0 || knownIndex >= rows_.size())
+        return -1;
+    return virtual_ ? positions_.value(knownIndex, -1) : knownIndex;
 }
-int     MamHistorySource::knownIndex(int logicalIndex) const { return knownAt_.value(logicalIndex, -1); }
+int MamHistorySource::knownIndex(int logicalIndex) const
+{
+    if (!virtual_)
+        return logicalIndex >= 0 && logicalIndex < rows_.size() ? logicalIndex : -1;
+    return knownAt_.value(logicalIndex, -1);
+}
 int     MamHistorySource::indexOfKey(const QString &key) const { return indexes_.value(key, -1); }
 QString MamHistorySource::keyAt(int index) const
 {
@@ -168,6 +175,16 @@ void MamHistorySource::rebuild()
     positions_.clear();
     knownAt_.clear();
     indexes_.clear();
+    // A dense timeline needs neither a position vector nor an inverse
+    // position hash. Only genuinely sparse MAM history needs both.
+    if (!virtual_) {
+        logicalCount_ = rows_.size();
+        estimatedTotal_ = logicalCount_;
+        indexes_.reserve(logicalCount_);
+        for (int i = 0; i < logicalCount_; ++i)
+            indexes_.insert(rows_.at(i).key, i);
+        return;
+    }
     QHash<QString, int> projected;
     qint64              position = 0;
     int                 event    = 0;
@@ -320,13 +337,13 @@ int MamHistorySource::logicalPositionForEvent(int eventIndex) const
         if (rank < 0)
             continue;
         if (rank == eventIndex)
-            return positions_.at(at);
+            return logicalIndex(at);
         if (rank < eventIndex && rank >= leftEvent) {
             leftEvent    = rank;
-            leftPosition = positions_.at(at);
+            leftPosition = logicalIndex(at);
         } else if (rank > eventIndex && rank <= rightEvent) {
             rightEvent    = rank;
-            rightPosition = positions_.at(at);
+            rightPosition = logicalIndex(at);
         }
     }
     const qreal ratio = qreal(eventIndex - leftEvent) / qMax(1, rightEvent - leftEvent);

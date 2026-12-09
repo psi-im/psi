@@ -53,7 +53,8 @@ public:
     // the payload installed by this delivery, not an older replay.
     QString appendMessage(const MessageView &view, quint64 *payloadRevision = nullptr);
     quint64 historyGeneration() const { return historyGeneration_; }
-    void confirmHistoryId(quint64 generation, const QString &key, quint64 payloadRevision, qint64 eventId);
+    void confirmHistoryId(quint64 generation, const QString &key, quint64 payloadRevision, qint64 eventId,
+                          bool sessionOnly = false);
     using PayloadResult = std::function<void(QHash<qint64, MessageView>, bool)>;
     using PayloadLoader = std::function<void(const QList<qint64> &, PayloadResult)>;
     void setHistoryPayloadLoader(PayloadLoader loader);
@@ -397,7 +398,8 @@ private:
     bool payloadTrimPending_ = false;
     bool payloadRangePending_ = false;
     bool restoringSelection_ = false;
-    QSet<QString> replyPayloadRequests_;
+    bool replyPayloadPending_ = false;
+    void requestVisibleReplyPayloads();
     QSet<QString> payloadPins_;
     struct PayloadSearch {
         QStringList keys;
@@ -416,7 +418,7 @@ private:
     qint64                                  archiveNavigationPixels_ = 0, archiveNavigationGoal_ = 0;
     QVector<QPair<int, int>>                archiveRangeWaiters_;
     mutable QHash<QString, QPair<int, int>> measuredMessageHeights_; // width, learned height
-    QSet<QString>           keys_;
+    bool hasHistoryKey(const QString &key) const;
     QHash<QString, QString> sourceAliases_; // EDB/MAM source key -> stable row key
     bool                    sameSender(const MessageView &a, const MessageView &b) const;
     int                     findRelatedMessage(const MessageView &incoming, bool allowHistory) const;

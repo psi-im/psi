@@ -533,6 +533,7 @@ MamChatWidget::MamChatWidget(QWidget *parent) : Mattermost::LongListWidget(paren
         refreshUnreadEdgeBadge();
         scheduleInitialHistoryFillCheck();
         schedulePayloadTrim();
+        QTimer::singleShot(0, this, &MamChatWidget::requestVisibleReplyPayloads);
     });
 }
 
@@ -594,6 +595,8 @@ Mattermost::LongListWidget::Range MamChatWidget::knownVisibleRange() const
     const auto visible = visibleRange();
     if (!visible.isValid())
         return {};
+    if (!historySource_.isVirtual())
+        return { qMax(0, visible.first), qMin(int(items_.size()) - 1, visible.last) };
     const auto &positions = historySource_.positions_;
     const auto  first     = std::lower_bound(positions.cbegin(), positions.cend(), visible.first);
     const auto  end       = std::upper_bound(first, positions.cend(), visible.last);
@@ -630,7 +633,16 @@ void MamChatWidget::insertHistoryRows(int at, int count, InsertViewportPolicy po
     if (historySource_.isVirtual())
         syncSourceLayout();
     else {
-        historySource_.rebuild();
+        if (at == historySource_.logicalCount_ && at + count == items_.size()) {
+            // Hot live-tail path: dense positions are implicit, and earlier
+            // stable keys do not move. Avoid rehashing the entire history.
+            for (int i = at; i < at + count; ++i)
+                historySource_.indexes_.insert(items_.at(i).key, i);
+            historySource_.logicalCount_ += count;
+            historySource_.estimatedTotal_ = historySource_.logicalCount_;
+        } else {
+            historySource_.rebuild();
+        }
         Mattermost::LongListWidget::insertItems(at, count, policy);
     }
     // An insertion may remove a date divider from the following row.
@@ -657,6 +669,9 @@ void MamChatWidget::syncSourceLayout(bool enableVirtual)
             measuredMessageHeights_.insert(row->property("_psiMamRowKey").toString(),
                                            qMakePair(viewport()->width(), qMax(1, row->height())));
     auto previous = historySource_.positions_;
+    if (!historySource_.isVirtual())
+        for (int i = 0; i < historySource_.itemCount(); ++i)
+            previous.append(i);
     for (int i = historySource_.itemCount(); i < itemCount(); ++i)
         previous.append(i);
     if (!followingInitialTail_ && !hasViewportLock()) {
@@ -688,8 +703,10 @@ void MamChatWidget::syncSourceLayout(bool enableVirtual)
     for (int logical : previous)
         if (logical < count && !isModelItemAvailable(logical))
             setRangeAvailable(logical, logical, false);
-    for (int logical : historySource_.positions_)
+    for (int i = 0; i < items_.size(); ++i) {
+        const int logical = historySource_.logicalIndex(i);
         setRangeAvailable(logical, logical, historySource_.isAvailable(logical), true);
+    }
     if (!liveDrafts_.isEmpty())
         setRangeAvailable(historySource_.itemCount(), count - 1, true);
     qCDebug(PsiMam::historyLog) << "source-layout known=" << items_.size() << "logical=" << count
@@ -1093,6 +1110,7 @@ void MamChatWidget::clearTextSearch()
     searchOrdinal_ = 0;
     if (previousIndex >= 0)
         updateTextSearchHighlight(previousIndex, rowWidget(previousIndex));
+    schedulePayloadTrim();
 }
 
 int MamChatWidget::currentSearchIndex() const
@@ -1277,7 +1295,6 @@ quint64 MamChatWidget::mergeMessage(int index, const MessageView &incoming, cons
     // Multiple MAM archive UIDs (one per edit) and any local EDB key belong
     // to this one row; never replace its stable selection/scroll anchor key.
     if (!sourceKey.isEmpty() && sourceKey != row.key) {
-        keys_.insert(sourceKey);
         sourceAliases_.insert(sourceKey, row.key);
     }
     if (newer)
@@ -1912,7 +1929,7 @@ QString MamChatWidget::rcMemoryStats() const
     add("search_utf16_units", searchUnits);
     add("row_stanza_ids", rowIds);
     add("row_displayed_ids", displayedIds);
-    add("keys", keys_.size());
+    add("keys", historySource_.indexes_.size());
     add("aliases", sourceAliases_.size());
     add("uid_ranks", historySource_.uidRanks_.size());
     add("rank_uids", historySource_.rankUids_.size());
@@ -1982,7 +1999,7 @@ QString MamChatWidget::appendMessage(const MessageView &view, quint64 *payloadRe
     const QString key = !view.archiveId().isEmpty()
         ? QStringLiteral("mam:") + view.archiveId()
         : QStringLiteral("live:generated:") + QString::number(++generatedKey_);
-    if (keys_.contains(key))
+    if (hasHistoryKey(key))
         return {};
 
     const bool followTail = followingInitialTail_ || isAtEnd() || sentNewMessage;
@@ -1991,7 +2008,6 @@ QString MamChatWidget::appendMessage(const MessageView &view, quint64 *payloadRe
     if (groupChat_ && view.type() == MessageView::Message && !view.isLocal() && !view.isSpooled()
         && !followTail && unreadIncomingCount_ == 0)
         markUnreadBoundary();
-    keys_.insert(key);
     Row row { key, view, {}, {} };
     if (view.type() == MessageView::Message) {
         row.payloadRevision = ++payloadRevisionSerial_;
@@ -2020,9 +2036,10 @@ QString MamChatWidget::appendMessage(const MessageView &view, quint64 *payloadRe
 }
 
 void MamChatWidget::confirmHistoryId(quint64 generation, const QString &key, quint64 payloadRevision,
-                                     qint64 eventId)
+                                     qint64 eventId, bool sessionOnly)
 {
-    if (generation != historyGeneration_ || key.isEmpty() || payloadRevision == 0 || eventId <= 0)
+    if (generation != historyGeneration_ || key.isEmpty() || payloadRevision == 0
+        || (eventId <= 0 && !sessionOnly))
         return;
     const auto canonical = sourceAliases_.value(key, key);
     const int at = historySource_.knownIndex(historySource_.indexOfKey(canonical));
@@ -2033,6 +2050,12 @@ void MamChatWidget::confirmHistoryId(quint64 generation, const QString &key, qui
         return; // Superseded revision, removed row or an unrelated reused key.
     if (row.committedRevisionId > 0)
         return;
+    if (sessionOnly && eventId <= 0) {
+        row.message.setSessionOnlyHistory(true);
+        schedulePayloadTrim();
+        return;
+    }
+    row.message.setSessionOnlyHistory(false);
     if (row.message.historyId() <= 0)
         row.message.setHistoryId(eventId);
     row.committedRevisionId = eventId;
@@ -2058,7 +2081,7 @@ int MamChatWidget::prependArchivePage(const QList<QPair<QString, MessageView>> &
             continue;
         const QString key = !it->first.isEmpty() ? QStringLiteral("mam:") + it->first
                                                  : QStringLiteral("edb:") + QString::number(incoming.historyId());
-        if (keys_.contains(key))
+        if (hasHistoryKey(key))
             continue;
         const int existing = findRelatedMessage(incoming, true);
         if (existing < 0)
@@ -2077,7 +2100,7 @@ int MamChatWidget::prependArchivePage(const QList<QPair<QString, MessageView>> &
             continue;
         const QString key = !entry.first.isEmpty() ? QStringLiteral("mam:") + entry.first
                                                    : QStringLiteral("edb:") + QString::number(incoming.historyId());
-        if (keys_.contains(key)) {
+        if (hasHistoryKey(key)) {
             const int existing = indexOfKey(key);
             if (existing >= 0 && incoming.type() == MessageView::Message)
                 mergeMessage(existing, incoming, key);
@@ -2095,8 +2118,7 @@ int MamChatWidget::prependArchivePage(const QList<QPair<QString, MessageView>> &
         int at = floor;
         while (at < items_.size() && items_.at(at).message.dateTime() < incoming.dateTime())
             ++at;
-        keys_.insert(key);
-        Row row { key, incoming, {}, {} };
+            Row row { key, incoming, {}, {} };
         if (incoming.type() == MessageView::Message) {
             row.payloadRevision = ++payloadRevisionSerial_;
             row.committedRevisionId = incoming.historyId();
@@ -2181,7 +2203,6 @@ void MamChatWidget::removeLocallyDeleted(const QList<qint64> &events, const QStr
         if (!removedEvents.contains(row.message.historyId()) && !matched)
             continue;
         const auto key = row.key;
-        keys_.remove(key);
         searchPlainTextCache_.remove(key);
         measuredMessageHeights_.remove(key);
         for (auto alias = sourceAliases_.begin(); alias != sourceAliases_.end();) {
@@ -2238,6 +2259,13 @@ void MamChatWidget::trimHistoryPayloads()
     keep.insert(searchKey_);
     keep.insert(actionKey_);
     keep.insert(pressedKey_);
+    // These few marker anchors must not disappear when session-only rows
+    // are discarded; retained geometry and read state depend on them.
+    keep.insert(unreadBoundaryKey_);
+    keep.insert(unreadReadProgressKey_);
+    keep.insert(displayedSyncKey_);
+    keep.insert(lastDisplayedRowKey_);
+    keep.insert(lastMarkedIncomingRowKey_);
     const auto visible = knownVisibleRange();
     const auto concrete = materializedRows();
     for (int at : concrete) {
@@ -2254,15 +2282,20 @@ void MamChatWidget::trimHistoryPayloads()
             keep.insert(items_.at(at).key);
 
     int recent = 0;
+    QVector<int> discarded;
     for (int i = items_.size() - 1; i >= 0; --i) {
         auto &row = items_[i];
         if (row.message.type() != MessageView::Message)
             continue;
-        if (++recent <= RecentPayloadLimit || row.payloadEvicted || row.committedRevisionId <= 0
-            || keep.contains(row.key))
+        if (++recent <= RecentPayloadLimit || row.payloadEvicted || keep.contains(row.key))
             continue;
-        // Never discard uncommitted content, including a newer unsaved edit.
-        // No hidden disk storage is created for messages with logging disabled.
+        if (row.committedRevisionId <= 0) {
+            // Only an explicit storage-policy decision permits dropping an
+            // unrecoverable message. Pending/failed appends remain resident.
+            if (row.message.sessionOnlyHistory() && !historyLoading_ && !archiveRangeActive_)
+                discarded.append(i);
+            continue;
+        }
         row.message.discardHistoryPayload();
         row.payloadEvicted = true;
         searchPlainTextCache_.remove(row.key);
@@ -2270,6 +2303,81 @@ void MamChatWidget::trimHistoryPayloads()
         if (logical >= 0)
             setRangeAvailable(logical, logical, false, true);
     }
+    if (discarded.isEmpty())
+        return;
+    QSet<QString> dropped;
+    QSet<QString> targets;
+    for (int at : discarded) {
+        const auto &row = items_.at(at);
+        dropped.insert(row.key);
+        targets.unite(row.stanzaIds);
+        targets.insert(reactionKey(row));
+        targets.insert(retractionTarget(row.message));
+        targets.insert(row.message.roomStanzaId());
+        searchPlainTextCache_.remove(row.key);
+        measuredMessageHeights_.remove(row.key);
+        historySource_.keyRanks_.remove(row.key);
+        historySource_.keyUids_.remove(row.key);
+        historySource_.sampledRows_.remove(row.key);
+    }
+    for (auto it = sourceAliases_.begin(); it != sourceAliases_.end();) {
+        if (dropped.contains(it.key()) || dropped.contains(it.value()))
+            it = sourceAliases_.erase(it);
+        else
+            ++it;
+    }
+    // Remove in descending contiguous runs. Do not rebuild the model and
+    // remap widgets once per message in a large session-only range.
+    for (int i = 0; i < discarded.size();) {
+        const int last = discarded.at(i);
+        int first = last;
+        while (++i < discarded.size() && discarded.at(i) == first - 1)
+            --first;
+        const int count = last - first + 1;
+        for (int at = last; at >= first; --at)
+            items_.removeAt(at);
+        removeHistoryRows(first, count);
+    }
+    targets.remove(QString());
+    for (const auto &row : items_) {
+        for (const auto &id : row.stanzaIds)
+            targets.remove(id);
+        targets.remove(reactionKey(row));
+        targets.remove(retractionTarget(row.message));
+        targets.remove(row.message.roomStanzaId());
+    }
+    for (const auto &target : targets) {
+        reactionEvents_.remove(target);
+        retractions_.remove(target);
+        moderatedRetractions_.remove(target);
+        receipts_.remove(target);
+        security_.remove(target);
+    }
+    unreadCountsDirty_ = true;
+    refreshReplyPreviews(true);
+    refreshUnreadEdgeBadge();
+}
+
+void MamChatWidget::requestVisibleReplyPayloads()
+{
+    if (!payloadLoader_ || replyPayloadPending_)
+        return;
+    QStringList keys;
+    for (int at : materializedRows()) {
+        const int target = replyTargetIndex(items_.at(at).message.reply());
+        if (target >= 0 && items_.at(target).payloadEvicted && !keys.contains(items_.at(target).key))
+            keys.append(items_.at(target).key);
+        if (keys.size() == 40)
+            break;
+    }
+    if (keys.isEmpty())
+        return;
+    replyPayloadPending_ = true;
+    restorePayloadBatch(keys, [this](bool ok) {
+        replyPayloadPending_ = false;
+        if (ok)
+            QTimer::singleShot(0, this, &MamChatWidget::requestVisibleReplyPayloads);
+    });
 }
 
 void MamChatWidget::restorePayloadBatch(const QStringList &keys, std::function<void(bool)> finished)
@@ -2352,8 +2460,16 @@ bool MamChatWidget::requestEvictedRange(int first, int last)
         payloadPins_.insert(key);
     restorePayloadBatch(keys, [this, keys, first, last](bool ok) {
         payloadRangePending_ = false;
-        for (const auto &key : keys)
-            payloadPins_.remove(key);
+        const auto generation = historyGeneration_;
+        // Give LongListWidget a synchronization turn to materialize the
+        // recovered viewport margin before releasing its temporary pins.
+        QTimer::singleShot(250, this, [this, generation, keys] {
+            if (generation != historyGeneration_)
+                return;
+            for (const auto &key : keys)
+                payloadPins_.remove(key);
+            schedulePayloadTrim();
+        });
         finishRangeRequest(first, last);
         if (!ok)
             emit historyPayloadUnavailable();
@@ -2395,7 +2511,7 @@ void MamChatWidget::clearMessages()
     payloadRevisionSerial_ = 0;
     payloadRangePending_ = false;
     restoringSelection_ = false;
-    replyPayloadRequests_.clear();
+    replyPayloadPending_ = false;
     payloadPins_.clear();
     liveDrafts_.clear();
     clearTextSearch();
@@ -2425,7 +2541,6 @@ void MamChatWidget::clearMessages()
     archiveRangeActive_ = false;
     archiveRangeWaiters_.clear();
     measuredMessageHeights_.clear();
-    keys_.clear();
     sourceAliases_.clear();
     // A plain click may leave an anchor without a selected range. Reset it
     // when changing conversations, including keys reused by the next model.
@@ -4175,16 +4290,16 @@ void MamChatWidget::refreshAvatars()
     }
 }
 
+bool MamChatWidget::hasHistoryKey(const QString &key) const
+{
+    return sourceAliases_.contains(key) || historySource_.indexOfKey(key) >= 0;
+}
+
 int MamChatWidget::indexOfKey(const QString &key) const
 {
     if (key.isEmpty())
         return -1;
-    const QString canonical = sourceAliases_.value(key, key);
-    for (int i = 0; i < items_.size(); ++i) {
-        if (items_.at(i).key == canonical)
-            return i;
-    }
-    return -1;
+    return historySource_.knownIndex(historySource_.indexOfKey(sourceAliases_.value(key, key)));
 }
 
 QFrame *MamChatWidget::eventRow(QObject *target) const

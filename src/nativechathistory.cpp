@@ -26,11 +26,12 @@ void appendLiveHistoryMessage(MamChatWidget *timeline, const MessageView &view, 
     // The context disconnects on teardown; the generation rejects clears.
     if (delivery->historyCommitPending()) {
         QObject::connect(delivery.data(), &MessageEvent::historyCommitted, timeline,
-                         [timeline, generation, key, payloadRevision](qint64 id) {
-                             timeline->confirmHistoryId(generation, key, payloadRevision, id);
+                         [timeline, generation, key, payloadRevision](qint64 id, bool sessionOnly) {
+                             timeline->confirmHistoryId(generation, key, payloadRevision, id, sessionOnly);
                          });
     } else {
-        timeline->confirmHistoryId(generation, key, payloadRevision, delivery->committedHistoryId());
+        timeline->confirmHistoryId(generation, key, payloadRevision, delivery->committedHistoryId(),
+                                   delivery->sessionOnlyHistory());
     }
 }
 
@@ -38,7 +39,7 @@ void installNativeHistoryPayloadLoader(MamChatWidget *timeline, PsiAccount *acco
                                        std::function<XMPP::Jid()> peer, std::function<QString()> ownNick,
                                        std::function<QString(bool)> nickname)
 {
-    if (!timeline || !account || !(account->edb()->features() & EDB::ArchiveCache))
+    if (!timeline || !account)
         return;
     QPointer<MamChatWidget> target(timeline);
     QPointer<PsiAccount> owner(account);
@@ -46,6 +47,10 @@ void installNativeHistoryPayloadLoader(MamChatWidget *timeline, PsiAccount *acco
         [target, owner, room, peer, ownNick, nickname](const QList<qint64> &ids, MamChatWidget::PayloadResult done) {
             if (!target || !owner)
                 return;
+            if (!(owner->edb()->features() & EDB::ArchiveCache)) {
+                done({}, false);
+                return;
+            }
             const auto requestedPeer = peer();
             const auto requestedNick = ownNick();
             owner->edb()->requestResolvedHistoryEvents(ids, target,
@@ -266,6 +271,10 @@ NativeHistoryPage nativeArchivePage(PsiAccount *account, HistorySync *task, cons
         if (view.displayedSyncId().isEmpty())
             view.setDisplayedSyncId(uid);
         view.setHistoryId(historyId);
+        view.setSessionOnlyHistory(historyId <= 0
+            && (!(account->edb()->features() & EDB::ArchiveCache)
+                || !(room ? account->mucHistoryLoggingEnabled(peer) : account->userAccount().opt_log)
+                || (archived.processingHints() & (XMPP::Message::NoStore | XMPP::Message::NoPermanentStore))));
         if (tombstone)
             messageState |= MessageState::Retracted;
         view.setMessageState(messageState);

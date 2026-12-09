@@ -6125,6 +6125,8 @@ void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationTy
                     const auto room = message.from().withResource({});
                     if (!(message.processingHints() & (Message::NoStore | Message::NoPermanentStore)))
                         logEvent(room, e, EDB::GroupChat, me);
+                    else
+                        me->finishHistoryCommit(0, true);
                 }
             }
         }
@@ -6781,8 +6783,18 @@ void PsiAccount::logEvent(const Jid &j, const PsiEvent::Ptr &e, int type, const 
 {
     const auto notStored = [&delivery] {
         if (delivery)
-            delivery->finishHistoryCommit(0);
+            delivery->finishHistoryCommit(0, true);
     };
+    if (e->type() == PsiEvent::Message) {
+        const auto message = e.staticCast<MessageEvent>()->message().displayMessage();
+        // Respect no-store hints on body-bearing messages. Existing receipt
+        // and marker persistence policy is not changed here.
+        if ((!message.body().isEmpty() || MessageFileShares::hasFileShares(message))
+            && (message.processingHints() & (Message::NoStore | Message::NoPermanentStore))) {
+            notStored();
+            return;
+        }
+    }
     if (!d->acc.opt_log) {
         notStored();
         return;

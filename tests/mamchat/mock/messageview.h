@@ -123,6 +123,8 @@ public:
         replyBody_ = source.replyBody_; hasReplyFallback_ = source.hasReplyFallback_;
         if (references_.isEmpty()) references_ = source.references_;
     }
+    void setSessionOnlyHistory(bool value) { sessionOnlyHistory_ = value; }
+    bool sessionOnlyHistory() const { return sessionOnlyHistory_; }
     QString          formattedText() const { return body_; }
     QString          formattedUserText() const { return userText_; }
     const ChatReply &reply() const { return reply_; }
@@ -153,6 +155,7 @@ private:
     QString       nick_;
     QDateTime     when_;
     bool          moderatedRetraction_ = false;
+    bool          sessionOnlyHistory_ = false;
     bool          local_   = false;
     bool          spooled_ = false;
     bool          edited_  = false;
