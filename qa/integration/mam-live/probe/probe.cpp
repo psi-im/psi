@@ -6,6 +6,7 @@
 #include <QContextMenuEvent>
 #include <QMenu>
 #include <QPushButton>
+#include <QPointer>
 #include <QFrame>
 #include <QFile>
 #include <QGenericPlugin>
@@ -165,8 +166,62 @@ private:
         }
     }
 
+    int rcLast_ = -1;
+    QString rcCommand_;
+    QPointer<QWidget> rcClosing_;
+    bool rcClosePending_ = false;
+    void rcRuntime(QAbstractScrollArea *area)
+    {
+        QFile control(qEnvironmentVariable("RC_RUNTIME_CONTROL"));
+        if (control.open(QIODevice::ReadOnly)) {
+            const auto command = QString::fromUtf8(control.readAll()).trimmed();
+            if (command != rcCommand_) {
+                QWidget *room = area;
+                while (room && !room->inherits("GCMainDlg"))
+                    room = room->parentWidget();
+                if (!room)
+                    qFatal("RC_MUC_PROBE no room ancestor");
+                rcCommand_ = command;
+                if (command.startsWith(QStringLiteral("clear:"))) {
+                    // Exercise the same slot as the confirmed Clear action.
+                    if (!QMetaObject::invokeMethod(room, "doClear", Qt::DirectConnection))
+                        qFatal("RC_MUC_PROBE clear slot unavailable");
+                    rcLast_ = -1;
+                    qInfo().noquote() << QStringLiteral("RC_MUC_CLEARED %1").arg(command);
+                    return;
+                }
+                if (command == QStringLiteral("close")) {
+                    rcClosing_ = room;
+                    rcClosePending_ = true;
+                    room->close();
+                    return;
+                }
+            }
+        }
+        int last = -1;
+        const auto rows = area->viewport()->findChildren<QFrame *>("mamMessageRow");
+        static const QRegularExpression marker(QStringLiteral("^RC sample (\\d+) "));
+        for (const auto *row : rows) {
+            const auto *body = row->findChild<QTextEdit *>("mamBody");
+            if (!body)
+                continue;
+            const auto match = marker.match(body->toPlainText());
+            if (match.hasMatch())
+                last = qMax(last, match.captured(1).toInt());
+        }
+        if (last > rcLast_) {
+            rcLast_ = last;
+            qInfo().noquote() << QStringLiteral("RC_MUC_PROBE last=%1 widgets=%2")
+                                    .arg(last).arg(rows.size());
+        }
+    }
+
     void tick()
     {
+        if (rcClosePending_ && rcClosing_.isNull()) {
+            rcClosePending_ = false;
+            qInfo().noquote() << "RC_MUC_DESTROYED";
+        }
         if (qEnvironmentVariable("MAM_RUNTIME_PROBE_MODE") == QStringLiteral("muc-traffic")) {
             mucTraffic();
             return;
@@ -181,6 +236,10 @@ private:
             }
         if (!area)
             return;
+        if (qEnvironmentVariable("MAM_RUNTIME_PROBE_MODE") == QStringLiteral("rc-runtime")) {
+            rcRuntime(area);
+            return;
+        }
         if (qEnvironmentVariable("MAM_RUNTIME_PROBE_MODE") == QStringLiteral("displayed-sync")) {
             displayedSync(area);
             return;
