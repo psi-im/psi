@@ -214,12 +214,20 @@ class DependencyLockTests(unittest.TestCase):
         self.assertIn("package: false", win6)
         self.assertIn("ccache", (root / "windows-msvc-qt6-profile.yml").read_text())
         self.assertIn("ccache", (root / "windows-msys2-qt5-profile.yml").read_text())
-        for name in ("mam-native-integration.yml", "mam-prosody-runtime.yml",
-                     "psimedia-integration.yml"):
+        for name in ("mam-prosody-runtime.yml", "psimedia-integration.yml"):
             content = (root / name).read_text()
             self.assertIn("workflow_dispatch:", content)
             self.assertNotIn("pull_request:", content)
             self.assertNotIn("  push:", content)
+        # The native MUC suite remains opt-in for production changes. Allow
+        # only the dedicated traffic fixture and its own workflow to trigger it.
+        native = (root / "mam-native-integration.yml").read_text()
+        triggers = native.split("\npermissions:", 1)[0].split("\non:\n", 1)[1]
+        self.assertEqual(triggers.strip(), """workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/mam-native-integration.yml'
+      - 'qa/integration/mam-live/muc_traffic.py'""")
 
     def test_live_encryption_ci_is_targeted_and_release_lock_is_unconditional(self):
         root = ROOT / ".github/workflows"

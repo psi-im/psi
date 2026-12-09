@@ -1,7 +1,8 @@
 name: MAM native chat integration
 
 
-# Expensive integration suites are opt-in; ordinary CI runs five platform builds.
+# Expensive integration suites are opt-in for ordinary application changes.
+# Only edits to this workflow or its dedicated traffic fixture run it on a PR.
 on:
   workflow_dispatch:
   pull_request:

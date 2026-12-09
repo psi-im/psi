@@ -96,13 +96,16 @@ def main():
                         total = 0
                         requests = []
                         for line in log.read_text(errors="replace").splitlines():
+                            # Psi appends source location after the Qt message. It is
+                            # not part of the final occupant nickname.
+                            line = re.sub(r" \([^\r\n]*:\d+, [^\r\n]*\)$", "", line)
                             if f"MUC_METADATA_READY {room} " in line:
                                 ready = True
                             match = re.search(r"MUC_TRAFFIC_VISIBLE mode=(\w+) total=(\d+) nicks=(.*)$", line)
                             if match:
                                 view_mode, total, nicks = match.groups()
                                 total = int(total)
-                                visible = set(nicks.split(","))
+                                visible = set(nicks.split(",")) if nicks else set()
                             match = re.search(r"MUC_METADATA_IQ (disco|vcard) (\S+)", line)
                             if match and match[2].startswith(room + "/"):
                                 kind, target = match.groups()
