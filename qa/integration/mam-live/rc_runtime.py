@@ -282,7 +282,8 @@ def main():
                     assert stats["resident_messages"] == stats["session_only_messages"], stats
                     assert stats["rows"] <= bound + 4, stats
 
-            def retired(stats):
+            def retired(stats, timeline=1):
+                assert stats["timeline"] == timeline, stats
                 for field in retired_fields:
                     assert stats[field] == 0, stats
 
@@ -345,8 +346,7 @@ def main():
                 active_clear = retire_during_write("clear:active", "RC_MUC_CLEARED clear:active")
                 retired(active_clear)
                 active_close = retire_during_write("close:active", "RC_MUC_DESTROYED")
-                assert active_close["timeline"] == 0, active_close
-                retired(active_close)
+                retired(active_close, timeline=0)
                 if not args.direct:
                     wait(lambda: not membership(), "server confirmed room departure")
                 control.write_text("join:history")

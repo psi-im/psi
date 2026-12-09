@@ -341,7 +341,10 @@ private:
         if (!command.startsWith(QStringLiteral("stats:")) || command == rcCommand_)
             return;
         rcCommand_ = command;
-        QString model;
+        // After the timeline is destroyed there is no model to inspect.
+        // Report its row count explicitly; the fixture must still require
+        // every EDB and delivery lifetime counter to reach zero.
+        QString model = QStringLiteral("rows=0");
         if (area && !QMetaObject::invokeMethod(area, "rcMemoryStats", Qt::DirectConnection, Q_RETURN_ARG(QString, model)))
             qFatal("RC_MUC_PROBE memory stats unavailable");
         QString queues;
