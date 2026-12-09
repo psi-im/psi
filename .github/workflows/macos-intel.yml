@@ -1,4 +1,4 @@
-name: macOS arm64 Qt6 BASIC CI
+name: macOS Intel Qt6 BASIC CI
 
 on:
   push:
@@ -10,12 +10,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: macos-arm64-qt6-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  group: macos-intel-qt6-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
   build:
     uses: ./.github/workflows/macos-profile.yml
     with:
-      architecture: arm64
+      architecture: x86_64
       package: false

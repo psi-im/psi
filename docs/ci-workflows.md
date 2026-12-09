@@ -10,7 +10,7 @@ Run on pull requests, every push to master (even documentation-only changes),
 and manual dispatch:
 
 - `ubuntu.yml`, `fedora.yml`: Linux Qt6 BASIC.
-- `macos-arm64.yml`: macOS arm64 Qt6 BASIC.
+- `macos-intel.yml`: macOS Intel (x86_64) Qt6 BASIC on `macos-15-intel`.
 - `windows-msvc-qt6.yml`: Windows 10/11 Qt6 BASIC.
 - `windows-msys2-qt5.yml`: Windows 7 Qt5 compatibility.
 - `dependency-lock.yml`: lightweight lock and CI contract checks (PRs to
@@ -61,6 +61,8 @@ lock unless a manual revision override is supplied.
 GitHub's create event cannot be filtered by branch in the event declaration;
 release workflows use job conditions to skip unrelated branch/tag creation.
 Do not remove release checks or change asset publishing as a CI optimization.
+Ordinary macOS CI uses Intel only; the release matrix still builds and verifies
+separate arm64 and x86_64 DMGs using the shared macOS profile.
 
 The former one-off stale-run sweep targeted fixed historical PR numbers and
 is removed. Branch-aware concurrency handles superseded automatic builds.
