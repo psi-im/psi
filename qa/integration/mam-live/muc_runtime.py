@@ -116,7 +116,9 @@ def profile(root, port, profile_name, user="user01", password="ci-pass-01"):
 <keychain><enabled type="bool">false</enabled></keychain>
 <p2p><bytestreams><listen-port type="int">0</listen-port></bytestreams></p2p>
 <ui><tabs><use-tabs type="bool">false</use-tabs></tabs><muc><hide-on-autojoin type="bool">false</hide-on-autojoin>
-<size type="QSize"><width>720</width><height>900</height></size></muc></ui>
+<size type="QSize"><width>720</width><height>900</height></size></muc>
+<flash-windows type="bool">false</flash-windows><notifications><sounds><enable type="bool">false</enable></sounds>
+<passive-popups><enabled type="bool">false</enabled></passive-popups></notifications></ui>
 <muc><bookmarks><auto-join type="bool">true</auto-join></bookmarks></muc>
 </options></options>''')
 
