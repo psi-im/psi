@@ -732,6 +732,8 @@ void PsiChatDlg::initUi()
             });
     connect(nativeTimeline_, &Mattermost::LongListWidget::visibleRangeChanged, this,
             [this](int, int) { QTimer::singleShot(0, this, [this] { updateDisplayedState(); }); });
+    connect(nativeTimeline_, &Mattermost::LongListWidget::materializedRangeChanged, this,
+            [this](int, int) { QTimer::singleShot(0, this, &PsiChatDlg::updateDisplayedState); });
     connect(nativeTimeline_, &MamChatWidget::avatarClicked, this,
             [this](const QString &, bool local) { account()->actionInfo(local ? account()->jid() : jid()); });
     connect(nativeTimeline_, &MamChatWidget::olderMessagesRequested, this, &PsiChatDlg::loadOlderMamMessages,
