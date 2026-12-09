@@ -26,4 +26,10 @@
 - [ ] Decide narrowly scoped release-safe mitigation if measurements justify one.
 - No changes to production ping timing or history retention policy.
 - [x] Baseline private memory: 68284 KiB (20 messages), 94128 KiB (2500); 9–11 widgets.
-- [ ] Measure repeated in-process clear/refill cycles and verify actual room destruction, not hiding.
+- [x] Run 48329485502: three clear/refill cycles of 2500 messages and confirmed room destruction passed.
+  Private KiB: baseline 68324, loaded 94648, cleared/refilled 93436/95444, 95444/95500, 95500/95504; destroyed 92696.
+  No substantial per-cycle accumulation; allocator reuse is consistent with measurements, not proof of absence of leaks.
+- [x] Combined MUC traffic test passed (66 occupants, disabled 0 requests, enabled 14); silent membership recovery passed.
+- [ ] XEP-0490 intermittently timed out waiting for the first room SID publication despite an active rendered message.
+  Re-evaluate on concrete row materialization and local history completion; log publication gates and PEP failures.
+- [ ] Separately measure repeated room reopen/destruction and live heap allocations before choosing an eviction policy.
