@@ -84,18 +84,22 @@ jobs:
         run: |
           cmake --build build-mam-chat --target account_message_receipt_test account_vcard_request_merge_test account_vcard_disk_cache_test history_sync_test history_archive_test filesharing_sims_history_test filesharing_publications_test filesharing_bob_cache_test filesharing_file_cache_test filesharing_message_file_shares_test filesharing_hash_job_test chat_reply_test --parallel 4
           ctest --test-dir build-mam-chat --output-on-failure -R '^(account_message_receipt|account_vcard_request_merge|account_vcard_disk_cache|history_sync|history_archive|filesharing_sims_history|filesharing_publications|filesharing_bob_cache|filesharing_file_cache|filesharing_message_file_shares|filesharing_hash_job|chat_reply)$'
-      - name: XEP-0490 real MUC synchronization
+      - name: Build runtime Qt probe
+        id: runtime-probe
         run: |
           cmake -S qa/integration/mam-live/probe -B build-mds-probe -G Ninja -DQT_DEFAULT_MAJOR_VERSION=6
           cmake --build build-mds-probe
+      - name: XEP-0490 real MUC synchronization
+        run: |
           docker run -d --name mds-prosody -p 127.0.0.1:55323:5222 \
             -v "$PWD/qa/integration/mam-live/muc-prosody.cfg.lua:/etc/prosody/prosody.cfg.lua:ro" prosodyim/prosody:13.0
           trap 'docker logs mds-prosody || true; docker rm -f mds-prosody || true' EXIT
           docker exec mds-prosody prosodyctl register user01 localhost ci-pass-01
           docker exec mds-prosody prosodyctl register user02 localhost ci-pass-02
           python3 qa/integration/mam-live/mds_runtime.py --psi build-mam-chat/psi/psi \
-            --probe build-mds-probe --output mds-runtime
+            --probe build-mds-probe --output mds-runtime || { tail -n 200 mds-runtime/psi.log; exit 1; }
       - name: Verify bounded large-room metadata traffic
+        if: always() && steps.runtime-probe.outcome == 'success'
         run: |
           docker run -d --name muc-traffic-prosody -p 127.0.0.1:55324:5222 \
             -v "$PWD/qa/integration/mam-live/muc-prosody.cfg.lua:/etc/prosody/prosody.cfg.lua:ro" prosodyim/prosody:13.0
@@ -103,7 +107,7 @@ jobs:
           docker exec muc-traffic-prosody prosodyctl register user01 localhost ci-pass-01
           docker exec muc-traffic-prosody prosodyctl register user02 localhost ci-pass-02
           python3 qa/integration/mam-live/muc_traffic.py --psi build-mam-chat/psi/psi \
-            --probe build-mds-probe --port 55324 --output muc-traffic
+            --probe build-mds-probe --port 55324 --output muc-traffic || { tail -n 200 muc-traffic/*/psi.log || true; exit 1; }
       - name: MUC traffic logs
         if: always()
         uses: actions/upload-artifact@v4
