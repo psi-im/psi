@@ -7,6 +7,11 @@
 #include <QMenu>
 #include <QPushButton>
 #include <QPointer>
+#include <QDesktopServices>
+#include <QDialog>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QUrl>
 #include <QFrame>
 #include <QFile>
 #include <QGenericPlugin>
@@ -170,8 +175,71 @@ private:
     QString rcCommand_;
     QPointer<QWidget> rcClosing_;
     bool rcClosePending_ = false;
+    QString rcJoinCommand_;
+    bool rcJoinPending_ = false;
+    int rcKicks_ = 0;
+    void rcJoin()
+    {
+        QFile control(qEnvironmentVariable("RC_RUNTIME_CONTROL"));
+        if (!control.open(QIODevice::ReadOnly))
+            return;
+        const auto command = QString::fromUtf8(control.readAll()).trimmed();
+        if (command.startsWith(QStringLiteral("join:")) && command != rcJoinCommand_) {
+            rcJoinCommand_ = command;
+            rcJoinPending_ = true;
+            const QUrl uri(QStringLiteral("xmpp:") + qEnvironmentVariable("RC_RUNTIME_ROOM") + QStringLiteral("?join"));
+            if (!QDesktopServices::openUrl(uri))
+                qFatal("RC_MUC_PROBE failed to open join URI");
+        }
+        if (!rcJoinPending_)
+            return;
+        for (auto *widget : QApplication::allWidgets()) {
+            if (!widget->inherits("MUCJoinDlg") || !widget->isVisible())
+                continue;
+            auto *nick = widget->findChild<QLineEdit *>("le_nick");
+            if (!nick)
+                qFatal("RC_MUC_PROBE no join nickname field");
+            nick->setText(QStringLiteral("Reader"));
+            rcJoinPending_ = false;
+            if (!QMetaObject::invokeMethod(widget, "accept", Qt::DirectConnection))
+                qFatal("RC_MUC_PROBE join accept unavailable");
+            qInfo().noquote() << QStringLiteral("RC_MUC_JOIN_REQUEST %1").arg(command);
+            return;
+        }
+    }
+
     void rcRuntime(QAbstractScrollArea *area)
     {
+        // Observe and dismiss the real non-modal kick notification. A
+        // disabled composer verifies that the client processed removal.
+        QWidget *dialog = area;
+        while (dialog && !dialog->inherits("GCMainDlg"))
+            dialog = dialog->parentWidget();
+        if (dialog && !qEnvironmentVariable("RC_RUNTIME_ROOM").isEmpty()) {
+            auto *composer = dialog->findChild<QWidget *>("mle");
+            QWidget *editor = nullptr;
+            if (composer)
+                for (auto *child : composer->findChildren<QWidget *>())
+                    if (child->inherits("ChatEdit")) {
+                        editor = child;
+                        break;
+                    }
+            if (editor && !editor->isEnabled()) {
+                for (auto *box : dialog->findChildren<QMessageBox *>()) {
+                    if (box->isVisible() && box->text().contains(QStringLiteral("RC forced removal"))) {
+                        ++rcKicks_;
+                        box->accept();
+                        qInfo().noquote() << QStringLiteral("RC_MUC_KICKED count=%1").arg(rcKicks_);
+                        break;
+                    }
+                }
+            }
+            if (editor && editor->isEnabled() && rcKicks_ > 0 && !rcJoinCommand_.isEmpty())
+                if (property("rcComposerReady").toString() != rcJoinCommand_) {
+                    setProperty("rcComposerReady", rcJoinCommand_);
+                    qInfo().noquote() << QStringLiteral("RC_MUC_COMPOSER_READY %1").arg(rcJoinCommand_);
+                }
+        }
         QFile control(qEnvironmentVariable("RC_RUNTIME_CONTROL"));
         if (control.open(QIODevice::ReadOnly)) {
             const auto command = QString::fromUtf8(control.readAll()).trimmed();
@@ -222,6 +290,8 @@ private:
             rcClosePending_ = false;
             qInfo().noquote() << "RC_MUC_DESTROYED";
         }
+        if (qEnvironmentVariable("MAM_RUNTIME_PROBE_MODE") == QStringLiteral("rc-runtime"))
+            rcJoin();
         if (qEnvironmentVariable("MAM_RUNTIME_PROBE_MODE") == QStringLiteral("muc-traffic")) {
             mucTraffic();
             return;
