@@ -80,3 +80,19 @@
 - [x] Explicit session-only policy travels separately from a failed append. Drop old unrecoverable rows only when local logging/no-store policy authorizes it; never write a hidden cache, never discard a failed/pending append. Remove dropped aliases and unreferenced protocol targets.
 - [x] Remove duplicate key set; dense timelines no longer allocate position/inverse-position collections. Append dense live rows incrementally. Hydrate visible reply targets and keep viewport restoration pins until list synchronization.
 - [ ] Remaining work: sparse stored identity/rank and protocol-state retention must be bounded without breaking deduplication or losing reactions. Test runtime and edge cases before merging.
+
+## RC bounded derived history caches (#1126, first implementation step)
+
+- [x] Limit derived plain text to a 2 MiB charged LRU budget; oversized entries are searched without retention. Existing edit/retraction/clear invalidation remains.
+- [x] Limit supplemental measured-height hints to 512 entries, retaining the existing visible-sample fallback and LongListWidget geometry ownership.
+- [x] Add a regression for budget exhaustion, recomputing evicted text, oversized entries, and clearing.
+- [ ] Validate Qt5/Qt6 widget regressions and real runtime; budgets are initial engineering defaults, not user-configurable settings.
+- [ ] Main retention: latest 100 messages plus materialized and short-lived pinned payloads. Do not remove Row entries blindly: rebuild() currently projects only resident rows; eviction needs stable lightweight identities, unavailable ranges, and asynchronous EDB restoration through existing dialog/EDB boundaries.
+- [ ] Identify durable EDB acknowledgements for live rows and range restoration without MAM, no-store behavior, unread/revision/reply/media consumers, and bound identity/protocol indexes. No payload eviction in this first step.
+
+## Combined RC retention validation
+
+- [x] Integrate the already-green #1235 cache changes into the retention branch (not master) to run the complete scenario together.
+- [x] Extend real Prosody runtime memory fixture to 10,000 messages with explicit MUC persistence, assert bounded resident count and committed rows, seek to the first evicted message and observe restored text.
+- [x] Run an independent 10,000-message session-only scenario and assert no room events written to EDB.
+- [ ] CI and actual memory figures pending. Stored rows still carry linear compact identity/protocol metadata; sparse archive rank and protocol-state compaction remains a separate outstanding acceptance criterion, not a claim of a complete constant-memory implementation.

@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import statistics
+import sqlite3
 import subprocess
 import time
 import xml.etree.ElementTree as ET
@@ -22,7 +23,7 @@ def main():
     parser.add_argument("--psi", type=Path, required=True)
     parser.add_argument("--probe", type=Path, required=True)
     parser.add_argument("--port", type=int, default=55324)
-    parser.add_argument("--mode", choices=("recovery", "forced-removal", "memory"), required=True)
+    parser.add_argument("--mode", choices=("recovery", "forced-removal", "memory", "session-only"), required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
@@ -43,6 +44,11 @@ def main():
                        "<nick>Reader</nick></conference></storage></query></iq>")
         bookmarks.iq("bookmarks")
         profile(args.output / "profile", args.port, "rc")
+        if args.mode == "memory":
+            # MUC local history is opt-in, even when account logging is on.
+            accounts = args.output / "profile" / "profiles" / "rc" / "accounts.xml"
+            accounts.write_text(accounts.read_text().replace("</a0>",
+                f'<muc-history-rooms type="QStringList"><item>{room}</item></muc-history-rooms></a0>'))
         options = args.output / "profile" / "profiles" / "rc" / "options.xml"
         options.write_text(options.read_text().replace("<muc><hide-on-autojoin",
                            '<muc><hide-when-closing type="bool">false</hide-when-closing><hide-on-autojoin'))
@@ -154,12 +160,13 @@ def main():
                 wait(lambda: pattern.search(text()), f"model stats {stage}")
                 values = pattern.search(text()).group(1).strip()
                 print(f"RC_MODEL_STATS {stage} {values}", flush=True)
+                return {key: int(value) for key, value in (field.split("=") for field in values.split())}
 
             with (args.output / "memory.csv").open("w", newline="") as file:
                 writer = csv.writer(file)
                 writer.writerow(["messages_sent", "rss_kib", "pss_kib", "private_kib", "materialized_widgets"])
                 previous = 20
-                for target in (20, 250, 1000, 2500):
+                for target in (20, 250, 1000, 2500, 10000):
                     if target > previous:
                         send_batch(previous + 1, target)
                         wait(lambda: rendered(target), f"rendered message {target}", timeout=180)
@@ -176,7 +183,33 @@ def main():
                     print(f"RC_HISTORY_MEMORY messages={target} rss_kib={rss} pss_kib={pss} "
                           f"private_kib={private} widgets={widgets}", flush=True)
                     previous = target
-            # Same process, same room, repeated clear/refill. Keep increasing
+
+            # Wait for the bounded worker append queue and trim pass, rather
+            # than counting messages whose transaction has not committed yet.
+            for attempt in range(30):
+                stats = model_stats(f"retention-settled-{attempt}")
+                bound = 100 + stats["materialized"] + 20
+                if stats["resident_messages"] <= bound:
+                    break
+                time.sleep(1)
+            else:
+                raise AssertionError(f"resident payload limit not reached: {stats}")
+            if args.mode == "session-only":
+                assert stats["rows"] <= bound + 10, stats
+                database = args.output / "profile" / "profiles" / "rc" / "history" / "history.db"
+                with sqlite3.connect(database) as db:
+                    stored = db.execute("SELECT count(*) FROM events e JOIN contacts c ON c.id=e.contact_id "
+                                        "WHERE c.jid=?", (room,)).fetchone()[0]
+                assert stored == 0, f"session-only room stored {stored} events"
+                print("RC_HISTORY_SESSION_ONLY=success messages=10000 stored=0", flush=True)
+                return
+            assert stats["rows"] >= 10000 and stats["committed_messages"] >= 10000, stats
+            control.write_text("seek:1")
+            wait(lambda: "RC_MUC_SEEK_OK sample=1" in text(), "restore evicted first live message from EDB")
+            print("RC_HISTORY_RETENTION=success messages=10000 restored=1", flush=True)
+            # Restore tail before clear/refill, using normal scrollbar navigation
+            # on subsequent new deliveries. Same process, repeated clear/refill.
+            # Keep increasing
             # IDs so old render reports cannot satisfy subsequent waits.
             def lifecycle_sample(stage, cycle, count):
                 samples = []
@@ -193,7 +226,7 @@ def main():
             with (args.output / "lifecycle.csv").open("w", newline="") as file:
                 writer = csv.writer(file)
                 writer.writerow(["stage", "cycle", "messages", "rss_kib", "pss_kib", "private_kib"])
-                writer.writerow(lifecycle_sample("loaded", 0, 2500))
+                writer.writerow(lifecycle_sample("loaded", 0, 10000))
                 for cycle in range(1, 4):
                     command = f"clear:{cycle}"
                     control.write_text(command)

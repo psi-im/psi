@@ -172,6 +172,7 @@ private:
     }
 
     int rcLast_ = -1;
+    int rcSeekSample_ = -1;
     QString rcCommand_;
     QPointer<QWidget> rcClosing_;
     bool rcClosePending_ = false;
@@ -258,6 +259,16 @@ private:
                     qInfo().noquote() << QStringLiteral("RC_MODEL_STATS %1 %2").arg(command, stats);
                     return;
                 }
+                if (command.startsWith(QStringLiteral("seek:"))) {
+                    const int sample = command.mid(5).toInt();
+                    bool evicted = false;
+                    if (!QMetaObject::invokeMethod(area, "rcSeekEvictedMessage", Qt::DirectConnection,
+                            Q_RETURN_ARG(bool, evicted), Q_ARG(QString, QStringLiteral("rc-%1").arg(sample)))
+                        || !evicted)
+                        qFatal("RC_MUC_PROBE requested sample is not an evicted known message");
+                    rcSeekSample_ = sample;
+                    return;
+                }
                 if (command.startsWith(QStringLiteral("clear:"))) {
                     // Exercise the same slot as the confirmed Clear action.
                     if (!QMetaObject::invokeMethod(room, "doClear", Qt::DirectConnection))
@@ -282,8 +293,14 @@ private:
             if (!body)
                 continue;
             const auto match = marker.match(body->toPlainText());
-            if (match.hasMatch())
-                last = qMax(last, match.captured(1).toInt());
+            if (match.hasMatch()) {
+                const int sample = match.captured(1).toInt();
+                last = qMax(last, sample);
+                if (sample == rcSeekSample_ && row->isVisible()) {
+                    qInfo().noquote() << QStringLiteral("RC_MUC_SEEK_OK sample=%1").arg(sample);
+                    rcSeekSample_ = -1;
+                }
+            }
         }
         if (last > rcLast_) {
             rcLast_ = last;
