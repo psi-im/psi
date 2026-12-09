@@ -324,6 +324,7 @@ protected:
      * enter/leave events.
      */
     void setHoverHighlightOverride(QWidget* widget);
+    void clearHoveredItem();
     QWidget* hoverHighlightOverrideWidget() const
     {
         return hoverHighlightOverride.data();

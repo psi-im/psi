@@ -170,3 +170,41 @@ jobs:
       - name: Compiler cache statistics
         if: always()
         run: ccache --show-stats
+
+
+  widget-regressions-windows:
+    name: Native chat (Windows Qt 6.12 DPI)
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve qite
+        run: git submodule update --init --depth 1 3rdparty/qite 3rdparty/qsourcehighlite
+      - name: Install Qt 6.12
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.12.0'
+          arch: win64_msvc2022_64
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@8c3695d4a4e1ceabf6a74dc6c79681656dc6b74b
+          modules: qtmultimedia
+          cache: true
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Build native chat test
+        run: |
+          cmake -S tests/mamchat -B build-mam-widgets -G Ninja -DQT_DEFAULT_MAJOR_VERSION=6 -DCMAKE_BUILD_TYPE=Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build-mam-widgets --target mam_chat_widget_test --parallel 4
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Test native chat
+        run: |
+          ctest --test-dir build-mam-widgets -R '^mam_chat_widget$' --output-on-failure
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Test fractional and high DPI
+        run: |
+          foreach ($scale in @('1.25', '1.5', '2')) {
+            $env:QT_SCALE_FACTOR = $scale
+            & build-mam-widgets/mam_chat_widget_test.exe quotesWithinAMessageAreShownAsQuotes deliveryAndDisplayedMarkersUpdateTimestampChecksAndNeverRegress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }

@@ -209,6 +209,7 @@ protected:
     int      indexOfItemIdentity(const QString &identity) const override;
     bool     isModelItemAvailable(int index) const override;
     int      estimatedItemHeight(int index) const override;
+    bool     event(QEvent *event) override;
     bool     eventFilter(QObject *target, QEvent *event) override;
     void     wheelEvent(QWheelEvent *event) override;
     void     resizeEvent(QResizeEvent *event) override;
