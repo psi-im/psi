@@ -14,6 +14,9 @@
 #include "iris/xmpp_task.h"
 
 #include <QDomDocument>
+#include <QLoggingCategory>
+
+Q_LOGGING_CATEGORY(mdsLog, "psi.mds")
 
 using namespace XMPP;
 
@@ -86,8 +89,10 @@ void PsiDisplayedSync::start()
         fetching_ = false;
         // A nonexistent node is the normal first-use case. Do not publish on
         // a transport or authorization failure: catch-up must finish first.
-        if (!task->success() && task->error().condition != Stanza::Error::ErrorCond::ItemNotFound)
+        if (!task->success() && task->error().condition != Stanza::Error::ErrorCond::ItemNotFound) {
+            qCWarning(mdsLog) << "MDS initial fetch failed:" << task->statusString();
             return;
+        }
         if (task->success())
             for (const auto &item : task->items())
                 receiveItem(item);
@@ -234,6 +239,8 @@ void PsiDisplayedSync::publish(const Jid &chat, bool room, const QString &stanza
         if (generation != generation_)
             return;
         publishing_.remove(key);
+        if (!task->success())
+            qCWarning(mdsLog) << "MDS publication failed:" << task->statusString();
         if (task->success() && ready()) {
             notePosition(chat, room, stanzaId, time);
             const bool alreadyKnown = states_.value(key).contains(stanzaId);
