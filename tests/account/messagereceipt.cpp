@@ -469,6 +469,40 @@ private slots:
         QVERIFY(classify(draft).normal);
     }
 
+    void pubSubNotificationsAreNotUserMessages()
+    {
+        Fixture f;
+        const auto eventNs = QStringLiteral("http://jabber.org/protocol/pubsub#event");
+        for (const auto &type : { QStringLiteral("headline"), QString() }) {
+            auto stanza = f.stream.createStanza(Stanza::Kind::Message, {}, type);
+            auto element = stanza.element();
+            if (type.isEmpty())
+                element.removeAttribute(QStringLiteral("type"));
+            element.setAttribute(QStringLiteral("from"), QStringLiteral("bob@example.test"));
+            auto doc = element.ownerDocument();
+            auto event = doc.createElementNS(eventNs, QStringLiteral("event"));
+            auto items = doc.createElementNS(eventNs, QStringLiteral("items"));
+            items.setAttribute(QStringLiteral("node"), QStringLiteral("urn:xmpp:avatar:metadata"));
+            auto item = doc.createElementNS(eventNs, QStringLiteral("item"));
+            item.setAttribute(QStringLiteral("id"), QStringLiteral("current"));
+            item.appendChild(doc.createElementNS(QStringLiteral("urn:xmpp:avatar:metadata"),
+                                                 QStringLiteral("metadata")));
+            items.appendChild(item);
+            event.appendChild(items);
+            element.appendChild(event);
+
+            Message message;
+            QVERIFY(message.fromStanza(stanza));
+            QVERIFY(!message.pubSubEvents().isEmpty());
+            QVERIFY(!AccountIncomingMessage(message).content().normal);
+            QVERIFY(!AccountIncomingMessage(message).content().liveRtt);
+
+            // PubSub payload must not suppress independently displayable content.
+            message.setBody(QStringLiteral("User message"));
+            QVERIFY(AccountIncomingMessage(message).content().normal);
+        }
+    }
+
     void authenticatedEmptyFinalBodyFinishesOnlyItsLiveDraft()
     {
         Fixture f;
