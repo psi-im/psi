@@ -169,7 +169,7 @@ public:
      */
     virtual QColor hoverHighlightColor() const;
 
-    void setRangeAvailable(int first, int last, bool available = true);
+    void setRangeAvailable(int first, int last, bool available = true, bool preserveMeasurement = false);
     bool isItemAvailable(int index) const;
 
     /**

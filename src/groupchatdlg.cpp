@@ -1041,6 +1041,8 @@ GCMainDlg::GCMainDlg(PsiAccount *pa, const Jid &j, TabManager *tabManager) :
     // Qt 5 leaves the replacement explicitly hidden after reparenting.
     nativeTimeline_->show();
     configureNativeChat(nativeTimeline_, account(), true);
+    installNativeHistoryPayloadLoader(nativeTimeline_, account(), true, [this] { return jid(); },
+                                      [this] { return nick(); });
     ChatMediaViewerSource::install(nativeTimeline_, account(),
                                    { account()->id(), account()->jid().bare(), jid().bare(), true });
     // AvatarCache owns both decoded pixmaps and negative PHOTO lookups.
@@ -2740,7 +2742,7 @@ void GCMainDlg::message(const Message &_m, const PsiEvent::Ptr &e)
         mv.setDateTime(dm.timeStamp());
         dispatchMessage(mv);
     } else
-        appendMessage(m, d->alert);
+        appendMessage(m, d->alert, e && e->type() == PsiEvent::Message ? e.staticCast<MessageEvent>() : MessageEvent::Ptr());
 }
 
 void GCMainDlg::joined()
@@ -2783,7 +2785,7 @@ void GCMainDlg::appendSysMsg(const QString &str, bool alert)
     dispatchMessage(mv);
 }
 
-void GCMainDlg::dispatchMessage(const MessageView &mv)
+void GCMainDlg::dispatchMessage(const MessageView &mv, const MessageEvent::Ptr &delivery)
 {
     if (mv.type() == MessageView::DeliveryReceipt) {
         if (nativeTimeline_)
@@ -2800,7 +2802,7 @@ void GCMainDlg::dispatchMessage(const MessageView &mv)
         d->doTrackBar();
 
     if (nativeTimeline_) {
-        nativeTimeline_->appendMessage(mv);
+        appendLiveHistoryMessage(nativeTimeline_, mv, delivery);
         if (mv.type() == MessageView::Message)
             QTimer::singleShot(0, this, &GCMainDlg::updateDisplayedSync);
     }
@@ -3019,7 +3021,7 @@ void GCMainDlg::loadMamRange(const MamHistorySource::Request &request)
     task->go();
 }
 
-void GCMainDlg::appendMessage(const Message &m, bool alert)
+void GCMainDlg::appendMessage(const Message &m, bool alert, const MessageEvent::Ptr &delivery)
 {
     d->noteRoomActivity();
     Message dm = m.displayMessage();
@@ -3042,8 +3044,10 @@ void GCMainDlg::appendMessage(const Message &m, bool alert)
     }
 
     MessageView mv(MessageView::Message);
-    if (dm.containsHTML() && PsiOptions::instance()->getOption("options.html.chat.render").toBool()
-        && !dm.html().text().isEmpty()) {
+    if (dm.body() != dm.body(dm.lang()))
+        mv.preserveHistoryPayload();
+    if (PsiOptions::instance()->getOption("options.html.chat.render").toBool()
+        && !dm.html().body().firstChild().isNull()) {
         mv.setHtml(dm.html().toString("span"));
     } else {
         mv.setPlainText(dm.body());
@@ -3072,7 +3076,7 @@ void GCMainDlg::appendMessage(const Message &m, bool alert)
     account()->psi()->fileSharingManager()->fillMessageView(mv, dm, account());
     mv.setReplyMetadata(dm);
 
-    dispatchMessage(mv);
+    dispatchMessage(mv, delivery);
 
     // if we're not active, notify the user by changing the title
     if (!isActiveTab() && !mv.isLocal()) {

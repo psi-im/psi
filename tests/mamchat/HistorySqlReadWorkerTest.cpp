@@ -403,6 +403,7 @@ private slots:
         for (int i = 3; i < wrote.size(); ++i) {
             const auto result = qvariant_cast<HistoryWriteResult>(wrote[i][0]);
             QVERIFY(result.success && !result.inserted && result.localDeletion.suppressed);
+            QCOMPARE(result.eventId, qint64(0));
         }
         QSqlQuery stored(fixture.db);
         QVERIFY(stored.exec("SELECT count(*) FROM events WHERE (message_flags & 16)<>0 AND extra_data=''"));
@@ -440,6 +441,7 @@ private slots:
             const auto result = qvariant_cast<HistoryWriteResult>(signal.first());
             QVERIFY(!result.success);
             QVERIFY(!result.inserted);
+            QCOMPARE(result.eventId, qint64(0));
         }
         QVERIFY(q.exec(QStringLiteral("SELECT count(*) FROM events")) && q.next());
         QCOMPARE(q.value(0).toInt(), 2); // Neither append was committed.
@@ -527,12 +529,18 @@ private slots:
         auto second = qvariant_cast<HistoryWriteResult>(wrote.takeFirst().first());
         QVERIFY(first.success && first.inserted);
         QVERIFY(second.success && second.inserted);
+        QVERIFY(first.eventId > 0);
+        QVERIFY(second.eventId > 0 && second.eventId != first.eventId);
         QTRY_COMPARE(read.count(), 1);
         auto rows = qvariant_cast<HistoryReadResult>(read.takeFirst().first());
         QVERIFY(rows.success);
         QCOMPARE(rows.rows.size(), 2);
         QVERIFY(rows.rows.first().value(QStringLiteral("id")).toLongLong()
                 != rows.rows.last().value(QStringLiteral("id")).toLongLong());
+        QSet<qint64> committedIds { first.eventId, second.eventId };
+        for (const auto &row : rows.rows)
+            QVERIFY(committedIds.remove(row.value(QStringLiteral("id")).toLongLong()));
+        QVERIFY(committedIds.isEmpty());
 
         // Join-history duplicates have the same room-assigned ID even before
         // MAM has attached archive coverage. A failed replay must not replace
@@ -557,14 +565,28 @@ private slots:
         roomPage.peer = room.peer;
         QVERIFY(enqueueRead(roomPage));
         QTRY_COMPARE(wrote.count(), 2);
-        QVERIFY(qvariant_cast<HistoryWriteResult>(wrote.takeFirst().first()).inserted);
+        const auto originalRoom = qvariant_cast<HistoryWriteResult>(wrote.takeFirst().first());
+        QVERIFY(originalRoom.success && originalRoom.inserted && originalRoom.eventId > 0);
         const auto duplicate = qvariant_cast<HistoryWriteResult>(wrote.takeFirst().first());
         QVERIFY(duplicate.success && !duplicate.inserted);
+        QCOMPARE(duplicate.eventId, originalRoom.eventId);
+        QVERIFY(!duplicate.payloadMatches); // Identity alone cannot retire a different projection.
         QTRY_COMPARE(read.count(), 1);
         const auto roomRows = qvariant_cast<HistoryReadResult>(read.takeFirst().first());
         QVERIFY(roomRows.success);
         QCOMPARE(roomRows.rows.size(), 1);
+        QCOMPARE(roomRows.rows.first().value(QStringLiteral("id")).toLongLong(), originalRoom.eventId);
         QCOMPARE(roomRows.rows.first().value(QStringLiteral("m_text")).toString(), QStringLiteral("same text"));
+        HistoryReadRequest resolve;
+        resolve.type = HistoryReadRequest::ResolveBatch;
+        resolve.eventIds = { originalRoom.eventId };
+        QVERIFY(enqueueRead(resolve));
+        QTRY_COMPARE(read.count(), 1);
+        const auto restored = qvariant_cast<HistoryReadResult>(read.takeFirst().first());
+        QVERIFY(restored.success);
+        QCOMPARE(restored.resolvedRows.size(), 1);
+        QCOMPARE(restored.resolvedRows.value(originalRoom.eventId).value(QStringLiteral("m_text")).toString(),
+                 QStringLiteral("same text"));
 
         // A conflicting sender must not disappear just because its room ID
         // collides with a previously stored row.
@@ -709,6 +731,76 @@ private slots:
             db.close();
         }
         QSqlDatabase::removeDatabase(name);
+    }
+
+    void readsExactCommittedRevisionWithoutChangingTheLogicalRoot()
+    {
+        HistoryDatabase fixture;
+        QSignalSpy writes(&fixture.worker, &HistorySqlReadWorker::writeCompleted);
+        QSignalSpy reads(&fixture.worker, &HistorySqlReadWorker::completed);
+        HistoryWriteRequest append;
+        append.account = fixture.key.account;
+        append.peer = append.contactPeer = fixture.key.peer;
+        append.jidType = 1;
+        auto &encoded = append.encoded;
+        encoded.valid = encoded.isMessage = true;
+        encoded.type = 1;
+        encoded.direction = 2;
+        encoded.sender = fixture.key.peer;
+        for (int step = 1; step <= 3; ++step) {
+            append.id = step;
+            encoded.timestamp = QDateTime::fromMSecsSinceEpoch(step * 1000);
+            encoded.messageId = QStringLiteral("revision-%1").arg(step);
+            encoded.replaceId = step > 1 ? QStringLiteral("revision-%1").arg(step - 1) : QString();
+            encoded.body = encoded.matchBody = QStringLiteral("text %1").arg(step);
+            encoded.extras = QStringLiteral(R"({"psi:decoded":true,"psi:message":{"from":"%1","id":"%2","replace":"%3"}})")
+                                 .arg(encoded.sender, encoded.messageId, encoded.replaceId);
+            fixture.worker.write(append);
+        }
+        HistoryReadRequest request;
+        request.type = HistoryReadRequest::ResolveBatch;
+        fixture.worker.read(request); // A real read is the commit barrier.
+        QCOMPARE(writes.size(), 3);
+        QList<qint64> ids;
+        for (const auto &write : writes) {
+            const auto result = write.first().value<HistoryWriteResult>();
+            QVERIFY(result.success && result.payloadMatches && result.eventId > 0);
+            ids.append(result.eventId);
+        }
+        reads.clear();
+        request.eventIds = ids;
+        fixture.worker.read(request);
+        const auto latest = reads.takeFirst().first().value<HistoryReadResult>();
+        QVERIFY(latest.success);
+        QCOMPARE(latest.resolvedRows.size(), 3);
+        for (const auto &row : latest.resolvedRows) {
+            QCOMPARE(row.value("id").toLongLong(), ids.first());
+            QCOMPARE(row.value("revision_event_id").toLongLong(), ids.last());
+            QCOMPARE(row.value("m_text").toString(), QStringLiteral("text 3"));
+        }
+
+        request.type = HistoryReadRequest::ResolveRevisionBatch;
+        fixture.worker.read(request);
+        const auto exact = reads.takeFirst().first().value<HistoryReadResult>();
+        QVERIFY(exact.success);
+        QCOMPARE(exact.resolvedRows.size(), 3);
+        for (int at = 0; at < ids.size(); ++at) {
+            const auto row = exact.resolvedRows.value(ids.at(at));
+            QCOMPARE(row.value("id").toLongLong(), ids.first());
+            QCOMPARE(row.value("revision_event_id").toLongLong(), ids.at(at));
+            QCOMPARE(row.value("m_text").toString(), QStringLiteral("text %1").arg(at + 1));
+        }
+
+        HistoryWriteRequest deletion;
+        deletion.type = HistoryWriteRequest::DeleteLocal;
+        deletion.archiveKey = fixture.key;
+        deletion.eventId = ids.first();
+        fixture.worker.write(deletion);
+        QVERIFY(writes.last().first().value<HistoryWriteResult>().success);
+        fixture.worker.read(request);
+        const auto removed = reads.takeFirst().first().value<HistoryReadResult>();
+        QVERIFY(removed.success);
+        QVERIFY(removed.resolvedRows.isEmpty());
     }
 
     void queuedReadsPreserveLegacyMessagesAndOrdering()

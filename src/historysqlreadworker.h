@@ -5,6 +5,10 @@
 #include "historyeventpayload.h"
 #include "historymediaqueries.h"
 
+#ifdef PSI_RC_MUC_RUNTIME_TEST
+#include <atomic>
+#endif
+
 #include <QDateTime>
 #include <QHash>
 #include <QList>
@@ -28,6 +32,7 @@ struct HistoryReadRequest {
         ArchiveAfter,
         ArchiveIndex,
         ResolveBatch,
+        ResolveRevisionBatch,
         ArchiveLookup,
         LocalPlaintext,
         MediaLinks,
@@ -88,6 +93,10 @@ struct HistoryWriteResult {
     int id = 0;
     bool success = false;
     bool inserted = false;
+    bool payloadMatches = true;
+    // Permanent local identity, exposed only after a successful commit.
+    // Zero for suppressed events, failed writes and non-append operations.
+    qint64 eventId = 0;
     bool                 mediaLinksRemoved = false;
     HistoryArchive::Key                 changedKey;
     HistoryArchive::LocalDeletionResult localDeletion;
@@ -99,6 +108,17 @@ class HistorySqlReadWorker final : public QObject {
     Q_OBJECT
 public:
     explicit HistorySqlReadWorker(QString path) : path_(std::move(path)) { }
+
+#ifdef PSI_RC_MUC_RUNTIME_TEST
+    struct RcAppendStats {
+        std::atomic<qint64> started { 0 };
+        std::atomic<qint64> completed { 0 };
+        std::atomic<qint64> transactionSize { 0 };
+        std::atomic<qint64> peakTransactionSize { 0 };
+        std::atomic<qint64> commits { 0 };
+    };
+    const RcAppendStats &rcAppendStats() const { return rcAppendStats_; }
+#endif
 
     // Called before moveToThread; no GUI-owned data is captured.
     void setEventStoredHook(std::function<bool(QSqlDatabase, qint64, bool *)> hook)
@@ -121,6 +141,10 @@ private:
     // All batching state belongs to the worker thread. No shared mutex or
     // GUI-side SQL transaction is involved.
     void flushPendingAppends();
+    void finishAppend(HistoryWriteResult result, bool committed);
+#ifdef PSI_RC_MUC_RUNTIME_TEST
+    RcAppendStats rcAppendStats_;
+#endif
     QString path_, connectionName_;
     QSqlDatabase db_;
     std::function<bool(QSqlDatabase, qint64, bool *)> eventStoredHook_;

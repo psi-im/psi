@@ -60,6 +60,8 @@ public:
     void           setAlert(bool value = true) { alert_ = value; }
     void           setHistoryId(qint64 id) { historyId_ = id; }
     qint64         historyId() const { return historyId_; }
+    void setRevisionEventId(qint64 id) { revisionEventId_ = id; }
+    qint64 revisionEventId() const { return revisionEventId_ > 0 ? revisionEventId_ : historyId(); }
     void           setRevisionTime(const QDateTime &time) { revisionTime_ = time; }
     QDateTime      revisionTime() const { return revisionTime_.isValid() ? revisionTime_ : when_; }
     void           setReactionTargetId(const QString &id) { target_ = id; }
@@ -115,6 +117,18 @@ public:
     const QString   &text() const { return body_; }
     void             setText(const QString &text) { body_ = text; }
     void             setPlainText(const QString &body) { body_ = body; }
+    void discardHistoryPayload()
+    { body_.clear(); userText_.clear(); reply_ = {}; replyBody_.clear(); hasReplyFallback_ = false; }
+    void restoreHistoryPayload(const MessageView &source)
+    {
+        body_ = source.body_; userText_ = source.userText_; reply_ = source.reply_;
+        replyBody_ = source.replyBody_; hasReplyFallback_ = source.hasReplyFallback_;
+        if (references_.isEmpty()) references_ = source.references_;
+    }
+    void setSessionOnlyHistory(bool value) { sessionOnlyHistory_ = value; }
+    bool sessionOnlyHistory() const { return sessionOnlyHistory_; }
+    bool canReloadHistoryPayload() const { return reloadableHistoryPayload_; }
+    void preserveHistoryPayload() { reloadableHistoryPayload_ = false; }
     QString          formattedText() const { return body_; }
     QString          formattedUserText() const { return userText_; }
     const ChatReply &reply() const { return reply_; }
@@ -145,6 +159,9 @@ private:
     QString       nick_;
     QDateTime     when_;
     bool          moderatedRetraction_ = false;
+    qint64 revisionEventId_ = 0;
+    bool          sessionOnlyHistory_ = false;
+    bool          reloadableHistoryPayload_ = true;
     bool          local_   = false;
     bool          spooled_ = false;
     bool          edited_  = false;

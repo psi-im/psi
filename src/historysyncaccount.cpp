@@ -61,6 +61,7 @@ HistorySync::Context accountContext(PsiAccount *account, const QString &peer, bo
                     HistorySync::ResolvedMessage value;
                     value.message = item->event().staticCast<MessageEvent>()->message().displayMessage();
                     value.historyId = item->id().toLongLong();
+                    value.revisionEventId = item->revisionEventId();
                     value.messageState = item->messageFlags();
                     value.revisionTime = item->revisionTime();
                     value.reactionTarget = item->reactionTarget();

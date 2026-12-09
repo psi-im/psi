@@ -32,6 +32,9 @@
 #include "psiaccount.h"
 #include "psicontactlist.h"
 #include <QThread>
+#ifdef PSI_RC_MUC_RUNTIME_TEST
+#include <QCoreApplication>
+#endif
 
 #include <QElapsedTimer>
 #include <QJsonArray>
@@ -39,8 +42,6 @@
 #include <QJsonObject>
 #include <QSqlDriver>
 #include <QSqlError>
-
-#define FAKEDELAY 0
 
 using namespace XMPP;
 
@@ -74,6 +75,9 @@ bool protocolOnlyRecord(const QSqlRecord &record)
 
 EDBSqLite::EDBSqLite(PsiCon *psi) : EDB(psi)
 {
+#ifdef PSI_RC_MUC_RUNTIME_TEST
+    QCoreApplication::instance()->setProperty("psiRcHistoryDb", QVariant::fromValue(static_cast<QObject *>(this)));
+#endif
 
     QString      path = ApplicationInfo::historyDir() + "/history.db";
     QSqlDatabase db   = QSqlDatabase::addDatabase("QSQLITE", "history");
@@ -131,6 +135,9 @@ EDBSqLite::EDBSqLite(PsiCon *psi) : EDB(psi)
 
 EDBSqLite::~EDBSqLite()
 {
+#ifdef PSI_RC_MUC_RUNTIME_TEST
+    QCoreApplication::instance()->setProperty("psiRcHistoryDb", {});
+#endif
     // Submit facade requests before the stop barrier, including writes whose
     // zero-delay dispatch has not run yet. Shutdown must flush both queues.
     if (historyReadThread_) {
@@ -146,8 +153,6 @@ EDBSqLite::~EDBSqLite()
     }
     qDeleteAll(pendingReads_);
     pendingReads_.clear();
-    qDeleteAll(pendingWrites_);
-    pendingWrites_.clear();
     pendingLocalPages_.clear();
     pendingDisplayedCursors_.clear();
     pendingArchiveReads_.clear();
@@ -164,6 +169,43 @@ EDBSqLite::~EDBSqLite()
     QSqlDatabase::removeDatabase("history");
 }
 
+#ifdef PSI_RC_MUC_RUNTIME_TEST
+QString EDBSqLite::rcHistoryQueueStats() const
+{
+    QStringList stats;
+    const auto add = [&stats](const char *name, qint64 value) {
+        stats.append(QString::fromLatin1(name) + QLatin1Char('=') + QString::number(value));
+    };
+    const auto *worker = historyReader_ ? &historyReader_->rcAppendStats() : nullptr;
+    // Read counters in downstream-to-upstream order. The worker can advance
+    // its counters while the GUI takes this snapshot.
+    const auto completed = worker ? worker->completed.load() : 0;
+    const auto started = worker ? worker->started.load() : 0;
+    add("append_submitted", appendsSubmitted_);
+    add("append_delivered", appendsDelivered_);
+    add("append_failed", appendsFailed_);
+    add("append_peak_pending", peakPendingAppends_);
+    add("append_gui_queued", worker ? appendsSubmitted_ - appendsDispatched_ : 0);
+    add("append_worker_queued", appendsDispatched_ - started);
+    add("append_worker_active", started - completed);
+    add("append_transaction_size", worker ? worker->transactionSize.load() : 0);
+    add("append_peak_transaction", worker ? worker->peakTransactionSize.load() : 0);
+    add("append_commits", worker ? worker->commits.load() : 0);
+    add("append_gui_completions", worker ? completed - appendsDelivered_ : 0);
+    add("requests_queued", rlist.size());
+    add("pending_writes", pendingWrites_.size());
+    add("pending_resolved", pendingResolved_.size());
+    add("pending_reads", pendingReads_.size() + pendingLocalPages_.size() + pendingDisplayedCursors_.size()
+        + pendingArchiveReads_.size() + pendingResolved_.size() + pendingMessageLookups_.size()
+        + pendingMediaStatistics_.size() + pendingMediaLinks_.size() + pendingMediaLinked_.size());
+    add("pending_other_writes", pendingArchiveWrites_.size() + pendingLocalDeletion_.size());
+    add("edb_handles", rcHandleCount());
+    add("live_message_events", MessageEvent::rcLiveCount());
+    add("live_history_commits", MessageHistoryCommit::rcLiveCount());
+    return stats.join(QLatin1Char(' '));
+}
+#endif
+
 EDBResult EDBSqLite::decodeLocalRecords(const QList<QSqlRecord> &rows)
 {
     EDBResult result;
@@ -174,7 +216,8 @@ EDBResult EDBSqLite::decodeLocalRecords(const QList<QSqlRecord> &rows)
                                        row.value("archive_uid").toString(), row.value("revision_date").toDateTime(),
                                        protocolOnlyRecord(row), row.value("reaction_target").toString(),
                                        row.value("retraction_target").toString(),
-                                       MessageState::Flags(row.value("message_flags").toInt()))));
+                                       MessageState::Flags(row.value("message_flags").toInt()),
+                                       row.value("revision_event_id").toLongLong())));
     }
     return result;
 }
@@ -205,8 +248,7 @@ void EDBSqLite::requestLocalHistoryPage(const QString &account, const Jid &peer,
     r->len = limit;
     r->id = genUniqueId();
     pendingLocalPages_.insert(r->id, { receiver, std::move(finished) });
-    rlist.append(r);
-    QTimer::singleShot(FAKEDELAY, this, SLOT(performRequests()));
+    enqueueRequest(r);
 }
 
 EDBItemPtr EDBSqLite::resolvedHistoryEvent(qint64 eventId)
@@ -243,8 +285,7 @@ void EDBSqLite::requestArchivedEvent(
     r->archiveCursor = uid;
     r->identity.timestamp = time;
     pendingMessageLookups_.insert(r->id, { receiver, std::move(finished), key, uid, false });
-    rlist.append(r);
-    QTimer::singleShot(FAKEDELAY, this, SLOT(performRequests()));
+    enqueueRequest(r);
 }
 
 void EDBSqLite::requestLocalPlaintext(const HistoryArchive::Key &key, const HistoryArchive::Entry &identity,
@@ -263,13 +304,12 @@ void EDBSqLite::requestLocalPlaintext(const HistoryArchive::Key &key, const Hist
     r->archiveKey = key;
     r->identity   = identity;
     pendingMessageLookups_.insert(r->id, { receiver, std::move(finished), key, {}, true });
-    rlist.append(r);
-    QTimer::singleShot(FAKEDELAY, this, SLOT(performRequests()));
+    enqueueRequest(r);
 }
 
 void EDBSqLite::requestResolvedHistoryEvents(
     const QList<qint64> &ids, QObject *receiver,
-    std::function<void(QHash<qint64, EDBItemPtr>, bool)> finished)
+    std::function<void(QHash<qint64, EDBItemPtr>, bool)> finished, HistoryResolution resolution)
 {
     if (!receiver)
         return;
@@ -282,9 +322,9 @@ void EDBSqLite::requestResolvedHistoryEvents(
     r->id = genUniqueId();
     r->type = item_query_req::Type_resolved;
     r->eventIds = ids;
+    r->resolution = resolution;
     pendingResolved_.insert(r->id, { receiver, std::move(finished) });
-    rlist.append(r);
-    QTimer::singleShot(FAKEDELAY, this, SLOT(performRequests()));
+    enqueueRequest(r);
 }
 
 EDBItemPtr EDBSqLite::archivedEvent(const HistoryArchive::Key &key, const QString &uid, const QDateTime &time)
@@ -400,8 +440,7 @@ void EDBSqLite::requestSentDisplayedCursor(
     r->j = peer;
     r->id = genUniqueId();
     pendingDisplayedCursors_.insert(r->id, { receiver, std::move(finished) });
-    rlist.append(r);
-    QTimer::singleShot(FAKEDELAY, this, SLOT(performRequests()));
+    enqueueRequest(r);
 }
 
 EDBItemPtr EDBSqLite::localPlaintext(const HistoryArchive::Key &key, const HistoryArchive::Entry &identity)
@@ -458,8 +497,7 @@ void EDBSqLite::requestArchivePage(
     r->len = limit;
     r->snapshotCount = snapshotCount;
     pendingArchiveReads_.insert(r->id, { receiver, std::move(finished) });
-    rlist.append(r);
-    QTimer::singleShot(FAKEDELAY, this, SLOT(performRequests()));
+    enqueueRequest(r);
 }
 
 void EDBSqLite::requestStoreArchivePage(
@@ -481,8 +519,7 @@ void EDBSqLite::requestStoreArchivePage(
     r->archivePage = std::move(page);
     r->len = limit;
     pendingArchiveWrites_.insert(r->id, { receiver, std::move(finished) });
-    rlist.append(r);
-    QTimer::singleShot(FAKEDELAY, this, SLOT(performRequests()));
+    enqueueRequest(r);
 }
 
 bool EDBSqLite::init()
@@ -545,8 +582,7 @@ void EDBSqLite::requestMediaLinks(qint64 position, int limit, QObject *receiver,
     r->localBefore = position;
     r->len         = limit;
     pendingMediaLinks_.insert(r->id, { receiver, std::move(finished) });
-    rlist.append(r);
-    QTimer::singleShot(0, this, SLOT(performRequests()));
+    enqueueRequest(r);
 }
 
 void EDBSqLite::requestChatMediaLinks(const HistoryArchive::Key &chat, HistoryMediaRefs::Query query, QObject *receiver,
@@ -562,8 +598,7 @@ void EDBSqLite::requestChatMediaLinks(const HistoryArchive::Key &chat, HistoryMe
     r->fileDatabasePath = fileDatabasePath;
     r->mediaQuery       = std::move(query);
     pendingMediaLinks_.insert(r->id, { receiver, std::move(finished) });
-    rlist.append(r);
-    QTimer::singleShot(0, this, SLOT(performRequests()));
+    enqueueRequest(r);
 }
 
 void EDBSqLite::requestChatMediaStatistics(const HistoryArchive::Key &chat, const QString &fileDatabasePath,
@@ -580,8 +615,7 @@ void EDBSqLite::requestChatMediaStatistics(const HistoryArchive::Key &chat, cons
     r->archiveKey       = chat;
     r->fileDatabasePath = fileDatabasePath;
     pendingMediaStatistics_.insert(r->id, { receiver, std::move(finished) });
-    rlist.append(r);
-    QTimer::singleShot(0, this, SLOT(performRequests()));
+    enqueueRequest(r);
 }
 
 void EDBSqLite::requestLinkedMedia(const QList<QByteArray> &ids, QObject *receiver,
@@ -594,8 +628,7 @@ void EDBSqLite::requestLinkedMedia(const QList<QByteArray> &ids, QObject *receiv
     r->type           = item_query_req::Type_mediaLinked;
     r->publicationIds = ids;
     pendingMediaLinked_.insert(r->id, { receiver, std::move(finished) });
-    rlist.append(r);
-    QTimer::singleShot(0, this, SLOT(performRequests()));
+    enqueueRequest(r);
 }
 
 void EDBSqLite::requestDeleteLocalMessage(const HistoryArchive::Key &key, qint64 id, const QString &clientId,
@@ -611,8 +644,7 @@ void EDBSqLite::requestDeleteLocalMessage(const HistoryArchive::Key &key, qint64
     r->identity.messageId            = clientId;
     r->identity.direction            = direction;
     pendingLocalDeletion_.insert(r->id, { receiver, [finished](bool, bool ok) { finished(ok); } });
-    rlist.append(r);
-    QTimer::singleShot(0, this, &EDBSqLite::performRequests);
+    enqueueRequest(r);
 }
 
 void EDBSqLite::requestLocalSuppression(const HistoryArchive::Key &key, HistoryArchive::Entry identity,
@@ -626,8 +658,7 @@ void EDBSqLite::requestLocalSuppression(const HistoryArchive::Key &key, HistoryA
     r->archiveKey          = key;
     r->identity            = std::move(identity);
     pendingLocalDeletion_.insert(r->id, { receiver, std::move(finished) });
-    rlist.append(r);
-    QTimer::singleShot(0, this, &EDBSqLite::performRequests);
+    enqueueRequest(r);
 }
 
 int EDBSqLite::features() const
@@ -646,9 +677,7 @@ int EDBSqLite::get(const QString &accId, const XMPP::Jid &jid, QDateTime date, i
     r->dir            = direction;
     r->date           = date;
     r->id             = genUniqueId();
-    rlist.append(r);
-
-    QTimer::singleShot(FAKEDELAY, this, SLOT(performRequests()));
+    enqueueRequest(r);
     return r->id;
 }
 
@@ -663,9 +692,7 @@ int EDBSqLite::find(const QString &accId, const QString &str, const XMPP::Jid &j
     r->findStr        = str;
     r->date           = date;
     r->id             = genUniqueId();
-    rlist.append(r);
-
-    QTimer::singleShot(FAKEDELAY, this, SLOT(performRequests()));
+    enqueueRequest(r);
     return r->id;
 }
 
@@ -676,24 +703,23 @@ int EDBSqLite::append(const QString &accId, const XMPP::Jid &jid, const PsiEvent
     r->j              = jid;
     r->jidType        = type;
     r->type           = item_query_req::Type_append;
-    r->event          = e;
-    if (!r->event) {
-        qWarning("EDBSqLite::append(): Attempted to append incompatible type.");
-        delete r;
-        return 0;
-    }
-    // PsiEvent and PsiAccount belong to the GUI. SQL receives only values.
-    r->encoded = HistoryEventFactory::encode(r->event);
+    r->id             = genUniqueId();
+    // Serialize once while the event and account are on the GUI thread.
+    r->encoded = HistoryEventFactory::encode(e);
     if (!r->encoded.valid) {
         qWarning("EDBSqLite::append(): Cannot serialize this event.");
+        const int id = r->id;
         delete r;
-        return 0;
+        QTimer::singleShot(0, this, [this, id] { writeFinished(id, false); });
+        return id;
     }
-    r->id = genUniqueId();
-    rlist.append(r);
-
-    QTimer::singleShot(FAKEDELAY, this, SLOT(performRequests()));
-
+    r->hasFileShares = e->type() == PsiEvent::Message
+        && MessageFileShares::hasFileShares(e.staticCast<MessageEvent>()->message().displayMessage());
+#ifdef PSI_RC_MUC_RUNTIME_TEST
+    ++appendsSubmitted_;
+    peakPendingAppends_ = qMax(peakPendingAppends_, appendsSubmitted_ - appendsDelivered_);
+#endif
+    enqueueRequest(r);
     return r->id;
 }
 
@@ -704,9 +730,7 @@ int EDBSqLite::erase(const QString &accId, const XMPP::Jid &jid)
     r->j              = jid;
     r->type           = item_query_req::Type_erase;
     r->id             = genUniqueId();
-    rlist.append(r);
-
-    QTimer::singleShot(FAKEDELAY, this, SLOT(performRequests()));
+    enqueueRequest(r);
 
     return r->id;
 }
@@ -814,17 +838,22 @@ void EDBSqLite::onHistoryWriteCompleted(HistoryWriteResult written)
             pending.finished(std::move(written.archivePage), written.success);
         return;
     }
-    auto *r = pendingWrites_.take(written.id);
-    if (!r)
+    auto pending = pendingWrites_.find(written.id);
+    if (pending == pendingWrites_.end())
         return;
-    if (written.success && written.inserted && r->type == item_query_req::Type_append && r->event
-        && r->event->type() == PsiEvent::Message
-        && MessageFileShares::hasFileShares(r->event.staticCast<MessageEvent>()->message().displayMessage()))
+    const auto effect = pending.value();
+    pendingWrites_.erase(pending);
+#ifdef PSI_RC_MUC_RUNTIME_TEST
+    if (effect != WriteEffect::Erase) {
+        ++appendsDelivered_;
+        appendsFailed_ += !written.success;
+    }
+#endif
+    if (written.success && written.inserted && effect == WriteEffect::MediaAppend)
         emit mediaLinksAdded();
-    if (written.success && r->type == item_query_req::Type_erase)
+    if (written.success && effect == WriteEffect::Erase)
         emit mediaLinksRemoved();
-    writeFinished(r->id, written.success);
-    delete r;
+    writeFinished(written.id, written.success, written.eventId, written.payloadMatches);
 }
 
 void EDBSqLite::onHistoryReadCompleted(HistoryReadResult read)
@@ -906,7 +935,8 @@ void EDBSqLite::onHistoryReadCompleted(HistoryReadResult read)
                             row.value("archive_uid").toString(), row.value("revision_date").toDateTime(),
                             protocolOnlyRecord(row), row.value("reaction_target").toString(),
                             row.value("retraction_target").toString(),
-                            MessageState::Flags(row.value("message_flags").toInt()))));
+                            MessageState::Flags(row.value("message_flags").toInt()),
+                            row.value("revision_event_id").toLongLong())));
                     }
                 }
             }
@@ -950,6 +980,28 @@ void EDBSqLite::onHistoryReadCompleted(HistoryReadResult read)
     }
     resultReady(r->id, events, read.beginRow);
     delete r;
+}
+
+void EDBSqLite::enqueueRequest(item_query_req *request)
+{
+    rlist.append(request);
+    scheduleRequestDispatch();
+}
+
+void EDBSqLite::scheduleRequestDispatch()
+{
+    if (requestDispatchScheduled_)
+        return;
+    requestDispatchScheduled_ = true;
+    QTimer::singleShot(0, this, [this] {
+        // Dispatch at most one batch per GUI turn. Keep enqueueing behind
+        // the same timer while callbacks are allowed to add more work.
+        for (int dispatched = 0; dispatched < 64 && !rlist.isEmpty(); ++dispatched)
+            performRequests();
+        requestDispatchScheduled_ = false;
+        if (!rlist.isEmpty())
+            scheduleRequestDispatch();
+    });
 }
 
 void EDBSqLite::performRequests()
@@ -1002,6 +1054,12 @@ void EDBSqLite::performRequests()
             if (pending.receiver)
                 pending.finished({}, false);
         } else if (type == item_query_req::Type_append || type == item_query_req::Type_erase) {
+#ifdef PSI_RC_MUC_RUNTIME_TEST
+            if (type == item_query_req::Type_append) {
+                ++appendsDelivered_;
+                ++appendsFailed_;
+            }
+#endif
             writeFinished(r->id, false);
         } else {
             resultReady(r->id, {}, 0);
@@ -1047,7 +1105,8 @@ void EDBSqLite::performRequests()
         else if (type == item_query_req::Type_displayed)
             read.type = HistoryReadRequest::DisplayedCursor;
         else if (type == item_query_req::Type_resolved)
-            read.type = HistoryReadRequest::ResolveBatch;
+            read.type = r->resolution == HistoryResolution::Latest
+                ? HistoryReadRequest::ResolveBatch : HistoryReadRequest::ResolveRevisionBatch;
         else if (type == item_query_req::Type_lookup)
             read.type = HistoryReadRequest::ArchiveLookup;
         else if (type == item_query_req::Type_plaintext)
@@ -1081,18 +1140,21 @@ void EDBSqLite::performRequests()
     write.contactPeer = r->jidType == GroupChatContact ? r->j.full() : r->j.bare();
     write.resource = r->j.resource();
     write.jidType = r->jidType;
-    write.encoded = r->encoded;
+    write.encoded = std::move(r->encoded);
     write.archiveKey = r->archiveKey;
     write.before = r->archiveCursor;
     write.archivePage = r->archivePage;
     write.limit = r->len;
     write.eventId     = r->localBefore;
     write.identity    = std::move(r->identity);
-    if (type == item_query_req::Type_archiveWrite || type == item_query_req::Type_deleteLocal
-        || type == item_query_req::Type_checkSuppression)
-        delete r;
-    else
-        pendingWrites_.insert(r->id, r);
-    emit historyWriteRequested(write);
+    if (type == item_query_req::Type_append || type == item_query_req::Type_erase) {
+        pendingWrites_.insert(r->id, type == item_query_req::Type_erase ? WriteEffect::Erase
+                                        : r->hasFileShares ? WriteEffect::MediaAppend : WriteEffect::None);
+#ifdef PSI_RC_MUC_RUNTIME_TEST
+        appendsDispatched_ += type == item_query_req::Type_append;
+#endif
+    }
+    delete r;
+    emit historyWriteRequested(std::move(write));
 }
 

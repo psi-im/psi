@@ -14,23 +14,95 @@
 #include "pluginmanager.h"
 #endif
 
+void appendLiveHistoryMessage(MamChatWidget *timeline, const MessageView &view, const MessageEvent::Ptr &delivery)
+{
+    if (!timeline)
+        return;
+    const QPointer<MamChatWidget> target(timeline);
+    const auto generation = target->historyGeneration();
+    quint64 payloadRevision = 0;
+    const auto key = target->appendMessage(view, &payloadRevision);
+    if (!target || target->historyGeneration() != generation || !delivery || key.isEmpty() || payloadRevision == 0)
+        return;
+    const auto commit = delivery->historyCommit();
+    if (!commit)
+        return;
+    // The context disconnects on teardown; the generation rejects clears.
+    if (commit->pending()) {
+        QObject::connect(commit.data(), &MessageHistoryCommit::finished, timeline,
+                         [timeline, generation, key, payloadRevision](qint64 id, bool sessionOnly) {
+                             timeline->confirmHistoryId(generation, key, payloadRevision, id, sessionOnly);
+                         });
+    } else {
+        timeline->confirmHistoryId(generation, key, payloadRevision, commit->eventId(), commit->sessionOnly());
+    }
+}
+
+void installNativeHistoryPayloadLoader(MamChatWidget *timeline, PsiAccount *account, bool room,
+                                       std::function<XMPP::Jid()> peer, std::function<QString()> ownNick,
+                                       std::function<QString(bool)> nickname)
+{
+    if (!timeline || !account)
+        return;
+    QPointer<MamChatWidget> target(timeline);
+    QPointer<PsiAccount> owner(account);
+    timeline->setHistoryPayloadLoader(
+        [target, owner, room, peer, ownNick, nickname](const QList<qint64> &ids, MamChatWidget::PayloadResult done) {
+            if (!target)
+                return;
+            if (!owner || !(owner->edb()->features() & EDB::ArchiveCache)) {
+                done({}, false);
+                return;
+            }
+            const auto requestedPeer = peer();
+            const auto requestedNick = ownNick();
+            owner->edb()->requestResolvedHistoryEvents(ids, target,
+                [target, owner, room, requestedPeer, requestedNick, nickname, done = std::move(done)]
+                (QHash<qint64, EDBItemPtr> records, bool ok) mutable {
+                    if (!target)
+                        return;
+                    if (!owner) {
+                        done({}, false);
+                        return;
+                    }
+                    QHash<qint64, MessageView> result;
+                    if (ok) {
+                        for (auto it = records.cbegin(); it != records.cend(); ++it) {
+                            const auto view = nativeLocalHistoryMessage(it.value(), owner, requestedPeer, room,
+                                                                       requestedNick, nickname, false);
+                            if (view)
+                                result.insert(it.key(), *view);
+                        }
+                    }
+                    done(std::move(result), ok);
+                }, EDB::HistoryResolution::ExactRevision);
+        });
+}
+
 MessageView nativeHistoryMessage(PsiAccount *account, const XMPP::Jid &peer, const XMPP::Message &message, bool local, bool applyPlugins)
 {
     const bool subject = message.body().isEmpty() && !message.subject().isNull()
         && !MessageFileShares::hasFileShares(message) && message.html().body().isNull();
     QString body = subject ? message.subject() : message.body();
-    auto    html = message.html();
+    auto html = message.html();
+    bool changedByPlugin = false;
 #ifdef PSI_PLUGINS
     if (account && applyPlugins && !subject) {
+        const auto originalHtml = html.toString("span");
         auto element = html.body();
         PluginManager::instance()->appendingChatMessage(account, peer.full(), body, element, local);
         if (!element.isNull())
             html.setBody(element);
+        changedByPlugin = body != message.body() || originalHtml != html.toString("span");
     }
+#else
+    Q_UNUSED(applyPlugins);
 #endif
     auto view = MessageView::fromPlainText(body, subject ? MessageView::Subject : MessageView::Message);
-    if (PsiOptions::instance()->getOption("options.html.chat.render").toBool() && !html.body().isNull())
+    if (PsiOptions::instance()->getOption("options.html.chat.render").toBool() && !html.body().firstChild().isNull())
         view.setHtml(html.toString("span"));
+    if (changedByPlugin)
+        view.preserveHistoryPayload();
     if (account)
         account->psi()->fileSharingManager()->fillMessageView(view, message, account);
     view.setMarkable(message.isMarkable());
@@ -67,6 +139,7 @@ std::optional<MessageView> nativeLocalHistoryMessage(const EDBItemPtr &entry, Ps
         return {};
     auto mv = nativeHistoryMessage(account, peer, message, local, applyPlugins);
     mv.setHistoryId(entry->id().toLongLong());
+    mv.setRevisionEventId(entry->revisionEventId());
     mv.setMessageState(entry->messageFlags());
     mv.setRevisionTime(entry->revisionTime());
     mv.setReactionTargetId(entry->reactionTarget().isEmpty() ? MessageView::reactionTarget(message)
@@ -213,6 +286,11 @@ NativeHistoryPage nativeArchivePage(PsiAccount *account, HistorySync *task, cons
         if (view.displayedSyncId().isEmpty())
             view.setDisplayedSyncId(uid);
         view.setHistoryId(historyId);
+        view.setRevisionEventId(resolved.revisionEventId);
+        view.setSessionOnlyHistory(historyId <= 0
+            && (!(account->edb()->features() & EDB::ArchiveCache)
+                || !(room ? account->mucHistoryLoggingEnabled(peer) : account->userAccount().opt_log)
+                || (archived.processingHints() & (XMPP::Message::NoStore | XMPP::Message::NoPermanentStore))));
         if (tombstone)
             messageState |= MessageState::Retracted;
         view.setMessageState(messageState);

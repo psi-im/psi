@@ -46,6 +46,9 @@ public:
     EDBSqLite(PsiCon *psi);
     ~EDBSqLite();
     bool    init();
+#ifdef PSI_RC_MUC_RUNTIME_TEST
+    Q_INVOKABLE QString rcHistoryQueueStats() const;
+#endif
     void       requestDeleteLocalMessage(const HistoryArchive::Key &, qint64, const QString &, int, QObject *,
                                          std::function<void(bool)>) override;
     void       requestLocalSuppression(const HistoryArchive::Key &, HistoryArchive::Entry, QObject *,
@@ -85,7 +88,8 @@ public:
                                                  std::function<void(EDBResult, bool)>) override;
     EDBItemPtr            resolvedHistoryEvent(qint64 eventId) override;
     void                  requestResolvedHistoryEvents(const QList<qint64> &, QObject *,
-                                                      std::function<void(QHash<qint64, EDBItemPtr>, bool)>) override;
+                                                      std::function<void(QHash<qint64, EDBItemPtr>, bool)>,
+                                                      HistoryResolution resolution = HistoryResolution::Latest) override;
     HistoryArchive::Snapshot archiveSnapshot(const HistoryArchive::Key &) override;
     bool                 saveArchiveSnapshot(const HistoryArchive::Key &, const HistoryArchive::Snapshot &) override;
     HistoryArchive::Page archivePage(const HistoryArchive::Key &, const QString &, int) override;
@@ -111,12 +115,13 @@ private:
         qint64        localBefore = 0;
         QDateTime     date;
         QString       findStr;
-        PsiEvent::Ptr                event; // GUI-side notification after a committed message append.
+        bool          hasFileShares = false;
         HistoryEventFactory::Encoded encoded;
         HistoryArchive::Key archiveKey;
         HistoryArchive::Page archivePage;
         HistoryArchive::Entry        identity;
         QList<qint64> eventIds;
+        HistoryResolution resolution = HistoryResolution::Latest;
         QList<QByteArray>            publicationIds;
         QString archiveCursor;
         HistoryMediaRefs::Query      mediaQuery;
@@ -149,7 +154,18 @@ private:
     QThread                 *historyReadThread_ = nullptr;
     HistorySqlReadWorker    *historyReader_ = nullptr;
     QHash<int, item_query_req *> pendingReads_;
-    QHash<int, item_query_req *> pendingWrites_;
+    enum class WriteEffect { None, MediaAppend, Erase };
+    QHash<int, WriteEffect> pendingWrites_;
+    void enqueueRequest(item_query_req *);
+    void scheduleRequestDispatch();
+    bool requestDispatchScheduled_ = false;
+#ifdef PSI_RC_MUC_RUNTIME_TEST
+    qint64 appendsSubmitted_ = 0;
+    qint64 appendsDispatched_ = 0;
+    qint64 appendsDelivered_ = 0;
+    qint64 appendsFailed_ = 0;
+    qint64 peakPendingAppends_ = 0;
+#endif
     struct PendingMediaLinks {
         QPointer<QObject>                                        receiver;
         std::function<void(QList<HistoryMediaRefs::Link>, bool)> finished;

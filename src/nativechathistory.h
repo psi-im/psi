@@ -13,6 +13,16 @@ class Message;
 class Jid;
 }
 
+// Attach the exact live event's EDB acknowledgement to the row created by
+// this delivery. The widget remains independent of account/event types.
+void appendLiveHistoryMessage(MamChatWidget *, const MessageView &, const MessageEvent::Ptr & = {});
+
+// Existing async EDB resolution supplies evicted bodies by committed event ID.
+void installNativeHistoryPayloadLoader(MamChatWidget *, PsiAccount *, bool room,
+                                       std::function<XMPP::Jid()> peer,
+                                       std::function<QString()> ownNick,
+                                       std::function<QString(bool)> nickname = {});
+
 // The same content/extension projection is used for EDB and MAM replay.
 MessageView nativeHistoryMessage(PsiAccount *, const XMPP::Jid &peer, const XMPP::Message &, bool local,
                                  bool applyPlugins = true);

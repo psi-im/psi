@@ -8,6 +8,7 @@
 #include <QMetaType>
 #include <QSet>
 #include <QStringList>
+#include <QSharedDataPointer>
 #include <QVector>
 
 class MamChatWidget;
@@ -22,8 +23,101 @@ public:
     struct Row {
         QString       key;
         MessageView   message;
-        QSet<QString> stanzaIds;
-        QSet<QString> displayedSyncIds;
+        struct Aliases : QSharedData {
+            QStringList stanza, displayed;
+            QString rankUid;
+        };
+        // A normal row uses the IDs already carried by MessageView. Only
+        // merged deliveries and edits allocate additional aliases.
+        QSharedDataPointer<Aliases> aliases;
+        // A stable row identity is not a proof that its current revision
+        // was persisted. Keep a process-local revision token and the
+        // committed event ID of that revision separately from historyId().
+        quint64 payloadRevision = 0;
+        qint64 committedRevisionId = 0;
+        quint64 evictedTextHash = 0;
+        int archiveRank = -1;
+        bool payloadEvicted = false;
+        bool archiveSampled = false;
+
+        QString archiveCursor() const
+        {
+            return aliases && !aliases->rankUid.isEmpty() ? aliases->rankUid : message.archiveId();
+        }
+        void setArchiveRank(int rank, const QString &uid)
+        {
+            archiveRank = rank;
+            if (uid == message.archiveId()) {
+                if (aliases)
+                    aliases->rankUid.clear();
+            } else {
+                if (!aliases)
+                    aliases = new Aliases;
+                aliases->rankUid = uid;
+            }
+        }
+
+        bool hasStanzaId(const QString &id) const
+        {
+            return !id.isEmpty() && (id == message.messageId() || id == message.replaceId()
+                                     || (aliases && aliases->stanza.contains(id)));
+        }
+        bool hasDisplayedId(const QString &id) const
+        {
+            return !id.isEmpty() && (id == message.displayedSyncId() || (aliases && aliases->displayed.contains(id)));
+        }
+        void addStanzaId(const QString &id)
+        {
+            if (!id.isEmpty() && !hasStanzaId(id)) {
+                if (!aliases)
+                    aliases = new Aliases;
+                aliases->stanza.append(id);
+            }
+        }
+        void addDisplayedId(const QString &id)
+        {
+            if (!id.isEmpty() && !hasDisplayedId(id)) {
+                if (!aliases)
+                    aliases = new Aliases;
+                aliases->displayed.append(id);
+            }
+        }
+        template<typename Visitor> void forEachStanzaId(Visitor visit) const
+        {
+            if (!message.messageId().isEmpty())
+                visit(message.messageId());
+            if (!message.replaceId().isEmpty() && message.replaceId() != message.messageId())
+                visit(message.replaceId());
+            if (aliases)
+                for (const auto &id : aliases->stanza)
+                    visit(id);
+        }
+        template<typename Visitor> void forEachDisplayedId(Visitor visit) const
+        {
+            if (!message.displayedSyncId().isEmpty())
+                visit(message.displayedSyncId());
+            if (aliases)
+                for (const auto &id : aliases->displayed)
+                    visit(id);
+        }
+        void replaceMessage(const MessageView &view)
+        {
+            const auto previous = message;
+            const auto cursor = archiveRank >= 0 ? archiveCursor() : QString();
+            message = view;
+            if (aliases) {
+                aliases->stanza.removeAll(message.messageId());
+                aliases->stanza.removeAll(message.replaceId());
+                aliases->displayed.removeAll(message.displayedSyncId());
+                if (aliases->stanza.isEmpty() && aliases->displayed.isEmpty() && aliases->rankUid.isEmpty())
+                    aliases = nullptr;
+            }
+            addStanzaId(previous.messageId());
+            addStanzaId(previous.replaceId());
+            addDisplayedId(previous.displayedSyncId());
+            if (archiveRank >= 0)
+                setArchiveRank(archiveRank, cursor);
+        }
     };
     struct Window {
         int  first = -1, last = -1;
@@ -47,7 +141,7 @@ public:
     }
     void removeRow(int at)
     {
-        rows_.removeAt(at);
+        eraseKnownRows(at, 1);
         rebuild();
     }
     int     knownCount() const { return rows_.size(); }
@@ -56,7 +150,11 @@ public:
     int     knownIndex(int logicalIndex) const;
     int     indexOfKey(const QString &) const;
     QString keyAt(int logicalIndex) const;
-    bool    isAvailable(int logicalIndex) const { return knownIndex(logicalIndex) >= 0; }
+    bool    isAvailable(int logicalIndex) const
+    {
+        const int at = knownIndex(logicalIndex);
+        return at >= 0 && !rows_.at(at).payloadEvicted;
+    }
     bool    isVirtual() const { return virtual_; }
     bool    canSeek() const { return count_ >= 0 && !indexRejected_; }
     qint64  estimatedTotalMessages() const { return estimatedTotal_; }
@@ -91,13 +189,11 @@ private:
     QList<Row>              rows_;
     QHash<QString, int>     uidRanks_;
     QMap<int, QString>      rankUids_;
-    QHash<QString, int>     keyRanks_;
-    QHash<QString, QString> keyUids_;
     qint64                  sampledEventCount_ = 0;
-    QSet<QString>           sampledRows_;
+    int                     sampledMessageCount_ = 0;
+    void eraseKnownRows(int first, int count);
     QVector<Window>         windows_;
     QVector<int>            positions_;
-    QHash<int, int>         knownAt_;
     QHash<QString, int>     indexes_;
     int                     count_ = -1, logicalCount_ = 0, tailFirst_ = -1;
     qint64                  estimatedTotal_ = 0;

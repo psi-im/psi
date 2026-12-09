@@ -37,7 +37,8 @@ class EDBItem {
 public:
     EDBItem(const PsiEvent::Ptr &, const QString &id, int historyState = HistoryArchive::Unverified,
             const QString &archiveId = {}, const QDateTime &revisionTime = {}, bool protocolOnly = false,
-            const QString &reactionTarget = {}, const QString &retractionTarget = {}, MessageState::Flags messageFlags = {});
+            const QString &reactionTarget = {}, const QString &retractionTarget = {}, MessageState::Flags messageFlags = {},
+            qint64 revisionEventId = 0);
     ~EDBItem();
 
     PsiEvent::Ptr  event() const;
@@ -45,6 +46,7 @@ public:
     int            historyState() const { return historyState_; }
     const QString &archiveId() const { return archiveId_; }
     QDateTime      revisionTime() const { return revisionTime_; }
+    qint64         revisionEventId() const { return revisionEventId_ > 0 ? revisionEventId_ : v_id.toLongLong(); }
     bool           protocolOnly() const { return protocolOnly_; }
     QString        reactionTarget() const { return reactionTarget_; }
     QString        retractionTarget() const { return retractionTarget_; }
@@ -54,6 +56,7 @@ private:
     int           historyState_;
     QString       archiveId_;
     QDateTime     revisionTime_;
+    qint64        revisionEventId_;
     bool          protocolOnly_ = false;
     QString       reactionTarget_;
     QString       retractionTarget_;
@@ -82,6 +85,9 @@ public:
     bool            busy() const;
     const EDBResult result() const;
     bool            writeSuccess() const;
+    // Zero unless the last completed append has a durable local identity.
+    qint64          writtenEventId() const;
+    bool            writtenPayloadMatches() const;
     int             lastRequestType() const;
     int             beginRow() const;
 
@@ -94,8 +100,8 @@ private:
 
     friend class EDB;
     void edb_resultReady(EDBResult);
-    void edb_writeFinished(bool);
-    int  listeningFor() const;
+    void edb_writeFinished(bool, qint64 eventId, bool payloadMatches);
+    void listenFor(int request);
 };
 
 class EDB : public QObject {
@@ -140,8 +146,10 @@ public:
     // Resolve any archived revision to its original anchored position and
     // latest known text, including corrections outside the requested page.
     virtual EDBItemPtr resolvedHistoryEvent(qint64) { return {}; }
+    enum class HistoryResolution { Latest, ExactRevision };
     virtual void requestResolvedHistoryEvents(const QList<qint64> &, QObject *receiver,
-                                               std::function<void(QHash<qint64, EDBItemPtr>, bool)> finished);
+                                              std::function<void(QHash<qint64, EDBItemPtr>, bool)> finished,
+                                              HistoryResolution resolution = HistoryResolution::Latest);
     virtual EDBItemPtr archivedEvent(const HistoryArchive::Key &, const QString &, const QDateTime & = {})
     {
         return {};
@@ -187,13 +195,16 @@ public:
 
 protected:
     int         genUniqueId() const;
+#ifdef PSI_RC_MUC_RUNTIME_TEST
+    int rcHandleCount() const;
+#endif
     virtual int get(const QString &accId, const XMPP::Jid &jid, const QDateTime date, int direction, int start, int len)
         = 0;
     virtual int append(const QString &accId, const XMPP::Jid &, const PsiEvent::Ptr &, int)                         = 0;
     virtual int find(const QString &accId, const QString &, const XMPP::Jid &, const QDateTime date, int direction) = 0;
     virtual int erase(const QString &accId, const XMPP::Jid &)                                                      = 0;
     void        resultReady(int, EDBResult, int);
-    void        writeFinished(int, bool);
+    void        writeFinished(int, bool, qint64 eventId = 0, bool payloadMatches = true);
     PsiCon     *psi();
 
 private:
@@ -203,6 +214,7 @@ private:
     friend class EDBHandle;
     void reg(EDBHandle *);
     void unreg(EDBHandle *);
+    void waitFor(EDBHandle *, int request);
 
     int op_get(const QString &accId, const XMPP::Jid &, const QDateTime date, int direction, int start, int len);
     int op_find(const QString &accId, const QString &, const XMPP::Jid &, const QDateTime date, int direction);

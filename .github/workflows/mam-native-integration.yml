@@ -135,9 +135,14 @@ jobs:
           # Independent processes: a membership failure must not hide the
           # memory measurements, and neither scenario may mask the other.
           result=0
-          for mode in recovery forced-removal memory; do
+          for mode in recovery forced-removal memory session-only; do
             python3 qa/integration/mam-live/rc_runtime.py --psi build-mam-chat/psi/psi \
               --probe build-mds-probe --port 55325 --mode "$mode" --output "rc-runtime/$mode" || { tail -n 200 "rc-runtime/$mode/psi.log" || true; result=1; }
+          done
+          for mode in memory session-only; do
+            python3 qa/integration/mam-live/rc_runtime.py --psi build-mam-chat/psi/psi \
+              --probe build-mds-probe --port 55325 --mode "$mode" --direct --messages 2500 --refill 1000 \
+              --output "rc-runtime/direct-$mode" || { tail -n 200 "rc-runtime/direct-$mode/psi.log" || true; result=1; }
           done
           exit "$result"
       - name: RC runtime diagnostics
@@ -147,7 +152,6 @@ jobs:
           name: rc-muc-history-runtime
           path: |
             rc-runtime/*/*.log
-            rc-runtime/*/memory.csv
             rc-runtime/*/lifecycle.csv
           if-no-files-found: ignore
       - name: MDS runtime log

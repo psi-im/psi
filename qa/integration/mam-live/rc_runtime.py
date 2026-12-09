@@ -5,7 +5,7 @@ import csv
 import os
 from pathlib import Path
 import re
-import statistics
+import sqlite3
 import subprocess
 import time
 import xml.etree.ElementTree as ET
@@ -22,35 +22,63 @@ def main():
     parser.add_argument("--psi", type=Path, required=True)
     parser.add_argument("--probe", type=Path, required=True)
     parser.add_argument("--port", type=int, default=55324)
-    parser.add_argument("--mode", choices=("recovery", "forced-removal", "memory"), required=True)
+    parser.add_argument("--mode", choices=("recovery", "forced-removal", "memory", "session-only"), required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--messages", type=int, default=10000)
+    parser.add_argument("--refill", type=int, default=2500)
+    parser.add_argument("--spacing-ms", type=float, default=0)
+    parser.add_argument("--direct", action="store_true", help="Use a one-to-one chat instead of a MUC")
     args = parser.parse_args()
+    if args.direct and args.mode not in ("memory", "session-only"):
+        parser.error("--direct requires a history measurement mode")
+    if args.messages < 250 or args.refill < 250 or args.spacing_ms < 0:
+        parser.error("use at least 250 messages and nonnegative pacing")
     args.output.mkdir(parents=True, exist_ok=False)
     room = f"rc-{time.time_ns()}@conference.localhost"
+    peer = "user02@localhost" if args.direct else room
+    # Direct fixtures share the server account with other modes. Distinguish
+    # new deliveries from any prior MAM results during dialog startup.
+    tag = f"{time.time_ns()}" if args.direct else ""
+    id_prefix = f"rc-{tag}-" if tag else "rc-"
+    persisted = args.mode == "memory"
     sender = FixtureClient(args.port, "user02", "ci-pass-02", "rc-owner")
-    bookmarks = FixtureClient(args.port, resource="rc-bookmarks")
+    bookmarks = None
     process = None
     log = args.output / "psi.log"
     command_id = 0
     try:
-        sender.send(f"<presence to={quoteattr(room + '/Owner')}><x xmlns='http://jabber.org/protocol/muc'/></presence>")
-        sender.until(b"110")
-        sender.send(f"<iq to={quoteattr(room)} type='set' id='config'><query xmlns='http://jabber.org/protocol/muc#owner'>"
-                    "<x xmlns='jabber:x:data' type='submit'/></query></iq>")
-        sender.iq("config")
-        bookmarks.send("<iq type='set' id='bookmarks'><query xmlns='jabber:iq:private'>"
-                       f"<storage xmlns='storage:bookmarks'><conference jid={quoteattr(room)} autojoin='true' name='RC'>"
-                       "<nick>Reader</nick></conference></storage></query></iq>")
-        bookmarks.iq("bookmarks")
+        if not args.direct:
+            bookmarks = FixtureClient(args.port, resource="rc-bookmarks")
+            sender.send(f"<presence to={quoteattr(room + '/Owner')}><x xmlns='http://jabber.org/protocol/muc'/></presence>")
+            sender.until(b"110")
+            sender.send(f"<iq to={quoteattr(room)} type='set' id='config'><query xmlns='http://jabber.org/protocol/muc#owner'>"
+                        "<x xmlns='jabber:x:data' type='submit'/></query></iq>")
+            sender.iq("config")
+            bookmarks.send("<iq type='set' id='bookmarks'><query xmlns='jabber:iq:private'>"
+                           f"<storage xmlns='storage:bookmarks'><conference jid={quoteattr(room)} autojoin='true' name='RC'>"
+                           "<nick>Reader</nick></conference></storage></query></iq>")
+            bookmarks.iq("bookmarks")
         profile(args.output / "profile", args.port, "rc")
+        accounts = args.output / "profile" / "profiles" / "rc" / "accounts.xml"
+        if persisted and not args.direct:
+            # MUC local history is opt-in, even when account logging is on.
+            accounts.write_text(accounts.read_text().replace("</a0>",
+                f'<muc-history-rooms type="QStringList"><item>{room}</item></muc-history-rooms></a0>'))
+        if args.direct and not persisted:
+            accounts.write_text(accounts.read_text().replace('<log type="bool">true</log>',
+                                                              '<log type="bool">false</log>'))
         options = args.output / "profile" / "profiles" / "rc" / "options.xml"
-        options.write_text(options.read_text().replace("<muc><hide-on-autojoin",
-                           '<muc><hide-when-closing type="bool">false</hide-when-closing><hide-on-autojoin'))
+        config = options.read_text().replace("<muc><hide-on-autojoin",
+                           '<muc><hide-when-closing type="bool">false</hide-when-closing><hide-on-autojoin')
+        if args.direct:
+            config = config.replace('<auto-join type="bool">true</auto-join>', '<auto-join type="bool">false</auto-join>')
+        options.write_text(config)
         control = args.output / "control"
         control.write_text("idle")
         env = dict(os.environ, RC_RUNTIME_CONTROL=str(control.resolve()), PSIDATADIR=str((args.output / "profile").resolve()),
                    QT_QPA_PLATFORM="offscreen", QT_LOGGING_RULES="psi.history.debug=true",
-                   RC_RUNTIME_ROOM=room if args.mode == "forced-removal" else "",
+                   RC_RUNTIME_ROOM=room,
+                   RC_RUNTIME_DIRECT=peer if args.direct else "", RC_RUNTIME_TAG=tag,
                    QT_PLUGIN_PATH=str(args.probe.resolve()) + os.pathsep + os.environ.get("QT_PLUGIN_PATH", ""),
                    QT_QPA_GENERIC_PLUGINS="mam-history-probe", MAM_RUNTIME_PROBE_MODE="rc-runtime",
                    PSI_RC_MUC_PING_INTERVAL_MS="3000" if args.mode == "recovery" else "0")
@@ -63,7 +91,7 @@ def main():
                 while time.monotonic() < deadline and process.poll() is None:
                     if check():
                         return
-                    time.sleep(.15)
+                    time.sleep(.025 if timeout <= 5 else .15)
                 raise RuntimeError(f"timeout: {description}; exit={process.poll()}; see {log}")
 
             def text():
@@ -86,17 +114,48 @@ def main():
                 for start in range(first, last + 1, 25):
                     end = min(last, start + 24)
                     for number in range(start, end + 1):
-                        payload = f"RC sample {number} " + ("sample payload " * 70)
-                        sender.send(f"<message to={quoteattr(room)} type='groupchat' id='rc-{number}'>"
+                        payload = f"RC sample {number} " + (f"{tag} " if tag else "") + ("sample payload " * 70)
+                        recipient, kind = (READER, "chat") if args.direct else (room, "groupchat")
+                        sender.send(f"<message to={quoteattr(recipient)} type='{kind}' id='{id_prefix}{number}'>"
                                     f"<body>{payload}</body></message>")
-                    sender.until(f"RC sample {end} ".encode())
+                        if args.spacing_ms:
+                            time.sleep(args.spacing_ms / 1000)
+                    if args.direct:
+                        ident = f"rc-sent-{end}"
+                        sender.send(f"<iq to='localhost' type='get' id='{ident}'><ping xmlns='urn:xmpp:ping'/></iq>")
+                        sender.iq(ident)
+                    else:
+                        sender.until(f"RC sample {end} ".encode())
+
+            def send_from_composer(number):
+                payload = f"RC sample {number} {tag} from the direct composer"
+                control.write_text(f"send:{payload}")
+                sender.until(payload.encode())
+                wait(lambda: rendered(number), "direct outgoing echo rendered")
 
             def rendered(number):
                 reports = re.findall(r"RC_MUC_PROBE last=(\d+) widgets=(\d+)", text())
                 return bool(reports and int(reports[-1][0]) >= number)
 
-            wait(membership, "initial real server membership")
-            wait(lambda: "archiveReady= true" in text(), "native room ready")
+            if args.direct:
+                def direct_online():
+                    nonlocal command_id
+                    command_id += 1
+                    ident = f"rc-reader-{command_id}"
+                    sender.send(f"<iq to={quoteattr(READER)} type='get' id='{ident}'>"
+                                "<ping xmlns='urn:xmpp:ping'/></iq>")
+                    try:
+                        sender.iq(ident)
+                    except RuntimeError:
+                        return False
+                    return True
+
+                wait(direct_online, "account answers XMPP ping")
+                control.write_text("join:direct")
+                wait(lambda: "timeline-created" in text(), "direct chat opened")
+            else:
+                wait(membership, "initial real server membership")
+                wait(lambda: "archiveReady= true" in text(), "native room ready")
             send_batch(1, 20)
             wait(lambda: rendered(20), "initial room message delivery")
             if args.mode == "recovery":
@@ -135,84 +194,186 @@ def main():
                 print("RC_MUC_FORCED_REMOVAL=success existing-and-reopened", flush=True)
                 return
 
-            # Observe memory after delivery, not just after the sender's echo.
-            # PSS and private memory distinguish shared Qt libraries from
-            # the growth of the client heap. No arbitrary pass/fail threshold
-            # until the maintainer has reviewed the measured baseline.
+            database = args.output / "profile" / "profiles" / "rc" / "history" / "history.db"
+
+            def stored(distinct=False):
+                with sqlite3.connect(f"file:{database.resolve()}?mode=ro", uri=True, timeout=.25) as db:
+                    condition = " AND e.m_text LIKE ?" if persisted else ""
+                    body = f"RC sample % {tag} %" if tag else "RC sample %"
+                    params = (peer, body) if persisted else (peer,)
+                    count = "count(DISTINCT e.m_text)" if distinct else "count(*)"
+                    return db.execute(f"SELECT {count} FROM events e JOIN contacts c ON c.id=e.contact_id "
+                                      f"WHERE c.jid=?{condition}", params).fetchone()[0]
+
             def memory():
                 values = {}
                 for line in Path(f"/proc/{process.pid}/smaps_rollup").read_text().splitlines():
                     match = re.match(r"^(Rss|Pss|Private_Clean|Private_Dirty):\s+(\d+) kB", line)
                     if match:
                         values[match[1]] = int(match[2])
-                return values["Rss"], values["Pss"], values["Private_Clean"] + values["Private_Dirty"]
+                return {"rss_kib": values["Rss"], "pss_kib": values["Pss"],
+                        "private_kib": values["Private_Clean"] + values["Private_Dirty"]}
 
-            def model_stats(stage):
-                command = f"stats:{stage}"
+            sample_id = 0
+
+            def snapshot(stage):
+                nonlocal sample_id
+                sample_id += 1
+                command = f"stats:{stage}-{sample_id}"
                 control.write_text(command)
-                pattern = re.compile(r"RC_MODEL_STATS " + re.escape(command) + r" ((?:\w+=\d+ ?)+)")
-                wait(lambda: pattern.search(text()), f"model stats {stage}")
-                values = pattern.search(text()).group(1).strip()
-                print(f"RC_MODEL_STATS {stage} {values}", flush=True)
+                pattern = re.compile(r"RC_MODEL_STATS " + re.escape(command) + r" ([^\n]+)")
+                wait(lambda: pattern.search(text()), f"snapshot {stage}", timeout=5)
+                fields = re.findall(r"(\w+)=(\d+)", pattern.search(text())[1])
+                return {key: int(value) for key, value in fields}
 
-            with (args.output / "memory.csv").open("w", newline="") as file:
-                writer = csv.writer(file)
-                writer.writerow(["messages_sent", "rss_kib", "pss_kib", "private_kib", "materialized_widgets"])
-                previous = 20
-                for target in (20, 250, 1000, 2500):
+            def capture(stage, count, stats, elapsed_ms=0, delivery_ms=0):
+                row = {"stage": stage, "messages_sent": count, "drain_ms": elapsed_ms,
+                       "delivery_ms": delivery_ms, "stored_messages": stored(), **stats, **memory()}
+                print("RC_HISTORY_SNAPSHOT " + " ".join(f"{key}={value}" for key, value in row.items()), flush=True)
+                rows.append(row)
+                return row
+
+            retired_fields = ("rows", "pending_writes", "edb_handles", "live_history_commits", "live_message_events")
+
+            def drain(stage, count, delivery_ms=0, join_replay=False, delivered=None, require_retired=False):
+                started = last_progress = time.monotonic()
+                last_delivered = -1
+                stats = snapshot(stage)
+                if delivered is None:
+                    capture(f"{stage}-delivered", count, stats, delivery_ms=delivery_ms)
+                queue_fields = ("append_gui_queued", "append_worker_queued", "append_worker_active",
+                                "append_transaction_size", "append_gui_completions", "pending_writes",
+                                "pending_reads", "pending_other_writes", "requests_queued")
+                while True:
+                    assert stats["append_failed"] == 0, stats
+                    # EDB completion is delivered before QObject::deleteLater()
+                    # destroys the handle and releases its acknowledgement.
+                    # In teardown scenarios wait for both, not just SQL drain.
+                    # A leaked object still fails the bounded polling deadline.
+                    if stats["append_submitted"] == stats["append_delivered"] \
+                            and not any(stats[key] for key in queue_fields) \
+                            and (not require_retired or not any(stats[key] for key in retired_fields)):
+                        elapsed = round((time.monotonic() - started) * 1000)
+                        row = capture(f"{stage}-settled", count, stats, elapsed, delivery_ms)
+                        if join_replay:
+                            # A room without stanza IDs can redeliver its
+                            # last four messages as ordinary delayed stanzas.
+                            assert stored(distinct=True) == count, row
+                            assert count <= row["stored_messages"] <= count + 4, row
+                        else:
+                            assert row["stored_messages"] == (count if persisted else 0), row
+                        return row
+                    now = time.monotonic()
+                    if stats["append_delivered"] != last_delivered:
+                        last_delivered = stats["append_delivered"]
+                        last_progress = now
+                    assert now - last_progress < 8 and now - started < 30, (
+                        f"append queue or teardown failed to settle (require_retired={require_retired}): {stats}")
+                    stats = snapshot(stage)
+
+            def bounded(stats, expected):
+                # The probe has a small viewport and no active selection/search.
+                bound = 100 + stats["materialized"] + stats.get("payload_pins", 0)
+                assert stats["resident_messages"] <= bound, stats
+                if persisted:
+                    assert stats["committed_messages"] >= expected, stats
+                else:
+                    # Informational room rows are not message payloads.
+                    assert stats["resident_messages"] == stats["session_only_messages"], stats
+                    assert stats["rows"] <= bound + 4, stats
+
+            def retired(stats, timeline=1):
+                assert stats["timeline"] == timeline, stats
+                for field in retired_fields:
+                    assert stats[field] == 0, stats
+
+            rows = []
+            previous = 20
+            try:
+                checkpoints = {20, 250, 1000, 2500, 5000, 7500, 10000, args.messages}
+                checkpoints.update(range(15000, args.messages, 5000))
+                for target in sorted(n for n in checkpoints if n <= args.messages):
+                    start = time.monotonic()
                     if target > previous:
                         send_batch(previous + 1, target)
                         wait(lambda: rendered(target), f"rendered message {target}", timeout=180)
-                    samples = []
-                    for _ in range(3):
-                        time.sleep(.5)
-                        samples.append(memory())
-                    rss, pss, private = map(int, map(statistics.median, zip(*samples)))
-                    model_stats(f"loaded-{target}")
-                    reports = re.findall(r"RC_MUC_PROBE last=(\d+) widgets=(\d+)", text())
-                    widgets = int(reports[-1][1])
-                    writer.writerow([target, rss, pss, private, widgets])
-                    file.flush()
-                    print(f"RC_HISTORY_MEMORY messages={target} rss_kib={rss} pss_kib={pss} "
-                          f"private_kib={private} widgets={widgets}", flush=True)
+                    stats = drain(f"loaded-{target}", target, round((time.monotonic() - start) * 1000))
+                    bounded(stats, target)
                     previous = target
-            # Same process, same room, repeated clear/refill. Keep increasing
-            # IDs so old render reports cannot satisfy subsequent waits.
-            def lifecycle_sample(stage, cycle, count):
-                samples = []
-                for _ in range(5):
-                    time.sleep(.5)
-                    samples.append(memory())
-                rss, pss, private = map(int, map(statistics.median, zip(*samples)))
-                if stage != "destroyed":
-                    model_stats(f"{stage}-{cycle}")
-                print(f"RC_HISTORY_LIFECYCLE stage={stage} cycle={cycle} messages={count} "
-                      f"rss_kib={rss} pss_kib={pss} private_kib={private}", flush=True)
-                return (stage, cycle, count, rss, pss, private)
+                if not persisted:
+                    if args.direct:
+                        previous += 1
+                        send_from_composer(previous)
+                        bounded(drain("sent-session-only", previous), previous)
+                    print(f"RC_HISTORY_SESSION_ONLY=success messages={previous} stored=0", flush=True)
+                    return
+                control.write_text("seek:1")
+                wait(lambda: "RC_MUC_SEEK_OK sample=1" in text(), "restore evicted first live message from EDB")
+                print(f"RC_HISTORY_RETENTION=success messages={previous} restored=1", flush=True)
 
-            with (args.output / "lifecycle.csv").open("w", newline="") as file:
-                writer = csv.writer(file)
-                writer.writerow(["stage", "cycle", "messages", "rss_kib", "pss_kib", "private_kib"])
-                writer.writerow(lifecycle_sample("loaded", 0, 2500))
                 for cycle in range(1, 4):
                     command = f"clear:{cycle}"
                     control.write_text(command)
                     wait(lambda: f"RC_MUC_CLEARED {command}" in text(), "clear completed")
-                    writer.writerow(lifecycle_sample("cleared", cycle, 0))
-                    file.flush()
-                    target = previous + 2500
+                    retired(drain(f"cleared-{cycle}", previous, require_retired=True))
+                    target = previous + args.refill
+                    start = time.monotonic()
                     send_batch(previous + 1, target)
                     wait(lambda: rendered(target), f"rendered refill {target}", timeout=180)
-                    writer.writerow(lifecycle_sample("refilled", cycle, 2500))
-                    file.flush()
+                    bounded(drain(f"refill-{cycle}", target, round((time.monotonic() - start) * 1000)), args.refill)
                     previous = target
-                # Close with a populated history, not an empty model.
-                control.write_text("close")
-                wait(lambda: "RC_MUC_DESTROYED" in text(), "room object destroyed")
-                wait(lambda: not membership(), "server confirmed room departure")
-                writer.writerow(lifecycle_sample("destroyed", 3, 0))
-                file.flush()
-            print("RC_HISTORY_MEASUREMENT=success", flush=True)
+
+                def retire_during_write(command, marker):
+                    nonlocal previous
+                    # Hold the actual SQLite writer slot just long enough to
+                    # put one real delivery in the asynchronous append path.
+                    # Keep this below the worker's existing busy timeout.
+                    with sqlite3.connect(database, timeout=.5) as lock:
+                        lock.execute("BEGIN IMMEDIATE")
+                        before = snapshot("before-active-write")["append_submitted"]
+                        previous += 1
+                        send_batch(previous, previous)
+                        wait(lambda: rendered(previous), "message while writer slot is held", timeout=1)
+                        active = snapshot("active-write")
+                        assert active["append_submitted"] == before + 1, active
+                        assert active["append_delivered"] < active["append_submitted"], active
+                        control.write_text(command)
+                        wait(lambda: marker in text(), command, timeout=1)
+                        delivered = capture(f"{command}-delivered", previous, snapshot(command))
+                        assert delivered["append_delivered"] < delivered["append_submitted"], delivered
+                    return drain(command, previous, delivered=delivered, require_retired=True)
+
+                active_clear = retire_during_write("clear:active", "RC_MUC_CLEARED clear:active")
+                retired(active_clear)
+                active_close = retire_during_write("close:active", "RC_MUC_DESTROYED")
+                retired(active_close, timeline=0)
+                if not args.direct:
+                    wait(lambda: not membership(), "server confirmed room departure")
+                control.write_text("join:history")
+                if args.direct:
+                    wait(lambda: text().count("timeline-created") >= 2, "direct chat reopened")
+                else:
+                    wait(membership, "room reopened after active writes drained")
+                previous += 1
+                send_batch(previous, previous)
+                wait(lambda: rendered(previous), "delivery after reopening history")
+                drain("reopened", previous, join_replay=not args.direct)
+                if args.direct:
+                    previous += 1
+                    send_from_composer(previous)
+                    drain("sent-persisted", previous)
+                    with sqlite3.connect(f"file:{database.resolve()}?mode=ro", uri=True) as db:
+                        direction = db.execute("SELECT direction FROM events WHERE m_text=?", (
+                            f"RC sample {previous} {tag} from the direct composer",)).fetchall()
+                    assert direction == [(1,)], direction
+                print("RC_HISTORY_MEASUREMENT=success", flush=True)
+            finally:
+                if rows:
+                    with (args.output / "lifecycle.csv").open("w", newline="") as file:
+                        fields = list(dict.fromkeys(key for row in rows for key in row))
+                        writer = csv.DictWriter(file, fieldnames=fields)
+                        writer.writeheader()
+                        writer.writerows(rows)
     finally:
         if process is not None:
             process.terminate()
@@ -221,7 +382,8 @@ def main():
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait()
-        bookmarks.close()
+        if bookmarks:
+            bookmarks.close()
         sender.close()
 
 

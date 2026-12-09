@@ -23,6 +23,7 @@
 #include "accountincomingmessage.h"
 #include "advwidget.h"
 #include "messageview.h"
+#include "psievent.h"
 #include "rtt/rttcontroller.h"
 #include "tabbablewidget.h"
 
@@ -91,10 +92,10 @@ public:
     void                            preloadHistory(bool forceLocal = false);
     bool                            localHistoryPreloadPending() const { return localHistoryPending_; }
     bool                            localHistoryPopulated() const { return localHistoryPopulated_; }
-    void                            dispatchMessage(const MessageView &mv);
+    void                            dispatchMessage(const MessageView &mv, const MessageEvent::Ptr &delivery = {});
     virtual void                    appendSysMsg(const QString &txt) = 0;
     void appendMessage(const Message &, bool local = false, qint64 historyId = 0, const QString &archiveId = {},
-                       MessageState::Flags messageState = {});
+                       MessageState::Flags messageState = {}, const MessageEvent::Ptr &delivery = {});
     // The encryption outcome of a sent message, known once its job finishes.
     void                            outgoingMessageSecurity(const QString &messageId, bool encrypted,
                                                             const QString &protocol);
@@ -109,7 +110,7 @@ signals:
     void aVoice(const XMPP::Jid &);
     void aWhiteboard(const XMPP::Jid &);
     void messagesRead(const XMPP::Jid &);
-    void aSend(XMPP::Message &);
+    void aSend(XMPP::Message &, const MessageEvent::Ptr &delivery = {});
     void aFile(const XMPP::Jid &);
     void messageAppended(const QString &, QWidget *);
 
@@ -137,7 +138,8 @@ public slots:
 
     virtual void optionsUpdate();
     void         updateContact(const XMPP::Jid &, bool);
-    void         incomingMessage(const XMPP::Message &, RttDelivery rtt = RttDelivery::None);
+    void         incomingMessage(const XMPP::Message &, RttDelivery rtt = RttDelivery::None,
+                                 const MessageEvent::Ptr &delivery = {});
     virtual void updateAvatar() = 0;
     // AvatarFactory change handler; acts only on the peer and our own account.
     virtual void updateAvatar(const XMPP::Jid &);
@@ -177,9 +179,9 @@ protected:
     void         resetComposing();
     void         doneSend();
     void         holdMessages(bool hold);
-    void         displayMessage(const MessageView &mv);
+    void         displayMessage(const MessageView &mv, const MessageEvent::Ptr &delivery = {});
     // Basic widget timeline overrides these without changing event-delivery semantics.
-    virtual bool displayNativeMessage(const MessageView &) { return false; }
+    virtual bool displayNativeMessage(const MessageView &, const MessageEvent::Ptr & = {}) { return false; }
     virtual bool scrollNativeHistory(bool) { return false; }
     virtual void clearNativeHistory() { }
     void         resetLocalHistorySource() { localHistoryPopulated_ = false; }
@@ -236,6 +238,7 @@ private:
     QString key_;
     int     transid_;
     Message m_;
+    MessageEvent::Ptr outgoingDelivery_;
     bool    lastWasEncrypted_;
     Jid     realJid_;
 
@@ -249,7 +252,11 @@ private:
     QString             eventId_;
     ChatState           contactChatState_;
     ChatState           lastChatState_;
-    QList<MessageView> *delayedMessages;
+    struct DelayedMessage {
+        MessageView view;
+        MessageEvent::Ptr delivery;
+    };
+    QList<DelayedMessage> *delayedMessages;
 
 };
 

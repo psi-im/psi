@@ -18,6 +18,9 @@
  */
 
 #include "psievent.h"
+#ifdef PSI_RC_MUC_RUNTIME_TEST
+#include <atomic>
+#endif
 
 #include "applicationinfo.h"
 #include "atomicxmlfile/atomicxmlfile.h"
@@ -167,11 +170,61 @@ QString PluginEvent::description() const { return descr_; }
 // MessageEvent
 //----------------------------------------------------------------------------
 
-MessageEvent::MessageEvent(PsiAccount *acc) : PsiEvent(acc) { v_sentToChatWindow = false; }
+#ifdef PSI_RC_MUC_RUNTIME_TEST
+namespace {
+std::atomic<int> liveHistoryCommits { 0 };
+std::atomic<int> liveMessageEvents { 0 };
+}
+MessageHistoryCommit::MessageHistoryCommit() { ++liveHistoryCommits; }
+MessageHistoryCommit::~MessageHistoryCommit() { --liveHistoryCommits; }
+int MessageHistoryCommit::rcLiveCount() { return liveHistoryCommits.load(); }
+int MessageEvent::rcLiveCount() { return liveMessageEvents.load(); }
+#endif
+
+void MessageHistoryCommit::begin()
+{
+    pending_ = true;
+    eventId_ = 0;
+    sessionOnly_ = false;
+}
+
+void MessageHistoryCommit::finish(qint64 eventId, bool sessionOnly)
+{
+    pending_ = false;
+    eventId_ = eventId;
+    sessionOnly_ = sessionOnly && eventId <= 0;
+    emit finished(eventId_, sessionOnly_);
+}
+
+MessageHistoryCommit::Ptr MessageEvent::beginHistoryCommit()
+{
+    if (!historyCommit_)
+        historyCommit_ = MessageHistoryCommit::Ptr::create();
+    historyCommit_->begin();
+    return historyCommit_;
+}
+
+void MessageEvent::finishHistoryCommit(qint64 id, bool sessionOnly)
+{
+    if (!historyCommit_)
+        historyCommit_ = MessageHistoryCommit::Ptr::create();
+    historyCommit_->finish(id, sessionOnly);
+}
+
+MessageEvent::MessageEvent(PsiAccount *acc) : PsiEvent(acc)
+{
+#ifdef PSI_RC_MUC_RUNTIME_TEST
+    ++liveMessageEvents;
+#endif
+    v_sentToChatWindow = false;
+}
 
 MessageEvent::MessageEvent(const XMPP::Message &m, PsiAccount *acc, const QString &ciphertextIdentity) :
     PsiEvent(acc), ciphertextIdentity_(ciphertextIdentity)
 {
+#ifdef PSI_RC_MUC_RUNTIME_TEST
+    ++liveMessageEvents;
+#endif
     v_sentToChatWindow = false;
     setMessage(m);
 }
@@ -179,9 +232,17 @@ MessageEvent::MessageEvent(const XMPP::Message &m, PsiAccount *acc, const QStrin
 MessageEvent::MessageEvent(const MessageEvent &from) :
     PsiEvent(from), v_m(from.v_m), v_sentToChatWindow(from.v_sentToChatWindow), ciphertextIdentity_(from.ciphertextIdentity_)
 {
+#ifdef PSI_RC_MUC_RUNTIME_TEST
+    ++liveMessageEvents;
+#endif
 }
 
-MessageEvent::~MessageEvent() { }
+MessageEvent::~MessageEvent()
+{
+#ifdef PSI_RC_MUC_RUNTIME_TEST
+    --liveMessageEvents;
+#endif
+}
 
 int MessageEvent::type() const { return Message; }
 

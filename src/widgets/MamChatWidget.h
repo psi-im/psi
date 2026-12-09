@@ -13,6 +13,7 @@
 #include <memory>
 #include <optional>
 
+#include <QCache>
 #include <QHash>
 #include <QList>
 #include <QSet>
@@ -49,7 +50,17 @@ public:
     explicit MamChatWidget(QWidget *parent = nullptr);
 
     // This is the presentation/model seam. No network requests or SQL in the widget.
-    void appendMessage(const MessageView &view);
+    // Returns the stable row key. A nonzero revision token identifies only
+    // the payload installed by this delivery, not an older replay.
+    QString appendMessage(const MessageView &view, quint64 *payloadRevision = nullptr);
+    quint64 historyGeneration() const { return historyGeneration_; }
+    void confirmHistoryId(quint64 generation, const QString &key, quint64 payloadRevision, qint64 eventId,
+                          bool sessionOnly = false);
+    using PayloadResult = std::function<void(QHash<qint64, MessageView>, bool)>;
+    using PayloadLoader = std::function<void(const QList<qint64> &, PayloadResult)>;
+    void setHistoryPayloadLoader(PayloadLoader loader);
+    int residentMessageCount() const;
+    static constexpr int RecentPayloadLimit = 100;
     int  prependArchivePage(const QList<QPair<QString, MessageView>> &page);
     void clearMessages();
     // Transient visual tail: never enters the history/search/unread model.
@@ -79,6 +90,7 @@ public:
 #ifdef PSI_RC_MUC_RUNTIME_TEST
     // Integration-only snapshot; no data is retained or copied by the probe.
     Q_INVOKABLE QString rcMemoryStats() const;
+    Q_INVOKABLE bool rcSeekEvictedMessage(const QString &messageId);
 #endif
     // File items from the loaded message model, including non-materialized rows.
     // Used only for a group chat whose MAM/EDB media index has no matching item.
@@ -170,6 +182,8 @@ public:
 
 signals:
     void groupChatChanged();
+    void textSearchCompleted(bool found);
+    void historyPayloadUnavailable();
     void historyContextRequested(const MessageView &message);
     void unreadIncomingCountChanged(int count);
     void unreadTailChanged(bool pending);
@@ -281,10 +295,21 @@ private:
     QGraphicsOpacityEffect *actionsOpacity_  = nullptr;
     QPropertyAnimation     *actionsFade_     = nullptr;
     struct ReactionState {
-        MessageView message { MessageView::Reactions };
+        QSet<QString> emojis;
+        QString nick;
+        QDateTime time;
+        bool local = false, spooled = false;
+    };
+    struct RetractionState {
+        QString sender, nick;
+        bool local = false;
+        bool operator==(const RetractionState &other) const
+        {
+            return local == other.local && sender == other.sender && nick == other.nick;
+        }
     };
     QHash<QString, QHash<QString, ReactionState>> reactionEvents_;
-    QHash<QString, QList<MessageView>>            retractions_;
+    QHash<QString, QList<RetractionState>>        retractions_;
     QSet<QString>                                 receipts_;
     QHash<QString, QPair<bool, QString>>          security_; // message id -> (encrypted, protocol)
     // Stable row identity, not an index: prepending MAM pages shifts indices.
@@ -292,7 +317,7 @@ private:
     QString                                       unreadBoundaryKey_;
     bool                                          unreadBoundaryAtStart_ = false; // Empty room before its first live message.
     QString                                       unreadReadProgressKey_; // Furthest viewed row after the boundary.
-    QVector<int>                                  unreadIncomingSuffix_;
+    QVector<int>                                  unreadIncomingPrefix_;
     bool                                          unreadCountsDirty_ = true;
     int                                           unreadIncomingCount_ = 0;
     bool                                          unreadTailPending_ = false;
@@ -317,7 +342,7 @@ private:
     void                                          updateRowSelection(QFrame *row, bool selected);
     void                                          updateRowPalette(QFrame *row, bool selected);
     QString plainMessage(const Row &) const;
-    const QString &searchablePlainText(const Row &);
+    QString searchablePlainText(const Row &);
     QString copiedMessage(const Row &) const;
     QMenu *createMessageContextMenu(const QString &key, QWidget *target, const QPoint &globalPosition);
     QMenu *createSelectionContextMenu();
@@ -377,6 +402,42 @@ private:
     void removeHistoryRows(int at, int count);
     void syncSourceLayout(bool enableVirtual = false);
     void requestArchiveRange(int first, int last, RequestReason, quint64 generation);
+    void trackResidentPayload(const Row &row);
+    void schedulePayloadTrim();
+    void trimHistoryPayloads();
+    void restorePayloadBatch(const QStringList &keys, std::function<void(bool)> finished);
+    struct SelectionCopy {
+        QStringList keys;
+        QString text;
+        quint64 generation = 0, selectionRevision = 0;
+        int offset = 0;
+    };
+    void continueSelectionCopy(const std::shared_ptr<SelectionCopy> &copy);
+    quint64 selectionRevision_ = 0;
+    bool requestEvictedRange(int first, int last);
+    PayloadLoader payloadLoader_;
+    bool payloadTrimPending_ = false;
+    bool payloadRangePending_ = false;
+    bool restoringSelection_ = false;
+    bool replyPayloadPending_ = false;
+    void requestVisibleReplyPayloads();
+    QSet<QString> payloadPins_;
+    QSet<QString> failedPayloadKeys_;
+    QSet<QString> trimmablePayloads_;
+    QMultiHash<QString, int> messageIdRows_;
+    void indexHistoryRow(int at);
+    void rebuildMessageIdIndex();
+    struct PayloadSearch {
+        QStringList keys;
+        QString text;
+        int step = 0, resume = -1;
+        bool backward = false, caseSensitive = false;
+        quint64 serial = 0;
+    };
+    bool continuePayloadSearch(const std::shared_ptr<PayloadSearch> &scan);
+    bool payloadSearchInFlight_ = false;
+    std::shared_ptr<PayloadSearch> deferredPayloadSearch_;
+    quint64 payloadSearchSerial_ = 0;
     bool rangeDemandAllowed_ = false;
     bool archiveRangeActive_ = false, archiveRangePaused_ = false;
     MamHistorySource::Request               activeArchiveRange_;
@@ -384,12 +445,14 @@ private:
     QSet<QString>                           archiveNavigationKeys_;
     qint64                                  archiveNavigationPixels_ = 0, archiveNavigationGoal_ = 0;
     QVector<QPair<int, int>>                archiveRangeWaiters_;
-    mutable QHash<QString, QPair<int, int>> measuredMessageHeights_; // width, learned height
-    QSet<QString>           keys_;
+    // Supplemental estimates only. LongListWidget owns active geometry.
+    static constexpr int MeasuredHeightCacheLimit = 512;
+    mutable QCache<QString, QPair<int, int>> measuredMessageHeights_ { MeasuredHeightCacheLimit };
+    bool hasHistoryKey(const QString &key) const;
     QHash<QString, QString> sourceAliases_; // EDB/MAM source key -> stable row key
     bool                    sameSender(const MessageView &a, const MessageView &b) const;
     int                     findRelatedMessage(const MessageView &incoming, bool allowHistory) const;
-    void                    mergeMessage(int index, const MessageView &incoming, const QString &sourceKey = {});
+    quint64                 mergeMessage(int index, const MessageView &incoming, const QString &sourceKey = {});
     void                    coalesceRevisionRows();
     bool                    historyLoading_   = false;
     bool                    historyExhausted_ = false;
@@ -406,10 +469,15 @@ private:
     // new rows or MAM/EDB prepends history. A real user scroll takes ownership.
     bool    followingInitialTail_ = true;
     quint64 generatedKey_         = 0;
+    quint64 historyGeneration_ = 0;
+    quint64 payloadRevisionSerial_ = 0;
 
-    // Cache by stable model identity, not QWidget: text is also searchable
-    // after its row is evicted. Invalidate on edits, retractions and clear.
-    QHash<QString, QString> searchPlainTextCache_;
+    // Derived, discardable text; budget includes a fixed per-entry charge
+    // so even empty strings cannot produce an unbounded key cache.
+    static constexpr int SearchCacheBudget = 2 * 1024 * 1024;
+    static constexpr int SearchCacheEntryCharge = 128;
+    QCache<QString, QString> searchPlainTextCache_ { SearchCacheBudget };
+    friend class MamChatWidgetTest;
     QString searchText_;
     QString searchKey_;
     int     searchMatchStart_ = -1;

@@ -4736,8 +4736,8 @@ ChatDlg *PsiAccount::ensureChatDlg(const Jid &j)
     if (!c) {
         // create the chatbox
         c = ChatDlg::create(j, this, d->tabManager);
-        connect(c, &ChatDlg::aSend, this, [this, c](XMPP::Message &msg) {
-            dj_sendMessage(msg, true, c->encryptionSession(), c->encryptionMethodId());
+        connect(c, &ChatDlg::aSend, this, [this, c](XMPP::Message &msg, const MessageEvent::Ptr &delivery) {
+            dj_sendMessage(msg, true, c->encryptionSession(), c->encryptionMethodId(), delivery);
         });
         connect(c, &ChatDlg::messagesRead, this, &PsiAccount::chatMessagesRead);
         connect(c, &ChatDlg::aInfo, this, [this](const XMPP::Jid &jid) { actionInfo(jid); });
@@ -5594,18 +5594,21 @@ void PsiAccount::sendRttMessage(const Jid &peer, const XMPP::Rtt::Packet &packet
     }
 }
 
-void PsiAccount::dj_sendMessage(Message &m, bool log, XMPP::EncryptedSession *session, const QString &methodId)
+void PsiAccount::dj_sendMessage(Message &m, bool log, XMPP::EncryptedSession *session, const QString &methodId,
+                                const MessageEvent::Ptr &delivery)
 {
-    sendMessageInternal(m, log, session, methodId, false);
+    sendMessageInternal(m, log, session, methodId, false, delivery);
 }
 
 void PsiAccount::sendMessageInternal(Message &m, bool log, XMPP::EncryptedSession *session, const QString &methodId,
-                                     bool allowTransientSession)
+                                     bool allowTransientSession, const MessageEvent::Ptr &delivery)
 {
     const bool protectedShare = MessageFileShares::requiresEncryption(m);
     if (protectedShare && methodId.isEmpty()) {
         if (d->encryptionController)
             d->encryptionController->reportError(m.to(), tr("The encrypted file key was not sent without encryption."));
+        if (delivery)
+            delivery->finishHistoryCommit(0);
         return;
     }
     UserListItem *u = findFirstRelevant(m.to());
@@ -5630,8 +5633,11 @@ void PsiAccount::sendMessageInternal(Message &m, bool log, XMPP::EncryptedSessio
         QString body    = m.body();
         QString subject = m.subject();
 
-        if (PluginManager::instance()->processOutgoingMessage(this, m.to().full(), body, m.typeStr(), subject))
+        if (PluginManager::instance()->processOutgoingMessage(this, m.to().full(), body, m.typeStr(), subject)) {
+            if (delivery)
+                delivery->finishHistoryCommit(0);
             return;
+        }
         if (body != m.body()) {
             m.setBody(body);
         }
@@ -5653,15 +5659,16 @@ void PsiAccount::sendMessageInternal(Message &m, bool log, XMPP::EncryptedSessio
     if (!methodId.isEmpty()) {
         // The legacy OpenPGP chat path submits an already wrapped message
         // with no method ID. Never send plaintext for an explicit method.
-        sendEncryptedMessage(m, log, methodId, session, allowTransientSession);
+        sendEncryptedMessage(m, log, methodId, session, allowTransientSession, delivery);
         return;
     }
 
     d->client->sendMessage(m);
-    finishSentMessage(m, log);
+    finishSentMessage(m, log, {}, delivery);
 }
 
-void PsiAccount::finishSentMessage(const Message &sent, bool log, const QString &ciphertextIdentity)
+void PsiAccount::finishSentMessage(const Message &sent, bool log, const QString &ciphertextIdentity,
+                                   const MessageEvent::Ptr &delivery)
 {
     // Let the chat show whether this message actually went out encrypted.
     if (sent.type() != Message::Type::Groupchat && !sent.id().isEmpty() && !sent.body().isEmpty())
@@ -5684,11 +5691,17 @@ void PsiAccount::finishSentMessage(const Message &sent, bool log, const QString 
         me->setTimeStamp(recorded.timeStamp());
         const AddressList al = sent.addresses();
         if (al.isEmpty())
-            logEvent(sent.to(), me, type);
+            logEvent(sent.to(), me, type, delivery);
         else {
+            // An echo has only one peer. Never attach an arbitrary recipient's
+            // local history ID to it when sending one stanza to many peers.
+            if (delivery)
+                delivery->finishHistoryCommit(0);
             for (const Address &a : al)
                 logEvent(a.jid(), me, type);
         }
+    } else if (delivery) {
+        delivery->finishHistoryCommit(0);
     }
 
     // don't sound when sending groupchat messages or message events
@@ -5720,9 +5733,12 @@ XMPP::EncryptedSession *PsiAccount::outgoingEncryptionSession(const QString &met
 }
 
 void PsiAccount::sendEncryptedMessage(const Message &message, bool log, const QString &methodId,
-                                      XMPP::EncryptedSession *session, bool allowTransientSession)
+                                      XMPP::EncryptedSession *session, bool allowTransientSession,
+                                      const MessageEvent::Ptr &delivery)
 {
     const auto fail = [&](const QString &reason) {
+        if (delivery)
+            delivery->finishHistoryCommit(0);
         if (d->encryptionController)
             d->encryptionController->reportError(message.to(), reason);
     };
@@ -5760,19 +5776,21 @@ void PsiAccount::sendEncryptedMessage(const Message &message, bool log, const QS
     if (transient)
         session->close();
     const Jid  recipient       = sent.to();
-    const auto finishEncrypted = [this, job, recipient, sent, log, methodId, sessionGuard, boundToChatSession] {
+    const auto finishEncrypted = [this, job, recipient, sent, log, methodId, sessionGuard, boundToChatSession, delivery] {
         // The Client convenience API consumes the encryption result before
         // notifying this caller. Success means encryption, not delivery.
         job->deleteLater();
         if (job->success()) {
             finishSentMessage(sent, log,
                               HistoryArchive::ciphertextIdentity(job->metadata().methodId,
-                                                                 job->metadata().ciphertextFingerprint));
+                                                                 job->metadata().ciphertextFingerprint), delivery);
             return;
         }
 
         if (job->error() == XMPP::EncryptionJob::Error::NetworkError
             || job->error() == XMPP::EncryptionJob::Error::Cancelled) {
+            if (delivery)
+                delivery->finishHistoryCommit(0);
             d->encryptionController->reportError(recipient, tr("Message NOT sent: %1").arg(job->errorString()));
             return;
         }
@@ -5781,22 +5799,29 @@ void PsiAccount::sendEncryptedMessage(const Message &message, bool log, const QS
             ChatDlg   *parent    = findChatDialog(recipient);
             const bool requested = d->encryptionController->requestTrustDecision(
                 methodId, recipient, true, parent,
-                [this, sent, log, methodId, sessionGuard, boundToChatSession](bool retry) {
-                    if (!retry || !d->encryptionController)
+                [this, sent, log, methodId, sessionGuard, boundToChatSession, delivery](bool retry) {
+                    if (!retry || !d->encryptionController) {
+                        if (delivery)
+                            delivery->finishHistoryCommit(0);
                         return;
+                    }
                     if (boundToChatSession && !sessionGuard) {
+                        if (delivery)
+                            delivery->finishHistoryCommit(0);
                         d->encryptionController->reportError(
                             sent.to(),
                             tr("The chat encryption session was closed before the message could be retried."));
                         return;
                     }
-                    sendEncryptedMessage(sent, log, methodId, sessionGuard.data(), !boundToChatSession);
+                    sendEncryptedMessage(sent, log, methodId, sessionGuard.data(), !boundToChatSession, delivery);
                 },
                 0, job->metadata().details.value(QStringLiteral("omemoProtocol")).toString());
             if (requested)
                 return;
         }
 
+        if (delivery)
+            delivery->finishHistoryCommit(0);
         d->encryptionController->reportError(recipient, tr("Encryption failed: %1").arg(job->errorString()));
     };
     if (job->isFinished())
@@ -6079,6 +6104,7 @@ void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationTy
         if (e->type() == PsiEvent::Message || e->type() == PsiEvent::Auth) {
             if (!me || !me->message().displayMessage().body().isEmpty()
                 || MessageFileShares::hasFileShares(me->message().displayMessage())
+                || me->message().displayMessage().containsHTML()
                 || me->message().displayMessage().messageReceipt() == ReceiptReceived
                 || !me->message().displayMessage().displayedMarkerId().isEmpty()
                 || !me->message().displayMessage().reactions().targetId.isEmpty()
@@ -6091,7 +6117,7 @@ void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationTy
                 if (!isMuc) {
                     Jid chatJid = e->from();
                     int type    = findGCContact(chatJid) ? EDB::GroupChatContact : EDB::Contact;
-                    logEvent(chatJid, e, type);
+                    logEvent(chatJid, e, type, me);
                 } else {
                     // Live messages and the history delivered at room join use
                     // the same opt-in local history policy. A stanza ID helps
@@ -6099,7 +6125,9 @@ void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationTy
                     const auto message = me->message().displayMessage();
                     const auto room = message.from().withResource({});
                     if (!(message.processingHints() & (Message::NoStore | Message::NoPermanentStore)))
-                        logEvent(room, e, EDB::GroupChat);
+                        logEvent(room, e, EDB::GroupChat, me);
+                    else
+                        me->finishHistoryCommit(0, true);
                 }
             }
         }
@@ -6189,7 +6217,7 @@ void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationTy
             // if the chat exists, and is either open in a tab,
             // or in a window
             if (c && (d->tabManager->isChatTabbed(c) || !c->isHidden())) {
-                c->incomingMessage(m, rtt);
+                c->incomingMessage(m, rtt, me);
                 soundType = eChat2;
                 if (!selfMessage
                     && ((o->getOption("options.ui.chat.alert-for-already-open-chats").toBool() && !c->isActiveTab())
@@ -6695,7 +6723,7 @@ void PsiAccount::processChatsHelper(const Jid &j, bool removeEvents)
                 MessageEvent::Ptr me = e.staticCast<MessageEvent>();
                 // process the message
                 if (!me->sentToChatWindow()) {
-                    c->incomingMessage(me->message());
+                    c->incomingMessage(me->message(), RttDelivery::None, me);
                     me->setSentToChatWindow(true);
                 }
             }
@@ -6752,24 +6780,50 @@ void PsiAccount::groupChatMessagesRead(const Jid &j)
 }
 #endif
 
-void PsiAccount::logEvent(const Jid &j, const PsiEvent::Ptr &e, int type)
+void PsiAccount::logEvent(const Jid &j, const PsiEvent::Ptr &e, int type, const MessageEvent::Ptr &delivery)
 {
-    if (!d->acc.opt_log)
+    const auto notStored = [&delivery] {
+        if (delivery)
+            delivery->finishHistoryCommit(0, true);
+    };
+    if (e->type() == PsiEvent::Message) {
+        const auto message = e.staticCast<MessageEvent>()->message().displayMessage();
+        // Respect no-store hints on body-bearing messages. Existing receipt
+        // and marker persistence policy is not changed here.
+        if ((!message.body().isEmpty() || message.containsHTML() || MessageFileShares::hasFileShares(message))
+            && (message.processingHints() & (Message::NoStore | Message::NoPermanentStore))) {
+            notStored();
+            return;
+        }
+    }
+    if (!d->acc.opt_log) {
+        notStored();
         return;
+    }
 
     if (type == EDB::GroupChat
-        && (!mucHistoryLoggingEnabled(j) || !(edb()->features() & EDB::ArchiveCache)))
+        && (!mucHistoryLoggingEnabled(j) || !(edb()->features() & EDB::ArchiveCache))) {
+        notStored();
         return;
+    }
 
     if (type == EDB::GroupChatContact) {
-        if (!PsiOptions::instance()->getOption("options.history.store-muc-private").toBool())
+        if (!PsiOptions::instance()->getOption("options.history.store-muc-private").toBool()
+            || (edb()->features() & EDB::PrivateContacts) == 0) {
+            notStored();
             return;
-        if ((edb()->features() & EDB::PrivateContacts) == 0)
-            return;
+        }
     }
 
     EDBHandle *h = new EDBHandle(d->psi->edb());
-    connect(h, &EDBHandle::finished, this, [h]() { h->deleteLater(); });
+    const auto commit = delivery ? delivery->beginHistoryCommit() : MessageHistoryCommit::Ptr();
+    connect(h, &EDBHandle::finished, h, [h, commit] {
+        // The handle retires even if the account disconnected while SQL
+        // owned the serialized append.
+        h->deleteLater();
+        if (commit)
+            commit->finish(h->writtenPayloadMatches() ? h->writtenEventId() : 0);
+    });
     h->append(id(), j, e, type);
 }
 
@@ -7119,7 +7173,7 @@ void PsiAccount::setPgpEnabled(const Jid &jid, const bool value)
     }
 }
 
-int PsiAccount::sendPgpEncryptedMessage(const Message &m)
+int PsiAccount::sendPgpEncryptedMessage(const Message &m, const MessageEvent::Ptr &delivery)
 {
 #ifdef HAVE_PGPUTIL
     if (!ensureKey(m.to()))
@@ -7130,7 +7184,9 @@ int PsiAccount::sendPgpEncryptedMessage(const Message &m)
         return -1;
 
     GpgTransaction *transaction = new GpgTransaction(GpgTransaction::Type::Encrypt, keyID);
-    connect(transaction, &GpgTransaction::transactionFinished, this, &PsiAccount::pgp_encryptFinished);
+    connect(transaction, &GpgTransaction::transactionFinished, this, [this, transaction, delivery] {
+        pgp_encryptFinished(transaction, delivery);
+    });
 
     transaction->setOrigMessage(m);
     transaction->setStdInString(m.body());
@@ -7142,10 +7198,9 @@ int PsiAccount::sendPgpEncryptedMessage(const Message &m)
 #endif
 }
 
-void PsiAccount::pgp_encryptFinished()
+void PsiAccount::pgp_encryptFinished(GpgTransaction *transaction, const MessageEvent::Ptr &delivery)
 {
 #ifdef HAVE_PGPUTIL
-    GpgTransaction *transaction = dynamic_cast<GpgTransaction *>(sender());
     if (!transaction)
         return;
 
@@ -7157,7 +7212,7 @@ void PsiAccount::pgp_encryptFinished()
             MessageEvent::Ptr me(new MessageEvent(origMsg, this));
             me->setOriginLocal(true);
             me->setTimeStamp(QDateTime::currentDateTime());
-            logEvent(origMsg.to(), me, EDB::Contact);
+            logEvent(origMsg.to(), me, EDB::Contact, delivery);
         }
 
         Message mwrap;
@@ -7184,11 +7239,16 @@ void PsiAccount::pgp_encryptFinished()
         mwrap.setChatState(origMsg.chatState());
         mwrap.setId(origMsg.id());
         dj_sendMessage(mwrap);
+    } else if (delivery) {
+        delivery->finishHistoryCommit(0);
     }
 
     emit encryptedMessageSent(transaction->id(), transaction->success(), transaction->exitCode(),
                               transaction->errorString());
     transaction->deleteLater();
+#else
+    Q_UNUSED(transaction);
+    Q_UNUSED(delivery);
 #endif
 }
 

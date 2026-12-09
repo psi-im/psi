@@ -7539,6 +7539,228 @@ private slots:
         QCOMPARE(chat.selectedMessageCount(), 0);
     }
 
+    void exactLiveHistoryAcknowledgementSurvivesIdlessDeliveryAndRejectsOldGeneration()
+    {
+        MamChatWidget chat;
+        chat.setGroupChat(true);
+        chat.setHistoryLoading(true);
+        const auto generation = chat.historyGeneration();
+        const auto identical = message(QString(), QStringLiteral("same text"), 1);
+        quint64 firstRevision = 0, secondRevision = 0;
+        const auto first = chat.appendMessage(identical, &firstRevision);
+        const auto second = chat.appendMessage(identical, &secondRevision);
+        QVERIFY(!first.isEmpty() && !second.isEmpty() && first != second);
+        QCOMPARE(chat.messageCount(), 2);
+        QVERIFY(firstRevision && secondRevision && firstRevision != secondRevision);
+        chat.confirmHistoryId(generation, second, secondRevision, 42);
+        chat.confirmHistoryId(generation, first, firstRevision, 41);
+        QCOMPARE(chat.historySource().rows().at(0).message.historyId(), qint64(41));
+        QCOMPARE(chat.historySource().rows().at(1).message.historyId(), qint64(42));
+        chat.confirmHistoryId(generation, first, firstRevision, 99);
+        QCOMPARE(chat.historySource().rows().at(0).message.historyId(), qint64(41));
+
+        chat.clearMessages();
+        quint64 reusedRevision = 0;
+        const auto reused = chat.appendMessage(identical, &reusedRevision);
+        QCOMPARE(reused, first);
+        chat.confirmHistoryId(generation, first, firstRevision, 41);
+        QCOMPARE(chat.historySource().rows().first().message.historyId(), qint64(0));
+        chat.confirmHistoryId(chat.historyGeneration(), reused, reusedRevision, 0);
+        QCOMPARE(chat.historySource().rows().first().message.historyId(), qint64(0));
+        chat.confirmHistoryId(chat.historyGeneration(), reused, reusedRevision, 43);
+        QCOMPARE(chat.historySource().rows().first().message.historyId(), qint64(43));
+    }
+
+    void historyCommitAcknowledgesOnlyTheInstalledRevision()
+    {
+        MamChatWidget chat;
+        chat.setHistoryLoading(true);
+        const auto generation = chat.historyGeneration();
+        const auto original = message(QStringLiteral("root"), QStringLiteral("original"), 1);
+        quint64 first = 0, second = 0, third = 0;
+        const auto key = chat.appendMessage(original, &first);
+        auto edit = message(QStringLiteral("edit-1"), QStringLiteral("edited"), 2);
+        edit.setReplaceId(QStringLiteral("root"));
+        QCOMPARE(chat.appendMessage(edit, &second), key);
+        QVERIFY(first && second && first != second);
+        QCOMPARE(chat.messageCount(), 1);
+        chat.confirmHistoryId(generation, key, first, 100);
+        QCOMPARE(chat.historySource().rows().first().committedRevisionId, qint64(0));
+        chat.confirmHistoryId(generation, key, second, 101);
+        QCOMPARE(chat.historySource().rows().first().committedRevisionId, qint64(101));
+
+        auto newer = message(QStringLiteral("edit-2"), QStringLiteral("newest"), 3);
+        newer.setReplaceId(QStringLiteral("edit-1"));
+        QCOMPARE(chat.appendMessage(newer, &third), key);
+        QVERIFY(third && third != second);
+        QCOMPARE(chat.historySource().rows().first().message.historyId(), qint64(101));
+        QCOMPARE(chat.historySource().rows().first().committedRevisionId, qint64(0));
+        QCOMPARE(chat.historySource().rows().first().message.revisionTime(), newer.revisionTime());
+        chat.confirmHistoryId(generation, key, second, 101);
+        chat.confirmHistoryId(generation, key, third, 0);
+        QCOMPARE(chat.historySource().rows().first().committedRevisionId, qint64(0));
+
+        quint64 replay = 999;
+        QCOMPARE(chat.appendMessage(edit, &replay), key);
+        QCOMPARE(replay, quint64(0));
+        QCOMPARE(chat.historySource().rows().first().message.messageId(), QStringLiteral("edit-2"));
+        chat.confirmHistoryId(generation, key, third, 102);
+        QCOMPARE(chat.historySource().rows().first().committedRevisionId, qint64(102));
+    }
+
+    void boundedHistoryRestoresEvictedPayloadAndSearchesIt()
+    {
+        MamChatWidget chat;
+        chat.resize(400, 250);
+        chat.setHistoryLoading(true);
+        QHash<qint64, MessageView> stored;
+        int maxBatch = 0;
+        chat.setHistoryPayloadLoader([&](const QList<qint64> &ids, MamChatWidget::PayloadResult done) {
+            maxBatch = qMax(maxBatch, int(ids.size()));
+            QHash<qint64, MessageView> result;
+            for (auto id : ids)
+                if (stored.contains(id))
+                    result.insert(id, stored.value(id));
+            QTimer::singleShot(0, &chat, [done, result] { done(result, true); });
+        });
+        for (int i = 1; i <= 400; ++i) {
+            auto view = message(QString::number(i), i == 1 ? QStringLiteral("unique needle")
+                                                          : QStringLiteral("ordinary text"), i);
+            stored.insert(i, view);
+            quint64 revision = 0;
+            const auto key = chat.appendMessage(view, &revision);
+            chat.confirmHistoryId(chat.historyGeneration(), key, revision, i);
+        }
+        chat.show();
+        chat.setHistoryLoading(false);
+        chat.scrollToEnd();
+        QTRY_VERIFY(chat.historySource().rows().first().payloadEvicted);
+        QVERIFY(chat.residentMessageCount() <= MamChatWidget::RecentPayloadLimit + chat.materializationLimit() + 20);
+        QCOMPARE(chat.messageCount(), 400);
+        QCOMPARE(chat.itemCount(), 400);
+        QSignalSpy found(&chat, &MamChatWidget::textSearchCompleted);
+        QVERIFY(chat.findText(QStringLiteral("unique needle"), false, false, true, true));
+        QTRY_VERIFY(!found.isEmpty());
+        QVERIFY(found.last().first().toBool());
+        QCOMPARE(chat.currentSearchIndex(), 0);
+        QTRY_VERIFY(!chat.historySource().rows().first().payloadEvicted);
+        QCOMPARE(chat.historySource().rows().first().message.text(), QStringLiteral("unique needle"));
+        QVERIFY(maxBatch <= 40);
+        chat.clearTextSearch();
+        chat.scrollToEnd();
+        QTRY_VERIFY(chat.historySource().rows().first().payloadEvicted);
+        chat.scrollToIndex(0);
+        QTRY_VERIFY(!chat.historySource().rows().first().payloadEvicted);
+        QCOMPARE(chat.itemCount(), 400);
+    }
+
+    void selectionCopiesEvictedRowsInBoundedBatches()
+    {
+        MamChatWidget chat;
+        chat.setHistoryLoading(true);
+        QHash<qint64, MessageView> stored;
+        int reads = 0;
+        int peak = 0;
+        chat.setHistoryPayloadLoader([&](const QList<qint64> &ids, MamChatWidget::PayloadResult done) {
+            ++reads;
+            peak = qMax(peak, chat.residentMessageCount());
+            QHash<qint64, MessageView> result;
+            for (auto id : ids)
+                result.insert(id, stored.value(id));
+            QTimer::singleShot(0, &chat, [done, result] { done(result, true); });
+        });
+        for (int i = 1; i <= 340; ++i) {
+            auto view = message(QString::number(i), QStringLiteral("copy-row-%1").arg(i), i);
+            stored.insert(i, view);
+            quint64 revision = 0;
+            const auto key = chat.appendMessage(view, &revision);
+            chat.confirmHistoryId(chat.historyGeneration(), key, revision, i);
+        }
+        chat.setHistoryLoading(false);
+        chat.selectMessageRange(0, 339);
+        QTRY_VERIFY(chat.historySource().rows().first().payloadEvicted);
+        QCOMPARE(chat.selectedMessageCount(), 340);
+        QApplication::clipboard()->clear();
+        chat.copySelectedMessages();
+        QTRY_VERIFY(QApplication::clipboard()->text().contains(QStringLiteral("copy-row-340")));
+        const auto copied = QApplication::clipboard()->text();
+        QCOMPARE(copied.count(QStringLiteral("copy-row-")), 340);
+        QVERIFY(copied.indexOf(QStringLiteral("copy-row-1")) < copied.indexOf(QStringLiteral("copy-row-340")));
+        QVERIFY(reads >= 6);
+        QVERIFY(peak <= MamChatWidget::RecentPayloadLimit + MamHistorySource::MaxRequestEvents + 4);
+        QTRY_VERIFY(chat.historySource().rows().first().payloadEvicted);
+    }
+
+    void latestSearchReplacesDeferredReadsAndClearRetiresOldCallbacks()
+    {
+        MamChatWidget chat;
+        chat.setHistoryLoading(true);
+        QList<MamChatWidget::PayloadResult> callbacks;
+        QHash<qint64, MessageView> stored;
+        QList<qint64> requested;
+        chat.setHistoryPayloadLoader([&](const QList<qint64> &ids, MamChatWidget::PayloadResult done) {
+            requested = ids;
+            callbacks.append(std::move(done));
+        });
+        for (int i = 1; i <= 160; ++i) {
+            auto view = message(QString::number(i), QStringLiteral("search-row-%1").arg(i), i);
+            stored.insert(i, view);
+            quint64 revision = 0;
+            const auto key = chat.appendMessage(view, &revision);
+            chat.confirmHistoryId(chat.historyGeneration(), key, revision, i);
+        }
+        chat.setHistoryLoading(false);
+        QTRY_VERIFY(chat.historySource().rows().first().payloadEvicted);
+        QVERIFY(chat.findText(QStringLiteral("obsolete"), false, false, true, true));
+        QVERIFY(chat.findText(QStringLiteral("also obsolete"), false, false, true, true));
+        QVERIFY(chat.findText(QStringLiteral("search-row-1"), false, false, true, true));
+        QCOMPARE(callbacks.size(), 1);
+        QHash<qint64, MessageView> batch;
+        for (auto id : requested)
+            batch.insert(id, stored.value(id));
+        auto first = callbacks.takeFirst();
+        first(batch, true);
+        QTRY_COMPARE(chat.currentSearchIndex(), 0);
+
+        chat.clearTextSearch();
+        chat.scrollToEnd();
+        QTRY_VERIFY(chat.historySource().rows().first().payloadEvicted);
+        QVERIFY(chat.findText(QStringLiteral("search-row-1"), false, false, true, true));
+        QVERIFY(!callbacks.isEmpty());
+        auto stale = callbacks.takeFirst();
+        chat.clearMessages();
+        chat.appendMessage(message(QStringLiteral("new-generation"), QStringLiteral("new"), 401));
+        stale(batch, true);
+        QCOMPARE(chat.messageCount(), 1);
+        QCOMPARE(chat.historySource().rows().first().message.text(), QStringLiteral("new"));
+        QCOMPARE(chat.currentSearchIndex(), -1);
+    }
+
+    void sessionOnlyHistoryDoesNotRetainOldMessagesOrReadStorage()
+    {
+        MamChatWidget chat;
+        chat.resize(380, 200);
+        int reads = 0;
+        chat.setHistoryPayloadLoader([&](const QList<qint64> &, MamChatWidget::PayloadResult done) {
+            ++reads;
+            done({}, false);
+        });
+        chat.setHistoryLoading(true);
+        for (int i = 1; i <= 500; ++i) {
+            quint64 revision = 0;
+            const auto key = chat.appendMessage(message(QString::number(i), QStringLiteral("session only"), i), &revision);
+            chat.confirmHistoryId(chat.historyGeneration(), key, revision, 0, true);
+        }
+        chat.setHistoryLoading(false);
+        chat.show();
+        chat.scrollToEnd();
+        QTRY_VERIFY(chat.messageCount() <= MamChatWidget::RecentPayloadLimit + chat.materializationLimit() + 10);
+        QCOMPARE(chat.residentMessageCount(), chat.messageCount());
+        QCOMPARE(reads, 0);
+        QCOMPARE(chat.historySource().rows().last().message.messageId(), QStringLiteral("500"));
+        QCOMPARE(chat.itemCount(), chat.messageCount());
+    }
+
     void nativeSearchNavigatesLoadedModelRows()
     {
         MamChatWidget list;
@@ -7595,6 +7817,36 @@ private slots:
         QCOMPARE(list.currentSearchIndex(), -1);
     }
 
+
+    void nativeSearchCacheIsBoundedAndEvictedTextIsRecoverable()
+    {
+        MamChatWidget list;
+        list.setHistoryLoading(true);
+        const QString payload(8192, QLatin1Char('x'));
+        for (int i = 0; i < 160; ++i) {
+            const QString body = (i == 0 ? QStringLiteral("first unique needle ") : QString()) + payload;
+            list.appendMessage(message(QString::number(i), body, i));
+        }
+        const auto firstKey = list.items_.first().key;
+        for (const auto &row : list.items_)
+            QVERIFY(!list.searchablePlainText(row).isEmpty());
+        QVERIFY(list.searchPlainTextCache_.totalCost() <= MamChatWidget::SearchCacheBudget);
+        QVERIFY(!list.searchPlainTextCache_.contains(firstKey));
+        QVERIFY(list.searchablePlainText(list.items_.first()).contains(QStringLiteral("first unique needle")));
+        QVERIFY(list.searchPlainTextCache_.contains(firstKey));
+        QCOMPARE(list.messageCount(), 160);
+        // Oversized derived text is searchable but must not displace the
+        // entire cache or leave a dangling reference after a failed insert.
+        MamChatWidget::Row huge { QStringLiteral("oversized"),
+            message(QStringLiteral("oversized"), QString(MamChatWidget::SearchCacheBudget / 2 + 1, QLatin1Char('z')), 161),
+            {}, {} };
+        const auto costBefore = list.searchPlainTextCache_.totalCost();
+        QVERIFY(list.searchablePlainText(huge).size() > MamChatWidget::SearchCacheBudget / 2);
+        QCOMPARE(list.searchPlainTextCache_.totalCost(), costBefore);
+        QVERIFY(!list.searchPlainTextCache_.contains(huge.key));
+        list.clearMessages();
+        QCOMPARE(list.searchPlainTextCache_.size(), 0);
+    }
 
     void nativeSearchCacheInvalidatesOnCorrectionRetractionAndClear()
     {

@@ -51,6 +51,7 @@ class ContactProfile;
 class EDB;
 class EventDlg;
 class EventQueue;
+class GpgTransaction;
 class FileSharingDeviceOpener;
 class FileSharingItem;
 #ifdef GOOGLE_FT
@@ -286,7 +287,7 @@ public:
 
     bool isPgpEnabled(const Jid &jid) const;
     void setPgpEnabled(const Jid &jid, const bool value);
-    int  sendPgpEncryptedMessage(const Message &);
+    int  sendPgpEncryptedMessage(const Message &, const MessageEvent::Ptr &delivery = {});
 
     // sucks sucks sucks sucks sucks sucks sucks
     GCContact         *findGCContact(const Jid &j) const;
@@ -387,7 +388,8 @@ public slots:
     void dj_sendMessage(Message &, bool log = true);
     void sendRttMessage(const Jid &peer, const XMPP::Rtt::Packet &packet, const QString &methodId,
                         std::function<bool()> allowed, std::function<void(bool)> completed);
-    void dj_sendMessage(Message &, bool log, XMPP::EncryptedSession *session, const QString &methodId);
+    void dj_sendMessage(Message &, bool log, XMPP::EncryptedSession *session, const QString &methodId,
+                        const MessageEvent::Ptr &delivery = {});
     void dj_newMessage(const Jid &jid, const QString &body, const QString &subject, const QString &thread);
     void dj_replyMessage(const Jid &jid, const QString &body);
     void dj_replyMessage(const XMPP::Jid &jid, const QString &body, const QString &subject, const QString &thread);
@@ -519,7 +521,6 @@ private slots:
 #endif
 
     void pgp_verifyFinished();
-    void pgp_encryptFinished();
     void pgp_decryptFinished();
 
     void ed_addAuth(const Jid &);
@@ -567,7 +568,7 @@ private:
     void          simulateRosterOffline();
     void          cpUpdate(const UserListItem &, const QString &rname = "", bool fromPresence = false);
     UserListItem *addUserListItem(const Jid &jid, const QString &nick = "");
-    void          logEvent(const Jid &, const PsiEvent::Ptr &, int);
+    void          logEvent(const Jid &, const PsiEvent::Ptr &, int, const MessageEvent::Ptr &delivery = {});
     void          queueEvent(const PsiEvent::Ptr &e, ActivationType activationType);
     void          openNextEvent(const UserListItem &, ActivationType activationType);
     void          updateReadNext(const Jid &);
@@ -580,11 +581,14 @@ private:
     void          processPgpEncryptedMessageNext();
     void          processPgpEncryptedMessageDone();
     void sendMessageInternal(Message &message, bool log, XMPP::EncryptedSession *session, const QString &methodId,
-                             bool allowTransientSession);
-    void finishSentMessage(const Message &message, bool log, const QString &ciphertextIdentity = {});
+                             bool allowTransientSession, const MessageEvent::Ptr &delivery = {});
+    void finishSentMessage(const Message &message, bool log, const QString &ciphertextIdentity = {},
+                           const MessageEvent::Ptr &delivery = {});
+    void pgp_encryptFinished(GpgTransaction *, const MessageEvent::Ptr &delivery);
     XMPP::EncryptedSession *outgoingEncryptionSession(const QString &methodId, const Jid &peer, bool &transient);
     void sendEncryptedMessage(const Message &message, bool log, const QString &methodId,
-                              XMPP::EncryptedSession *session, bool allowTransientSession);
+                              XMPP::EncryptedSession *session, bool allowTransientSession,
+                              const MessageEvent::Ptr &delivery = {});
     void verifyStatus(const Jid &j, const Status &s);
     bool passwordPrompt();
     void sentInitialPresence();

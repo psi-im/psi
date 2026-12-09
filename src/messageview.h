@@ -109,14 +109,21 @@ public:
     const QString &replyFormattedText() const;
     bool hasReplyFallback() const;
 
-    inline Type           type() const { return _type; }
-    inline const QString &text() const { return _text; }
-    inline void           setText(const QString &text) { _text = text; }
-    inline const QString &userText() const { return _userText; }
-    inline void           setUserText(const QString &text) { _userText = text; }
+    Type type() const { return _type; }
+    const QString &text() const { return payload_ ? payload_->text : emptyString(); }
+    void setText(const QString &text) { payload().text = text; }
+    const QString &userText() const { return payload_ ? payload_->userText : emptyString(); }
+    void setUserText(const QString &text) { payload().userText = text; }
 
-    void    setPlainText(const QString &);
-    void    setHtml(const QString &);
+    void setPlainText(const QString &);
+    void setHtml(const QString &);
+    // Keep routing, flags and chronology after releasing all presentation.
+    void discardHistoryPayload() { payload_ = nullptr; }
+    void restoreHistoryPayload(const MessageView &source) { payload_ = source.payload_; }
+    void setSessionOnlyHistory(bool value) { sessionOnlyHistory_ = value; }
+    bool sessionOnlyHistory() const { return sessionOnlyHistory_; }
+    bool canReloadHistoryPayload() const { return reloadableHistoryPayload_; }
+    void preserveHistoryPayload() { reloadableHistoryPayload_ = false; }
     QString formattedText() const;
     QString formattedUserText() const;
     bool    hasStatus() const;
@@ -180,6 +187,8 @@ public:
     const QString &displayedSyncId() const { return displayedSyncId_; }
     void setHistoryId(qint64 id) { _historyId = id; }
     qint64 historyId() const { return _historyId; }
+    void setRevisionEventId(qint64 id) { revisionEventId_ = id; }
+    qint64 revisionEventId() const { return revisionEventId_ > 0 ? revisionEventId_ : historyId(); }
     void                                   setRevisionTime(const QDateTime &time) { _revisionTime = time; }
     QDateTime revisionTime() const { return _revisionTime.isValid() ? _revisionTime : _dateTime; }
     void      setReactionTargetId(const QString &id) { _reactionTargetId = id; }
@@ -201,16 +210,24 @@ public:
             setEdited();
     }
     inline const QString                  &replaceId() const { return _replaceId; }
-    inline void                            setQuoteId(const QString &id) { _quoteId = id; }
-    inline const QString                  &quoteId() const { return _quoteId; }
-    inline void                            setRetractionId(const QString &id) { _retractionId = id; }
-    inline const QString                  &retractionId() const { return _retractionId; }
-    inline void                            addReference(FileSharingItem *fsi) { _references.append(fsi); }
-    inline const QList<FileSharingItem *> &references() const { return _references; }
-    inline void                            setReactionsId(const QString &id) { _reactionsId = id; }
-    inline const QString                  &reactionsId() const { return _reactionsId; }
-    inline void                            setReactions(const QSet<QString> &r) { _reactions = r; }
-    inline const QSet<QString>            &reactions() const { return _reactions; }
+    void setQuoteId(const QString &id) { protocol().quoteId = id; }
+    const QString &quoteId() const { return protocol_ ? protocol_->quoteId : emptyString(); }
+    void setRetractionId(const QString &id) { protocol().retractionId = id; }
+    const QString &retractionId() const { return protocol_ ? protocol_->retractionId : emptyString(); }
+    void addReference(FileSharingItem *fsi) { payload().references.append(fsi); }
+    const QList<FileSharingItem *> &references() const
+    {
+        static const QList<FileSharingItem *> empty;
+        return payload_ ? payload_->references : empty;
+    }
+    void setReactionsId(const QString &id) { protocol().reactionsId = id; }
+    const QString &reactionsId() const { return protocol_ ? protocol_->reactionsId : emptyString(); }
+    void setReactions(const QSet<QString> &values) { protocol().reactions = values; }
+    const QSet<QString> &reactions() const
+    {
+        static const QSet<QString> empty;
+        return protocol_ ? protocol_->reactions : empty;
+    }
 
 private:
     QString roomStanzaId_;
@@ -226,27 +243,48 @@ private:
     qint64                   _historyId = 0;
     QString                  _userId;   // TODO: convert to XMPP::Jid, only used in message corrections as of now
     QString                  _nick;     // rich / as is
-    QString                  _text;     // always rich (plain text converted to rich)
-    QString                  _userText; // rich
     QDateTime                _dateTime;
     QDateTime                _revisionTime;
     QString                  _reactionTargetId;
     QString                  _retractionTargetId;
     QString                  _replaceId;
-    QString                  _quoteId;
-    QString                  _retractionId;
-    QString                  _reactionsId;
-    QList<FileSharingItem *> _references;
-    QSet<QString>            _reactions;
-    // Ordinary history rows pay only for a null pointer. Reply presentation
-    // detaches on mutation, like the other implicitly shared Qt values here.
     struct ReplyData : QSharedData {
         ChatReply reply;
         QString formatted;
         bool hasFallback = false;
     };
-    QSharedDataPointer<ReplyData> _replyData;
+    struct Payload : QSharedData {
+        QString text, userText;
+        QList<FileSharingItem *> references;
+        QSharedDataPointer<ReplyData> reply;
+    };
+    struct Protocol : QSharedData {
+        QString quoteId, retractionId, reactionsId;
+        QSet<QString> reactions;
+    };
+    QSharedDataPointer<Payload> payload_;
+    QSharedDataPointer<Protocol> protocol_;
+    Payload &payload()
+    {
+        if (!payload_)
+            payload_ = new Payload;
+        return *payload_;
+    }
+    Protocol &protocol()
+    {
+        if (!protocol_)
+            protocol_ = new Protocol;
+        return *protocol_;
+    }
+    static const QString &emptyString()
+    {
+        static const QString empty;
+        return empty;
+    }
     bool                     _markable = false;
+    qint64 revisionEventId_ = 0;
+    bool                     sessionOnlyHistory_ = false;
+    bool                     reloadableHistoryPayload_ = true;
     bool                     _stylingDisabled = false;
     QString                  _encryptionProtocol;
 };

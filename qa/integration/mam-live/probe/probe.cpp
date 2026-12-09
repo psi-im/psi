@@ -23,6 +23,10 @@
 #include <QUuid>
 #include <QtTest>
 
+#if defined(Q_OS_LINUX) && defined(__GLIBC__)
+#include <malloc.h>
+#endif
+
 class Probe final : public QObject {
 public:
     Probe()
@@ -172,6 +176,7 @@ private:
     }
 
     int rcLast_ = -1;
+    int rcSeekSample_ = -1;
     QString rcCommand_;
     QPointer<QWidget> rcClosing_;
     bool rcClosePending_ = false;
@@ -187,7 +192,12 @@ private:
         if (command.startsWith(QStringLiteral("join:")) && command != rcJoinCommand_) {
             rcJoinCommand_ = command;
             rcJoinPending_ = true;
-            const QUrl uri(QStringLiteral("xmpp:") + qEnvironmentVariable("RC_RUNTIME_ROOM") + QStringLiteral("?join"));
+            const auto peer = qEnvironmentVariable("RC_RUNTIME_DIRECT");
+            const QUrl uri(QStringLiteral("xmpp:") + (peer.isEmpty()
+                ? qEnvironmentVariable("RC_RUNTIME_ROOM") + QStringLiteral("?join")
+                : peer + QStringLiteral("?message;type=chat")));
+            if (!peer.isEmpty())
+                rcJoinPending_ = false;
             if (!QDesktopServices::openUrl(uri))
                 qFatal("RC_MUC_PROBE failed to open join URI");
         }
@@ -244,46 +254,76 @@ private:
         if (control.open(QIODevice::ReadOnly)) {
             const auto command = QString::fromUtf8(control.readAll()).trimmed();
             if (command != rcCommand_) {
-                QWidget *room = area;
-                while (room && !room->inherits("GCMainDlg"))
-                    room = room->parentWidget();
-                if (!room)
-                    qFatal("RC_MUC_PROBE no room ancestor");
+                if (command.startsWith(QStringLiteral("stats:")))
+                    return; // Samples must also work after the timeline is destroyed.
+                QWidget *chat = area;
+                while (chat && !chat->inherits("GCMainDlg") && !chat->inherits("ChatDlg"))
+                    chat = chat->parentWidget();
+                if (!chat)
+                    qFatal("RC_MUC_PROBE no chat ancestor");
                 rcCommand_ = command;
-                if (command.startsWith(QStringLiteral("stats:"))) {
-                    QString stats;
-                    if (!QMetaObject::invokeMethod(area, "rcMemoryStats", Qt::DirectConnection,
-                                                   Q_RETURN_ARG(QString, stats)))
-                        qFatal("RC_MUC_PROBE memory stats unavailable");
-                    qInfo().noquote() << QStringLiteral("RC_MODEL_STATS %1 %2").arg(command, stats);
+                if (command.startsWith(QStringLiteral("seek:"))) {
+                    const int sample = command.mid(5).toInt();
+                    const auto tag = qEnvironmentVariable("RC_RUNTIME_TAG");
+                    const auto id = tag.isEmpty() ? QStringLiteral("rc-%1").arg(sample)
+                                                  : QStringLiteral("rc-%1-%2").arg(tag).arg(sample);
+                    bool evicted = false;
+                    if (!QMetaObject::invokeMethod(area, "rcSeekEvictedMessage", Qt::DirectConnection,
+                            Q_RETURN_ARG(bool, evicted), Q_ARG(QString, id))
+                        || !evicted)
+                        qFatal("RC_MUC_PROBE requested sample is not an evicted known message");
+                    rcSeekSample_ = sample;
                     return;
+                }
+                if (command.startsWith(QStringLiteral("send:"))) {
+                    for (auto *editor : chat->findChildren<QTextEdit *>()) {
+                        if (!editor->inherits("ChatEdit") || !editor->isVisible()
+                            || !editor->isEnabled() || editor->isReadOnly())
+                            continue;
+                        editor->setFocus();
+                        editor->setPlainText(command.mid(5));
+                        QTest::keyClick(editor, Qt::Key_Return);
+                        return;
+                    }
+                    qFatal("RC_MUC_PROBE no writable chat composer");
                 }
                 if (command.startsWith(QStringLiteral("clear:"))) {
                     // Exercise the same slot as the confirmed Clear action.
-                    if (!QMetaObject::invokeMethod(room, "doClear", Qt::DirectConnection))
+                    if (!QMetaObject::invokeMethod(chat, "doClear", Qt::DirectConnection))
                         qFatal("RC_MUC_PROBE clear slot unavailable");
                     rcLast_ = -1;
                     qInfo().noquote() << QStringLiteral("RC_MUC_CLEARED %1").arg(command);
                     return;
                 }
-                if (command == QStringLiteral("close")) {
-                    rcClosing_ = room;
+                if (command.startsWith(QStringLiteral("close"))) {
+                    rcClosing_ = chat;
                     rcClosePending_ = true;
-                    room->close();
+                    // Let the probe keep ticking inside the direct chat's close confirmation.
+                    QTimer::singleShot(0, chat, &QWidget::close);
                     return;
                 }
             }
         }
         int last = -1;
         const auto rows = area->viewport()->findChildren<QFrame *>("mamMessageRow");
-        static const QRegularExpression marker(QStringLiteral("^RC sample (\\d+) "));
+        static const QRegularExpression marker = [] {
+            const auto tag = qEnvironmentVariable("RC_RUNTIME_TAG");
+            return QRegularExpression(QStringLiteral("^RC sample (\\d+) ")
+                                      + (tag.isEmpty() ? QString() : QRegularExpression::escape(tag) + QLatin1Char(' ')));
+        }();
         for (const auto *row : rows) {
             const auto *body = row->findChild<QTextEdit *>("mamBody");
             if (!body)
                 continue;
             const auto match = marker.match(body->toPlainText());
-            if (match.hasMatch())
-                last = qMax(last, match.captured(1).toInt());
+            if (match.hasMatch()) {
+                const int sample = match.captured(1).toInt();
+                last = qMax(last, sample);
+                if (sample == rcSeekSample_ && row->isVisible()) {
+                    qInfo().noquote() << QStringLiteral("RC_MUC_SEEK_OK sample=%1").arg(sample);
+                    rcSeekSample_ = -1;
+                }
+            }
         }
         if (last > rcLast_) {
             rcLast_ = last;
@@ -292,11 +332,55 @@ private:
         }
     }
 
+    void rcStats(QAbstractScrollArea *area)
+    {
+        QFile control(qEnvironmentVariable("RC_RUNTIME_CONTROL"));
+        if (!control.open(QIODevice::ReadOnly))
+            return;
+        const auto command = QString::fromUtf8(control.readAll()).trimmed();
+        if (!command.startsWith(QStringLiteral("stats:")) || command == rcCommand_)
+            return;
+        rcCommand_ = command;
+        // After the timeline is destroyed there is no model to inspect.
+        // Report its row count explicitly; the fixture must still require
+        // every EDB and delivery lifetime counter to reach zero.
+        QString model = QStringLiteral("rows=0");
+        if (area && !QMetaObject::invokeMethod(area, "rcMemoryStats", Qt::DirectConnection, Q_RETURN_ARG(QString, model)))
+            qFatal("RC_MUC_PROBE memory stats unavailable");
+        QString queues;
+        const auto database = qApp->property("psiRcHistoryDb").value<QObject *>();
+        if (!database || !QMetaObject::invokeMethod(database, "rcHistoryQueueStats", Qt::DirectConnection,
+                                                     Q_RETURN_ARG(QString, queues)))
+            qFatal("RC_MUC_PROBE EDB queue stats unavailable");
+        QString heap;
+#if defined(Q_OS_LINUX) && defined(__GLIBC__)
+#if __GLIBC_PREREQ(2, 33)
+        const auto usage = mallinfo2();
+        heap = QStringLiteral(" heap_in_use_bytes=%1 heap_free_bytes=%2 heap_mmap_bytes=%3")
+            .arg(usage.uordblks).arg(usage.fordblks).arg(usage.hblkhd);
+#endif
+#endif
+        qInfo().noquote() << QStringLiteral("RC_MODEL_STATS %1 timeline=%2 %3 %4%5")
+                                 .arg(command).arg(area != nullptr).arg(model, queues, heap);
+    }
+
     void tick()
     {
-        if (rcClosePending_ && rcClosing_.isNull()) {
-            rcClosePending_ = false;
-            qInfo().noquote() << "RC_MUC_DESTROYED";
+        if (rcClosePending_) {
+            if (rcClosing_.isNull()) {
+                rcClosePending_ = false;
+                qInfo().noquote() << "RC_MUC_DESTROYED";
+            } else if (rcClosing_->inherits("ChatDlg")) {
+                auto *confirmation = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+                if (confirmation && confirmation->parentWidget() == rcClosing_) {
+                    for (auto *button : confirmation->buttons()) {
+                        if (confirmation->buttonRole(button) == QMessageBox::AcceptRole) {
+                            button->click();
+                            return;
+                        }
+                    }
+                }
+            }
         }
         if (qEnvironmentVariable("MAM_RUNTIME_PROBE_MODE") == QStringLiteral("rc-runtime"))
             rcJoin();
@@ -307,17 +391,28 @@ private:
         if (phase_ == 2)
             return;
         QAbstractScrollArea *area = nullptr;
-        for (auto *widget : QApplication::allWidgets())
-            if (widget->inherits("MamChatWidget") && widget->isVisible()) {
-                area = qobject_cast<QAbstractScrollArea *>(widget);
-                break;
+        for (auto *widget : QApplication::allWidgets()) {
+            if (!widget->inherits("MamChatWidget") || !widget->isVisible())
+                continue;
+            if (qEnvironmentVariable("MAM_RUNTIME_PROBE_MODE") == QStringLiteral("rc-runtime")) {
+                const char *expected = qEnvironmentVariableIsEmpty("RC_RUNTIME_DIRECT") ? "GCMainDlg" : "ChatDlg";
+                auto *chat = widget->parentWidget();
+                while (chat && !chat->inherits(expected))
+                    chat = chat->parentWidget();
+                if (!chat)
+                    continue;
             }
-        if (!area)
-            return;
+            area = qobject_cast<QAbstractScrollArea *>(widget);
+            break;
+        }
         if (qEnvironmentVariable("MAM_RUNTIME_PROBE_MODE") == QStringLiteral("rc-runtime")) {
-            rcRuntime(area);
+            rcStats(area);
+            if (area)
+                rcRuntime(area);
             return;
         }
+        if (!area)
+            return;
         if (qEnvironmentVariable("MAM_RUNTIME_PROBE_MODE") == QStringLiteral("displayed-sync")) {
             displayedSync(area);
             return;

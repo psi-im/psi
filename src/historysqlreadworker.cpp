@@ -11,6 +11,8 @@
 #include <utility>
 
 namespace {
+constexpr int AppendBatchSize = 24;
+constexpr int AppendCommitDelayMs = 50;
 // A local-history page resolves each original and its latest revision via
 // multiple SQL statements. One read transaction guarantees a single snapshot
 // even while live messages or MAM pages are being committed concurrently.
@@ -38,6 +40,18 @@ private:
     QSqlDatabase &db_;
     bool active_;
 };
+
+// The room or archive can confirm a delivery's identity without retaining
+// an identical projection (for example a failed encrypted replay). Only
+// the fields involved in rendering have to agree for payload eviction.
+QJsonObject presentationExtras(QJsonObject extras)
+{
+    for (const auto name : { "psi:message", "psi:origin", "psi:ids", "psi:occupant", "psi:encrypted",
+                             "psi:encryption-protocol", "psi:ciphertext-fingerprint", "psi:events" })
+        extras.remove(QLatin1String(name));
+    return extras;
+}
+
 }
 
 void HistorySqlReadWorker::open()
@@ -63,12 +77,11 @@ void HistorySqlReadWorker::open()
         qWarning() << "[history-db] Cannot enable foreign keys:" << policy.lastError().text();
     policy.finish();
 
-    // Retain the old EDB batching benefit, with a much shorter maximum
-    // latency. This timer and all pending results live in the worker.
+    // Coalesce burst writes while promptly acknowledging a quiet room.
+    // Reads, standalone writes and shutdown remain commit barriers.
     appendCommitTimer_ = new QTimer(this);
     appendCommitTimer_->setSingleShot(true);
-    // Preserve EDB's previous 3-record / 1-second commit thresholds.
-    appendCommitTimer_->setInterval(1000);
+    appendCommitTimer_->setInterval(AppendCommitDelayMs);
     connect(appendCommitTimer_, &QTimer::timeout, this, &HistorySqlReadWorker::flushPendingAppends);
 }
 
@@ -195,11 +208,12 @@ void HistorySqlReadWorker::read(HistoryReadRequest request)
         finish();
         return;
     }
-    if (request.type == HistoryReadRequest::ResolveBatch) {
+    if (request.type == HistoryReadRequest::ResolveBatch || request.type == HistoryReadRequest::ResolveRevisionBatch) {
         for (const auto id : request.eventIds) {
             if (id <= 0 || result.resolvedRows.contains(id))
                 continue;
-            const auto row = HistoryArchive::resolvedRecord(db_, id, &error);
+            const auto row = HistoryArchive::resolvedRecord(db_, id, &error,
+                request.type == HistoryReadRequest::ResolveRevisionBatch);
             if (!row.isEmpty())
                 result.resolvedRows.insert(id, row);
         }
@@ -343,8 +357,14 @@ void HistorySqlReadWorker::write(HistoryWriteRequest request)
     Q_ASSERT(QThread::currentThread() == thread());
     HistoryWriteResult result;
     result.id = request.id;
+#ifdef PSI_RC_MUC_RUNTIME_TEST
+    rcAppendStats_.started += request.type == HistoryWriteRequest::Append;
+#endif
     if (!db_.isOpen()) {
-        emit writeCompleted(result);
+        if (request.type == HistoryWriteRequest::Append)
+            finishAppend(std::move(result), false);
+        else
+            emit writeCompleted(std::move(result));
         return;
     }
     // An ordinary ingress check reads identity only. A miss cannot mutate
@@ -394,7 +414,10 @@ void HistorySqlReadWorker::write(HistoryWriteRequest request)
         QSqlQuery begin(db_);
         if (!begin.exec(QStringLiteral("BEGIN IMMEDIATE TRANSACTION"))) {
             qWarning() << "[history-db] Cannot begin history write:" << begin.lastError().text();
-            emit writeCompleted(result);
+            if (request.type == HistoryWriteRequest::Append)
+                finishAppend(std::move(result), false);
+            else
+                emit writeCompleted(std::move(result));
             return;
         }
         begin.finish();
@@ -462,42 +485,46 @@ void HistorySqlReadWorker::write(HistoryWriteRequest request)
                     roomDelivery = HistoryArchive::matchingRoomDelivery(db_, contactId, jid, uid,
                                                                         delivery, &error);
                 }
-                const bool existing = suppressed && !*suppressed && event.isMessage
-                    && (roomDelivery || (!error.isValid()
-                        && HistoryArchive::matchingDelivery(db_, contactId, delivery, true, &error)));
+                qint64 existingDelivery = roomDelivery;
+                if (!existingDelivery && suppressed && !*suppressed && event.isMessage && !error.isValid())
+                    existingDelivery = HistoryArchive::matchingDelivery(db_, contactId, delivery, true, &error);
+                const bool existing = suppressed && !*suppressed && event.isMessage && existingDelivery > 0;
                 if (!suppressed || error.isValid()) {
                     qWarning() << "[history-db] Could not match live delivery:" << error.text();
                 } else if (existing || *suppressed) {
                     ok = true;
-                    // Never overwrite decrypted content with a failed replay.
-                    // A later successful receive can repair a previous placeholder.
-                    if (roomDelivery) {
+                    if (existing) {
+                        result.eventId = existingDelivery;
                         const auto incoming = QJsonDocument::fromJson(event.extras.toUtf8()).object();
-                        if (incoming.value("psi:decoded").toBool()) {
-                            QSqlQuery previous(db_);
-                            previous.prepare("SELECT extra_data FROM events WHERE id=:id");
-                            previous.bindValue(":id", roomDelivery);
-                            ok = previous.exec() && previous.next();
-                            const bool failed = ok && QJsonDocument::fromJson(previous.value(0).toString().toUtf8())
-                                .object().value("psi:decryption-error").toBool();
-                            previous.finish();
-                            if (failed) {
-                                QSqlQuery update(db_);
-                                update.prepare("UPDATE events SET m_text=:body,subject=:subject,lang=:lang,"
-                                               "extra_data=:extra WHERE id=:id");
-                                update.bindValue(":body", event.body);
-                                update.bindValue(":subject", event.subject);
-                                update.bindValue(":lang", event.language);
-                                update.bindValue(":extra", event.extras);
-                                update.bindValue(":id", roomDelivery);
-                                ok = update.exec()
-                                    && HistoryArchive::recordRevision(db_, roomDelivery, contactId, event.type,
-                                                                       event.direction, event.sender, event.messageId,
-                                                                       event.replaceId)
-                                    && HistoryArchive::recordMessageStates(db_, { roomDelivery })
-                                    && (!eventStoredHook_ || eventStoredHook_(db_, roomDelivery,
-                                                                             &result.mediaLinksRemoved));
-                            }
+                        QSqlQuery previous(db_);
+                        previous.prepare("SELECT m_text,subject,lang,extra_data FROM events WHERE id=:id");
+                        previous.bindValue(":id", existingDelivery);
+                        ok = previous.exec() && previous.next();
+                        const auto saved = QJsonDocument::fromJson(previous.value(3).toString().toUtf8()).object();
+                        result.payloadMatches = ok && previous.value(0).toString() == event.body
+                            && previous.value(1).toString() == event.subject && previous.value(2).toString() == event.language
+                            && presentationExtras(saved) == presentationExtras(incoming);
+                        previous.finish();
+                        // A later successful room delivery may repair an
+                        // undecryptable projection. Keep known plaintext
+                        // when an encrypted replay fails.
+                        if (ok && roomDelivery && incoming.value("psi:decoded").toBool()
+                            && saved.value("psi:decryption-error").toBool()) {
+                            QSqlQuery update(db_);
+                            update.prepare("UPDATE events SET m_text=:body,subject=:subject,lang=:lang,"
+                                           "extra_data=:extra WHERE id=:id");
+                            update.bindValue(":body", event.body);
+                            update.bindValue(":subject", event.subject);
+                            update.bindValue(":lang", event.language);
+                            update.bindValue(":extra", event.extras);
+                            update.bindValue(":id", roomDelivery);
+                            ok = update.exec()
+                                && HistoryArchive::recordRevision(db_, roomDelivery, contactId, event.type,
+                                                                   event.direction, event.sender, event.messageId,
+                                                                   event.replaceId)
+                                && HistoryArchive::recordMessageStates(db_, { roomDelivery })
+                                && (!eventStoredHook_ || eventStoredHook_(db_, roomDelivery, &result.mediaLinksRemoved));
+                            result.payloadMatches = ok;
                         }
                     }
                 } else {
@@ -524,6 +551,7 @@ void HistorySqlReadWorker::write(HistoryWriteRequest request)
                     if (ok) {
                         result.inserted = true;
                         const qint64 eventId = q.lastInsertId().toLongLong();
+                        result.eventId = eventId;
                         if (event.isMessage)
                             ok = HistoryArchive::recordRevision(db_, eventId, contactId, event.type, event.direction,
                                                                 event.sender, event.messageId, event.replaceId)
@@ -567,20 +595,22 @@ void HistorySqlReadWorker::write(HistoryWriteRequest request)
             appendTransactionOpen_ = false;
             if (appendCommitTimer_)
                 appendCommitTimer_->stop();
-            for (auto &pending : pendingAppends_) {
-                pending.success = false;
-                pending.inserted = false;
-                pending.mediaLinksRemoved = false;
-                emit writeCompleted(pending);
-            }
+#ifdef PSI_RC_MUC_RUNTIME_TEST
+            rcAppendStats_.transactionSize = 0;
+#endif
+            for (auto &pending : pendingAppends_)
+                finishAppend(std::move(pending), false);
             pendingAppends_.clear();
-            result.inserted = false;
-            result.mediaLinksRemoved = false;
-            emit writeCompleted(result);
+            finishAppend(std::move(result), false);
             return;
         }
-        pendingAppends_.append(result);
-        if (pendingAppends_.size() >= 3) {
+        pendingAppends_.append(std::move(result));
+#ifdef PSI_RC_MUC_RUNTIME_TEST
+        rcAppendStats_.transactionSize = pendingAppends_.size();
+        rcAppendStats_.peakTransactionSize = qMax(rcAppendStats_.peakTransactionSize.load(),
+                                                 qint64(pendingAppends_.size()));
+#endif
+        if (pendingAppends_.size() >= AppendBatchSize) {
             flushPendingAppends();
         } else if (appendCommitTimer_ && !appendCommitTimer_->isActive()) {
             appendCommitTimer_->start();
@@ -614,15 +644,27 @@ void HistorySqlReadWorker::flushPendingAppends()
         db_.rollback();
     }
     appendTransactionOpen_ = false;
-    for (auto &result : pendingAppends_) {
-        result.success = committed;
-        if (!committed) {
-            result.inserted = false;
-            result.mediaLinksRemoved = false;
-        }
-        emit writeCompleted(result);
-    }
+#ifdef PSI_RC_MUC_RUNTIME_TEST
+    rcAppendStats_.commits += committed;
+    rcAppendStats_.transactionSize = 0;
+#endif
+    for (auto &result : pendingAppends_)
+        finishAppend(std::move(result), committed);
     pendingAppends_.clear();
+}
+
+void HistorySqlReadWorker::finishAppend(HistoryWriteResult result, bool committed)
+{
+    result.success = committed;
+    if (!committed) {
+        result.inserted = false;
+        result.eventId = 0;
+        result.mediaLinksRemoved = false;
+    }
+#ifdef PSI_RC_MUC_RUNTIME_TEST
+    ++rcAppendStats_.completed;
+#endif
+    emit writeCompleted(std::move(result));
 }
 
 void HistorySqlReadWorker::close()

@@ -6,9 +6,17 @@
 
 int MamHistorySource::logicalIndex(int knownIndex) const
 {
-    return knownIndex >= 0 && knownIndex < positions_.size() ? positions_.at(knownIndex) : -1;
+    if (knownIndex < 0 || knownIndex >= rows_.size())
+        return -1;
+    return virtual_ ? positions_.value(knownIndex, -1) : knownIndex;
 }
-int     MamHistorySource::knownIndex(int logicalIndex) const { return knownAt_.value(logicalIndex, -1); }
+int MamHistorySource::knownIndex(int logicalIndex) const
+{
+    if (!virtual_)
+        return logicalIndex >= 0 && logicalIndex < rows_.size() ? logicalIndex : -1;
+    const auto it = std::lower_bound(positions_.cbegin(), positions_.cend(), logicalIndex);
+    return it != positions_.cend() && *it == logicalIndex ? int(it - positions_.cbegin()) : -1;
+}
 int     MamHistorySource::indexOfKey(const QString &key) const { return indexes_.value(key, -1); }
 QString MamHistorySource::keyAt(int index) const
 {
@@ -25,7 +33,8 @@ qreal MamHistorySource::visibleRatio() const
     // A cache bootstrap can replay only receipts while real bodies already
     // arrived through EDB. Zero sampled bodies is insufficient evidence that
     // the entire unseen archive has zero visible rows. Keep the initial prior.
-    return events > 0 && !sampledRows_.isEmpty() ? qBound(0.0, qreal(sampledRows_.size()) / events, 1.0) : 1.0 / 3.0;
+    return events > 0 && sampledMessageCount_ > 0
+        ? qBound(0.0, qreal(sampledMessageCount_) / events, 1.0) : 1.0 / 3.0;
 }
 
 void MamHistorySource::restoreSnapshot(int count, const QString &lastUid)
@@ -48,8 +57,11 @@ void MamHistorySource::observePage(const QStringList &uids, const QStringList &k
             // Retention invalidates ordinal hints, not resident message data.
             uidRanks_.clear();
             rankUids_.clear();
-            keyRanks_.clear();
-            keyUids_.clear();
+            for (auto &row : rows_) {
+                row.archiveRank = -1;
+                if (row.aliases)
+                    row.aliases->rankUid.clear();
+            }
             windows_.clear();
             tailFirst_ = -1;
         }
@@ -93,15 +105,11 @@ void MamHistorySource::observePage(const QStringList &uids, const QStringList &k
         if (!before.isEmpty()) {
             uidRanks_.insert(before, last + 1);
             rankUids_.insert(last + 1, before);
-            for (const auto &row : rows_)
+            for (auto &row : rows_)
                 if (row.message.archiveId() == before)
-                    keyRanks_.insert(row.key, last + 1);
+                    row.setArchiveRank(last + 1, before);
         }
     }
-    QSet<QString> messageKeys;
-    for (const auto &row : rows_)
-        if (row.message.type() == MessageView::Message)
-            messageKeys.insert(row.key);
     lastPageUids_       = uids;
     lastPageFirstIndex_ = firstIndex;
     lastPageHasMessage_ = false;
@@ -109,28 +117,31 @@ void MamHistorySource::observePage(const QStringList &uids, const QStringList &k
 
     sampledEventCount_ += uids.size();
     for (int i = 0; i < uids.size(); ++i) {
-        const auto key = keys.value(i);
-        if (messageKeys.contains(key))
-            sampledRows_.insert(key);
+        const int at = knownIndex(indexOfKey(keys.value(i)));
+        Row *row = at >= 0 ? &rows_[at] : nullptr;
+        if (row && row->message.type() == MessageView::Message && !row->archiveSampled) {
+            row->archiveSampled = true;
+            ++sampledMessageCount_;
+        }
         if (firstIndex < 0)
             continue;
         const int rank = firstIndex + i;
-        // Protocol-only interior events need no resident identity. Keep real
-        // rows and page edges; SQLite owns the full verified event stream.
-        if (!key.isEmpty() || i == 0 || i + 1 == uids.size()) {
+        // Keep cursor identities for concrete rows and page edges. Interior
+        // protocol-only entries are addressed by the archive, not by a row.
+        if (row || i == 0 || i + 1 == uids.size()) {
             uidRanks_.insert(uids.at(i), rank);
             rankUids_.insert(rank, uids.at(i));
         }
-        if (!key.isEmpty()) {
-            const int oldRank = keyRanks_.value(key, rank);
-            keyRanks_.insert(key, qMin(oldRank, rank));
-            if (rank <= oldRank)
-                keyUids_.insert(key, uids.at(i));
-        }
+        if (row && (row->archiveRank < 0 || rank <= row->archiveRank))
+            row->setArchiveRank(rank, uids.at(i));
     }
     for (const auto &key : keys) {
-        const int rank = keyRanks_.value(key, -1);
-        if (messageKeys.contains(key) && rank >= firstIndex && rank < firstIndex + uids.size()) {
+        const int at = knownIndex(indexOfKey(key));
+        if (at < 0)
+            continue;
+        const auto &row = rows_.at(at);
+        if (row.message.type() == MessageView::Message && row.archiveRank >= firstIndex
+            && row.archiveRank < firstIndex + uids.size()) {
             lastPageHasMessage_ = true;
             lastPageMessageKeys_.insert(key);
         }
@@ -161,14 +172,30 @@ void MamHistorySource::rejectIndex()
     virtual_       = false;
     rebuild();
 }
+void MamHistorySource::eraseKnownRows(int first, int count)
+{
+    for (int at = first; at < first + count; ++at)
+        sampledMessageCount_ -= rows_.at(at).archiveSampled;
+    rows_.erase(rows_.begin() + first, rows_.begin() + first + count);
+}
+
 void MamHistorySource::clear() { *this = MamHistorySource(); }
 
 void MamHistorySource::rebuild()
 {
     positions_.clear();
-    knownAt_.clear();
     indexes_.clear();
-    QHash<QString, int> projected;
+    // A dense timeline uses the row index as its logical position.
+    // Sparse positions are sorted and also support inverse binary lookup.
+    if (!virtual_) {
+        logicalCount_ = rows_.size();
+        estimatedTotal_ = logicalCount_;
+        indexes_.reserve(logicalCount_);
+        for (int i = 0; i < logicalCount_; ++i)
+            indexes_.insert(rows_.at(i).key, i);
+        return;
+    }
+    QVector<qint64> projected(rows_.size(), -1);
     qint64              position = 0;
     int                 event    = 0;
     const auto          gapSlots = [this](int events) -> qint64 {
@@ -192,17 +219,22 @@ void MamHistorySource::rebuild()
             else
                 merged.append(window);
         }
+        QVector<int> ranked;
+        for (int at = 0; at < rows_.size(); ++at)
+            if (rows_.at(at).archiveRank >= 0)
+                ranked.append(at);
+        std::sort(ranked.begin(), ranked.end(), [this](int a, int b) {
+            const auto &left = rows_.at(a);
+            const auto &right = rows_.at(b);
+            return left.archiveRank != right.archiveRank ? left.archiveRank < right.archiveRank : left.key < right.key;
+        });
+        auto nextRow = ranked.cbegin();
         for (const auto &window : merged) {
             position += gapSlots(window.first - event);
-            QVector<QPair<int, QString>> keys;
-            for (const auto &row : rows_) {
-                const int rank = keyRanks_.value(row.key, -1);
-                if (rank >= window.first && rank <= window.last)
-                    keys.append(qMakePair(rank, row.key));
-            }
-            std::sort(keys.begin(), keys.end());
-            for (const auto &key : keys)
-                projected.insert(key.second, int(qMin<qint64>(position++, std::numeric_limits<int>::max() - 1)));
+            while (nextRow != ranked.cend() && rows_.at(*nextRow).archiveRank < window.first)
+                ++nextRow;
+            while (nextRow != ranked.cend() && rows_.at(*nextRow).archiveRank <= window.last)
+                projected[*nextRow++] = position++;
             event = window.last + 1;
         }
         position += gapSlots(count_ - event);
@@ -217,7 +249,7 @@ void MamHistorySource::rebuild()
     int          nextKnown = -1;
     for (int i = rows_.size() - 1; i >= 0; --i) {
         nextProjected[i] = nextKnown;
-        if (projected.contains(rows_.at(i).key))
+        if (projected.at(i) >= 0)
             nextKnown = i;
     }
     int previous = -1;
@@ -225,20 +257,19 @@ void MamHistorySource::rebuild()
         const auto &key = rows_.at(i).key;
         int         at  = i;
         if (virtual_) {
-            if (projected.contains(key))
-                at = int(projected.value(key) * compression);
+            if (projected.at(i) >= 0)
+                at = int(projected.at(i) * compression);
             else {
                 // Local-only and live rows are real provisional identities.
                 // Place them next to their known chronological neighbours.
                 at             = previous + 1;
                 const int next = nextProjected.at(i);
                 if (next >= 0)
-                    at = qMax(at, int(projected.value(rows_.at(next).key) * compression) - (next - i));
+                    at = qMax(at, int(projected.at(next) * compression) - (next - i));
             }
             at = qMax(at, previous + 1);
         }
         positions_.append(at);
-        knownAt_.insert(at, i);
         indexes_.insert(key, at);
         previous = at;
     }
@@ -281,28 +312,21 @@ MamHistorySource::Request MamHistorySource::requestForRange(int first, int last,
         }
     }
     // Prefer an adjacent proven UID edge. Only a disconnected gap needs RSM index.
-    int left = -1, right = -1;
-    for (int i = 0; i < positions_.size(); ++i) {
-        if (positions_.at(i) < first)
-            left = i;
-        if (positions_.at(i) > last) {
-            right = i;
-            break;
-        }
-    }
-    if (!preferIndex && right >= 0 && positions_.at(right) - last <= 2) {
-        const int rank = keyRanks_.value(rows_.at(right).key, -1);
+    const int left = int(std::lower_bound(positions_.cbegin(), positions_.cend(), first) - positions_.cbegin()) - 1;
+    const int right = int(std::upper_bound(positions_.cbegin(), positions_.cend(), last) - positions_.cbegin());
+    if (!preferIndex && right < positions_.size() && positions_.at(right) - last <= 2) {
+        const int rank = rows_.at(right).archiveRank;
         if (rank >= 0 && rankUids_.contains(rank)) {
             request.kind   = Request::Before;
-            request.cursor = keyUids_.value(rows_.at(right).key, rows_.at(right).message.archiveId());
+            request.cursor = rows_.at(right).archiveCursor();
             return request;
         }
     }
     if (!preferIndex && left >= 0 && first - positions_.at(left) <= 2) {
-        const int rank = keyRanks_.value(rows_.at(left).key, -1);
+        const int rank = rows_.at(left).archiveRank;
         if (rank >= 0 && rankUids_.contains(rank)) {
             request.kind   = Request::After;
-            request.cursor = keyUids_.value(rows_.at(left).key, rows_.at(left).message.archiveId());
+            request.cursor = rows_.at(left).archiveCursor();
             return request;
         }
     }
@@ -316,17 +340,17 @@ int MamHistorySource::logicalPositionForEvent(int eventIndex) const
     int leftEvent = 0, leftPosition = 0;
     int rightEvent = qMax(1, count_ - 1), rightPosition = qMax(0, logicalCount_ - 1);
     for (int at = 0; at < rows_.size(); ++at) {
-        const int rank = keyRanks_.value(rows_.at(at).key, -1);
+        const int rank = rows_.at(at).archiveRank;
         if (rank < 0)
             continue;
         if (rank == eventIndex)
-            return positions_.at(at);
+            return logicalIndex(at);
         if (rank < eventIndex && rank >= leftEvent) {
             leftEvent    = rank;
-            leftPosition = positions_.at(at);
+            leftPosition = logicalIndex(at);
         } else if (rank > eventIndex && rank <= rightEvent) {
             rightEvent    = rank;
-            rightPosition = positions_.at(at);
+            rightPosition = logicalIndex(at);
         }
     }
     const qreal ratio = qreal(eventIndex - leftEvent) / qMax(1, rightEvent - leftEvent);
@@ -338,7 +362,7 @@ QString MamHistorySource::closestKnownKey(int eventIndex) const
     QString closest;
     qint64  distance = std::numeric_limits<qint64>::max();
     for (const auto &row : rows_) {
-        const int rank = keyRanks_.value(row.key, -1);
+        const int rank = row.archiveRank;
         if (rank >= 0 && qAbs(qint64(rank) - eventIndex) < distance) {
             distance = qAbs(qint64(rank) - eventIndex);
             closest  = row.key;

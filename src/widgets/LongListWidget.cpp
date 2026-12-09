@@ -76,6 +76,10 @@ void LongListWidget::HeightIndex::reset(int count, int height)
 void LongListWidget::HeightIndex::resize(int count, int height)
 {
     count = std::max(0, count);
+    if (count >= values.size()) {
+        insert(values.size(), count - values.size(), height);
+        return;
+    }
     const QVector<int> previous = values;
     reset(count, height);
     const int preserved = std::min(static_cast<int>(previous.size()), count);
@@ -89,9 +93,23 @@ void LongListWidget::HeightIndex::insert(int first, int count, int height)
     first = std::max(0, std::min(first, static_cast<int>(values.size())));
     count = std::max(0, count);
     height = boundedHeight(height);
-    for (int offset = 0; offset < count; ++offset) {
-        values.insert(first + offset, height);
+    if (first == values.size()) {
+        if (fenwick.isEmpty())
+            fenwick.append(0);
+        for (int offset = 0; offset < count; ++offset) {
+            const int previous = values.size();
+            const int position = previous + 1;
+            const int blockStart = position - (position & -position);
+            // Earlier Fenwick entries do not cover the new slot. Seed its
+            // block with the sum of the preceding part and the new height.
+            const qint64 preceding = prefixHeight(previous) - prefixHeight(blockStart);
+            values.append(height);
+            fenwick.append(preceding + height);
+        }
+        return;
     }
+    for (int offset = 0; offset < count; ++offset)
+        values.insert(first + offset, height);
     rebuildFenwick();
 }
 
@@ -134,8 +152,11 @@ void LongListWidget::HeightIndex::add(int index, qint64 delta)
 void LongListWidget::HeightIndex::rebuildFenwick()
 {
     fenwick.fill(0, values.size() + 1);
-    for (int index = 0; index < values.size(); ++index) {
-        add(index, values.at(index));
+    for (int position = 1; position < fenwick.size(); ++position) {
+        fenwick[position] += values.at(position - 1);
+        const int parent = position + (position & -position);
+        if (parent < fenwick.size())
+            fenwick[parent] += fenwick.at(position);
     }
 }
 
@@ -367,38 +388,41 @@ void LongListWidget::insertItems(int first,
         viewportLock.index += count;
     }
 
+    const bool appending = first == logicalCount;
     logicalCount += count;
     lastSynchronizedViewportRange = {};
     heights.insert(first, count, defaultHeight);
-    measured = insertedBits(measured, first, count);
-    available = insertedBits(available, first, count);
-
-    // A structural shift changes the coordinate system of any outstanding
-    // logical-range request. Drop view-side suppression; the service layer still
-    // coalesces equivalent HTTP requests, and late results remain valid cache/data
-    // input without leaving permanently shifted pending bits behind.
-    pendingRequest = QBitArray(logicalCount, false);
-
-    for (int index = 0; index < logicalCount; ++index) {
-        if (!measured.testBit(index)) {
+    if (appending) {
+        measured.resize(logicalCount);
+        available.resize(logicalCount);
+        pendingRequest.resize(logicalCount);
+        for (int index = first; index < logicalCount; ++index)
             heights.setValue(index, estimatedItemHeight(index));
+    } else {
+        measured = insertedBits(measured, first, count);
+        available = insertedBits(available, first, count);
+        // Structural shifts invalidate the coordinates of outstanding range
+        // requests. Appending preserves the existing coordinates.
+        pendingRequest = QBitArray(logicalCount, false);
+        for (int index = 0; index < logicalCount; ++index) {
+            if (!measured.testBit(index))
+                heights.setValue(index, estimatedItemHeight(index));
         }
-    }
 
-    QHash<int, QWidget*> shiftedMaterialized;
-    shiftedMaterialized.reserve(materialized.size());
-    for (auto it = materialized.cbegin(); it != materialized.cend(); ++it) {
-        const int shiftedIndex = it.key() >= first ? it.key() + count : it.key();
-        shiftedMaterialized.insert(shiftedIndex, it.value());
-        widgetIndexes[it.value()] = shiftedIndex;
-    }
-    materialized = std::move(shiftedMaterialized);
+        QHash<int, QWidget*> shiftedMaterialized;
+        shiftedMaterialized.reserve(materialized.size());
+        for (auto it = materialized.cbegin(); it != materialized.cend(); ++it) {
+            const int shiftedIndex = it.key() >= first ? it.key() + count : it.key();
+            shiftedMaterialized.insert(shiftedIndex, it.value());
+            widgetIndexes[it.value()] = shiftedIndex;
+        }
+        materialized = std::move(shiftedMaterialized);
 
-    QSet<int> shiftedDirty;
-    for (int index : std::as_const(dirtyGeometry)) {
-        shiftedDirty.insert(index >= first ? index + count : index);
+        QSet<int> shiftedDirty;
+        for (int index : std::as_const(dirtyGeometry))
+            shiftedDirty.insert(index >= first ? index + count : index);
+        dirtyGeometry = std::move(shiftedDirty);
     }
-    dirtyGeometry = std::move(shiftedDirty);
 
     if (seekTarget >= first) {
         seekTarget += count;
@@ -843,7 +867,7 @@ void LongListWidget::setHoverHighlightOverride(QWidget* widget)
     viewport()->update();
 }
 
-void LongListWidget::setRangeAvailable(int first, int last, bool isAvailable)
+void LongListWidget::setRangeAvailable(int first, int last, bool isAvailable, bool preserveMeasurement)
 {
     if (logicalCount <= 0) {
         return;
@@ -858,7 +882,7 @@ void LongListWidget::setRangeAvailable(int first, int last, bool isAvailable)
     // it. If a provisional identity leaves a slot, that measurement must not be
     // reused as if it described the unknown item that will eventually occupy the
     // slot. Capture viewport intent before resetting any such height.
-    const ViewAnchor anchor = !isAvailable ? captureAnchor() : ViewAnchor();
+    const ViewAnchor anchor = !isAvailable && !preserveMeasurement ? captureAnchor() : ViewAnchor();
     const qint64 oldOffset = contentOffset();
     bool geometryChanged = false;
     bool availabilityProgress = false;
@@ -877,7 +901,7 @@ void LongListWidget::setRangeAvailable(int first, int last, bool isAvailable)
                 destroyItemWidget(index, widget);
             }
             dirtyGeometry.remove(index);
-            if (measured.testBit(index)) {
+            if (!preserveMeasurement && measured.testBit(index)) {
                 measured.clearBit(index);
                 heights.setValue(index, estimatedItemHeight(index));
                 geometryChanged = true;

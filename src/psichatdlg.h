@@ -74,7 +74,7 @@ private:
     void loadOlderMamMessages();
     void loadMamRange(const MamHistorySource::Request &);
     void updateDisplayedState();
-    bool displayNativeMessage(const MessageView &mv) override;
+    bool displayNativeMessage(const MessageView &mv, const MessageEvent::Ptr &delivery = {}) override;
     bool scrollNativeHistory(bool down) override;
     void clearNativeHistory() override;
     void rebuildEncryptionSession();

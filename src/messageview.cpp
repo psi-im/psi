@@ -53,8 +53,8 @@ MessageView MessageView::fromHtml(const QString &text, Type type)
 MessageView MessageView::subjectMessage(const QString &subject, const QString &prefix)
 {
     MessageView mv(Subject);
-    mv._text     = TextUtil::escape(prefix);
-    mv._userText = subject;
+    mv.setText(TextUtil::escape(prefix));
+    mv.setUserText(subject);
     return mv;
 }
 
@@ -145,16 +145,16 @@ void MessageView::setReplyMetadata(const XMPP::Message &message)
     setReply(parsed);
     if (!reply().isValid())
         return;
-    _replyData->hasFallback = message.reply().isValid() ? messageReplyBody(message) != message.body()
+    payload().reply->hasFallback = message.reply().isValid() ? messageReplyBody(message) != message.body()
                                                         : !ranges.isEmpty();
-    _replyData->formatted = formattedText();
-    if (_replyData->hasFallback) {
+    payload().reply->formatted = formattedText();
+    if (payload().reply->hasFallback) {
         // Preserve XHTML and plugin-provided rendering. Only apply the wire
         // offsets when the rendered text still contains that exact body.
         // Try the original rich prefix before emoticonify() can replace text
         // with inline objects. This also preserves SIMS/share objects in the
         // rest of the message instead of round-tripping them through Qt HTML.
-        QString rich = _text;
+        QString rich = text();
         int prefixEnd = 0;
         for (const auto &range : ranges) {
             if (range.first == 0)
@@ -164,12 +164,12 @@ void MessageView::setReplyMetadata(const XMPP::Message &message)
         if (prefixEnd > 0 && rich.startsWith(prefix)) {
             rich.remove(0, prefix.size());
             MessageView presentation = *this;
-            presentation._text = rich;
-            _replyData->formatted = presentation.formattedText();
+            presentation.setText(rich);
+            payload().reply->formatted = presentation.formattedText();
             return;
         }
         QTextDocument document;
-        document.setHtml(_text);
+        document.setHtml(text());
         if (document.toPlainText().startsWith(message.body())) {
             std::sort(ranges.begin(), ranges.end());
             QList<QPair<int, int>> merged;
@@ -186,8 +186,8 @@ void MessageView::setReplyMetadata(const XMPP::Message &message)
                 cursor.removeSelectedText();
             }
             MessageView presentation = *this;
-            presentation._text = document.toHtml();
-            _replyData->formatted = presentation.formattedText();
+            presentation.setText(document.toHtml());
+            payload().reply->formatted = presentation.formattedText();
         }
     }
 }
@@ -195,27 +195,28 @@ void MessageView::setReplyMetadata(const XMPP::Message &message)
 const ChatReply &MessageView::reply() const
 {
     static const ChatReply empty;
-    return _replyData ? _replyData->reply : empty;
+    return payload_ && payload_->reply ? payload_->reply->reply : empty;
 }
 
 void MessageView::setReply(const ChatReply &reply)
 {
     if (!reply.isValid()) {
-        _replyData = nullptr;
+        if (payload_)
+            payload().reply = nullptr;
         return;
     }
-    if (!_replyData)
-        _replyData = new ReplyData;
-    _replyData->reply = reply;
+    if (!payload().reply)
+        payload().reply = new ReplyData;
+    payload().reply->reply = reply;
 }
 
 const QString &MessageView::replyFormattedText() const
 {
     static const QString empty;
-    return _replyData ? _replyData->formatted : empty;
+    return payload_ && payload_->reply ? payload_->reply->formatted : empty;
 }
 
-bool MessageView::hasReplyFallback() const { return _replyData && _replyData->hasFallback; }
+bool MessageView::hasReplyFallback() const { return payload_ && payload_->reply && payload_->reply->hasFallback; }
 
 QString MessageView::retractionTarget(const XMPP::Message &message)
 {
@@ -265,10 +266,8 @@ void MessageView::setPlainText(const QString &text)
         if (_type == Message) {
             setEmote(text.startsWith(me_cmd));
         }
-        _text = TextUtil::plain2rich(text);
-        if (_type == Message) {
-            _text = TextUtil::linkify(_text);
-        }
+        const auto rich = TextUtil::plain2rich(text);
+        setText(_type == Message ? TextUtil::linkify(rich) : rich);
     }
 }
 
@@ -282,12 +281,12 @@ void MessageView::setHtml(const QString &text)
             return;
         }
     }
-    _text = text;
+    setText(text);
 }
 
 QString MessageView::formattedText() const
 {
-    QString txt = _text;
+    QString txt = text();
 
     if (isEmote() && _type == Message) {
         int cmd = txt.indexOf(me_cmd);
@@ -303,8 +302,8 @@ QString MessageView::formattedText() const
 
 QString MessageView::formattedUserText() const
 {
-    if (!_userText.isEmpty()) {
-        QString text = TextUtil::plain2rich(_userText);
+    if (!userText().isEmpty()) {
+        QString text = TextUtil::plain2rich(userText());
         text         = TextUtil::linkify(text);
         if (PsiOptions::instance()->getOption("options.ui.emoticons.use-emoticons").toBool())
             text = TextUtil::emoticonify(text);
