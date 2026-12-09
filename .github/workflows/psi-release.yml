@@ -87,7 +87,7 @@ jobs:
         run: |
           set -euo pipefail
           runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?branch=master&head_sha=$GITHUB_SHA&per_page=100")"
-          for workflow in ubuntu.yml fedora.yml macos-arm64.yml windows-msvc-qt6.yml windows-msys2-qt5.yml dependency-lock.yml; do
+          for workflow in ubuntu.yml fedora.yml macos-intel.yml windows-msvc-qt6.yml windows-msys2-qt5.yml dependency-lock.yml; do
             status="$(jq -r --arg path ".github/workflows/$workflow" '
               [.workflow_runs[] | select(.path == $path)] | max_by(.id) |
               if . == null then "missing" elif .status != "completed" then .status else .conclusion end
