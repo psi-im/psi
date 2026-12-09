@@ -24,8 +24,7 @@ AccountIncomingMessage::Content classifyContent(const XMPP::Message &message)
         || !display.subject().isNull() || !display.rosterExchangeItems().isEmpty() || !display.mucInvites().isEmpty()
         || !display.getForm().fields().empty() || display.messageReceipt() != ReceiptNone
         || !display.displayedMarkerId().isEmpty() || !display.getMUCStatuses().isEmpty()
-        || !display.reactions().targetId.isEmpty() || !display.retraction().isEmpty() || display.reply().isValid()
-        || !display.pubSubEvents().isEmpty();
+        || !display.reactions().targetId.isEmpty() || !display.retraction().isEmpty() || display.reply().isValid();
     return { normal, liveRtt };
 }
 } // namespace
