@@ -21,6 +21,7 @@
 
 #include "groupchatdlg.h"
 #include "widgets/MamHistoryLog.h"
+#include "mucmetadatalog.h"
 
 #include "avatars.h"
 #include "avcall/avcall.h"
@@ -272,7 +273,9 @@ public:
     QTimer occupantMetadataTimer_;
     bool initialRosterReady_ = false;
     QHash<QString, QByteArray> requestedAvatars_;
-    QHash<QString, QString> requestedCaps_;
+    // Bound optional attempts for a room session, including failed hashes.
+    QSet<QString> requestedCaps_;
+    static constexpr int MaxOptionalCapsAttempts = 4096;
     std::optional<Status> pendingRoomAvatar_;
 
     QStringList hist;
@@ -2437,14 +2440,16 @@ void GCMainDlg::presence(const QString &nick, const Status &s)
         } else if (!s.isAvailable()) {
             caps->disableCaps(occupant);
             d->requestedAvatars_.remove(nick);
-            d->requestedCaps_.remove(nick);
         }
         account()->avatarFactory()->statusUpdate(occupant, s, AvatarFactory::MucUser);
     }
     // XEP-0045: the room sends the initial occupant presences before our
     // available self-presence (110). Do not infer readiness from a timer.
-    if (s.isAvailable() && s.getMUCStatuses().contains(110))
+    if (s.isAvailable() && s.getMUCStatuses().contains(110) && !d->initialRosterReady_) {
         d->initialRosterReady_ = true;
+        qCDebug(MucMetadata::log).noquote() << "MUC_METADATA_READY" << jid().bare()
+                                         << d->usersModel->nickList().size();
+    }
     scheduleOccupantMetadata();
 }
 
@@ -2505,6 +2510,8 @@ void GCMainDlg::requestVisibleOccupantMetadata()
             avatars.insert(nick);
 
     for (const auto &nick : avatars) {
+        if (nick == d->self)
+            continue;
         const auto *contact = d->usersModel->findEntry(nick);
         if (!contact || !contact->status.isAvailable() || !contact->status.photoHash())
             continue;
@@ -2531,11 +2538,13 @@ void GCMainDlg::requestVisibleOccupantMetadata()
     if (PsiOptions::instance()->getOption("options.ui.muc.userlist.show-client-icons").toBool()) {
         auto *caps = account()->client()->capsManager();
         for (const auto &nick : roster) {
+            if (nick == d->self || d->requestedCaps_.size() >= Private::MaxOptionalCapsAttempts)
+                continue;
             const auto occupant = jidForNick(nick);
             const auto spec = caps->capsSpec(occupant);
-            if (!spec.isValid() || d->requestedCaps_.value(nick) == spec.flatten())
+            if (!spec.isValid() || d->requestedCaps_.contains(spec.flatten()))
                 continue;
-            d->requestedCaps_.insert(nick, spec.flatten());
+            d->requestedCaps_.insert(spec.flatten());
             if (caps->requestCaps(occupant)) {
                 scheduleOccupantMetadata();
                 return;

@@ -1354,7 +1354,11 @@ bool AvatarFactory::requestMucAvatar(const Jid &jid, const QByteArray &hash, std
         || cache->ensureVCardUpdated(jid, hash, MucUser) != AvatarCache::NoData)
         return false;
     VCardFactory::instance()->ensureVCardPhotoUpdated(d->pa_, jid, VCardFactory::MucUser, hash,
-                                                     std::move(stillNeeded));
+        [jid, hash, stillNeeded = std::move(stillNeeded)] {
+            auto *cache = AvatarCache::instance();
+            return stillNeeded() && cache->hasObservedHash(jid, hash)
+                && cache->ensureVCardUpdated(jid, hash, MucUser) == AvatarCache::NoData;
+        });
     return true;
 }
 

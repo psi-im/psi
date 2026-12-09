@@ -4,6 +4,10 @@ name: MAM native chat integration
 # Expensive integration suites are opt-in; ordinary CI runs five platform builds.
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/mam-native-integration.yml'
+      - 'qa/integration/mam-live/muc_traffic.py'
 
 permissions:
   contents: read
@@ -91,6 +95,22 @@ jobs:
           docker exec mds-prosody prosodyctl register user02 localhost ci-pass-02
           python3 qa/integration/mam-live/mds_runtime.py --psi build-mam-chat/psi/psi \
             --probe build-mds-probe --output mds-runtime
+      - name: Verify bounded large-room metadata traffic
+        run: |
+          docker run -d --name muc-traffic-prosody -p 127.0.0.1:55324:5222 \
+            -v "$PWD/qa/integration/mam-live/muc-prosody.cfg.lua:/etc/prosody/prosody.cfg.lua:ro" prosodyim/prosody:13.0
+          trap 'docker logs muc-traffic-prosody || true; docker rm -f muc-traffic-prosody || true' EXIT
+          docker exec muc-traffic-prosody prosodyctl register user01 localhost ci-pass-01
+          docker exec muc-traffic-prosody prosodyctl register user02 localhost ci-pass-02
+          python3 qa/integration/mam-live/muc_traffic.py --psi build-mam-chat/psi/psi \
+            --probe build-mds-probe --port 55324 --output muc-traffic
+      - name: MUC traffic logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: muc-traffic-logs
+          path: muc-traffic/*/psi.log
+          if-no-files-found: ignore
       - name: MDS runtime log
         if: always()
         uses: actions/upload-artifact@v4
