@@ -130,6 +130,33 @@ private:
 #endif
 
 // normal, chat, error, headline, etc
+// A write acknowledges a single GUI delivery. Keeping this token alive
+// while SQLite is busy does not retain the original stanza or its DOM.
+class MessageHistoryCommit : public QObject {
+    Q_OBJECT
+public:
+    using Ptr = QSharedPointer<MessageHistoryCommit>;
+
+    bool pending() const { return pending_; }
+    qint64 eventId() const { return eventId_; }
+    bool sessionOnly() const { return sessionOnly_; }
+    void begin();
+    void finish(qint64 eventId, bool sessionOnly = false);
+#ifdef PSI_RC_MUC_RUNTIME_TEST
+    MessageHistoryCommit();
+    ~MessageHistoryCommit() override;
+    static int rcLiveCount();
+#endif
+
+signals:
+    void finished(qint64 eventId, bool sessionOnly);
+
+private:
+    bool pending_ = false;
+    bool sessionOnly_ = false;
+    qint64 eventId_ = 0;
+};
+
 class MessageEvent : public PsiEvent {
     Q_OBJECT
 public:
@@ -150,18 +177,12 @@ public:
     const XMPP::Message &message() const;
     const QString       &ciphertextIdentity() const { return ciphertextIdentity_; }
 
-    // Process-local acknowledgement of an exact live delivery/echo. Not serialized.
-    bool historyCommitPending() const { return historyCommitPending_; }
-    qint64 committedHistoryId() const { return committedHistoryId_; }
-    bool sessionOnlyHistory() const { return sessionOnlyHistory_; }
-    void beginHistoryCommit() { historyCommitPending_ = true; committedHistoryId_ = 0; sessionOnlyHistory_ = false; }
-    void finishHistoryCommit(qint64 id, bool sessionOnly = false)
-    {
-        historyCommitPending_ = false;
-        committedHistoryId_ = id;
-        sessionOnlyHistory_ = sessionOnly && id <= 0;
-        emit historyCommitted(id, sessionOnlyHistory_);
-    }
+    MessageHistoryCommit::Ptr historyCommit() const { return historyCommit_; }
+    MessageHistoryCommit::Ptr beginHistoryCommit();
+    void finishHistoryCommit(qint64 id, bool sessionOnly = false);
+#ifdef PSI_RC_MUC_RUNTIME_TEST
+    static int rcLiveCount();
+#endif
 
     void setSentToChatWindow(bool b);
     void setMessage(const XMPP::Message &m);
@@ -175,16 +196,11 @@ public:
 
     virtual PsiEvent *copy() const;
 
-signals:
-    void historyCommitted(qint64 eventId, bool sessionOnly);
-
 private:
     XMPP::Message v_m;
     bool          v_sentToChatWindow;
     QString       ciphertextIdentity_;
-    bool          historyCommitPending_ = false;
-    qint64        committedHistoryId_ = 0;
-    bool          sessionOnlyHistory_ = false;
+    MessageHistoryCommit::Ptr historyCommit_;
 };
 
 // subscribe, subscribed, unsubscribe, unsubscribed

@@ -34,7 +34,7 @@ bool backfillMessageStates(QSqlDatabase db, const std::function<void(qint64)> &p
 bool              isDecodedRecord(const QSqlRecord &record);
 QSqlRecord        archivedRoomRecord(QSqlDatabase db, const Key &, const QString &uid, const QDateTime &,
                                      QSqlError *error = nullptr);
-QSqlRecord        resolvedRecord(QSqlDatabase db, qint64 eventId, QSqlError *error = nullptr);
+QSqlRecord        resolvedRecord(QSqlDatabase db, qint64 eventId, QSqlError *error = nullptr, bool exactRevision = false);
 QList<QSqlRecord> localRecords(QSqlDatabase db, const QString &account, const QString &peer, qint64 before, int limit,
                                QSqlError *error = nullptr);
 DisplayedCursor   sentDisplayedCursor(QSqlDatabase db, const QString &account, const QString &peer,

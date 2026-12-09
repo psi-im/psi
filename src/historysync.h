@@ -39,7 +39,7 @@ public:
     };
     struct ResolvedMessage {
         XMPP::Message message;
-        qint64        historyId = 0;
+        qint64        historyId = 0, revisionEventId = 0;
         MessageState::Flags messageState;
         QDateTime     revisionTime;
         QString       reactionTarget, retractionTarget;

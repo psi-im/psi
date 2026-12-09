@@ -342,16 +342,24 @@ bool recordRevision(QSqlDatabase db, qint64 eventId, qint64 contactId, int type,
     }
 
     // Both traversal directions matter: original and correction may arrive
-    // in separate pages, and the newer revision may be stored first.
+    // in separate pages, and the newer revision may be stored first. Probe
+    // the full stanza and replace indexes independently. A disjunction in
+    // the join otherwise visits every revision from this sender.
     q.prepare("WITH RECURSIVE related(id) AS ("
               " SELECT :id UNION"
               " SELECT next.event_id FROM related chain"
               " JOIN message_revisions cur ON cur.event_id=chain.id"
-              " JOIN message_revisions next ON next.contact_id=cur.contact_id"
-              " AND next.type=cur.type AND next.direction=cur.direction"
-              " AND next.sender=cur.sender"
-              " AND ((cur.replace_id<>'' AND next.stanza_id=cur.replace_id)"
-              " OR (next.replace_id<>'' AND next.replace_id=cur.stanza_id))"
+              " JOIN message_revisions next ON next.event_id IN ("
+              "   SELECT parent.event_id FROM message_revisions parent WHERE cur.replace_id<>''"
+              "   AND parent.contact_id=cur.contact_id AND parent.type=cur.type"
+              "   AND parent.direction=cur.direction AND parent.sender=cur.sender"
+              "   AND parent.stanza_id=cur.replace_id"
+              "   UNION ALL"
+              "   SELECT child.event_id FROM message_revisions child WHERE child.replace_id<>''"
+              "   AND child.contact_id=cur.contact_id AND child.type=cur.type"
+              "   AND child.direction=cur.direction AND child.sender=cur.sender"
+              "   AND child.replace_id=cur.stanza_id"
+              " )"
               ") SELECT related.id FROM related JOIN events e ON e.id=related.id"
               " ORDER BY e.history_date_ms,e.id");
     q.bindValue(":id", eventId);
@@ -413,12 +421,14 @@ namespace {
         if (room.isEmpty() || uid.isEmpty() || !time.isValid())
             return {};
         QSqlQuery q(db);
+        // Start from the exact server identity even when thousands of rows
+        // are inside the ±5 minute delivery window.
         q.prepare(
             "SELECT e.*,c.acc_id,c.jid,(SELECT xml FROM archive_items WHERE event_id=e.id LIMIT 1) AS archive_xml "
-            "FROM message_stanza_ids s JOIN events e ON e.id=s.event_id "
-            "JOIN contacts c ON c.id=e.contact_id AND c.id=s.contact_id "
+            "FROM contacts c CROSS JOIN message_stanza_ids s CROSS JOIN events e "
             "WHERE c.id=:contact AND c.jid=:room AND c.type=3 AND e.type=9 "
-            "AND s.authority=:room AND s.value=:uid AND e.history_date_ms BETWEEN :start AND :end "
+            "AND s.contact_id=c.id AND s.authority=:room AND s.value=:uid "
+            "AND e.id=s.event_id AND e.contact_id=c.id AND e.history_date_ms BETWEEN :start AND :end "
             "AND (e.message_flags & :deleted)=0 ORDER BY e.id");
         q.bindValue(":contact", contact);
         q.bindValue(":room", room);
@@ -485,7 +495,7 @@ QSqlRecord archivedRoomRecord(QSqlDatabase db, const Key &key, const QString &ui
     return !row.isEmpty() && isDecodedRecord(row) ? row : QSqlRecord();
 }
 
-QSqlRecord resolvedRecord(QSqlDatabase db, qint64 eventId, QSqlError *error)
+QSqlRecord resolvedRecord(QSqlDatabase db, qint64 eventId, QSqlError *error, bool exactRevision)
 {
     if (eventId <= 0)
         return {};
@@ -528,12 +538,19 @@ QSqlRecord resolvedRecord(QSqlDatabase db, qint64 eventId, QSqlError *error)
     record.setValue("retraction_target", record.value("type").toInt() == 9 ? target
         : original.value("psi:message").toObject().value("id").toString());
     q.finish();
+    auto revisionId = record.field(record.indexOf("id"));
+    revisionId.setName(QStringLiteral("revision_event_id"));
+    record.append(revisionId);
+    record.setValue("revision_event_id", root);
     q.prepare("SELECT e.m_text,e.subject,e.lang,e.extra_data,"
-              "(SELECT uid FROM archive_items WHERE event_id=e.id LIMIT 1),e.date"
+              "(SELECT uid FROM archive_items WHERE event_id=e.id LIMIT 1),e.date,e.id"
               " FROM message_revisions r JOIN events e ON e.id=r.event_id"
-              " WHERE r.root_id=:root ORDER BY e.history_date_ms DESC,e.id DESC LIMIT 1");
+              " WHERE r.root_id=:root AND (:revision=0 OR e.id=:revision)"
+              " ORDER BY e.history_date_ms DESC,e.id DESC LIMIT 1");
     q.bindValue(":root", root);
+    q.bindValue(":revision", exactRevision ? eventId : 0);
     if (readExec(q, error) && readNext(q, error)) {
+        record.setValue("revision_event_id", q.value(6));
         auto revision = record.field(record.indexOf("date"));
         revision.setName("revision_date");
         record.append(revision);
@@ -551,6 +568,11 @@ QSqlRecord resolvedRecord(QSqlDatabase db, qint64 eventId, QSqlError *error)
         }
     }
     q.finish();
+    if (exactRevision) {
+        // Use the committed payload with root flags. In particular a local
+        // deletion of the original hides every revision from the timeline.
+        return record.value("revision_event_id").toLongLong() == eventId ? record : QSqlRecord();
+    }
     const auto extra = QJsonDocument::fromJson(record.value("extra_data").toString().toUtf8()).object();
     if (record.value("type").toInt() == 9 && extra.value("psi:decryption-error").toBool()) {
         const auto room = record.value("jid").toString();
@@ -669,9 +691,24 @@ qint64 matchingDelivery(QSqlDatabase db, qint64 contact, const Entry &entry, boo
         || !entry.timestamp.isValid())
         return 0;
     QSqlQuery q(db);
-    q.prepare("SELECT id,date,extra_data FROM events WHERE contact_id=:contact AND direction=:direction "
-              "AND type=:type AND m_text=:body AND COALESCE(subject,'')=:subject AND "
-              + QString(archived ? "" : "NOT ") + "EXISTS(SELECT 1 FROM archive_items WHERE event_id=events.id)");
+    // Archived chat/MUC deliveries have an indexed revision identity.
+    // Adoption of an older local row can encounter an unindexed envelope,
+    // and ciphertext replay can match across stanza IDs. Keep the legacy
+    // candidate query for both cases.
+    const bool indexed = archived && entry.ciphertextFingerprint.isEmpty() && (entry.type == 1 || entry.type == 9);
+    const auto source = indexed
+        ? QStringLiteral("FROM message_revisions r CROSS JOIN events e "
+                         "WHERE r.contact_id=:contact AND r.type=:type AND r.direction=:direction "
+                         "AND r.sender=:sender AND r.stanza_id=:stanza AND e.id=r.event_id ")
+        : QStringLiteral("FROM events e WHERE e.contact_id=:contact AND e.direction=:direction AND e.type=:type ");
+    q.prepare(QStringLiteral("SELECT e.id,e.date,e.extra_data ") + source
+              + QStringLiteral("AND e.m_text=:body AND COALESCE(e.subject,'')=:subject AND ")
+              + (archived ? QString() : QStringLiteral("NOT "))
+              + QStringLiteral("EXISTS(SELECT 1 FROM archive_items WHERE event_id=e.id)"));
+    if (indexed) {
+        q.bindValue(":sender", entry.type == 9 ? entry.sender : QStringLiteral("direct"));
+        q.bindValue(":stanza", entry.messageId);
+    }
     q.bindValue(":contact", contact);
     q.bindValue(":direction", entry.direction);
     q.bindValue(":type", entry.type);

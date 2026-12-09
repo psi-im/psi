@@ -295,10 +295,21 @@ private:
     QGraphicsOpacityEffect *actionsOpacity_  = nullptr;
     QPropertyAnimation     *actionsFade_     = nullptr;
     struct ReactionState {
-        MessageView message { MessageView::Reactions };
+        QSet<QString> emojis;
+        QString nick;
+        QDateTime time;
+        bool local = false, spooled = false;
+    };
+    struct RetractionState {
+        QString sender, nick;
+        bool local = false;
+        bool operator==(const RetractionState &other) const
+        {
+            return local == other.local && sender == other.sender && nick == other.nick;
+        }
     };
     QHash<QString, QHash<QString, ReactionState>> reactionEvents_;
-    QHash<QString, QList<MessageView>>            retractions_;
+    QHash<QString, QList<RetractionState>>        retractions_;
     QSet<QString>                                 receipts_;
     QHash<QString, QPair<bool, QString>>          security_; // message id -> (encrypted, protocol)
     // Stable row identity, not an index: prepending MAM pages shifts indices.
@@ -306,7 +317,7 @@ private:
     QString                                       unreadBoundaryKey_;
     bool                                          unreadBoundaryAtStart_ = false; // Empty room before its first live message.
     QString                                       unreadReadProgressKey_; // Furthest viewed row after the boundary.
-    QVector<int>                                  unreadIncomingSuffix_;
+    QVector<int>                                  unreadIncomingPrefix_;
     bool                                          unreadCountsDirty_ = true;
     int                                           unreadIncomingCount_ = 0;
     bool                                          unreadTailPending_ = false;
@@ -391,10 +402,18 @@ private:
     void removeHistoryRows(int at, int count);
     void syncSourceLayout(bool enableVirtual = false);
     void requestArchiveRange(int first, int last, RequestReason, quint64 generation);
+    void trackResidentPayload(const Row &row);
     void schedulePayloadTrim();
     void trimHistoryPayloads();
     void restorePayloadBatch(const QStringList &keys, std::function<void(bool)> finished);
-    void restoreSelectedPayloads(const QStringList &keys, int offset, quint64 generation);
+    struct SelectionCopy {
+        QStringList keys;
+        QString text;
+        quint64 generation = 0, selectionRevision = 0;
+        int offset = 0;
+    };
+    void continueSelectionCopy(const std::shared_ptr<SelectionCopy> &copy);
+    quint64 selectionRevision_ = 0;
     bool requestEvictedRange(int first, int last);
     PayloadLoader payloadLoader_;
     bool payloadTrimPending_ = false;
@@ -403,6 +422,11 @@ private:
     bool replyPayloadPending_ = false;
     void requestVisibleReplyPayloads();
     QSet<QString> payloadPins_;
+    QSet<QString> failedPayloadKeys_;
+    QSet<QString> trimmablePayloads_;
+    QMultiHash<QString, int> messageIdRows_;
+    void indexHistoryRow(int at);
+    void rebuildMessageIdIndex();
     struct PayloadSearch {
         QStringList keys;
         QString text;
@@ -411,6 +435,8 @@ private:
         quint64 serial = 0;
     };
     bool continuePayloadSearch(const std::shared_ptr<PayloadSearch> &scan);
+    bool payloadSearchInFlight_ = false;
+    std::shared_ptr<PayloadSearch> deferredPayloadSearch_;
     quint64 payloadSearchSerial_ = 0;
     bool rangeDemandAllowed_ = false;
     bool archiveRangeActive_ = false, archiveRangePaused_ = false;

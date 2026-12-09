@@ -1085,13 +1085,17 @@ void ChatDlg::appendMessage(const Message &m, bool local, qint64 historyId, cons
     // }
 
 #ifdef PSI_PLUGINS
+    const auto originalHtml = htmlElem.toString("span");
     QDomElement html = htmlElem.body();
-
     PluginManager::instance()->appendingChatMessage(account(), jid().full(), body, html, local);
 
     if (!html.isNull())
         htmlElem.setBody(html);
+    if (body != dm.body() || originalHtml != htmlElem.toString("span"))
+        mv.preserveHistoryPayload();
 #endif
+    if (dm.body() != dm.body(dm.lang()))
+        mv.preserveHistoryPayload();
 
     if (PsiOptions::instance()->getOption("options.html.chat.render").toBool() && !htmlElem.body().isNull()
         && !htmlElem.body().firstChild().isNull()) {

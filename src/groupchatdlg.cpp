@@ -3044,8 +3044,10 @@ void GCMainDlg::appendMessage(const Message &m, bool alert, const MessageEvent::
     }
 
     MessageView mv(MessageView::Message);
-    if (dm.containsHTML() && PsiOptions::instance()->getOption("options.html.chat.render").toBool()
-        && !dm.html().text().isEmpty()) {
+    if (dm.body() != dm.body(dm.lang()))
+        mv.preserveHistoryPayload();
+    if (PsiOptions::instance()->getOption("options.html.chat.render").toBool()
+        && !dm.html().body().firstChild().isNull()) {
         mv.setHtml(dm.html().toString("span"));
     } else {
         mv.setPlainText(dm.body());

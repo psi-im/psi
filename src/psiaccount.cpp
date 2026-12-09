@@ -6104,6 +6104,7 @@ void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationTy
         if (e->type() == PsiEvent::Message || e->type() == PsiEvent::Auth) {
             if (!me || !me->message().displayMessage().body().isEmpty()
                 || MessageFileShares::hasFileShares(me->message().displayMessage())
+                || me->message().displayMessage().containsHTML()
                 || me->message().displayMessage().messageReceipt() == ReceiptReceived
                 || !me->message().displayMessage().displayedMarkerId().isEmpty()
                 || !me->message().displayMessage().reactions().targetId.isEmpty()
@@ -6789,7 +6790,7 @@ void PsiAccount::logEvent(const Jid &j, const PsiEvent::Ptr &e, int type, const 
         const auto message = e.staticCast<MessageEvent>()->message().displayMessage();
         // Respect no-store hints on body-bearing messages. Existing receipt
         // and marker persistence policy is not changed here.
-        if ((!message.body().isEmpty() || MessageFileShares::hasFileShares(message))
+        if ((!message.body().isEmpty() || message.containsHTML() || MessageFileShares::hasFileShares(message))
             && (message.processingHints() & (Message::NoStore | Message::NoPermanentStore))) {
             notStored();
             return;
@@ -6815,12 +6816,13 @@ void PsiAccount::logEvent(const Jid &j, const PsiEvent::Ptr &e, int type, const 
     }
 
     EDBHandle *h = new EDBHandle(d->psi->edb());
-    if (delivery)
-        delivery->beginHistoryCommit();
-    connect(h, &EDBHandle::finished, this, [h, delivery]() {
-        if (delivery)
-            delivery->finishHistoryCommit(h->writtenEventId());
+    const auto commit = delivery ? delivery->beginHistoryCommit() : MessageHistoryCommit::Ptr();
+    connect(h, &EDBHandle::finished, h, [h, commit] {
+        // The handle retires even if the account disconnected while SQL
+        // owned the serialized append.
         h->deleteLater();
+        if (commit)
+            commit->finish(h->writtenPayloadMatches() ? h->writtenEventId() : 0);
     });
     h->append(id(), j, e, type);
 }

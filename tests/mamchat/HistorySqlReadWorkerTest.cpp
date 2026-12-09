@@ -570,6 +570,7 @@ private slots:
         const auto duplicate = qvariant_cast<HistoryWriteResult>(wrote.takeFirst().first());
         QVERIFY(duplicate.success && !duplicate.inserted);
         QCOMPARE(duplicate.eventId, originalRoom.eventId);
+        QVERIFY(!duplicate.payloadMatches); // Identity alone cannot retire a different projection.
         QTRY_COMPARE(read.count(), 1);
         const auto roomRows = qvariant_cast<HistoryReadResult>(read.takeFirst().first());
         QVERIFY(roomRows.success);
@@ -730,6 +731,76 @@ private slots:
             db.close();
         }
         QSqlDatabase::removeDatabase(name);
+    }
+
+    void readsExactCommittedRevisionWithoutChangingTheLogicalRoot()
+    {
+        HistoryDatabase fixture;
+        QSignalSpy writes(&fixture.worker, &HistorySqlReadWorker::writeCompleted);
+        QSignalSpy reads(&fixture.worker, &HistorySqlReadWorker::completed);
+        HistoryWriteRequest append;
+        append.account = fixture.key.account;
+        append.peer = append.contactPeer = fixture.key.peer;
+        append.jidType = 1;
+        auto &encoded = append.encoded;
+        encoded.valid = encoded.isMessage = true;
+        encoded.type = 1;
+        encoded.direction = 2;
+        encoded.sender = fixture.key.peer;
+        for (int step = 1; step <= 3; ++step) {
+            append.id = step;
+            encoded.timestamp = QDateTime::fromMSecsSinceEpoch(step * 1000);
+            encoded.messageId = QStringLiteral("revision-%1").arg(step);
+            encoded.replaceId = step > 1 ? QStringLiteral("revision-%1").arg(step - 1) : QString();
+            encoded.body = encoded.matchBody = QStringLiteral("text %1").arg(step);
+            encoded.extras = QStringLiteral(R"({"psi:decoded":true,"psi:message":{"from":"%1","id":"%2","replace":"%3"}})")
+                                 .arg(encoded.sender, encoded.messageId, encoded.replaceId);
+            fixture.worker.write(append);
+        }
+        HistoryReadRequest request;
+        request.type = HistoryReadRequest::ResolveBatch;
+        fixture.worker.read(request); // A real read is the commit barrier.
+        QCOMPARE(writes.size(), 3);
+        QList<qint64> ids;
+        for (const auto &write : writes) {
+            const auto result = write.first().value<HistoryWriteResult>();
+            QVERIFY(result.success && result.payloadMatches && result.eventId > 0);
+            ids.append(result.eventId);
+        }
+        reads.clear();
+        request.eventIds = ids;
+        fixture.worker.read(request);
+        const auto latest = reads.takeFirst().first().value<HistoryReadResult>();
+        QVERIFY(latest.success);
+        QCOMPARE(latest.resolvedRows.size(), 3);
+        for (const auto &row : latest.resolvedRows) {
+            QCOMPARE(row.value("id").toLongLong(), ids.first());
+            QCOMPARE(row.value("revision_event_id").toLongLong(), ids.last());
+            QCOMPARE(row.value("m_text").toString(), QStringLiteral("text 3"));
+        }
+
+        request.type = HistoryReadRequest::ResolveRevisionBatch;
+        fixture.worker.read(request);
+        const auto exact = reads.takeFirst().first().value<HistoryReadResult>();
+        QVERIFY(exact.success);
+        QCOMPARE(exact.resolvedRows.size(), 3);
+        for (int at = 0; at < ids.size(); ++at) {
+            const auto row = exact.resolvedRows.value(ids.at(at));
+            QCOMPARE(row.value("id").toLongLong(), ids.first());
+            QCOMPARE(row.value("revision_event_id").toLongLong(), ids.at(at));
+            QCOMPARE(row.value("m_text").toString(), QStringLiteral("text %1").arg(at + 1));
+        }
+
+        HistoryWriteRequest deletion;
+        deletion.type = HistoryWriteRequest::DeleteLocal;
+        deletion.archiveKey = fixture.key;
+        deletion.eventId = ids.first();
+        fixture.worker.write(deletion);
+        QVERIFY(writes.last().first().value<HistoryWriteResult>().success);
+        fixture.worker.read(request);
+        const auto removed = reads.takeFirst().first().value<HistoryReadResult>();
+        QVERIFY(removed.success);
+        QVERIFY(removed.resolvedRows.isEmpty());
     }
 
     void queuedReadsPreserveLegacyMessagesAndOrdering()

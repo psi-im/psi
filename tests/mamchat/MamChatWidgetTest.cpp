@@ -7654,6 +7654,88 @@ private slots:
         QCOMPARE(chat.itemCount(), 400);
     }
 
+    void selectionCopiesEvictedRowsInBoundedBatches()
+    {
+        MamChatWidget chat;
+        chat.setHistoryLoading(true);
+        QHash<qint64, MessageView> stored;
+        int reads = 0;
+        int peak = 0;
+        chat.setHistoryPayloadLoader([&](const QList<qint64> &ids, MamChatWidget::PayloadResult done) {
+            ++reads;
+            peak = qMax(peak, chat.residentMessageCount());
+            QHash<qint64, MessageView> result;
+            for (auto id : ids)
+                result.insert(id, stored.value(id));
+            QTimer::singleShot(0, &chat, [done, result] { done(result, true); });
+        });
+        for (int i = 1; i <= 340; ++i) {
+            auto view = message(QString::number(i), QStringLiteral("copy-row-%1").arg(i), i);
+            stored.insert(i, view);
+            quint64 revision = 0;
+            const auto key = chat.appendMessage(view, &revision);
+            chat.confirmHistoryId(chat.historyGeneration(), key, revision, i);
+        }
+        chat.setHistoryLoading(false);
+        chat.selectMessageRange(0, 339);
+        QTRY_VERIFY(chat.historySource().rows().first().payloadEvicted);
+        QCOMPARE(chat.selectedMessageCount(), 340);
+        QApplication::clipboard()->clear();
+        chat.copySelectedMessages();
+        QTRY_VERIFY(QApplication::clipboard()->text().contains(QStringLiteral("copy-row-340")));
+        const auto copied = QApplication::clipboard()->text();
+        QCOMPARE(copied.count(QStringLiteral("copy-row-")), 340);
+        QVERIFY(copied.indexOf(QStringLiteral("copy-row-1")) < copied.indexOf(QStringLiteral("copy-row-340")));
+        QVERIFY(reads >= 6);
+        QVERIFY(peak <= MamChatWidget::RecentPayloadLimit + MamHistorySource::MaxRequestEvents + 4);
+        QTRY_VERIFY(chat.historySource().rows().first().payloadEvicted);
+    }
+
+    void latestSearchReplacesDeferredReadsAndClearRetiresOldCallbacks()
+    {
+        MamChatWidget chat;
+        chat.setHistoryLoading(true);
+        QList<MamChatWidget::PayloadResult> callbacks;
+        QHash<qint64, MessageView> stored;
+        QList<qint64> requested;
+        chat.setHistoryPayloadLoader([&](const QList<qint64> &ids, MamChatWidget::PayloadResult done) {
+            requested = ids;
+            callbacks.append(std::move(done));
+        });
+        for (int i = 1; i <= 160; ++i) {
+            auto view = message(QString::number(i), QStringLiteral("search-row-%1").arg(i), i);
+            stored.insert(i, view);
+            quint64 revision = 0;
+            const auto key = chat.appendMessage(view, &revision);
+            chat.confirmHistoryId(chat.historyGeneration(), key, revision, i);
+        }
+        chat.setHistoryLoading(false);
+        QTRY_VERIFY(chat.historySource().rows().first().payloadEvicted);
+        QVERIFY(chat.findText(QStringLiteral("obsolete"), false, false, true, true));
+        QVERIFY(chat.findText(QStringLiteral("also obsolete"), false, false, true, true));
+        QVERIFY(chat.findText(QStringLiteral("search-row-1"), false, false, true, true));
+        QCOMPARE(callbacks.size(), 1);
+        QHash<qint64, MessageView> batch;
+        for (auto id : requested)
+            batch.insert(id, stored.value(id));
+        auto first = callbacks.takeFirst();
+        first(batch, true);
+        QTRY_COMPARE(chat.currentSearchIndex(), 0);
+
+        chat.clearTextSearch();
+        chat.scrollToEnd();
+        QTRY_VERIFY(chat.historySource().rows().first().payloadEvicted);
+        QVERIFY(chat.findText(QStringLiteral("search-row-1"), false, false, true, true));
+        QVERIFY(!callbacks.isEmpty());
+        auto stale = callbacks.takeFirst();
+        chat.clearMessages();
+        chat.appendMessage(message(QStringLiteral("new-generation"), QStringLiteral("new"), 401));
+        stale(batch, true);
+        QCOMPARE(chat.messageCount(), 1);
+        QCOMPARE(chat.historySource().rows().first().message.text(), QStringLiteral("new"));
+        QCOMPARE(chat.currentSearchIndex(), -1);
+    }
+
     void sessionOnlyHistoryDoesNotRetainOldMessagesOrReadStorage()
     {
         MamChatWidget chat;
