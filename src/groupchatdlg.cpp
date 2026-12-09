@@ -108,6 +108,7 @@
 #include <QVBoxLayout>
 #include <QWidgetAction>
 #include <utility>
+#include <optional>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -271,7 +272,8 @@ public:
     QTimer occupantMetadataTimer_;
     bool initialRosterReady_ = false;
     QHash<QString, QByteArray> requestedAvatars_;
-    QSet<QString> requestedCaps_;
+    QHash<QString, QString> requestedCaps_;
+    std::optional<Status> pendingRoomAvatar_;
 
     QStringList hist;
     int         histAt;
@@ -2175,7 +2177,8 @@ void GCMainDlg::mucKickMsgHelper(const QString &nick, const Status &s, const QSt
 void GCMainDlg::gcSelfPresence(const Status &s)
 {
     d->gcSelfPresenceSupported = true;
-    account()->avatarFactory()->statusUpdate(jid(), s, AvatarFactory::MucRoom);
+    d->pendingRoomAvatar_ = s;
+    scheduleOccupantMetadata();
 }
 
 void GCMainDlg::presence(const QString &nick, const Status &s)
@@ -2429,17 +2432,18 @@ void GCMainDlg::presence(const QString &nick, const Status &s)
         auto *caps = account()->client()->capsManager();
         if (s.isAvailable() && s.caps().isValid()) {
             caps->observeCaps(occupant, s.caps());
-            if (d->nonAnonymous && s.mucItem().jid().isValid())
+            if (d->nonAnonymous && !s.mucItem().jid().isEmpty() && s.mucItem().jid().isValid())
                 caps->observeCaps(s.mucItem().jid(), s.caps());
         } else if (!s.isAvailable()) {
             caps->disableCaps(occupant);
             d->requestedAvatars_.remove(nick);
+            d->requestedCaps_.remove(nick);
         }
         account()->avatarFactory()->statusUpdate(occupant, s, AvatarFactory::MucUser);
     }
     // XEP-0045: the room sends the initial occupant presences before our
     // available self-presence (110). Do not infer readiness from a timer.
-    if (isSelf && s.isAvailable() && s.getMUCStatuses().contains(110))
+    if (s.isAvailable() && s.getMUCStatuses().contains(110))
         d->initialRosterReady_ = true;
     scheduleOccupantMetadata();
 }
@@ -2452,6 +2456,7 @@ void GCMainDlg::resetOccupantMetadata()
     d->occupantMetadataTimer_.stop();
     d->requestedAvatars_.clear();
     d->requestedCaps_.clear();
+    d->pendingRoomAvatar_.reset();
     auto *caps = account()->client()->capsManager();
     for (const auto &nick : d->usersModel->nickList()) {
         const auto occupant = jidForNick(nick);
@@ -2476,7 +2481,7 @@ bool GCMainDlg::needsOccupantAvatar(const QString &nick, const QByteArray &hash)
     if (!contact || !contact->status.isAvailable() || !contact->status.photoHash()
         || *contact->status.photoHash() != hash)
         return false;
-    return (options_->getOption("options.ui.muc.userlist.avatars.show").toBool()
+    return (PsiOptions::instance()->getOption("options.ui.muc.userlist.avatars.show").toBool()
             && ui_.lv_users->visibleNicks().contains(nick))
         || nativeTimeline_->visibleAvatarNicks().contains(nick);
 }
@@ -2486,9 +2491,16 @@ void GCMainDlg::requestVisibleOccupantMetadata()
     if (!d->initialRosterReady_ || d->state != Private::Connected || !account()->isConnected()
         || !isVisible() || window()->isMinimized())
         return;
+    if (d->pendingRoomAvatar_ && PsiOptions::instance()->getOption("options.ui.chat.avatars.show").toBool()) {
+        const auto status = *d->pendingRoomAvatar_;
+        d->pendingRoomAvatar_.reset();
+        account()->avatarFactory()->statusUpdate(jid(), status, AvatarFactory::MucRoom);
+        scheduleOccupantMetadata();
+        return;
+    }
     const auto roster = ui_.lv_users->visibleNicks();
     auto avatars = nativeTimeline_->visibleAvatarNicks();
-    if (options_->getOption("options.ui.muc.userlist.avatars.show").toBool())
+    if (PsiOptions::instance()->getOption("options.ui.muc.userlist.avatars.show").toBool())
         for (const auto &nick : roster)
             avatars.insert(nick);
 
@@ -2516,14 +2528,14 @@ void GCMainDlg::requestVisibleOccupantMetadata()
     }
     // Client icons are optional too. Discover only a currently visible row
     // when the user enabled them, at most one new request per timer tick.
-    if (options_->getOption("options.ui.muc.userlist.show-client-icons").toBool()) {
+    if (PsiOptions::instance()->getOption("options.ui.muc.userlist.show-client-icons").toBool()) {
         auto *caps = account()->client()->capsManager();
         for (const auto &nick : roster) {
             const auto occupant = jidForNick(nick);
             const auto spec = caps->capsSpec(occupant);
-            if (!spec.isValid() || d->requestedCaps_.contains(spec.flatten()))
+            if (!spec.isValid() || d->requestedCaps_.value(nick) == spec.flatten())
                 continue;
-            d->requestedCaps_.insert(spec.flatten());
+            d->requestedCaps_.insert(nick, spec.flatten());
             if (caps->requestCaps(occupant)) {
                 scheduleOccupantMetadata();
                 return;

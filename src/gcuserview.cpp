@@ -691,8 +691,6 @@ QStringList GCUserView::visibleNicks() const
         return result;
     const QRect visible = viewport()->rect();
     QModelIndex index = indexAt(QPoint(visible.center().x(), 0));
-    for (int y = 1; !index.isValid() && y < visible.height(); ++y)
-        index = indexAt(QPoint(visible.center().x(), y));
     for (; index.isValid(); index = indexBelow(index)) {
         const auto rect = visualRect(index);
         if (rect.top() >= visible.height())

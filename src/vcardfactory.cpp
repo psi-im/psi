@@ -18,6 +18,7 @@
  */
 
 #include "vcardfactory.h"
+#include <utility>
 
 #include "applicationinfo.h"
 #include "iris/xmpp_client.h"
