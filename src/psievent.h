@@ -150,7 +150,7 @@ public:
     const XMPP::Message &message() const;
     const QString       &ciphertextIdentity() const { return ciphertextIdentity_; }
 
-    // Process-local acknowledgement of this exact incoming delivery. Not serialized.
+    // Process-local acknowledgement of an exact live delivery/echo. Not serialized.
     bool historyCommitPending() const { return historyCommitPending_; }
     qint64 committedHistoryId() const { return committedHistoryId_; }
     void beginHistoryCommit() { historyCommitPending_ = true; committedHistoryId_ = 0; }

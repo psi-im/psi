@@ -64,3 +64,5 @@
 - [ ] Do not treat a known root ID as proof that a newer unsaved revision is durable. Latest-payload durability and no-store policy are separate from identity.
 - [x] Reuse the same native history acknowledgement adapter for MUC and direct incoming/queued chat deliveries. Preserve the exact MessageEvent only while existing initial preload holds its MessageView; consume already committed and pending acknowledgements alike. Do not track outgoing multi-recipient logs on a shared event.
 - [ ] Direct-chat outgoing local echo, latest revision durability, and runtime coverage of live acknowledgements before enabling eviction.
+- [x] Pass a process-local acknowledgement from the composed direct-chat echo through the existing send pipeline, async encryption/retry callbacks and legacy GPG completion. Attach only single-recipient records, settle failed/disabled logging without a durable ID. No global pending map and no persisted token.
+- [ ] Validate direct outgoing (plaintext, encrypted, trust retry, GPG) and actual MUC/direct acknowledgement runtime; verify latest projection durability before payload eviction.

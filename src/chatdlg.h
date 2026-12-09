@@ -110,7 +110,7 @@ signals:
     void aVoice(const XMPP::Jid &);
     void aWhiteboard(const XMPP::Jid &);
     void messagesRead(const XMPP::Jid &);
-    void aSend(XMPP::Message &);
+    void aSend(XMPP::Message &, const MessageEvent::Ptr &delivery = {});
     void aFile(const XMPP::Jid &);
     void messageAppended(const QString &, QWidget *);
 
@@ -238,6 +238,7 @@ private:
     QString key_;
     int     transid_;
     Message m_;
+    MessageEvent::Ptr outgoingDelivery_;
     bool    lastWasEncrypted_;
     Jid     realJid_;
 

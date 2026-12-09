@@ -883,16 +883,21 @@ void ChatDlg::sendComposedMessage(Message m)
     // Update current state
     setChatState(XMPP::StateActive);
 
+    // A process-local token belongs to this particular composed echo and
+    // survives asynchronous encryption, without a stanza-ID lookup.
+    outgoingDelivery_.reset(new MessageEvent(account()));
+    outgoingDelivery_->beginHistoryCommit();
     if (isPgpEncryptionEnabled()) {
         chatEdit()->setEnabled(false);
-        transid_ = account()->sendPgpEncryptedMessage(m);
+        transid_ = account()->sendPgpEncryptedMessage(m, outgoingDelivery_);
         if (transid_ == -1) {
+            outgoingDelivery_.clear();
             chatEdit()->setEnabled(true);
             chatEdit()->setFocus();
             return;
         }
     } else {
-        emit aSend(m_);
+        emit aSend(m_, outgoingDelivery_);
         doneSend();
     }
 
@@ -904,7 +909,8 @@ void ChatDlg::doneSend()
     if (auto *composer = qobject_cast<ChatEditProxy *>(chatEdit()->parentWidget()))
         composer->clearReply();
     historyState = false;
-    appendMessage(m_, true);
+    appendMessage(m_, true, 0, {}, {}, outgoingDelivery_);
+    outgoingDelivery_.clear();
     disconnect(chatEdit(), SIGNAL(textChanged()), this, SLOT(setComposing()));
     chatEdit()->clear();
     chatEdit()->resetCorrection();
@@ -945,6 +951,7 @@ void ChatDlg::encryptedMessageSent(int x, bool b, int e, const QString &dtext)
     if (b) {
         doneSend();
     } else {
+        outgoingDelivery_.clear();
         PGPUtil::showDiagnosticText(dtext, dtext);
     }
     chatEdit()->setEnabled(true);
