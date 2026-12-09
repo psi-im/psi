@@ -63,6 +63,7 @@ public:
     EDBResult r;
     bool      busy            = false;
     bool      writeSuccess    = false;
+    qint64    writtenEventId  = 0;
     int       listeningFor    = 0;
     int       lastRequestType = 0;
 };
@@ -89,6 +90,7 @@ EDBHandle::~EDBHandle()
 
 void EDBHandle::get(const QString &accId, const XMPP::Jid &jid, const QDateTime date, int direction, int begin, int len)
 {
+    d->writtenEventId  = 0;
     d->busy            = true;
     d->lastRequestType = Read;
     d->listeningFor    = d->edb->op_get(accId, jid, date, direction, begin, len);
@@ -97,6 +99,7 @@ void EDBHandle::get(const QString &accId, const XMPP::Jid &jid, const QDateTime 
 void EDBHandle::find(const QString &accId, const QString &str, const XMPP::Jid &jid, const QDateTime date,
                      int direction)
 {
+    d->writtenEventId  = 0;
     d->busy            = true;
     d->lastRequestType = Read;
     d->listeningFor    = d->edb->op_find(accId, str, jid, date, direction);
@@ -104,6 +107,7 @@ void EDBHandle::find(const QString &accId, const QString &str, const XMPP::Jid &
 
 void EDBHandle::append(const QString &accId, const Jid &j, const PsiEvent::Ptr &e, int type)
 {
+    d->writtenEventId  = 0;
     d->busy            = true;
     d->lastRequestType = Write;
     d->listeningFor    = d->edb->op_append(accId, j, e, type);
@@ -111,6 +115,7 @@ void EDBHandle::append(const QString &accId, const Jid &j, const PsiEvent::Ptr &
 
 void EDBHandle::erase(const QString &accId, const Jid &j)
 {
+    d->writtenEventId  = 0;
     d->busy            = true;
     d->lastRequestType = Erase;
     d->listeningFor    = d->edb->op_erase(accId, j);
@@ -122,6 +127,8 @@ const EDBResult EDBHandle::result() const { return d->r; }
 
 bool EDBHandle::writeSuccess() const { return d->writeSuccess; }
 
+qint64 EDBHandle::writtenEventId() const { return d->writtenEventId; }
+
 void EDBHandle::edb_resultReady(EDBResult r)
 {
     d->busy         = false;
@@ -130,10 +137,11 @@ void EDBHandle::edb_resultReady(EDBResult r)
     emit finished();
 }
 
-void EDBHandle::edb_writeFinished(bool b)
+void EDBHandle::edb_writeFinished(bool b, qint64 eventId)
 {
-    d->busy         = false;
-    d->writeSuccess = b;
+    d->busy           = false;
+    d->writeSuccess   = b;
+    d->writtenEventId = b && d->lastRequestType == Write ? eventId : 0;
     d->listeningFor = -1;
     emit finished();
 }
@@ -316,12 +324,12 @@ void EDB::resultReady(int req, EDBResult r, int begin_row)
     }
 }
 
-void EDB::writeFinished(int req, bool b)
+void EDB::writeFinished(int req, bool b, qint64 eventId)
 {
     // deliver
     for (EDBHandle *h : std::as_const(d->list)) {
         if (h->listeningFor() == req) {
-            h->edb_writeFinished(b);
+            h->edb_writeFinished(b, eventId);
             return;
         }
     }

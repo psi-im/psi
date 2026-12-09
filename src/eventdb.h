@@ -82,6 +82,8 @@ public:
     bool            busy() const;
     const EDBResult result() const;
     bool            writeSuccess() const;
+    // Zero unless the last completed append has a durable local identity.
+    qint64          writtenEventId() const;
     int             lastRequestType() const;
     int             beginRow() const;
 
@@ -94,7 +96,7 @@ private:
 
     friend class EDB;
     void edb_resultReady(EDBResult);
-    void edb_writeFinished(bool);
+    void edb_writeFinished(bool, qint64 eventId);
     int  listeningFor() const;
 };
 
@@ -193,7 +195,7 @@ protected:
     virtual int find(const QString &accId, const QString &, const XMPP::Jid &, const QDateTime date, int direction) = 0;
     virtual int erase(const QString &accId, const XMPP::Jid &)                                                      = 0;
     void        resultReady(int, EDBResult, int);
-    void        writeFinished(int, bool);
+    void        writeFinished(int, bool, qint64 eventId = 0);
     PsiCon     *psi();
 
 private:

@@ -88,6 +88,9 @@ struct HistoryWriteResult {
     int id = 0;
     bool success = false;
     bool inserted = false;
+    // Permanent local identity, exposed only after a successful commit.
+    // Zero for suppressed events, failed writes and non-append operations.
+    qint64 eventId = 0;
     bool                 mediaLinksRemoved = false;
     HistoryArchive::Key                 changedKey;
     HistoryArchive::LocalDeletionResult localDeletion;

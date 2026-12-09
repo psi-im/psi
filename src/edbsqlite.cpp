@@ -823,7 +823,7 @@ void EDBSqLite::onHistoryWriteCompleted(HistoryWriteResult written)
         emit mediaLinksAdded();
     if (written.success && r->type == item_query_req::Type_erase)
         emit mediaLinksRemoved();
-    writeFinished(r->id, written.success);
+    writeFinished(r->id, written.success, written.eventId);
     delete r;
 }
 

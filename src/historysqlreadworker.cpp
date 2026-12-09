@@ -462,13 +462,16 @@ void HistorySqlReadWorker::write(HistoryWriteRequest request)
                     roomDelivery = HistoryArchive::matchingRoomDelivery(db_, contactId, jid, uid,
                                                                         delivery, &error);
                 }
-                const bool existing = suppressed && !*suppressed && event.isMessage
-                    && (roomDelivery || (!error.isValid()
-                        && HistoryArchive::matchingDelivery(db_, contactId, delivery, true, &error)));
+                qint64 existingDelivery = roomDelivery;
+                if (!existingDelivery && suppressed && !*suppressed && event.isMessage && !error.isValid())
+                    existingDelivery = HistoryArchive::matchingDelivery(db_, contactId, delivery, true, &error);
+                const bool existing = suppressed && !*suppressed && event.isMessage && existingDelivery > 0;
                 if (!suppressed || error.isValid()) {
                     qWarning() << "[history-db] Could not match live delivery:" << error.text();
                 } else if (existing || *suppressed) {
                     ok = true;
+                    if (existing)
+                        result.eventId = existingDelivery;
                     // Never overwrite decrypted content with a failed replay.
                     // A later successful receive can repair a previous placeholder.
                     if (roomDelivery) {
@@ -524,6 +527,7 @@ void HistorySqlReadWorker::write(HistoryWriteRequest request)
                     if (ok) {
                         result.inserted = true;
                         const qint64 eventId = q.lastInsertId().toLongLong();
+                        result.eventId = eventId;
                         if (event.isMessage)
                             ok = HistoryArchive::recordRevision(db_, eventId, contactId, event.type, event.direction,
                                                                 event.sender, event.messageId, event.replaceId)
@@ -570,11 +574,13 @@ void HistorySqlReadWorker::write(HistoryWriteRequest request)
             for (auto &pending : pendingAppends_) {
                 pending.success = false;
                 pending.inserted = false;
+                pending.eventId = 0;
                 pending.mediaLinksRemoved = false;
                 emit writeCompleted(pending);
             }
             pendingAppends_.clear();
             result.inserted = false;
+            result.eventId = 0;
             result.mediaLinksRemoved = false;
             emit writeCompleted(result);
             return;
@@ -618,6 +624,7 @@ void HistorySqlReadWorker::flushPendingAppends()
         result.success = committed;
         if (!committed) {
             result.inserted = false;
+            result.eventId = 0;
             result.mediaLinksRemoved = false;
         }
         emit writeCompleted(result);

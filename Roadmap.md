@@ -50,3 +50,12 @@
 - [ ] Select a narrowly scoped retention mitigation; do not silently discard persistent or no-store history, alter logical archive ranks, or add a parallel cache.
 - [ ] Verify navigation, unread markers, revisions, reactions, theme rebuild and media access before enabling any message eviction.
 - [x] First diagnostic run 48343071012 aborted at the first model snapshot. The likely cause is a compile definition passed via CMAKE_CXX_FLAGS rather than the directory definitions consumed by AUTOMOC. Use a default-off CMake option, explicitly verify the generated moc and print the Psi log on runtime failure. Generated moc check and all runtime scenarios passed in run 48364524486; macOS job cancelled.
+
+## RC durable live history identity (#1126)
+
+- [x] Existing asynchronous EDB ResolveBatch can restore committed event IDs and resolved revisions without MAM.
+- [x] Preserve the exact local event ID from insert or proven duplicate match through the existing append completion path; do not expose rolled-back or suppressed IDs.
+- [x] Extend existing SQL worker regressions for distinct id-less deliveries, duplicate room delivery, rollback, suppression and restore by committed ID.
+- [ ] CI validation (including the worker suite); no new persistence, no schema change.
+- [ ] Connect committed identity to exact live timeline delivery (including id-less messages, revisions, pending callbacks and cleared/reopened views). Do not infer identity from equal text/timestamp or stanza IDs alone.
+- [ ] Only then evict recoverable message payloads outside latest-100/materialized/pinned set and implement bounded reload demand through the existing EDB boundary. No payload eviction in this PR.
