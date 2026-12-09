@@ -198,13 +198,40 @@ jobs:
           cmake --build build-mam-widgets --target mam_chat_widget_test --parallel 4
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Test native chat
+        id: native-test
         run: |
-          ctest --test-dir build-mam-widgets -R '^mam_chat_widget$' --output-on-failure
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # QtTest on Windows can write to the debugger instead of captured
+          # stdout. Always use an explicit file and print it before failing.
+          $log = Join-Path $PWD 'native-chat-default.txt'
+          & build-mam-widgets/mam_chat_widget_test.exe -o "$log,txt"
+          $code = $LASTEXITCODE
+          if (Test-Path $log) { Get-Content $log }
+          else { Write-Host "::error::QtTest did not create $log" }
+          Write-Host "Native chat QtTest exit code: $code"
+          if ($code -ne 0) { exit $code }
+          if (-not (Test-Path $log)) { exit 1 }
       - name: Test fractional and high DPI
+        if: always() && (steps.native-test.outcome == 'success' || steps.native-test.outcome == 'failure')
         run: |
+          $failed = $false
           foreach ($scale in @('1.25', '1.5', '2')) {
             $env:QT_SCALE_FACTOR = $scale
-            & build-mam-widgets/mam_chat_widget_test.exe quotesWithinAMessageAreShownAsQuotes deliveryAndDisplayedMarkersUpdateTimestampChecksAndNeverRegress
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $log = Join-Path $PWD "native-chat-dpi-$scale.txt"
+            & build-mam-widgets/mam_chat_widget_test.exe -o "$log,txt" quotesWithinAMessageAreShownAsQuotes deliveryAndDisplayedMarkersUpdateTimestampChecksAndNeverRegress
+            $code = $LASTEXITCODE
+            Write-Host "QtTest scale $scale exit code: $code"
+            if (Test-Path $log) { Get-Content $log }
+            else {
+              Write-Host "::error::QtTest did not create $log"
+              $failed = $true
+            }
+            if ($code -ne 0) { $failed = $true }
           }
+          if ($failed) { exit 1 }
+      - name: Upload native Windows test diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-chat-windows-qttest
+          path: native-chat-*.txt
+          if-no-files-found: warn
