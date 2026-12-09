@@ -1147,7 +1147,7 @@ int MamChatWidget::findRelatedMessage(const MessageView &incoming, bool allowHis
     return -1;
 }
 
-void MamChatWidget::mergeMessage(int index, const MessageView &incoming, const QString &sourceKey)
+quint64 MamChatWidget::mergeMessage(int index, const MessageView &incoming, const QString &sourceKey)
 {
     Row       &row      = items_[index];
     const auto previous = row.message;
@@ -1186,8 +1186,12 @@ void MamChatWidget::mergeMessage(int index, const MessageView &incoming, const Q
     const QString mdsId = !previous.displayedSyncId().isEmpty() ? previous.displayedSyncId() : incoming.displayedSyncId();
     if (!incoming.displayedSyncId().isEmpty())
         row.displayedSyncIds.insert(incoming.displayedSyncId());
+    quint64 installedRevision = 0;
     if (newer) {
         MessageView updated = incoming;
+        // Preserve the actual revision timestamp before restoring the
+        // original row's chronological position.
+        updated.setRevisionTime(incoming.revisionTime());
         updated.setRoomStanzaId(roomStanzaId);
         updated.setDisplayedSyncId(mdsId);
         updated.setDateTime(previous.dateTime()); // Editing never moves the original row.
@@ -1207,6 +1211,8 @@ void MamChatWidget::mergeMessage(int index, const MessageView &incoming, const Q
         if (updated.historyId() <= 0)
             updated.setHistoryId(previous.historyId());
         row.message = updated;
+        installedRevision = row.payloadRevision = ++payloadRevisionSerial_;
+        row.committedRevisionId = sourceKey.isEmpty() ? 0 : incoming.historyId();
         searchPlainTextCache_.remove(row.key);
         replaceRow(index);
     } else if (messageState != previous.messageState() || (edited && !previous.isEdited()) || reactionId != previous.reactionTargetId()
@@ -1235,6 +1241,7 @@ void MamChatWidget::mergeMessage(int index, const MessageView &incoming, const Q
         refreshReplyPreviews(true);
     unreadCountsDirty_ = true;
     refreshUnreadEdgeBadge();
+    return installedRevision;
 }
 
 void MamChatWidget::coalesceRevisionRows()
@@ -1292,8 +1299,15 @@ void MamChatWidget::coalesceRevisionRows()
         merged.displayedSyncIds.unite(candidate.displayedSyncIds);
         if (candidate.message.revisionTime().isValid()
             && (!merged.message.revisionTime().isValid()
-                || candidate.message.revisionTime() > merged.message.revisionTime()))
+                || candidate.message.revisionTime() > merged.message.revisionTime())) {
+            const auto originalId = merged.message.historyId();
             merged.message = candidate.message;
+            if (merged.message.historyId() <= 0)
+                merged.message.setHistoryId(originalId);
+            merged.payloadRevision = candidate.payloadRevision;
+            merged.committedRevisionId = candidate.committedRevisionId;
+        }
+        merged.message.setRevisionTime(merged.message.revisionTime());
         if (originalTime.isValid())
             merged.message.setDateTime(originalTime);
         merged.message.setRoomStanzaId(roomStanzaId);
@@ -1886,8 +1900,10 @@ QString MamChatWidget::rcMemoryStats() const
 }
 #endif
 
-QString MamChatWidget::appendMessage(const MessageView &view)
+QString MamChatWidget::appendMessage(const MessageView &view, quint64 *payloadRevision)
 {
+    if (payloadRevision)
+        *payloadRevision = 0;
     if (applyProtocolEvent(view))
         return {};
     if (((view.type() == MessageView::MUCJoin || view.type() == MessageView::MUCPart) && view.isJoinLeaveHidden())
@@ -1908,7 +1924,9 @@ QString MamChatWidget::appendMessage(const MessageView &view)
         const int existing = findRelatedMessage(view, false);
         if (existing >= 0) {
             const QString key = items_.at(existing).key;
-            mergeMessage(existing, view);
+            const auto revision = mergeMessage(existing, view);
+            if (payloadRevision)
+                *payloadRevision = revision;
             resolveDisplayedMarkers();
             if (sentNewMessage)
                 scrollToEnd();
@@ -1930,6 +1948,11 @@ QString MamChatWidget::appendMessage(const MessageView &view)
         markUnreadBoundary();
     keys_.insert(key);
     Row row { key, view, {}, {} };
+    if (view.type() == MessageView::Message) {
+        row.payloadRevision = ++payloadRevisionSerial_;
+        if (payloadRevision)
+            *payloadRevision = row.payloadRevision;
+    }
     if (!view.displayedSyncId().isEmpty())
         row.displayedSyncIds.insert(view.displayedSyncId());
     if (!view.messageId().isEmpty())
@@ -1950,20 +1973,23 @@ QString MamChatWidget::appendMessage(const MessageView &view)
     return key;
 }
 
-void MamChatWidget::confirmHistoryId(quint64 generation, const QString &key, qint64 eventId)
+void MamChatWidget::confirmHistoryId(quint64 generation, const QString &key, quint64 payloadRevision,
+                                     qint64 eventId)
 {
-    if (generation != historyGeneration_ || key.isEmpty() || eventId <= 0)
+    if (generation != historyGeneration_ || key.isEmpty() || payloadRevision == 0 || eventId <= 0)
         return;
     const auto canonical = sourceAliases_.value(key, key);
     const int at = historySource_.knownIndex(historySource_.indexOfKey(canonical));
     if (at < 0 || at >= items_.size())
         return;
-    auto &message = items_[at].message;
-    // A revision may already have a known root/earlier event ID. Preserve
-    // that identity: EDB resolves revisions on read. This acknowledgement
-    // does not yet certify that the latest visible payload can be evicted.
-    if (message.type() == MessageView::Message && message.historyId() <= 0)
-        message.setHistoryId(eventId);
+    auto &row = items_[at];
+    if (row.message.type() != MessageView::Message || row.payloadRevision != payloadRevision)
+        return; // Superseded revision, removed row or an unrelated reused key.
+    if (row.committedRevisionId > 0)
+        return;
+    if (row.message.historyId() <= 0)
+        row.message.setHistoryId(eventId);
+    row.committedRevisionId = eventId;
 }
 
 int MamChatWidget::prependArchivePage(const QList<QPair<QString, MessageView>> &page)
@@ -2024,6 +2050,10 @@ int MamChatWidget::prependArchivePage(const QList<QPair<QString, MessageView>> &
             ++at;
         keys_.insert(key);
         Row row { key, incoming, {}, {} };
+        if (incoming.type() == MessageView::Message) {
+            row.payloadRevision = ++payloadRevisionSerial_;
+            row.committedRevisionId = incoming.historyId();
+        }
         if (!incoming.displayedSyncId().isEmpty())
             row.displayedSyncIds.insert(incoming.displayedSyncId());
         if (!incoming.messageId().isEmpty())
@@ -2127,6 +2157,7 @@ void MamChatWidget::removeLocallyDeleted(const QList<qint64> &events, const QStr
 void MamChatWidget::clearMessages()
 {
     ++historyGeneration_;
+    payloadRevisionSerial_ = 0;
     liveDrafts_.clear();
     clearTextSearch();
     searchPlainTextCache_.clear();

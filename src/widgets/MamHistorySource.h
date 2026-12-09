@@ -24,6 +24,11 @@ public:
         MessageView   message;
         QSet<QString> stanzaIds;
         QSet<QString> displayedSyncIds;
+        // A stable row identity is not a proof that its current revision
+        // was persisted. Keep a process-local revision token and the
+        // committed event ID of that revision separately from historyId().
+        quint64 payloadRevision = 0;
+        qint64 committedRevisionId = 0;
     };
     struct Window {
         int  first = -1, last = -1;

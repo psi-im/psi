@@ -7546,26 +7546,66 @@ private slots:
         chat.setHistoryLoading(true);
         const auto generation = chat.historyGeneration();
         const auto identical = message(QString(), QStringLiteral("same text"), 1);
-        const auto first = chat.appendMessage(identical);
-        const auto second = chat.appendMessage(identical);
+        quint64 firstRevision = 0, secondRevision = 0;
+        const auto first = chat.appendMessage(identical, &firstRevision);
+        const auto second = chat.appendMessage(identical, &secondRevision);
         QVERIFY(!first.isEmpty() && !second.isEmpty() && first != second);
         QCOMPARE(chat.messageCount(), 2);
-        chat.confirmHistoryId(generation, second, 42);
-        chat.confirmHistoryId(generation, first, 41);
+        QVERIFY(firstRevision && secondRevision && firstRevision != secondRevision);
+        chat.confirmHistoryId(generation, second, secondRevision, 42);
+        chat.confirmHistoryId(generation, first, firstRevision, 41);
         QCOMPARE(chat.historySource().rows().at(0).message.historyId(), qint64(41));
         QCOMPARE(chat.historySource().rows().at(1).message.historyId(), qint64(42));
-        chat.confirmHistoryId(generation, first, 99);
+        chat.confirmHistoryId(generation, first, firstRevision, 99);
         QCOMPARE(chat.historySource().rows().at(0).message.historyId(), qint64(41));
 
         chat.clearMessages();
-        const auto reused = chat.appendMessage(identical);
+        quint64 reusedRevision = 0;
+        const auto reused = chat.appendMessage(identical, &reusedRevision);
         QCOMPARE(reused, first);
-        chat.confirmHistoryId(generation, first, 41);
+        chat.confirmHistoryId(generation, first, firstRevision, 41);
         QCOMPARE(chat.historySource().rows().first().message.historyId(), qint64(0));
-        chat.confirmHistoryId(chat.historyGeneration(), reused, 0);
+        chat.confirmHistoryId(chat.historyGeneration(), reused, reusedRevision, 0);
         QCOMPARE(chat.historySource().rows().first().message.historyId(), qint64(0));
-        chat.confirmHistoryId(chat.historyGeneration(), reused, 43);
+        chat.confirmHistoryId(chat.historyGeneration(), reused, reusedRevision, 43);
         QCOMPARE(chat.historySource().rows().first().message.historyId(), qint64(43));
+    }
+
+    void historyCommitAcknowledgesOnlyTheInstalledRevision()
+    {
+        MamChatWidget chat;
+        chat.setHistoryLoading(true);
+        const auto generation = chat.historyGeneration();
+        const auto original = message(QStringLiteral("root"), QStringLiteral("original"), 1);
+        quint64 first = 0, second = 0, third = 0;
+        const auto key = chat.appendMessage(original, &first);
+        auto edit = message(QStringLiteral("edit-1"), QStringLiteral("edited"), 2);
+        edit.setReplaceId(QStringLiteral("root"));
+        QCOMPARE(chat.appendMessage(edit, &second), key);
+        QVERIFY(first && second && first != second);
+        QCOMPARE(chat.messageCount(), 1);
+        chat.confirmHistoryId(generation, key, first, 100);
+        QCOMPARE(chat.historySource().rows().first().committedRevisionId, qint64(0));
+        chat.confirmHistoryId(generation, key, second, 101);
+        QCOMPARE(chat.historySource().rows().first().committedRevisionId, qint64(101));
+
+        auto newer = message(QStringLiteral("edit-2"), QStringLiteral("newest"), 3);
+        newer.setReplaceId(QStringLiteral("edit-1"));
+        QCOMPARE(chat.appendMessage(newer, &third), key);
+        QVERIFY(third && third != second);
+        QCOMPARE(chat.historySource().rows().first().message.historyId(), qint64(101));
+        QCOMPARE(chat.historySource().rows().first().committedRevisionId, qint64(0));
+        QCOMPARE(chat.historySource().rows().first().message.revisionTime(), newer.revisionTime());
+        chat.confirmHistoryId(generation, key, second, 101);
+        chat.confirmHistoryId(generation, key, third, 0);
+        QCOMPARE(chat.historySource().rows().first().committedRevisionId, qint64(0));
+
+        quint64 replay = 999;
+        QCOMPARE(chat.appendMessage(edit, &replay), key);
+        QCOMPARE(replay, quint64(0));
+        QCOMPARE(chat.historySource().rows().first().message.messageId(), QStringLiteral("edit-2"));
+        chat.confirmHistoryId(generation, key, third, 102);
+        QCOMPARE(chat.historySource().rows().first().committedRevisionId, qint64(102));
     }
 
     void nativeSearchNavigatesLoadedModelRows()

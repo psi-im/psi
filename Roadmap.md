@@ -66,3 +66,6 @@
 - [ ] Direct-chat outgoing local echo, latest revision durability, and runtime coverage of live acknowledgements before enabling eviction.
 - [x] Pass a process-local acknowledgement from the composed direct-chat echo through the existing send pipeline, async encryption/retry callbacks and legacy GPG completion. Attach only single-recipient records, settle failed/disabled logging without a durable ID. No global pending map and no persisted token.
 - [ ] Validate direct outgoing (plaintext, encrypted, trust retry, GPG) and actual MUC/direct acknowledgement runtime; verify latest projection durability before payload eviction.
+- [x] Add per-row revision token and committed revision event ID. Install a token only for new/replaced payloads, transfer it when correction rows coalesce, reject late/stale confirmations, and preserve revision time independently of original position. Stored archive projections with an EDB ID carry their own committed revision ID.
+- [x] Add regression for out-of-order edit confirmations, an unsaved new correction, failed persistence and stale replay.
+- [ ] The committed revision ID is a persistence prerequisite, not permission to evict the complete presentation: verify restoration of plugin-transformed content, reply/media, protocol state and no-store semantics. No payload eviction yet.

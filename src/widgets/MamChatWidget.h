@@ -49,10 +49,11 @@ public:
     explicit MamChatWidget(QWidget *parent = nullptr);
 
     // This is the presentation/model seam. No network requests or SQL in the widget.
-    // Returns the stable row key for a live message; empty for non-row events.
-    QString appendMessage(const MessageView &view);
+    // Returns the stable row key. A nonzero revision token identifies only
+    // the payload installed by this delivery, not an older replay.
+    QString appendMessage(const MessageView &view, quint64 *payloadRevision = nullptr);
     quint64 historyGeneration() const { return historyGeneration_; }
-    void confirmHistoryId(quint64 generation, const QString &key, qint64 eventId);
+    void confirmHistoryId(quint64 generation, const QString &key, quint64 payloadRevision, qint64 eventId);
     int  prependArchivePage(const QList<QPair<QString, MessageView>> &page);
     void clearMessages();
     // Transient visual tail: never enters the history/search/unread model.
@@ -392,7 +393,7 @@ private:
     QHash<QString, QString> sourceAliases_; // EDB/MAM source key -> stable row key
     bool                    sameSender(const MessageView &a, const MessageView &b) const;
     int                     findRelatedMessage(const MessageView &incoming, bool allowHistory) const;
-    void                    mergeMessage(int index, const MessageView &incoming, const QString &sourceKey = {});
+    quint64                 mergeMessage(int index, const MessageView &incoming, const QString &sourceKey = {});
     void                    coalesceRevisionRows();
     bool                    historyLoading_   = false;
     bool                    historyExhausted_ = false;
@@ -410,6 +411,7 @@ private:
     bool    followingInitialTail_ = true;
     quint64 generatedKey_         = 0;
     quint64 historyGeneration_ = 0;
+    quint64 payloadRevisionSerial_ = 0;
 
     // Cache by stable model identity, not QWidget: text is also searchable
     // after its row is evicted. Invalidate on edits, retractions and clear.

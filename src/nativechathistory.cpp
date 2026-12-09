@@ -19,17 +19,18 @@ void appendLiveHistoryMessage(MamChatWidget *timeline, const MessageView &view, 
     if (!timeline)
         return;
     const auto generation = timeline->historyGeneration();
-    const auto key = timeline->appendMessage(view);
-    if (!delivery || view.type() != MessageView::Message || key.isEmpty())
+    quint64 payloadRevision = 0;
+    const auto key = timeline->appendMessage(view, &payloadRevision);
+    if (!delivery || key.isEmpty() || payloadRevision == 0)
         return;
     // The context disconnects on teardown; the generation rejects clears.
     if (delivery->historyCommitPending()) {
         QObject::connect(delivery.data(), &MessageEvent::historyCommitted, timeline,
-                         [timeline, generation, key](qint64 id) {
-                             timeline->confirmHistoryId(generation, key, id);
+                         [timeline, generation, key, payloadRevision](qint64 id) {
+                             timeline->confirmHistoryId(generation, key, payloadRevision, id);
                          });
     } else {
-        timeline->confirmHistoryId(generation, key, delivery->committedHistoryId());
+        timeline->confirmHistoryId(generation, key, payloadRevision, delivery->committedHistoryId());
     }
 }
 
