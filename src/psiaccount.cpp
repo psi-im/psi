@@ -6769,7 +6769,15 @@ void PsiAccount::logEvent(const Jid &j, const PsiEvent::Ptr &e, int type)
     }
 
     EDBHandle *h = new EDBHandle(d->psi->edb());
-    connect(h, &EDBHandle::finished, this, [h]() { h->deleteLater(); });
+    const auto delivery = type == EDB::GroupChat && e->type() == PsiEvent::Message
+        ? e.staticCast<MessageEvent>() : MessageEvent::Ptr();
+    if (delivery)
+        delivery->beginHistoryCommit();
+    connect(h, &EDBHandle::finished, this, [h, delivery]() {
+        if (delivery)
+            delivery->finishHistoryCommit(h->writtenEventId());
+        h->deleteLater();
+    });
     h->append(id(), j, e, type);
 }
 

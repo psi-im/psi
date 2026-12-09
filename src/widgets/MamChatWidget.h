@@ -49,7 +49,10 @@ public:
     explicit MamChatWidget(QWidget *parent = nullptr);
 
     // This is the presentation/model seam. No network requests or SQL in the widget.
-    void appendMessage(const MessageView &view);
+    // Returns the stable row key for a live message; empty for non-row events.
+    QString appendMessage(const MessageView &view);
+    quint64 historyGeneration() const { return historyGeneration_; }
+    void confirmHistoryId(quint64 generation, const QString &key, qint64 eventId);
     int  prependArchivePage(const QList<QPair<QString, MessageView>> &page);
     void clearMessages();
     // Transient visual tail: never enters the history/search/unread model.
@@ -406,6 +409,7 @@ private:
     // new rows or MAM/EDB prepends history. A real user scroll takes ownership.
     bool    followingInitialTail_ = true;
     quint64 generatedKey_         = 0;
+    quint64 historyGeneration_ = 0;
 
     // Cache by stable model identity, not QWidget: text is also searchable
     // after its row is evicted. Invalidate on edits, retractions and clear.

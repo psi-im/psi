@@ -2740,7 +2740,7 @@ void GCMainDlg::message(const Message &_m, const PsiEvent::Ptr &e)
         mv.setDateTime(dm.timeStamp());
         dispatchMessage(mv);
     } else
-        appendMessage(m, d->alert);
+        appendMessage(m, d->alert, e && e->type() == PsiEvent::Message ? e.staticCast<MessageEvent>() : MessageEvent::Ptr());
 }
 
 void GCMainDlg::joined()
@@ -2783,7 +2783,7 @@ void GCMainDlg::appendSysMsg(const QString &str, bool alert)
     dispatchMessage(mv);
 }
 
-void GCMainDlg::dispatchMessage(const MessageView &mv)
+void GCMainDlg::dispatchMessage(const MessageView &mv, const MessageEvent::Ptr &delivery)
 {
     if (mv.type() == MessageView::DeliveryReceipt) {
         if (nativeTimeline_)
@@ -2800,7 +2800,21 @@ void GCMainDlg::dispatchMessage(const MessageView &mv)
         d->doTrackBar();
 
     if (nativeTimeline_) {
-        nativeTimeline_->appendMessage(mv);
+        const auto generation = nativeTimeline_->historyGeneration();
+        const auto key = nativeTimeline_->appendMessage(mv);
+        if (delivery && mv.type() == MessageView::Message && !key.isEmpty()) {
+            // This is the actual event sent to EDB, not a lookup by stanza ID,
+            // sender, text or timestamp. The context disconnects on teardown.
+            auto *timeline = nativeTimeline_;
+            if (delivery->historyCommitPending()) {
+                connect(delivery.data(), &MessageEvent::historyCommitted, timeline,
+                        [timeline, generation, key](qint64 id) {
+                            timeline->confirmHistoryId(generation, key, id);
+                        });
+            } else {
+                timeline->confirmHistoryId(generation, key, delivery->committedHistoryId());
+            }
+        }
         if (mv.type() == MessageView::Message)
             QTimer::singleShot(0, this, &GCMainDlg::updateDisplayedSync);
     }
@@ -3019,7 +3033,7 @@ void GCMainDlg::loadMamRange(const MamHistorySource::Request &request)
     task->go();
 }
 
-void GCMainDlg::appendMessage(const Message &m, bool alert)
+void GCMainDlg::appendMessage(const Message &m, bool alert, const MessageEvent::Ptr &delivery)
 {
     d->noteRoomActivity();
     Message dm = m.displayMessage();
@@ -3072,7 +3086,7 @@ void GCMainDlg::appendMessage(const Message &m, bool alert)
     account()->psi()->fileSharingManager()->fillMessageView(mv, dm, account());
     mv.setReplyMetadata(dm);
 
-    dispatchMessage(mv);
+    dispatchMessage(mv, delivery);
 
     // if we're not active, notify the user by changing the title
     if (!isActiveTab() && !mv.isLocal()) {

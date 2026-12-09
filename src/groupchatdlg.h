@@ -97,7 +97,7 @@ public:
     bool        isInactive() const;
     void        reactivate();
     void        appendSysMsg(const QString &, bool alert = false);
-    void        dispatchMessage(const MessageView &mv);
+    void        dispatchMessage(const MessageView &mv, const MessageEvent::Ptr &delivery = {});
     QStringList mucRosterContent() const;
     // Entry point for all outgoing MUC messages, including files, topics and reactions.
     void sendMessage(Message &message);
@@ -223,7 +223,7 @@ private:
                                 bool allowTrustPrompt);
 
     void doAlert();
-    void appendMessage(const Message &, bool);
+    void appendMessage(const Message &, bool, const MessageEvent::Ptr &delivery = {});
     void setLooks();
     void setToolbuttons();
     void updateUserListButton();

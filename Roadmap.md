@@ -59,3 +59,6 @@
 - [ ] CI validation (including the worker suite); no new persistence, no schema change.
 - [ ] Connect committed identity to exact live timeline delivery (including id-less messages, revisions, pending callbacks and cleared/reopened views). Do not infer identity from equal text/timestamp or stanza IDs alone.
 - [ ] Only then evict recoverable message payloads outside latest-100/materialized/pinned set and implement bounded reload demand through the existing EDB boundary. No payload eviction in this PR.
+- [x] Connect actual MUC MessageEvent commit to the returned stable timeline row key; no global pending-ID map, no text/timestamp lookup. Reject callbacks from a cleared timeline generation and preserve established IDs across revisions.
+- [ ] Validate MUC acknowledgement in CI; direct-chat delayed delivery and outgoing local echo correlation still need their own coverage.
+- [ ] Do not treat a known root ID as proof that a newer unsaved revision is durable. Latest-payload durability and no-store policy are separate from identity.

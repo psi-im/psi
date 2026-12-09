@@ -150,6 +150,17 @@ public:
     const XMPP::Message &message() const;
     const QString       &ciphertextIdentity() const { return ciphertextIdentity_; }
 
+    // Process-local acknowledgement of this exact MUC delivery. Not serialized.
+    bool historyCommitPending() const { return historyCommitPending_; }
+    qint64 committedHistoryId() const { return committedHistoryId_; }
+    void beginHistoryCommit() { historyCommitPending_ = true; committedHistoryId_ = 0; }
+    void finishHistoryCommit(qint64 id)
+    {
+        historyCommitPending_ = false;
+        committedHistoryId_ = id;
+        emit historyCommitted(id);
+    }
+
     void setSentToChatWindow(bool b);
     void setMessage(const XMPP::Message &m);
 
@@ -162,10 +173,15 @@ public:
 
     virtual PsiEvent *copy() const;
 
+signals:
+    void historyCommitted(qint64 eventId);
+
 private:
     XMPP::Message v_m;
     bool          v_sentToChatWindow;
     QString       ciphertextIdentity_;
+    bool          historyCommitPending_ = false;
+    qint64        committedHistoryId_ = 0;
 };
 
 // subscribe, subscribed, unsubscribe, unsubscribed

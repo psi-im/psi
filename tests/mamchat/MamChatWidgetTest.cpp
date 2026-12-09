@@ -7539,6 +7539,35 @@ private slots:
         QCOMPARE(chat.selectedMessageCount(), 0);
     }
 
+    void exactLiveHistoryAcknowledgementSurvivesIdlessDeliveryAndRejectsOldGeneration()
+    {
+        MamChatWidget chat;
+        chat.setGroupChat(true);
+        chat.setHistoryLoading(true);
+        const auto generation = chat.historyGeneration();
+        const auto identical = message(QString(), QStringLiteral("same text"), 1);
+        const auto first = chat.appendMessage(identical);
+        const auto second = chat.appendMessage(identical);
+        QVERIFY(!first.isEmpty() && !second.isEmpty() && first != second);
+        QCOMPARE(chat.messageCount(), 2);
+        chat.confirmHistoryId(generation, second, 42);
+        chat.confirmHistoryId(generation, first, 41);
+        QCOMPARE(chat.historySource().rows().at(0).message.historyId(), qint64(41));
+        QCOMPARE(chat.historySource().rows().at(1).message.historyId(), qint64(42));
+        chat.confirmHistoryId(generation, first, 99);
+        QCOMPARE(chat.historySource().rows().at(0).message.historyId(), qint64(41));
+
+        chat.clearMessages();
+        const auto reused = chat.appendMessage(identical);
+        QCOMPARE(reused, first);
+        chat.confirmHistoryId(generation, first, 41);
+        QCOMPARE(chat.historySource().rows().first().message.historyId(), qint64(0));
+        chat.confirmHistoryId(chat.historyGeneration(), reused, 0);
+        QCOMPARE(chat.historySource().rows().first().message.historyId(), qint64(0));
+        chat.confirmHistoryId(chat.historyGeneration(), reused, 43);
+        QCOMPARE(chat.historySource().rows().first().message.historyId(), qint64(43));
+    }
+
     void nativeSearchNavigatesLoadedModelRows()
     {
         MamChatWidget list;

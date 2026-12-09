@@ -1886,17 +1886,17 @@ QString MamChatWidget::rcMemoryStats() const
 }
 #endif
 
-void MamChatWidget::appendMessage(const MessageView &view)
+QString MamChatWidget::appendMessage(const MessageView &view)
 {
     if (applyProtocolEvent(view))
-        return;
+        return {};
     if (((view.type() == MessageView::MUCJoin || view.type() == MessageView::MUCPart) && view.isJoinLeaveHidden())
         || (view.type() == MessageView::Status && view.isStatusChangeHidden()))
-        return;
+        return {};
 
     if (view.historyId() > 0) {
         prependArchivePage({ qMakePair(view.archiveId(), view) });
-        return;
+        return {};
     }
 
     // A newly sent local message is an explicit navigation intent: go to the
@@ -1907,11 +1907,12 @@ void MamChatWidget::appendMessage(const MessageView &view)
     if (view.type() == MessageView::Message) {
         const int existing = findRelatedMessage(view, false);
         if (existing >= 0) {
+            const QString key = items_.at(existing).key;
             mergeMessage(existing, view);
             resolveDisplayedMarkers();
             if (sentNewMessage)
                 scrollToEnd();
-            return;
+            return key;
         }
     }
 
@@ -1919,7 +1920,7 @@ void MamChatWidget::appendMessage(const MessageView &view)
         ? QStringLiteral("mam:") + view.archiveId()
         : QStringLiteral("live:generated:") + QString::number(++generatedKey_);
     if (keys_.contains(key))
-        return;
+        return {};
 
     const bool followTail = followingInitialTail_ || isAtEnd() || sentNewMessage;
     // An active reader may be browsing older rows. New MUC traffic is unread
@@ -1946,6 +1947,23 @@ void MamChatWidget::appendMessage(const MessageView &view)
         scrollToEnd();
     refreshReplyPreviews();
     refreshUnreadEdgeBadge();
+    return key;
+}
+
+void MamChatWidget::confirmHistoryId(quint64 generation, const QString &key, qint64 eventId)
+{
+    if (generation != historyGeneration_ || key.isEmpty() || eventId <= 0)
+        return;
+    const auto canonical = sourceAliases_.value(key, key);
+    const int at = historySource_.knownIndex(historySource_.indexOfKey(canonical));
+    if (at < 0 || at >= items_.size())
+        return;
+    auto &message = items_[at].message;
+    // A revision may already have a known root/earlier event ID. Preserve
+    // that identity: EDB resolves revisions on read. This acknowledgement
+    // does not yet certify that the latest visible payload can be evicted.
+    if (message.type() == MessageView::Message && message.historyId() <= 0)
+        message.setHistoryId(eventId);
 }
 
 int MamChatWidget::prependArchivePage(const QList<QPair<QString, MessageView>> &page)
@@ -2108,6 +2126,7 @@ void MamChatWidget::removeLocallyDeleted(const QList<qint64> &events, const QStr
 
 void MamChatWidget::clearMessages()
 {
+    ++historyGeneration_;
     liveDrafts_.clear();
     clearTextSearch();
     searchPlainTextCache_.clear();
