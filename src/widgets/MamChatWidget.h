@@ -54,6 +54,11 @@ public:
     QString appendMessage(const MessageView &view, quint64 *payloadRevision = nullptr);
     quint64 historyGeneration() const { return historyGeneration_; }
     void confirmHistoryId(quint64 generation, const QString &key, quint64 payloadRevision, qint64 eventId);
+    using PayloadResult = std::function<void(QHash<qint64, MessageView>, bool)>;
+    using PayloadLoader = std::function<void(const QList<qint64> &, PayloadResult)>;
+    void setHistoryPayloadLoader(PayloadLoader loader);
+    int residentMessageCount() const;
+    static constexpr int RecentPayloadLimit = 100;
     int  prependArchivePage(const QList<QPair<QString, MessageView>> &page);
     void clearMessages();
     // Transient visual tail: never enters the history/search/unread model.
@@ -174,6 +179,8 @@ public:
 
 signals:
     void groupChatChanged();
+    void textSearchCompleted(bool found);
+    void historyPayloadUnavailable();
     void historyContextRequested(const MessageView &message);
     void unreadIncomingCountChanged(int count);
     void unreadTailChanged(bool pending);
@@ -381,6 +388,26 @@ private:
     void removeHistoryRows(int at, int count);
     void syncSourceLayout(bool enableVirtual = false);
     void requestArchiveRange(int first, int last, RequestReason, quint64 generation);
+    void schedulePayloadTrim();
+    void trimHistoryPayloads();
+    void restorePayloadBatch(const QStringList &keys, std::function<void(bool)> finished);
+    void restoreSelectedPayloads(const QStringList &keys, int offset, quint64 generation);
+    bool requestEvictedRange(int first, int last);
+    PayloadLoader payloadLoader_;
+    bool payloadTrimPending_ = false;
+    bool payloadRangePending_ = false;
+    bool restoringSelection_ = false;
+    QSet<QString> replyPayloadRequests_;
+    QSet<QString> payloadPins_;
+    struct PayloadSearch {
+        QStringList keys;
+        QString text;
+        int step = 0, resume = -1;
+        bool backward = false, caseSensitive = false;
+        quint64 serial = 0;
+    };
+    bool continuePayloadSearch(const std::shared_ptr<PayloadSearch> &scan);
+    quint64 payloadSearchSerial_ = 0;
     bool rangeDemandAllowed_ = false;
     bool archiveRangeActive_ = false, archiveRangePaused_ = false;
     MamHistorySource::Request               activeArchiveRange_;

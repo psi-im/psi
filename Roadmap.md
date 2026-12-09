@@ -69,3 +69,11 @@
 - [x] Add per-row revision token and committed revision event ID. Install a token only for new/replaced payloads, transfer it when correction rows coalesce, reject late/stale confirmations, and preserve revision time independently of original position. Stored archive projections with an EDB ID carry their own committed revision ID.
 - [x] Add regression for out-of-order edit confirmations, an unsaved new correction, failed persistence and stale replay.
 - [ ] The committed revision ID is a persistence prerequisite, not permission to evict the complete presentation: verify restoration of plugin-transformed content, reply/media, protocol state and no-store semantics. No payload eviction yet.
+
+## RC payload residency and asynchronous restoration (#1126)
+
+- [x] Evict committed message body/reply presentation outside the latest 100, materialized/visible, selected and transiently pinned rows. Keep logical row identity, measured geometry, protocol metadata and non-owning media references.
+- [x] Reuse EDB ResolveBatch through native history projection for bounded 40-ID hydration; reject stale generation/revision and mismatched message identity. Known evicted rows never trigger an archive request.
+- [x] Scan evicted search rows in bounded batches and asynchronously restore selected rows before copying. Preserve reply navigation to known evicted rows.
+- [x] Add widget regression for resident limit, preserved logical count, async search and scroll restoration.
+- [ ] Full CI / live 10k measurement, no-store retention policy, reply target prefetch, projection equality for plugins and edited rows, and bounding remaining identity/protocol metadata. This patch deliberately retains uncommitted bodies and does not claim constant total history metadata memory.

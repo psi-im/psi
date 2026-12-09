@@ -843,7 +843,7 @@ void LongListWidget::setHoverHighlightOverride(QWidget* widget)
     viewport()->update();
 }
 
-void LongListWidget::setRangeAvailable(int first, int last, bool isAvailable)
+void LongListWidget::setRangeAvailable(int first, int last, bool isAvailable, bool preserveMeasurement)
 {
     if (logicalCount <= 0) {
         return;
@@ -877,7 +877,7 @@ void LongListWidget::setRangeAvailable(int first, int last, bool isAvailable)
                 destroyItemWidget(index, widget);
             }
             dirtyGeometry.remove(index);
-            if (measured.testBit(index)) {
+            if (!preserveMeasurement && measured.testBit(index)) {
                 measured.clearBit(index);
                 heights.setValue(index, estimatedItemHeight(index));
                 geometryChanged = true;

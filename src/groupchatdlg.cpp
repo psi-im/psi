@@ -1041,6 +1041,8 @@ GCMainDlg::GCMainDlg(PsiAccount *pa, const Jid &j, TabManager *tabManager) :
     // Qt 5 leaves the replacement explicitly hidden after reparenting.
     nativeTimeline_->show();
     configureNativeChat(nativeTimeline_, account(), true);
+    installNativeHistoryPayloadLoader(nativeTimeline_, account(), true, [this] { return jid(); },
+                                      [this] { return nick(); });
     ChatMediaViewerSource::install(nativeTimeline_, account(),
                                    { account()->id(), account()->jid().bare(), jid().bare(), true });
     // AvatarCache owns both decoded pixmaps and negative PHOTO lookups.

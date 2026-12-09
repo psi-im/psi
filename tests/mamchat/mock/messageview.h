@@ -115,6 +115,14 @@ public:
     const QString   &text() const { return body_; }
     void             setText(const QString &text) { body_ = text; }
     void             setPlainText(const QString &body) { body_ = body; }
+    void discardHistoryPayload()
+    { body_.clear(); userText_.clear(); reply_ = {}; replyBody_.clear(); hasReplyFallback_ = false; }
+    void restoreHistoryPayload(const MessageView &source)
+    {
+        body_ = source.body_; userText_ = source.userText_; reply_ = source.reply_;
+        replyBody_ = source.replyBody_; hasReplyFallback_ = source.hasReplyFallback_;
+        if (references_.isEmpty()) references_ = source.references_;
+    }
     QString          formattedText() const { return body_; }
     QString          formattedUserText() const { return userText_; }
     const ChatReply &reply() const { return reply_; }

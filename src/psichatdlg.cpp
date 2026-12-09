@@ -676,6 +676,9 @@ void PsiChatDlg::initUi()
     delete ui_.topFrame->layout()->replaceWidget(ui_.log, nativeTimeline_);
     delete ui_.log; // The .ui placeholder is not part of the native timeline.
     configureNativeChat(nativeTimeline_, account(), false);
+    installNativeHistoryPayloadLoader(nativeTimeline_, account(), false, [this] { return jid(); },
+                                      [this] { return account()->nick(); },
+                                      [this](bool local) { return whoNick(local); });
     roomOccupantChat_ = isRoomOccupantChat();
     connect(account()->displayedSync(), &PsiDisplayedSync::stateChanged, this, [this](const Jid &chat, bool room) {
         if (!room && chat.full() == (roomOccupantChat_ ? jid().full() : jid().bare()))

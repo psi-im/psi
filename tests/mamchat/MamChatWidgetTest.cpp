@@ -7608,6 +7608,52 @@ private slots:
         QCOMPARE(chat.historySource().rows().first().committedRevisionId, qint64(102));
     }
 
+    void boundedHistoryRestoresEvictedPayloadAndSearchesIt()
+    {
+        MamChatWidget chat;
+        chat.resize(400, 250);
+        chat.setHistoryLoading(true);
+        QHash<qint64, MessageView> stored;
+        int maxBatch = 0;
+        chat.setHistoryPayloadLoader([&](const QList<qint64> &ids, MamChatWidget::PayloadResult done) {
+            maxBatch = qMax(maxBatch, int(ids.size()));
+            QHash<qint64, MessageView> result;
+            for (auto id : ids)
+                if (stored.contains(id))
+                    result.insert(id, stored.value(id));
+            QTimer::singleShot(0, &chat, [done, result] { done(result, true); });
+        });
+        for (int i = 1; i <= 400; ++i) {
+            auto view = message(QString::number(i), i == 1 ? QStringLiteral("unique needle")
+                                                          : QStringLiteral("ordinary text"), i);
+            stored.insert(i, view);
+            quint64 revision = 0;
+            const auto key = chat.appendMessage(view, &revision);
+            chat.confirmHistoryId(chat.historyGeneration(), key, revision, i);
+        }
+        chat.show();
+        chat.setHistoryLoading(false);
+        chat.scrollToEnd();
+        QTRY_VERIFY(chat.historySource().rows().first().payloadEvicted);
+        QVERIFY(chat.residentMessageCount() <= MamChatWidget::RecentPayloadLimit + chat.materializationLimit() + 20);
+        QCOMPARE(chat.messageCount(), 400);
+        QCOMPARE(chat.itemCount(), 400);
+        QSignalSpy found(&chat, &MamChatWidget::textSearchCompleted);
+        QVERIFY(chat.findText(QStringLiteral("unique needle"), false, false, true, true));
+        QTRY_VERIFY(!found.isEmpty());
+        QVERIFY(found.last().first().toBool());
+        QCOMPARE(chat.currentSearchIndex(), 0);
+        QTRY_VERIFY(!chat.historySource().rows().first().payloadEvicted);
+        QCOMPARE(chat.historySource().rows().first().message.text(), QStringLiteral("unique needle"));
+        QVERIFY(maxBatch <= 40);
+        chat.clearTextSearch();
+        chat.scrollToEnd();
+        QTRY_VERIFY(chat.historySource().rows().first().payloadEvicted);
+        chat.scrollToIndex(0);
+        QTRY_VERIFY(!chat.historySource().rows().first().payloadEvicted);
+        QCOMPARE(chat.itemCount(), 400);
+    }
+
     void nativeSearchNavigatesLoadedModelRows()
     {
         MamChatWidget list;

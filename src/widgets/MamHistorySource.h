@@ -29,6 +29,7 @@ public:
         // committed event ID of that revision separately from historyId().
         quint64 payloadRevision = 0;
         qint64 committedRevisionId = 0;
+        bool payloadEvicted = false;
     };
     struct Window {
         int  first = -1, last = -1;
@@ -61,7 +62,11 @@ public:
     int     knownIndex(int logicalIndex) const;
     int     indexOfKey(const QString &) const;
     QString keyAt(int logicalIndex) const;
-    bool    isAvailable(int logicalIndex) const { return knownIndex(logicalIndex) >= 0; }
+    bool    isAvailable(int logicalIndex) const
+    {
+        const int at = knownIndex(logicalIndex);
+        return at >= 0 && !rows_.at(at).payloadEvicted;
+    }
     bool    isVirtual() const { return virtual_; }
     bool    canSeek() const { return count_ >= 0 && !indexRejected_; }
     qint64  estimatedTotalMessages() const { return estimatedTotal_; }

@@ -34,6 +34,39 @@ void appendLiveHistoryMessage(MamChatWidget *timeline, const MessageView &view, 
     }
 }
 
+void installNativeHistoryPayloadLoader(MamChatWidget *timeline, PsiAccount *account, bool room,
+                                       std::function<XMPP::Jid()> peer, std::function<QString()> ownNick,
+                                       std::function<QString(bool)> nickname)
+{
+    if (!timeline || !account || !(account->edb()->features() & EDB::ArchiveCache))
+        return;
+    QPointer<MamChatWidget> target(timeline);
+    QPointer<PsiAccount> owner(account);
+    timeline->setHistoryPayloadLoader(
+        [target, owner, room, peer, ownNick, nickname](const QList<qint64> &ids, MamChatWidget::PayloadResult done) {
+            if (!target || !owner)
+                return;
+            const auto requestedPeer = peer();
+            const auto requestedNick = ownNick();
+            owner->edb()->requestResolvedHistoryEvents(ids, target,
+                [target, owner, room, requestedPeer, requestedNick, nickname, done = std::move(done)]
+                (QHash<qint64, EDBItemPtr> records, bool ok) mutable {
+                    if (!target || !owner)
+                        return;
+                    QHash<qint64, MessageView> result;
+                    if (ok) {
+                        for (auto it = records.cbegin(); it != records.cend(); ++it) {
+                            const auto view = nativeLocalHistoryMessage(it.value(), owner, requestedPeer, room,
+                                                                       requestedNick, nickname);
+                            if (view)
+                                result.insert(it.key(), *view);
+                        }
+                    }
+                    done(std::move(result), ok);
+                });
+        });
+}
+
 MessageView nativeHistoryMessage(PsiAccount *account, const XMPP::Jid &peer, const XMPP::Message &message, bool local, bool applyPlugins)
 {
     const bool subject = message.body().isEmpty() && !message.subject().isNull()

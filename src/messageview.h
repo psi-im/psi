@@ -117,6 +117,17 @@ public:
 
     void    setPlainText(const QString &);
     void    setHtml(const QString &);
+    // Only reloadable presentation data is removed. Identity, flags, time,
+    // and non-owning media references remain available to protocol consumers.
+    void discardHistoryPayload() { _text.clear(); _userText.clear(); _replyData = nullptr; }
+    void restoreHistoryPayload(const MessageView &source)
+    {
+        _text = source._text;
+        _userText = source._userText;
+        _replyData = source._replyData;
+        if (_references.isEmpty())
+            _references = source._references;
+    }
     QString formattedText() const;
     QString formattedUserText() const;
     bool    hasStatus() const;
