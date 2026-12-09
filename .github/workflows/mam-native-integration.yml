@@ -70,7 +70,7 @@ jobs:
       - name: Configure basic chat with bundled Iris
         run: |
           cmake -S . -B build-mam-chat -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-DPSI_RC_MUC_RUNTIME_TEST \
+            -DCMAKE_BUILD_TYPE=Release -DPSI_RC_MUC_RUNTIME_TEST=ON \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DUSE_QT6=ON -DQT_DEFAULT_MAJOR_VERSION=6 \
             -DBUNDLED_IRIS=ON -DBUNDLED_IRIS_ALL=OFF \
@@ -80,7 +80,10 @@ jobs:
             -DUSE_KEYCHAIN=OFF -DUSE_HUNSPELL=ON \
             -DPSI_DATADIR="$GITHUB_WORKSPACE" -DBUILD_TESTING=ON
       - name: Build Psi basic with MAM widget timeline
-        run: cmake --build build-mam-chat --target psi --parallel 4
+        run: |
+          cmake --build build-mam-chat --target psi --parallel 4
+          # Fail explicitly if the integration-only invokable is missing from moc.
+          find build-mam-chat -name moc_MamChatWidget.cpp -exec grep -l rcMemoryStats {} + | grep .
       - name: Build and run account plaintext/encryption regression
         env:
           QT_QPA_PLATFORM: offscreen
@@ -134,7 +137,7 @@ jobs:
           result=0
           for mode in recovery forced-removal memory; do
             python3 qa/integration/mam-live/rc_runtime.py --psi build-mam-chat/psi/psi \
-              --probe build-mds-probe --port 55325 --mode "$mode" --output "rc-runtime/$mode" || result=1
+              --probe build-mds-probe --port 55325 --mode "$mode" --output "rc-runtime/$mode" || { tail -n 200 "rc-runtime/$mode/psi.log" || true; result=1; }
           done
           exit "$result"
       - name: RC runtime diagnostics

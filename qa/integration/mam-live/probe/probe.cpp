@@ -250,6 +250,14 @@ private:
                 if (!room)
                     qFatal("RC_MUC_PROBE no room ancestor");
                 rcCommand_ = command;
+                if (command.startsWith(QStringLiteral("stats:"))) {
+                    QString stats;
+                    if (!QMetaObject::invokeMethod(area, "rcMemoryStats", Qt::DirectConnection,
+                                                   Q_RETURN_ARG(QString, stats)))
+                        qFatal("RC_MUC_PROBE memory stats unavailable");
+                    qInfo().noquote() << QStringLiteral("RC_MODEL_STATS %1 %2").arg(command, stats);
+                    return;
+                }
                 if (command.startsWith(QStringLiteral("clear:"))) {
                     // Exercise the same slot as the confirmed Clear action.
                     if (!QMetaObject::invokeMethod(room, "doClear", Qt::DirectConnection))

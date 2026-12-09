@@ -77,6 +77,9 @@
 #include <algorithm>
 #include <limits>
 #include <optional>
+#if defined(PSI_RC_MUC_RUNTIME_TEST) && defined(Q_OS_LINUX)
+#include <malloc.h>
+#endif
 
 namespace {
 
@@ -1824,6 +1827,64 @@ void MamChatWidget::setQuickReactionsExpanded(bool expanded)
     quickAnimation_->setEasingCurve(expanded ? QEasingCurve::OutCubic : QEasingCurve::InCubic);
     quickAnimation_->start();
 }
+
+#ifdef PSI_RC_MUC_RUNTIME_TEST
+QString MamChatWidget::rcMemoryStats() const
+{
+    QStringList stats;
+    const auto add = [&stats](const char *name, qint64 value) {
+        stats.append(QString::fromLatin1(name) + QLatin1Char('=') + QString::number(value));
+    };
+    qint64 bodyUnits = 0, userTextUnits = 0, searchUnits = 0, rowIds = 0, displayedIds = 0;
+    for (const auto &row : items_) {
+        bodyUnits += row.message.text().size();
+        userTextUnits += row.message.userText().size();
+        rowIds += row.stanzaIds.size();
+        displayedIds += row.displayedSyncIds.size();
+    }
+    for (auto it = searchPlainTextCache_.cbegin(); it != searchPlainTextCache_.cend(); ++it)
+        searchUnits += it.value().size();
+    add("rows", items_.size());
+    add("row_object_bytes", qint64(items_.size()) * sizeof(Row));
+    // UTF-16 content lengths, not a heap-size estimate: Qt can share strings
+    // and allocate extra capacity. Do not sum these with the allocator counters.
+    add("body_utf16_units", bodyUnits);
+    add("user_text_utf16_units", userTextUnits);
+    add("search_utf16_units", searchUnits);
+    add("row_stanza_ids", rowIds);
+    add("row_displayed_ids", displayedIds);
+    add("keys", keys_.size());
+    add("aliases", sourceAliases_.size());
+    add("uid_ranks", historySource_.uidRanks_.size());
+    add("rank_uids", historySource_.rankUids_.size());
+    add("key_ranks", historySource_.keyRanks_.size());
+    add("key_uids", historySource_.keyUids_.size());
+    add("sampled_rows", historySource_.sampledRows_.size());
+    add("positions", historySource_.positions_.size());
+    add("known_at", historySource_.knownAt_.size());
+    add("indexes", historySource_.indexes_.size());
+    add("windows", historySource_.windows_.size());
+    add("search_cache", searchPlainTextCache_.size());
+    add("height_cache", measuredMessageHeights_.size());
+    add("reaction_targets", reactionEvents_.size());
+    add("retraction_targets", retractions_.size());
+    add("moderated_retractions", moderatedRetractions_.size());
+    add("receipts", receipts_.size());
+    add("security", security_.size());
+    add("unread_suffix", unreadIncomingSuffix_.size());
+    add("materialized", materializedRows().size());
+#if defined(Q_OS_LINUX) && defined(__GLIBC__)
+#if __GLIBC_PREREQ(2, 33)
+    // Process-wide glibc allocator accounting, not a per-model attribution.
+    const auto heap = mallinfo2();
+    add("heap_in_use_bytes", heap.uordblks);
+    add("heap_free_bytes", heap.fordblks);
+    add("heap_mmap_bytes", heap.hblkhd);
+#endif
+#endif
+    return stats.join(QLatin1Char(' '));
+}
+#endif
 
 void MamChatWidget::appendMessage(const MessageView &view)
 {
