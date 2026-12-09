@@ -2,13 +2,15 @@ name: MAM native chat integration
 
 
 # Expensive integration suites are opt-in for ordinary application changes.
-# Only edits to this workflow or its dedicated traffic fixture run it on a PR.
+# Only edits to this workflow or its dedicated MUC fixtures run it on a PR.
 on:
   workflow_dispatch:
   pull_request:
     paths:
       - '.github/workflows/mam-native-integration.yml'
       - 'qa/integration/mam-live/muc_traffic.py'
+      - 'qa/integration/mam-live/rc_runtime.py'
+      - 'qa/integration/mam-live/modules/mod_muc_rc_test.lua'
 
 permissions:
   contents: read
@@ -68,7 +70,7 @@ jobs:
       - name: Configure basic chat with bundled Iris
         run: |
           cmake -S . -B build-mam-chat -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-DPSI_RC_MUC_RUNTIME_TEST \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DUSE_QT6=ON -DQT_DEFAULT_MAJOR_VERSION=6 \
             -DBUNDLED_IRIS=ON -DBUNDLED_IRIS_ALL=OFF \
@@ -115,6 +117,35 @@ jobs:
         with:
           name: muc-traffic-logs
           path: muc-traffic/*/psi.log
+          if-no-files-found: ignore
+      - name: RC MUC recovery and real history memory
+        if: always() && steps.runtime-probe.outcome == 'success'
+        run: |
+          docker run -d --name rc-muc-prosody -p 127.0.0.1:55325:5222 \
+            -e MUC_RC_TEST=1 \
+            -v "$PWD/qa/integration/mam-live/muc-prosody.cfg.lua:/etc/prosody/prosody.cfg.lua:ro" \
+            -v "$PWD/qa/integration/mam-live/modules/mod_muc_rc_test.lua:/usr/lib/prosody/modules/mod_muc_rc_test.lua:ro" \
+            prosodyim/prosody:13.0
+          trap 'docker logs rc-muc-prosody || true; docker rm -f rc-muc-prosody || true' EXIT
+          docker exec rc-muc-prosody prosodyctl register user01 localhost ci-pass-01
+          docker exec rc-muc-prosody prosodyctl register user02 localhost ci-pass-02
+          # Independent processes: a membership failure must not hide the
+          # memory measurements, and neither scenario may mask the other.
+          result=0
+          for mode in recovery memory; do
+            python3 qa/integration/mam-live/rc_runtime.py --psi build-mam-chat/psi/psi \
+              --probe build-mds-probe --port 55325 --mode "$mode" --output "rc-runtime/$mode" || result=1
+          done
+          exit "$result"
+      - name: RC runtime diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc-muc-history-runtime
+          path: |
+            rc-runtime/*/*.log
+            rc-runtime/*/memory.csv
+            rc-runtime/*/lifecycle.csv
           if-no-files-found: ignore
       - name: MDS runtime log
         if: always()
