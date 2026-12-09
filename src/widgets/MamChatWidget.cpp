@@ -4825,7 +4825,6 @@ bool MamChatWidget::event(QEvent *event)
         // Windows can still report an active window during this transition.
         setHoveredRow(nullptr);
         clearHoveredItem();
-        setHoveredNoticeTimestamp(nullptr);
     }
     return Mattermost::LongListWidget::event(event);
 }

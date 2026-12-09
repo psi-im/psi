@@ -3258,6 +3258,10 @@ private slots:
                 };
                 QTRY_VERIFY(centred());
                 QVERIFY(time->x() + time->width() <= noticeBubble->mapTo(row, QPoint()).x());
+                // Establish the window state before injecting a synthetic
+                // enter; Windows may deliver activation after show().
+                QApplication::setActiveWindow(&chat);
+                QTRY_VERIFY(chat.isActiveWindow());
                 enterWidget(row);
                 QTRY_VERIFY(effect->opacity() > 0.99);
                 QEvent leave(QEvent::Leave);
