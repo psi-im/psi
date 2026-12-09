@@ -3217,6 +3217,17 @@ private slots:
 
     void hoverClockOnNoticesAndThemeAlerts()
     {
+        struct NoticeHoverTrace {
+            QByteArray previous = qgetenv("PSI_DEBUG_NOTICE_HOVER");
+            NoticeHoverTrace() { qputenv("PSI_DEBUG_NOTICE_HOVER", "1"); }
+            ~NoticeHoverTrace()
+            {
+                if (previous.isNull())
+                    qunsetenv("PSI_DEBUG_NOTICE_HOVER");
+                else
+                    qputenv("PSI_DEBUG_NOTICE_HOVER", previous);
+            }
+        } trace;
         for (const QString &themeId : { QStringLiteral("classic"), QStringLiteral("modern"),
                                         QStringLiteral("bubble") }) {
             const bool bubble = themeId == QLatin1String("bubble");
@@ -3262,7 +3273,11 @@ private slots:
                 // enter; Windows may deliver activation after show().
                 QApplication::setActiveWindow(&chat);
                 QTRY_VERIFY(chat.isActiveWindow());
+                qInfo() << "NOTICE_HOVER test enter" << &chat << row << time
+                        << "cursor" << QCursor::pos() << "row geometry" << row->geometry()
+                        << "visible" << row->isVisible();
                 enterWidget(row);
+                qInfo() << "NOTICE_HOVER test after enter" << effect->opacity();
                 QTRY_VERIFY(effect->opacity() > 0.99);
                 QEvent leave(QEvent::Leave);
                 QApplication::sendEvent(row, &leave);
