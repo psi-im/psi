@@ -654,7 +654,7 @@ void MamChatWidget::syncSourceLayout(bool enableVirtual)
     for (int at : materializedRows())
         if (const auto *row = rowWidget(at))
             measuredMessageHeights_.insert(row->property("_psiMamRowKey").toString(),
-                                           qMakePair(viewport()->width(), qMax(1, row->height())));
+                                           new QPair<int, int>(viewport()->width(), qMax(1, row->height())));
     auto previous = historySource_.positions_;
     for (int i = historySource_.itemCount(); i < itemCount(); ++i)
         previous.append(i);
@@ -830,9 +830,9 @@ int MamChatWidget::estimatedItemHeight(int index) const
 {
     const int at = historySource_.knownIndex(index);
     if (at >= 0) {
-        const auto saved = measuredMessageHeights_.value(items_.at(at).key);
-        if (saved.first == viewport()->width() && saved.second > 0)
-            return saved.second;
+        const auto *saved = measuredMessageHeights_.object(items_.at(at).key);
+        if (saved && saved->first == viewport()->width() && saved->second > 0)
+            return saved->second;
     }
     return defaultItemHeight();
 }
@@ -953,14 +953,17 @@ void MamChatWidget::scrollToIndex(int index, Mattermost::LongListWidget::Alignme
     Mattermost::LongListWidget::scrollToIndex(index, alignment);
 }
 
-const QString &MamChatWidget::searchablePlainText(const Row &row)
+QString MamChatWidget::searchablePlainText(const Row &row)
 {
-    // Virtualized rows have no QTextEdit/QTextDocument. Parse their rich text
-    // just once, then search this lightweight model-backed representation.
-    auto it = searchPlainTextCache_.find(row.key);
-    if (it == searchPlainTextCache_.end())
-        it = searchPlainTextCache_.insert(row.key, plainMessage(row));
-    return it.value();
+    // Virtualized rows have no QTextDocument. Reuse recently parsed text,
+    // but never retain a second unbounded copy of the entire history.
+    if (const auto *cached = searchPlainTextCache_.object(row.key))
+        return *cached;
+    const QString plain = plainMessage(row);
+    const qint64 cost = SearchCacheEntryCharge + qint64(plain.size()) * sizeof(QChar);
+    if (cost <= SearchCacheBudget)
+        searchPlainTextCache_.insert(row.key, new QString(plain), int(cost));
+    return plain;
 }
 
 bool MamChatWidget::findText(const QString &text, bool backward, bool caseSensitive, bool restart,
@@ -999,7 +1002,7 @@ bool MamChatWidget::findText(const QString &text, bool backward, bool caseSensit
     const int attempts = wrap ? count + (resume >= 0 ? 1 : 0) : (backward ? initial + 1 : count - initial);
     for (int step = 0; step < attempts; ++step) {
         const int index = (initial + count - (backward ? step % count : 0) + (backward ? 0 : step % count)) % count;
-        const QString &plain = searchablePlainText(items_.at(index));
+        const QString plain = searchablePlainText(items_.at(index));
         int matchStart = -1;
         if (resume >= 0 && step == 0) {
             // Continue after/before the selected occurrence, not at the row start.
@@ -1842,8 +1845,8 @@ QString MamChatWidget::rcMemoryStats() const
         rowIds += row.stanzaIds.size();
         displayedIds += row.displayedSyncIds.size();
     }
-    for (auto it = searchPlainTextCache_.cbegin(); it != searchPlainTextCache_.cend(); ++it)
-        searchUnits += it.value().size();
+    searchUnits = (searchPlainTextCache_.totalCost()
+                   - qint64(searchPlainTextCache_.size()) * SearchCacheEntryCharge) / sizeof(QChar);
     add("rows", items_.size());
     add("row_object_bytes", qint64(items_.size()) * sizeof(Row));
     // UTF-16 content lengths, not a heap-size estimate: Qt can share strings
@@ -1865,6 +1868,7 @@ QString MamChatWidget::rcMemoryStats() const
     add("indexes", historySource_.indexes_.size());
     add("windows", historySource_.windows_.size());
     add("search_cache", searchPlainTextCache_.size());
+    add("search_cache_cost_bytes", searchPlainTextCache_.totalCost());
     add("height_cache", measuredMessageHeights_.size());
     add("reaction_targets", reactionEvents_.size());
     add("retraction_targets", retractions_.size());
@@ -2225,13 +2229,13 @@ qint64 MamChatWidget::estimatedMessagePixels() const
         const QString &key = items_.at(i).key;
         if (const auto *row = rowWidget(i)) {
             const int height = qMax(1, row->height());
-            measuredMessageHeights_.insert(key, qMakePair(viewport()->width(), height));
+            measuredMessageHeights_.insert(key, new QPair<int, int>(viewport()->width(), height));
             pixels += height;
         } else {
-            // Eviction must not discard learned geometry. For unseen rows the
-            // visible sample is a better estimate than the old fixed 72 px.
-            const auto measured = measuredMessageHeights_.value(key);
-            pixels += measured.first == viewport()->width() ? measured.second : estimatedHeight;
+            // Older estimates may be evicted. Use the current visible
+            // sample for unmeasured rows rather than retaining all heights.
+            const auto *measured = measuredMessageHeights_.object(key);
+            pixels += measured && measured->first == viewport()->width() ? measured->second : estimatedHeight;
         }
     }
     return pixels;

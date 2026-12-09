@@ -13,6 +13,7 @@
 #include <memory>
 #include <optional>
 
+#include <QCache>
 #include <QHash>
 #include <QList>
 #include <QSet>
@@ -317,7 +318,7 @@ private:
     void                                          updateRowSelection(QFrame *row, bool selected);
     void                                          updateRowPalette(QFrame *row, bool selected);
     QString plainMessage(const Row &) const;
-    const QString &searchablePlainText(const Row &);
+    QString searchablePlainText(const Row &);
     QString copiedMessage(const Row &) const;
     QMenu *createMessageContextMenu(const QString &key, QWidget *target, const QPoint &globalPosition);
     QMenu *createSelectionContextMenu();
@@ -384,7 +385,9 @@ private:
     QSet<QString>                           archiveNavigationKeys_;
     qint64                                  archiveNavigationPixels_ = 0, archiveNavigationGoal_ = 0;
     QVector<QPair<int, int>>                archiveRangeWaiters_;
-    mutable QHash<QString, QPair<int, int>> measuredMessageHeights_; // width, learned height
+    // Supplemental estimates only. LongListWidget owns active geometry.
+    static constexpr int MeasuredHeightCacheLimit = 512;
+    mutable QCache<QString, QPair<int, int>> measuredMessageHeights_ { MeasuredHeightCacheLimit };
     QSet<QString>           keys_;
     QHash<QString, QString> sourceAliases_; // EDB/MAM source key -> stable row key
     bool                    sameSender(const MessageView &a, const MessageView &b) const;
@@ -407,9 +410,12 @@ private:
     bool    followingInitialTail_ = true;
     quint64 generatedKey_         = 0;
 
-    // Cache by stable model identity, not QWidget: text is also searchable
-    // after its row is evicted. Invalidate on edits, retractions and clear.
-    QHash<QString, QString> searchPlainTextCache_;
+    // Derived, discardable text; budget includes a fixed per-entry charge
+    // so even empty strings cannot produce an unbounded key cache.
+    static constexpr int SearchCacheBudget = 2 * 1024 * 1024;
+    static constexpr int SearchCacheEntryCharge = 128;
+    QCache<QString, QString> searchPlainTextCache_ { SearchCacheBudget };
+    friend class MamChatWidgetTest;
     QString searchText_;
     QString searchKey_;
     int     searchMatchStart_ = -1;

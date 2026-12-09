@@ -50,3 +50,12 @@
 - [ ] Select a narrowly scoped retention mitigation; do not silently discard persistent or no-store history, alter logical archive ranks, or add a parallel cache.
 - [ ] Verify navigation, unread markers, revisions, reactions, theme rebuild and media access before enabling any message eviction.
 - [x] First diagnostic run 48343071012 aborted at the first model snapshot. The likely cause is a compile definition passed via CMAKE_CXX_FLAGS rather than the directory definitions consumed by AUTOMOC. Use a default-off CMake option, explicitly verify the generated moc and print the Psi log on runtime failure. Generated moc check and all runtime scenarios passed in run 48364524486; macOS job cancelled.
+
+## RC bounded derived history caches (#1126, first implementation step)
+
+- [x] Limit derived plain text to a 2 MiB charged LRU budget; oversized entries are searched without retention. Existing edit/retraction/clear invalidation remains.
+- [x] Limit supplemental measured-height hints to 512 entries, retaining the existing visible-sample fallback and LongListWidget geometry ownership.
+- [x] Add a regression for budget exhaustion, recomputing evicted text, oversized entries, and clearing.
+- [ ] Validate Qt5/Qt6 widget regressions and real runtime; budgets are initial engineering defaults, not user-configurable settings.
+- [ ] Main retention: latest 100 messages plus materialized and short-lived pinned payloads. Do not remove Row entries blindly: rebuild() currently projects only resident rows; eviction needs stable lightweight identities, unavailable ranges, and asynchronous EDB restoration through existing dialog/EDB boundaries.
+- [ ] Identify durable EDB acknowledgements for live rows and range restoration without MAM, no-store behavior, unread/revision/reply/media consumers, and bound identity/protocol indexes. No payload eviction in this first step.

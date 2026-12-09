@@ -7596,6 +7596,36 @@ private slots:
     }
 
 
+    void nativeSearchCacheIsBoundedAndEvictedTextIsRecoverable()
+    {
+        MamChatWidget list;
+        list.setHistoryLoading(true);
+        const QString payload(8192, QLatin1Char('x'));
+        for (int i = 0; i < 160; ++i) {
+            const QString body = (i == 0 ? QStringLiteral("first unique needle ") : QString()) + payload;
+            list.appendMessage(message(QString::number(i), body, i));
+        }
+        const auto firstKey = list.items_.first().key;
+        for (const auto &row : list.items_)
+            QVERIFY(!list.searchablePlainText(row).isEmpty());
+        QVERIFY(list.searchPlainTextCache_.totalCost() <= MamChatWidget::SearchCacheBudget);
+        QVERIFY(!list.searchPlainTextCache_.contains(firstKey));
+        QVERIFY(list.searchablePlainText(list.items_.first()).contains(QStringLiteral("first unique needle")));
+        QVERIFY(list.searchPlainTextCache_.contains(firstKey));
+        QCOMPARE(list.messageCount(), 160);
+        // Oversized derived text is searchable but must not displace the
+        // entire cache or leave a dangling reference after a failed insert.
+        MamChatWidget::Row huge { QStringLiteral("oversized"),
+            message(QStringLiteral("oversized"), QString(MamChatWidget::SearchCacheBudget / 2 + 1, QLatin1Char('z')), 161),
+            {}, {} };
+        const auto costBefore = list.searchPlainTextCache_.totalCost();
+        QVERIFY(list.searchablePlainText(huge).size() > MamChatWidget::SearchCacheBudget / 2);
+        QCOMPARE(list.searchPlainTextCache_.totalCost(), costBefore);
+        QVERIFY(!list.searchPlainTextCache_.contains(huge.key));
+        list.clearMessages();
+        QCOMPARE(list.searchPlainTextCache_.size(), 0);
+    }
+
     void nativeSearchCacheInvalidatesOnCorrectionRetractionAndClear()
     {
         MamChatWidget list;
