@@ -132,7 +132,7 @@ jobs:
           # Independent processes: a membership failure must not hide the
           # memory measurements, and neither scenario may mask the other.
           result=0
-          for mode in recovery memory; do
+          for mode in recovery forced-removal memory; do
             python3 qa/integration/mam-live/rc_runtime.py --psi build-mam-chat/psi/psi \
               --probe build-mds-probe --port 55325 --mode "$mode" --output "rc-runtime/$mode" || result=1
           done

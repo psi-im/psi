@@ -22,7 +22,7 @@ def main():
     parser.add_argument("--psi", type=Path, required=True)
     parser.add_argument("--probe", type=Path, required=True)
     parser.add_argument("--port", type=int, default=55324)
-    parser.add_argument("--mode", choices=("recovery", "memory"), required=True)
+    parser.add_argument("--mode", choices=("recovery", "forced-removal", "memory"), required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
@@ -50,6 +50,7 @@ def main():
         control.write_text("idle")
         env = dict(os.environ, RC_RUNTIME_CONTROL=str(control.resolve()), PSIDATADIR=str((args.output / "profile").resolve()),
                    QT_QPA_PLATFORM="offscreen", QT_LOGGING_RULES="psi.history.debug=true",
+                   RC_RUNTIME_ROOM=room if args.mode == "forced-removal" else "",
                    QT_PLUGIN_PATH=str(args.probe.resolve()) + os.pathsep + os.environ.get("QT_PLUGIN_PATH", ""),
                    QT_QPA_GENERIC_PLUGINS="mam-history-probe", MAM_RUNTIME_PROBE_MODE="rc-runtime",
                    PSI_RC_MUC_PING_INTERVAL_MS="3000" if args.mode == "recovery" else "0")
@@ -105,6 +106,33 @@ def main():
                 send_batch(21, 21)
                 wait(lambda: rendered(21), "message delivered after rejoin")
                 print("RC_MUC_RECOVERY=success", flush=True)
+                return
+
+            if args.mode == "forced-removal":
+                # Use the normal Prosody MUC admin role change (XEP-0045
+                # status 307), not a fabricated client-side presence.
+                for cycle in (1, 2):
+                    ident = f"rc-kick-{cycle}"
+                    sender.send(f"<iq to={quoteattr(room)} type='set' id='{ident}'>"
+                                "<query xmlns='http://jabber.org/protocol/muc#admin'>"
+                                "<item nick='Reader' role='none'><reason>RC forced removal</reason>"
+                                "</item></query></iq>")
+                    sender.iq(ident)
+                    wait(lambda: not membership(), "server removed occupant")
+                    wait(lambda: f"RC_MUC_KICKED count={cycle}" in text(),
+                         "client disabled composer and displayed kick")
+                    if cycle == 2:
+                        control.write_text("close")
+                        wait(lambda: "RC_MUC_DESTROYED" in text(), "kicked room object destroyed")
+                    command = f"join:{cycle}"
+                    control.write_text(command)
+                    wait(lambda: f"RC_MUC_JOIN_REQUEST {command}" in text(), "normal Join dialog accepted")
+                    wait(membership, "manual rejoin without reconnecting account")
+                    wait(lambda: text().count("room-joined") >= cycle + 1, "client completed rejoin")
+                    wait(lambda: f"RC_MUC_COMPOSER_READY {command}" in text(), "composer re-enabled")
+                    send_batch(20 + cycle, 20 + cycle)
+                    wait(lambda: rendered(20 + cycle), "live message after manual rejoin")
+                print("RC_MUC_FORCED_REMOVAL=success existing-and-reopened", flush=True)
                 return
 
             # Observe memory after delivery, not just after the sender's echo.

@@ -33,3 +33,11 @@
 - [ ] XEP-0490 intermittently timed out waiting for the first room SID publication despite an active rendered message.
   Re-evaluate on concrete row materialization and local history completion; log publication gates and PEP failures.
 - [ ] Separately measure repeated room reopen/destruction and live heap allocations before choosing an eviction policy.
+
+## RC forced MUC removal (#942)
+
+- [x] #1230 merged: XEP-0490 and both RC runtime scenarios passed in run 48335075017; macOS job cancelled, exception approved by maintainer.
+- [x] Extend real Prosody fixture with ordinary XEP-0045 kick (role none), not silent removal.
+- [x] Exercise normal Join dialog via the application's XMPP URI handler, both with the old dialog retained and after destroying it; verify composer and new live message.
+- [ ] Validate both rejoin paths without resetting the account session in CI.
+- [ ] Fix only reproduced failures; do not auto-rejoin administrative kicks or bans.
