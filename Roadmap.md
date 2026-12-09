@@ -13,3 +13,17 @@
 - [x] Disabled metadata runtime: 66 occupants, zero optional occupant IQs.
 - [x] Correct log parser: remove Qt source-location suffix, not part of the nickname.
 - [ ] Re-run enabled viewport traffic and scroll assertions; retain exact narrow CI trigger allowlist.
+
+## RC membership and history measurements
+
+- [x] Reuse the real Psi/Prosody runtime and existing Qt probe.
+- [x] Inject silent loss of membership on the disposable server; verify rejoin and message delivery.
+- [x] Measure RSS/PSS/private memory after 20, 250, 1000 and 2500 live messages in a separate client process.
+- [x] Confirm real membership recovery and history measurement: run 48300055985, both scenarios passed.
+- [x] Record the exact narrow fixture trigger in the CI contract (ordinary changes remain opt-in).
+- [x] All eight workflows passed on 5b2b405, including encryption runtime.
+- [ ] Record measurements and scope in #1187 / #948 / #1126; #942 forced-removal scenario is distinct.
+- [ ] Decide narrowly scoped release-safe mitigation if measurements justify one.
+- No changes to production ping timing or history retention policy.
+- [x] Baseline private memory: 68284 KiB (20 messages), 94128 KiB (2500); 9–11 widgets.
+- [ ] Measure repeated in-process clear/refill cycles and verify actual room destruction, not hiding.
