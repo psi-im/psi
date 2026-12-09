@@ -233,7 +233,9 @@ def main():
                 rows.append(row)
                 return row
 
-            def drain(stage, count, delivery_ms=0, join_replay=False, delivered=None):
+            retired_fields = ("rows", "pending_writes", "edb_handles", "live_history_commits", "live_message_events")
+
+            def drain(stage, count, delivery_ms=0, join_replay=False, delivered=None, require_retired=False):
                 started = last_progress = time.monotonic()
                 last_delivered = -1
                 stats = snapshot(stage)
@@ -244,8 +246,13 @@ def main():
                                 "pending_reads", "pending_other_writes", "requests_queued")
                 while True:
                     assert stats["append_failed"] == 0, stats
+                    # EDB completion is delivered before QObject::deleteLater()
+                    # destroys the handle and releases its acknowledgement.
+                    # In teardown scenarios wait for both, not just SQL drain.
+                    # A leaked object still fails the bounded polling deadline.
                     if stats["append_submitted"] == stats["append_delivered"] \
-                            and not any(stats[key] for key in queue_fields):
+                            and not any(stats[key] for key in queue_fields) \
+                            and (not require_retired or not any(stats[key] for key in retired_fields)):
                         elapsed = round((time.monotonic() - started) * 1000)
                         row = capture(f"{stage}-settled", count, stats, elapsed, delivery_ms)
                         if join_replay:
@@ -260,7 +267,8 @@ def main():
                     if stats["append_delivered"] != last_delivered:
                         last_delivered = stats["append_delivered"]
                         last_progress = now
-                    assert now - last_progress < 8 and now - started < 30, f"append queue failed to drain: {stats}"
+                    assert now - last_progress < 8 and now - started < 30, (
+                        f"append queue or teardown failed to settle (require_retired={require_retired}): {stats}")
                     stats = snapshot(stage)
 
             def bounded(stats, expected):
@@ -275,8 +283,8 @@ def main():
                     assert stats["rows"] <= bound + 4, stats
 
             def retired(stats):
-                for field in ("rows", "pending_writes", "edb_handles", "live_history_commits", "live_message_events"):
-                    assert stats.get(field, 0) == 0, stats
+                for field in retired_fields:
+                    assert stats[field] == 0, stats
 
             rows = []
             previous = 20
@@ -306,7 +314,7 @@ def main():
                     command = f"clear:{cycle}"
                     control.write_text(command)
                     wait(lambda: f"RC_MUC_CLEARED {command}" in text(), "clear completed")
-                    retired(capture(f"cleared-{cycle}", previous, snapshot(f"cleared-{cycle}")))
+                    retired(drain(f"cleared-{cycle}", previous, require_retired=True))
                     target = previous + args.refill
                     start = time.monotonic()
                     send_batch(previous + 1, target)
@@ -332,7 +340,7 @@ def main():
                         wait(lambda: marker in text(), command, timeout=1)
                         delivered = capture(f"{command}-delivered", previous, snapshot(command))
                         assert delivered["append_delivered"] < delivered["append_submitted"], delivered
-                    return drain(command, previous, delivered=delivered)
+                    return drain(command, previous, delivered=delivered, require_retired=True)
 
                 active_clear = retire_during_write("clear:active", "RC_MUC_CLEARED clear:active")
                 retired(active_clear)
