@@ -21,6 +21,10 @@ The branch creation event starts packaging and, after smoke checks, attaches
 the AppImage, its checksum and source provenance to the existing release.
 Manual dispatch supports a build-only run or explicit publication. Pull
 requests build the image but never publish.
+PR builds use the nearest reachable supported application release tag as their
+base display version, not a fixed beta version or an unrelated SDK tag. The
+source is still the PR merge commit, recorded separately in build-info; this
+does not publish or change the release tag.
 
 For 1.6_b2 only, the source is pinned to the reviewed packaging-only
 revision `081cc6cc702f0a456e6df0b05699501bf41cfd83` containing the

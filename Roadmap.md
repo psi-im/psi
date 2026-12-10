@@ -189,3 +189,6 @@ Qt 5.15.18 and Qt 6.10.2 each passed 18 native chat, history and widget test tar
 - [x] Merge Psi #1243 and Plugins #181 after green CI. Request Plugins 1.6.5 release at 8458d1473248d292c2b09aa2995dacb5f77b0997.
 - [x] Start a build-only AppImage using the exact merged plugin sources in parallel with official plugin packaging; verify the source manifest and presence of the OpenPGP plugin.
 - [ ] Before merge, verify published Plugins 1.6.5 tag/assets and all PR checks. Manually verify the embedded OpenPGP page and remaining Wayland EGL warning.
+
+- [x] Diagnose the stale About version: the PR-only AppImage wrapper forced 1.6_b2 despite newer sources. Derive the base version from the nearest reachable supported application tag, retaining exact PR source provenance and unchanged release publication rules.
+- [ ] Verify the next PR AppImage reports 1.6_rc1 in its embedded version smoke test.
