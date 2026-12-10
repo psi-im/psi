@@ -22,8 +22,8 @@
     }
   },
   "plugins": {
-    "commit": "2217f775412a6c73ab2f10e49c290a8a6d69853e",
-    "release_tag": "1.6.3"
+    "commit": "f95856d8d9f4f6d6602da6447a47126434e40fd6",
+    "release_tag": "1.6.4"
   },
   "qt": {
     "windows_msvc_qt6": "6.12.0"
