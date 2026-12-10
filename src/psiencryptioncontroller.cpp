@@ -1078,6 +1078,31 @@ QWidget *PsiEncryptionController::createSettingsWidget(const QString &methodId, 
     return widget;
 }
 
+bool PsiEncryptionController::rebindSettingsWidget(const QString &methodId, QWidget *widget,
+                                                    PsiEncryptionController *previous)
+{
+    if (!widget || !previous)
+        return false;
+    auto *provider = pluginProvider(methodId);
+    if (!provider || previous->pluginProvider(methodId) != provider)
+        return false;
+    auto *oldRegistration = previous->pluginMethods_.value(provider);
+    auto *registration = pluginMethods_.value(provider);
+    if (!oldRegistration || !registration
+        || !oldRegistration->settingsWidgets.contains(QPointer<QWidget>(widget))
+        || widget->metaObject()->indexOfSlot("setSettingsAccount(int)") < 0)
+        return false;
+    if (previous == this)
+        return true;
+
+    // Transfer the lifetime registration before rebinding. The old account
+    // may be removed while the page belongs to the newly selected account.
+    oldRegistration->settingsWidgets.removeAll(QPointer<QWidget>(widget));
+    registration->settingsWidgets.append(QPointer<QWidget>(widget));
+    return QMetaObject::invokeMethod(widget, "setSettingsAccount", Qt::DirectConnection,
+                                     Q_ARG(int, registration->accountId));
+}
+
 QWidget *PsiEncryptionController::createKeyManagementWidget(const QString &methodId, const XMPP::Jid &jid,
                                                             QWidget *parent) const
 {

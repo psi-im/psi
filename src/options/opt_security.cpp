@@ -34,6 +34,9 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QScopedValueRollback>
+#include <QSet>
+#include <QTabBar>
 #include <QTabWidget>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -345,6 +348,15 @@ void OptionsTabSecurity::applyOptions()
     PsiOptions::instance()->setOption(OmemoAlwaysEnabledOption, alwaysEnabled_->isChecked());
     PsiOptions::instance()->setOption(OmemoEnabledByDefaultOption, enabledByDefault_->isChecked());
     PsiOptions::instance()->setOption(RequireEndToEndCallsOption, requireEndToEnd_->isChecked());
+
+    // Snapshot because applying a provider may emit method-change notifications.
+    QList<QPointer<QWidget>> pages;
+    for (int i = 0; i < methodTabs_->count(); ++i)
+        pages.append(methodTabs_->widget(i));
+    for (const auto &page : pages) {
+        if (page && page->metaObject()->indexOfSlot("applySettings()") >= 0)
+            QMetaObject::invokeMethod(page.data(), "applySettings", Qt::DirectConnection);
+    }
 }
 
 void OptionsTabSecurity::restoreOptions()
@@ -358,6 +370,11 @@ void OptionsTabSecurity::restoreOptions()
     enabledByDefault_->setChecked(!alwaysEnabled && enabledByDefault);
     disabledByDefault_->setChecked(!alwaysEnabled && !enabledByDefault);
     requireEndToEnd_->setChecked(PsiOptions::instance()->getOption(RequireEndToEndCallsOption, false).toBool());
+    for (int i = 0; i < methodTabs_->count(); ++i) {
+        auto *page = methodTabs_->widget(i);
+        if (page->metaObject()->indexOfSlot("restoreSettings()") >= 0)
+            QMetaObject::invokeMethod(page, "restoreSettings", Qt::DirectConnection);
+    }
 }
 
 PsiAccount *OptionsTabSecurity::currentAccount() const
@@ -418,66 +435,111 @@ void OptionsTabSecurity::refresh()
 
 void OptionsTabSecurity::refreshMethods()
 {
-    if (!methodTabs_)
+    if (!methodTabs_ || refreshingMethods_)
         return;
+    const QScopedValueRollback<bool> refreshing(refreshingMethods_, true);
 
-    const QString previousMethod = methodTabs_->currentWidget()
-        ? methodTabs_->currentWidget()->property("encryptionMethodId").toString()
+    const QString previousSettings = methodTabs_->currentWidget()
+        ? methodTabs_->currentWidget()->property("encryptionSettingsId").toString()
         : QString();
-
-    while (methodTabs_->count()) {
-        auto *page = methodTabs_->widget(0);
-        methodTabs_->removeTab(0);
-        if (page != omemoPage_)
-            delete page;
+    QHash<QString, QPointer<QWidget>> existing;
+    for (int i = 0; i < methodTabs_->count(); ++i) {
+        auto *page = methodTabs_->widget(i);
+        existing.insert(page->property("encryptionMethodId").toString(), page);
     }
 
-    auto *account    = currentAccount();
+    auto *account = currentAccount();
     auto *controller = account ? account->encryptionController() : nullptr;
-    if (!controller) {
-        accountStatus_->setText(tr("Select an account to manage its encryption settings."));
-        return;
+    struct Page {
+        QPointer<QWidget> widget;
+        QString title;
+        QIcon icon;
+    };
+    QList<Page> desired;
+    QSet<QString> settingsIds;
+    if (controller) {
+        for (const auto &method : controller->methods()) {
+            QWidget *page = nullptr;
+#ifdef IRIS_ENABLE_OMEMO
+            if (method.id == XMPP::OmemoEncryption::methodId()) {
+                page = omemoPage_;
+            } else
+#endif
+            if (method.pluginProvided && method.uiCapabilities.testFlag(EncryptionMethodProvider::Settings)) {
+                auto *old = existing.value(method.id).data();
+                if (old && (settingsController_ == controller
+                            || controller->rebindSettingsWidget(method.id, old, settingsController_.data()))) {
+                    page = old;
+                } else {
+                    page = controller->createSettingsWidget(method.id, methodTabs_);
+                    if (page) {
+                        if (page->metaObject()->indexOfSignal("settingsChanged()") >= 0)
+                            connect(page, SIGNAL(settingsChanged()), this, SIGNAL(dataChanged()), Qt::UniqueConnection);
+                        else
+                            emit connectDataChanged(page);
+                    }
+                }
+            }
+            // A protocol without its own settings is not an empty settings page.
+            if (!page)
+                continue;
+            auto settingsId = page->property("encryptionSettingsId").toString();
+            if (settingsId.isEmpty())
+                settingsId = method.id;
+            if (settingsIds.contains(settingsId)) {
+                if (page != omemoPage_ && methodTabs_->indexOf(page) < 0)
+                    delete page;
+                continue;
+            }
+            settingsIds.insert(settingsId);
+            page->setProperty("encryptionSettingsId", settingsId);
+            page->setProperty("encryptionMethodId", method.id);
+            auto title = page->property("encryptionSettingsName").toString();
+            desired.append({ page, title.isEmpty() ? method.name : title, method.icon });
+        }
+    }
+    settingsController_ = controller;
+
+    // Reconcile instead of rebuilding live widgets; their unapplied settings
+    // and key selection must survive unrelated method registration changes.
+    QSet<QWidget *> retained;
+    for (const auto &entry : desired) {
+        if (entry.widget)
+            retained.insert(entry.widget.data());
+    }
+    for (int i = methodTabs_->count() - 1; i >= 0; --i) {
+        auto *page = methodTabs_->widget(i);
+        if (!retained.contains(page)) {
+            methodTabs_->removeTab(i);
+            if (page != omemoPage_)
+                delete page;
+        }
     }
 
     int restoreIndex = -1;
-    for (const auto &method : controller->methods()) {
-        QWidget *page = nullptr;
-#ifdef IRIS_ENABLE_OMEMO
-        if (method.id == XMPP::OmemoEncryption::methodId()) {
-            page = omemoPage_;
-        } else
-#endif
-            if (method.pluginProvided && method.uiCapabilities.testFlag(EncryptionMethodProvider::Settings)) {
-            page = controller->createSettingsWidget(method.id, methodTabs_);
-        }
-
-        if (!page) {
-            page         = new QWidget(methodTabs_);
-            auto *layout = new QVBoxLayout(page);
-            auto *label  = new QLabel(tr("This encryption method does not provide settings for this page."), page);
-            label->setWordWrap(true);
-            layout->addWidget(label);
-            layout->addStretch();
-        }
-
-        page->setProperty("encryptionMethodId", method.id);
-        const int index = methodTabs_->addTab(page, method.icon, method.name);
-        if (method.id == previousMethod)
+    int index = 0;
+    for (const auto &entry : desired) {
+        auto *page = entry.widget.data();
+        if (!page)
+            continue;
+        const int current = methodTabs_->indexOf(page);
+        if (current < 0)
+            methodTabs_->insertTab(index, page, entry.icon, entry.title);
+        else if (current != index)
+            methodTabs_->tabBar()->moveTab(current, index);
+        methodTabs_->setTabText(index, entry.title);
+        methodTabs_->setTabIcon(index, entry.icon);
+        if (page->property("encryptionSettingsId").toString() == previousSettings)
             restoreIndex = index;
-
-#ifdef IRIS_ENABLE_OMEMO
-        if (method.id == XMPP::OmemoEncryption::methodId() && controller->omemoEncryption()) {
-            methodTabs_->setTabToolTip(index, tr("Manage OMEMO devices and publication"));
-        } else
-#endif
-            methodTabs_->setTabToolTip(index, tr("Available"));
+        ++index;
     }
-
     if (restoreIndex >= 0)
         methodTabs_->setCurrentIndex(restoreIndex);
 
-    if (methodTabs_->count() == 0)
-        accountStatus_->setText(tr("No encryption methods are available for this account."));
+    if (!controller)
+        accountStatus_->setText(tr("Select an account to manage its encryption settings."));
+    else if (methodTabs_->count() == 0)
+        accountStatus_->setText(tr("No encryption settings are available for this account."));
     else
         accountStatus_->setText(tr("Manage the selected account's encryption methods, keys and trust decisions."));
 }

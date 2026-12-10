@@ -179,3 +179,9 @@ Qt 5.15.18 and Qt 6.10.2 each passed 18 native chat, history and widget test tar
 - [x] Pin published Plugins 1.6.4 (f95856d8d9f4f6d6602da6447a47126434e40fd6), including OpenPGP/OX Security settings and cached GnuPG availability, for the next RC; keep the RC1 tag immutable.
 - [ ] Verify the new dependency lock, AppImage build and bundled plugin revision in CI; exercise OpenPGP/OX Security key management and real GnuPG operations on the packaged build.
 - [ ] Investigate remaining EGL warning in a real Wayland session; packaging presence alone is not runtime validation.
+
+## Shared encryption settings pages
+
+- [x] Separate settings page identity from wire method identity without changing the provider ABI. Hide methods without settings rather than creating placeholder tabs.
+- [x] Reconcile live pages, support optional Qt Apply/restore hooks and transfer a rebindable page's lifetime registration on account change.
+- [ ] Integrate the reviewed inline OpenPGP plugin revision and verify the shared page, account switching, Apply/Cancel, plugin disable/re-enable and both wire protocols in packaged Psi.

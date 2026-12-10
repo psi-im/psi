@@ -16,6 +16,7 @@
 #include "optionstab.h"
 
 #include <QMetaObject>
+#include <QPointer>
 
 class QCheckBox;
 class QComboBox;
@@ -28,6 +29,7 @@ class QTabWidget;
 class QWidget;
 class PsiAccount;
 class PsiCon;
+class PsiEncryptionController;
 
 class OptionsTabSecurity : public OptionsTab {
     Q_OBJECT
@@ -75,7 +77,9 @@ private:
     QMetaObject::Connection methodsConnection_;
     QMetaObject::Connection stateConnection_;
     QMetaObject::Connection errorConnection_;
+    QPointer<PsiEncryptionController> settingsController_;
     bool                    changingTrust_ = false;
+    bool                    refreshingMethods_ = false;
 };
 
 #endif // OPT_SECURITY_H
