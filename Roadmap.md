@@ -140,3 +140,10 @@ Qt 5.15.18 and Qt 6.10.2 each passed 18 native chat, history and widget test tar
 - [ ] Maintainer accepted deferring further logical-history compaction beyond RC1; preserve the current bounded payload policy and document residual per-known-row metadata growth separately.
 - [x] CI 48421983607: normal refills and active clear settled with zero handles, tokens and events in both persisted fixtures. Active close reached timeline=0 but the probe omitted the row counter; the strict polling introduced in db3d2ff therefore raised KeyError before checking retirement. Emit rows=0 when no timeline exists and explicitly check timeline presence/absence after clear/close. Ubuntu's unrelated serverless_ui heap-corruption failure passed on rerun; its underlying cause has not been established.
 - [x] Rebase the complete branch, including the derived-cache merge, onto master 1ddb62a (Intel ordinary macOS CI; both architectures remain in release packaging).
+
+## RC encrypted history regression coverage
+
+- [x] Extend the existing first-contact GUI/Prosody fixture for both OMEMO wire profiles with 320 encrypted composer messages, exact SQLite persistence and a known evicted incoming anchor restored through EDB on both peers.
+- [x] Reuse the existing compile-gated RC seek/diagnostic API and the existing server wire audit; no production change or separate build.
+- [ ] Validate the new scenario in CI; investigate any failing persistence/projection path before release.
+- [ ] Extend existing fixture with actual encrypted HTTP attachment transfer, receiver integrity/MIME and cancellation checks; avoid duplicating component tests.

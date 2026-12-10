@@ -42,6 +42,8 @@ public:
     bool              sentOtrReply = false;
     bool              tracedOxDraft = false;
     qint64            oxDraftStarted = -1;
+    int               historySent = 0;
+    QString           historyAnchor;
     QString           lastRestartUiStatus;
     qint64            deletionStarted = -1;
     qint64            restartOnlineSince = -1;
@@ -262,9 +264,75 @@ public:
         return false;
     }
 
+    QWidget *historyTimeline() const
+    {
+        if (chat)
+            for (auto *area : chat->findChildren<QAbstractScrollArea *>())
+                if (area->inherits("MamChatWidget"))
+                    return area;
+        return nullptr;
+    }
+
+    void omemoHistoryStep(bool alice)
+    {
+        const int count = 320;
+        const auto sample = [](int number) {
+            return QStringLiteral("omemo-ui-history-%1").arg(number, 4, 10, QLatin1Char('0'));
+        };
+        if (stage == 20) {
+            if (alice && historySent < count) {
+                // Use the existing composer, not an injected MessageEvent.
+                // Advance only after the previous local echo was rendered.
+                if (historySent && !otrRenderedMessages().contains(sample(historySent)))
+                    return;
+                if (!sendChatMessage(chat, sample(++historySent))) {
+                    fail("Could not send encrypted history sample");
+                    return;
+                }
+            }
+            if (!otrRenderedMessages().contains(sample(count)))
+                return;
+            qInfo("UI-PROBE OMEMO HISTORY TAIL");
+            stage = 21;
+        } else if (stage == 21) {
+            QFile input(qEnvironmentVariable("PSI_UI_OMEMO_BARRIERS") + QLatin1Char('/')
+                        + (alice ? QStringLiteral("seek-alice") : QStringLiteral("seek-bob")));
+            if (!input.open(QIODevice::ReadOnly))
+                return;
+            const auto id = QString::fromUtf8(input.readAll()).trimmed();
+            if (id.isEmpty())
+                return;
+            auto *timeline = historyTimeline();
+            QString stats;
+            bool evicted = false;
+            if (!timeline || !QMetaObject::invokeMethod(timeline, "rcMemoryStats", Qt::DirectConnection,
+                                                        Q_RETURN_ARG(QString, stats))
+                || !QMetaObject::invokeMethod(timeline, "rcSeekEvictedMessage", Qt::DirectConnection,
+                                              Q_RETURN_ARG(bool, evicted), Q_ARG(QString, id))
+                || !evicted) {
+                qCritical().noquote() << "UI-PROBE OMEMO HISTORY STATS" << stats;
+                fail("Expected a committed evicted encrypted message");
+                return;
+            }
+            historyAnchor = alice ? QStringLiteral("omemo-ui-first-contact-bob")
+                                  : QStringLiteral("omemo-ui-first-contact-alice");
+            qInfo().noquote() << "UI-PROBE OMEMO HISTORY EVICTED" << stats;
+            stage = 22;
+        } else if (stage == 22) {
+            for (auto *text : chat->findChildren<QTextEdit *>()) {
+                if (text->isVisible() && text->isReadOnly() && text->inherits("ChatMessageText")
+                    && text->toPlainText().contains(historyAnchor)) {
+                    qInfo("UI-PROBE OMEMO HISTORY RESTORED");
+                    stage = 23;
+                    return;
+                }
+            }
+        }
+    }
+
     void omemoStep()
     {
-        if (elapsed.elapsed() > 120000) {
+        if (elapsed.elapsed() > (qEnvironmentVariableIsSet("PSI_UI_OMEMO_HISTORY") ? 300000 : 120000)) {
             qCritical().noquote() << "UI-PROBE OMEMO RENDERED:" << otrRenderedMessages();
             fail("First-contact OMEMO timed out");
             return;
@@ -538,7 +606,17 @@ public:
                 return;
             qInfo("UI-PROBE OMEMO ROUNDTRIP");
             stage = 9;
-        } else if (stage == 9 && omemoBarrier("finish")) {
+        } else if (stage == 9 && !pgp && !otr && omemoBarrier("history-start")) {
+            auto *area = qobject_cast<QAbstractScrollArea *>(historyTimeline());
+            if (!area) {
+                fail("Native history timeline missing");
+                return;
+            }
+            area->verticalScrollBar()->triggerAction(QAbstractSlider::SliderToMaximum);
+            stage = 20;
+        } else if (stage >= 20 && stage <= 22) {
+            omemoHistoryStep(alice);
+        } else if ((stage == 9 || stage == 23) && omemoBarrier("finish")) {
             timer.stop();
             qInfo("UI-PROBE PASS: first-contact OMEMO");
             for (auto *widget : QApplication::topLevelWidgets())

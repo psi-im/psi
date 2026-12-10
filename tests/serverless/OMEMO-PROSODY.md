@@ -52,3 +52,7 @@ server verifies the legacy `jabber:x:encrypted` stanza namespace and rejects
 plaintext test payloads. This is a runtime smoke test, not a test of manual
 key creation, password prompts or interoperability with another implementation.
 No developer keyring is used; temporary agents are stopped on cleanup.
+
+## Encrypted history residency
+
+For both OMEMO profiles the shared workflow enables the existing RC history diagnostics and runs the first-contact GUI scenario with `--history`. Alice sends 320 distinct messages through the real composer, and both profiles must commit every sample exactly once in EDB. The probe seeks to a known evicted incoming message by its committed stanza ID and requires its original decrypted text to be materialized again. The Prosody wire audit rejects cleartext sample bodies. The diagnostic option remains disabled in normal builds.

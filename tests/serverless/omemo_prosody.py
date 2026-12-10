@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import os
 from pathlib import Path
 import re
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -112,6 +113,7 @@ def run(args, base):
     ox = args.profile == "openpgp-ox"
     pgp = ox or args.profile == "openpgp"
     otr = args.profile == "otr"
+    history = not pgp and not otr and args.history
     try:
         if (pgp or otr) and not args.plugin:
             raise RuntimeError(f"{args.profile} requires the real plugin library")
@@ -167,6 +169,8 @@ def run(args, base):
                        LANG="C.UTF-8", PSI_UI_OMEMO_ROLE=role,
                        PSI_UI_OMEMO_PROFILE=args.profile, PSI_UI_OMEMO_BARRIERS=str(barriers),
                        QT_LOGGING_RULES="psi.omemo.trust.debug=true")
+            if history:
+                env["PSI_UI_OMEMO_HISTORY"] = "1"
             if otr:
                 env["QT_LOGGING_RULES"] += ";psi.rtt.delivery.debug=true"
             if pgp:
@@ -318,6 +322,50 @@ def run(args, base):
             send_probe(delayed, "delayed-rtt", "<delay xmlns='urn:xmpp:delay' stamp='2000-01-01T00:00:00Z'/>")
             wait_for(lambda: count_marker(suppressed) == blocked + 3, "delayed live RTT suppressed", processes, 15)
             print("OPENPGP_OX_RTT_REPLAY_PASS", flush=True)
+        if history:
+            (barriers / "history-start").touch()
+            wait_for(lambda: marker("UI-PROBE OMEMO HISTORY TAIL"),
+                     "320 real encrypted composer deliveries", processes, 120)
+
+            expected = {f"omemo-ui-history-{number:04d}" for number in range(1, 321)}
+            anchors = {"alice": "omemo-ui-first-contact-bob",
+                       "bob": "omemo-ui-first-contact-alice"}
+
+            def committed_samples(role):
+                database = base / role / "profiles/default/history/history.db"
+                try:
+                    with sqlite3.connect(f"file:{database.resolve()}?mode=ro", uri=True, timeout=.25) as db:
+                        samples = db.execute(
+                            "SELECT e.m_text FROM events e JOIN contacts c ON c.id=e.contact_id "
+                            "WHERE c.jid=? AND e.m_text LIKE 'omemo-ui-history-%'",
+                            (roles["bob" if role == "alice" else "alice"] + "@localhost",)).fetchall()
+                        anchor = db.execute(
+                            "SELECT r.stanza_id FROM events e JOIN message_revisions r ON r.event_id=e.id "
+                            "JOIN contacts c ON c.id=e.contact_id WHERE c.jid=? AND e.m_text=?",
+                            (roles["bob" if role == "alice" else "alice"] + "@localhost", anchors[role])).fetchall()
+                except sqlite3.OperationalError:
+                    return None
+                if len(samples) > len(expected):
+                    raise RuntimeError(f"{role}: duplicate persisted encrypted sample")
+                if len(samples) != len(expected) or {row[0] for row in samples} != expected:
+                    return None
+                if len(anchor) != 1 or not anchor[0][0]:
+                    return None
+                return anchor[0][0]
+
+            for role in roles:
+                wait_for(lambda: committed_samples(role), f"{role} encrypted EDB commit", processes, 30)
+            for role in roles:
+                target = barriers / ("seek-" + role)
+                temporary = target.with_suffix(".tmp")
+                temporary.write_text(committed_samples(role))
+                temporary.replace(target)
+            wait_for(lambda: marker("UI-PROBE OMEMO HISTORY RESTORED"),
+                     "both evicted decrypted messages restored through EDB", processes, 45)
+            if not marker("UI-PROBE OMEMO HISTORY EVICTED"):
+                raise RuntimeError("Missing eviction proof")
+            print("OMEMO_UI_HISTORY_PASS", flush=True)
+
         (barriers / "finish").touch()
         for process in processes:
             if process.wait(timeout=15):
@@ -344,6 +392,8 @@ def main():
     parser.add_argument("--port", type=int, default=55323)
     parser.add_argument("--profile", choices=("legacy", "omemo2", "openpgp", "openpgp-ox", "otr"), required=True)
     parser.add_argument("--plugin", type=Path, help="Real plugin library for OpenPGP or OTR")
+    parser.add_argument("--history", action="store_true",
+                        help="Assert committed encrypted history eviction and restoration (OMEMO profiles)")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="psi-omemo-ui-") as temporary:
         run(args, Path(temporary))

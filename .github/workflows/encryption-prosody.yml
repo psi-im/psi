@@ -109,7 +109,7 @@ jobs:
             targets+=(openpgpplugin)
           fi
           cmake -S . -B build -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_BUILD_TYPE=Release -DPSI_RC_MUC_RUNTIME_TEST=ON \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DUSE_QT6=ON -DQT_DEFAULT_MAJOR_VERSION=6 \
@@ -224,6 +224,8 @@ jobs:
               plugin="$(find build -name 'libotrplugin.so' -print -quit)"
               test -f "$plugin"
               flags+=(--plugin "$plugin")
+            else
+              flags+=(--history)
             fi
             python3 tests/serverless/omemo_prosody.py --psi build/psi/psi \
               --probe build/tests/serverless --output "$output" --profile "$profile" "${flags[@]}" || failed=1
