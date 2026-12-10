@@ -174,9 +174,10 @@ jobs:
           src="$RUNNER_TEMP/qca-appimage-src"
           prefix="$RUNNER_TEMP/qca-appimage"
           git init "$src"
-          git -C "$src" fetch --depth 1 https://github.com/psi-im/qca.git "$QCA_COMMIT"
+          git -C "$src" fetch --depth 1 https://github.com/psi-im/qca.git "refs/tags/$QCA_TAG:refs/tags/$QCA_TAG"
           git -C "$src" checkout --detach FETCH_HEAD
           test "$(git -C "$src" rev-parse HEAD)" = "$QCA_COMMIT"
+          test "$(git -C "$src" describe --exact-match --tags --match 'v[0-9]*' HEAD)" = "$QCA_TAG"
           cmake -S "$src" -B "$RUNNER_TEMP/qca-appimage-build" -G Ninja \
             -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$prefix" \
             -DQCA_LIBRARY_INSTALL_DIR="$prefix/lib" \
