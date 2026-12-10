@@ -202,3 +202,6 @@ Qt 5.15.18 and Qt 6.10.2 each passed 18 native chat, history and widget test tar
 - [ ] Verify the tag selection, generated export metadata, file-only CMake tests and all packaging checks in CI.
 
 - [x] Verify the actual git archive substitution with SDK tags and restore the Git Version configure diagnostic expected by the legacy Windows build profile.
+
+- [x] Support offline shallow development checkouts using the requested 1.5.99 fallback with the available short Git hash and no invented commit count. Require exact version metadata for production. Accept an externally generated, ignored .version file (QCA/Iris convention). Add real shallow-clone and tagged-clone regressions.
+- [ ] Verify the shallow-clone regressions in CI.

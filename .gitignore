@@ -89,3 +89,6 @@ compile_commands.json
 # Nix build artifacts
 result*
 
+
+# Optional generated version metadata for shallow checkouts
+/.version

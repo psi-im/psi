@@ -28,7 +28,7 @@ class VersionFileTest(unittest.TestCase):
             f'if(NOT PSI_VERSION STREQUAL "{expected}")\n'
             '  message(FATAL_ERROR "Unexpected version: ${PSI_VERSION}")\n'
             'endif()\n')
-        subprocess.run(["cmake", *args, "-P", str(script)], check=True,
+        return subprocess.run(["cmake", *args, "-P", str(script)], check=True,
                        capture_output=True, text=True)
 
     def git(self, *args):
@@ -86,7 +86,52 @@ class VersionFileTest(unittest.TestCase):
         (self.source / ".archive-version").write_bytes(metadata)
         self.resolve("1.6_rc1", "-DCMAKE_DISABLE_FIND_PACKAGE_Git=TRUE")
 
-    def test_missing_version_without_git_fails(self):
+    def test_missing_version_without_git_uses_development_fallback(self):
+        result = self.resolve("1.5.99", "-DCMAKE_DISABLE_FIND_PACKAGE_Git=TRUE")
+        self.assertIn("development fallback", result.stderr)
         with self.assertRaises(subprocess.CalledProcessError) as error:
-            self.resolve("1.5", "-DCMAKE_DISABLE_FIND_PACKAGE_Git=TRUE")
+            self.resolve("1.5.99", "-DCMAKE_DISABLE_FIND_PACKAGE_Git=TRUE",
+                         production=True)
         self.assertIn("Cannot determine Psi version", error.exception.stderr)
+
+    def test_shallow_clone_without_reachable_tag(self):
+        self.git("init", "-q")
+        self.git("config", "user.name", "Test")
+        self.git("config", "user.email", "test@example.invalid")
+        (self.source / ".archive-version").write_bytes(
+            (ROOT / ".archive-version").read_bytes())
+        self.git("add", ".")
+        self.git("commit", "-qm", "Release")
+        self.git("tag", "1.6_rc1")
+        self.git("commit", "--allow-empty", "-qm", "Development")
+        shallow = self.root / "shallow"
+        subprocess.run(["git", "clone", "--depth=1", "--no-tags",
+                        self.source.as_uri(), str(shallow)], check=True,
+                       capture_output=True)
+        self.source = shallow
+        revision = subprocess.check_output(
+            ["git", "rev-parse", "--short", "HEAD"], cwd=shallow,
+            text=True).strip()
+        result = self.resolve(f"1.5.99 (git: {revision})")
+        self.assertIn("development fallback", result.stderr)
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.resolve("1.5.99", production=True)
+        self.assertEqual(subprocess.check_output(
+            ["git", "rev-parse", "--is-shallow-repository"], cwd=shallow,
+            text=True).strip(), "true")
+        (shallow / ".version").write_text("1.6_rc2\n")
+        self.resolve("1.6_rc2", production=True)
+        self.resolve("2.0", "-DPSI_VERSION=2.0", production=True)
+
+    def test_shallow_clone_at_release_tag(self):
+        self.git("init", "-q")
+        self.git("config", "user.name", "Test")
+        self.git("config", "user.email", "test@example.invalid")
+        self.git("commit", "--allow-empty", "-qm", "Release")
+        self.git("tag", "1.6_rc1")
+        shallow = self.root / "tagged"
+        subprocess.run(["git", "clone", "--depth=1", "--branch", "1.6_rc1",
+                        self.source.as_uri(), str(shallow)], check=True,
+                       capture_output=True)
+        self.source = shallow
+        self.resolve("1.6_rc1", production=True)
