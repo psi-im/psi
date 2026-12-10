@@ -30,6 +30,7 @@ set(DEPLOY_QT_PLUGIN_PATTERNS
     "tls/libqopensslbackend.so"
     "xcbglintegrations/libqxcb-glx-integration.so"
     "wayland-decoration-client/libbradient.so"
+    "wayland-graphics-integration-client/*.so"
     "wayland-shell-integration/libfullscreen-shell-v1.so"
     "wayland-shell-integration/libivi-shell.so"
     "wayland-shell-integration/libqt-shell.so"
@@ -107,6 +108,7 @@ function(get_qt_path _IN_VARIABLE _OUT_VARIABLE)
 endfunction()
 
 set(PSI_APPIMAGE_GSTREAMER_SDK "" CACHE PATH "Optional staged GStreamer extra runtime SDK for AppImage")
+set(PSI_APPIMAGE_QCA_PREFIX "" CACHE PATH "Optional relocatable QCA prefix for AppImage")
 
 function(install_appimage_runtime_deps)
     set(_output_dir "${CMAKE_CURRENT_BINARY_DIR}/psi")
@@ -161,6 +163,8 @@ set(_qt_bins_dir "@_qt_bins_dir@")
 set(_lib_dir "@_lib_dir@")
 set(_build_psimedia @BUILD_PSIMEDIA@)
 set(_gst_sdk "@PSI_APPIMAGE_GSTREAMER_SDK@")
+set(_qca_prefix "@PSI_APPIMAGE_QCA_PREFIX@")
+set(_qca_plugins)
 
 set(_plugins_to_scan)
 
@@ -170,6 +174,9 @@ message(STATUS "CPack: get runtime dependencies")
 # for example, platforms/libxcb*.so.
 # except qca3 plugins path which set as full pattern
 foreach(_pattern IN LISTS _qt_plugin_patterns)
+    if(_qca_prefix AND _pattern MATCHES "/qca3-qt[^/]+/crypto/")
+        continue()
+    endif()
     if(_pattern MATCHES "^/usr/")
         file(GLOB _matches LIST_DIRECTORIES FALSE
         "${_pattern}")
@@ -179,6 +186,17 @@ foreach(_pattern IN LISTS _qt_plugin_patterns)
     endif()
     list(APPEND _plugins_to_scan ${_matches})
 endforeach()
+
+if(_qca_prefix)
+    file(GLOB _qca_plugins LIST_DIRECTORIES FALSE
+        "${_qca_prefix}/lib/qca3-qt@QT_DEFAULT_MAJOR_VERSION@/crypto/*.so")
+    foreach(_provider IN ITEMS ossl cyrus-sasl)
+        if(NOT EXISTS "${_qca_prefix}/lib/qca3-qt@QT_DEFAULT_MAJOR_VERSION@/crypto/libqca-${_provider}.so")
+            message(FATAL_ERROR "Relocatable QCA provider missing: ${_provider}")
+        endif()
+    endforeach()
+    list(APPEND _plugins_to_scan ${_qca_plugins})
+endif()
 
 # Optional media plugin.
 if(_build_psimedia)
@@ -291,6 +309,18 @@ foreach(_dep IN LISTS _all_deps)
         FILES "${_real_dep}" RENAME "${_dep_name}")
 endforeach()
 
+# The Iris SDK can still resolve the distro QCA while scanning its ELF
+# dependencies. Always deploy the exact same-ABI relocatable QCA last.
+if(_qca_prefix)
+    set(_qca_soname "libqca3-qt@QT_DEFAULT_MAJOR_VERSION@.so.3")
+    if(NOT EXISTS "${_qca_prefix}/lib/${_qca_soname}")
+        message(FATAL_ERROR "Relocatable QCA runtime missing: ${_qca_soname}")
+    endif()
+    file(REAL_PATH "${_qca_prefix}/lib/${_qca_soname}" _qca_real)
+    file(REMOVE "${_lib_dest}/${_qca_soname}")
+    file(INSTALL DESTINATION "${_lib_dest}" TYPE FILE FILES "${_qca_real}" RENAME "${_qca_soname}")
+endif()
+
 # Deploy the staged SDK in the same relative layout used by its RPATH.
 # Install after dependency discovery so the pinned private SONAME files win.
 if(_build_psimedia AND _gst_sdk)
@@ -310,7 +340,10 @@ endif()
 foreach(_dep_plugin IN LISTS _plugins_to_scan)
     set(_destination_prefix "${_lib_dest}/qt@QT_DEFAULT_MAJOR_VERSION@/plugins")
     file(RELATIVE_PATH _lib_relative "${_lib_dir}" "${_dep_plugin}")
-    if(_lib_relative MATCHES "^(gstreamer-1[.]0|spa-[^/]+|pipewire-[^/]+|pulseaudio)/")
+    if(_dep_plugin IN_LIST _qca_plugins)
+        get_filename_component(_qca_name "${_dep_plugin}" NAME)
+        set(_plugin_relative "crypto/${_qca_name}")
+    elseif(_lib_relative MATCHES "^(gstreamer-1[.]0|spa-[^/]+|pipewire-[^/]+|pulseaudio)/")
         file(RELATIVE_PATH _plugin_relative
             "${_lib_dir}"
             "${_dep_plugin}"

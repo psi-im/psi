@@ -169,3 +169,10 @@ Qt 5.15.18 and Qt 6.10.2 each passed 18 native chat, history and widget test tar
 - [x] Iris v1.6.6 and Plugins 1.6.3 published at the locked SHAs; both macOS architectures remain in the release matrix. No Linux or Windows ARM64 package requested.
 - [x] Dry run 48523137624 Windows package job failed before compilation: Invoke-Checked bound CMake -P to ambiguous PowerShell common parameters. Pass native arguments as explicit arrays at every call site, exercise real CMake version validation and argv/exit-code forwarding before ordinary MSVC builds, and trigger the existing Windows package smoke workflow on packaging PRs only.
 - [ ] Verify targeted Windows ZIP/NSIS package and rerun unified dry run on the reviewed final source. Do not publish from the failed run.
+
+## RC1 follow-up: AppImage runtime isolation
+
+- [x] Build the locked QCA source as a private relocatable AppImage runtime; deploy matching providers and override inherited Qt/QCA lookup paths.
+- [x] Include Wayland client graphics integrations and test bundled QCA discovery with hostile inherited paths.
+- [ ] Verify AppImage packaging CI and startup on Kubuntu 26.04. The original intermittent first-start failure was not reproduced by the successful traces.
+- [ ] Integrate the next reviewed Plugins release for OpenPGP settings and cached availability in a subsequent RC; keep the RC1 tag immutable.

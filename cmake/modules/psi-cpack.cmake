@@ -138,6 +138,9 @@ if(CMAKE_VERSION GREATER_EQUAL 4.2.0)
         file(WRITE "${CMAKE_BINARY_DIR}/AppRun.sh" "#!/bin/sh
 HERE=\"$(dirname \"$(readlink -f \"\${0}\")\")\"
 export QT_QPA_PLATFORMTHEME=\"\${QT_QPA_PLATFORMTHEME:-xdgdesktopportal}\"
+# Qt and QCA providers must match the packaged Qt ABI, not the host.
+export QT_PLUGIN_PATH=\"\${HERE}/usr/${CMAKE_INSTALL_LIBDIR}/qt${QT_DEFAULT_MAJOR_VERSION}/plugins\"
+export QCA_PLUGIN_PATH=\"\$QT_PLUGIN_PATH\"
 # Keep GStreamer plugins and the registry scanner on the bundled runtime.
 if [ -x \"\${HERE}/usr/${CMAKE_INSTALL_LIBEXECDIR}/psi/gstreamer-1.0/gst-plugin-scanner\" ]; then
     export GST_PLUGIN_SYSTEM_PATH=\"\${HERE}/usr/${CMAKE_INSTALL_LIBDIR}/gstreamer-1.0\"
