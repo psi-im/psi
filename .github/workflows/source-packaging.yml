@@ -4,7 +4,6 @@ on:
   pull_request:
     paths:
       - 'packaging/source/**'
-      - 'psi_version'
       - '.github/workflows/source-packaging.yml'
       - 'dependencies.lock.json'
       - 'cmake/modules/psi-plugin-sources.cmake'
@@ -29,13 +28,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          submodules: recursive
+          fetch-depth: 0
+          submodules: false
           persist-credentials: false
       - name: Assemble versioned source archive
         env:
           VERSION: ${{ inputs.release_version }}
         run: |
-          VERSION="${VERSION:-$(cat psi_version)}"
+          set -euo pipefail
+          git submodule update --init --recursive --depth 1
+          VERSION="${VERSION:-$(python3 packaging/source/release_version.py HEAD)}"
           python3 packaging/source/create_archive.py --version "$VERSION"
           cd packages
           sha256sum *.tar.xz > SHA256SUMS-source.txt

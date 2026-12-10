@@ -374,7 +374,7 @@ prepare_sources() {
     local rev_date=$(git log -n1 --date=short --pretty=format:'%ad')
 
     cd ${PSI_DIR}/build
-    local cur_ver=$(cat ./psi_version | grep -Eoe "^[^\-]+")
+    local cur_ver=$(cd "${PSI_DIR}/psi" && python3 packaging/source/release_version.py HEAD)
 
     if [ -z $VERSION ];
     then
@@ -383,7 +383,7 @@ prepare_sources() {
 
     log "Psi version is ${VERSION}"
 
-    echo "${VERSION}" > version
+    echo "${VERSION}" > psi_version
 }
 
 src_compile() {

@@ -44,10 +44,20 @@ class VersionFileTest(unittest.TestCase):
         self.git("config", "user.email", "test@example.invalid")
         self.git("commit", "--allow-empty", "-qm", "Initial")
         self.git("tag", "1.6_b2")
+        self.git("commit", "--allow-empty", "-qm", "RC")
+        self.git("tag", "1.6_rc1")
+        self.git("commit", "--allow-empty", "-qm", "SDK")
+        self.git("tag", "windows-sdk-msvc-qt6-v11")
+        self.git("tag", "2.0-invalid")
         (self.source / "psi_version").write_text("1.6_rc2\n")
         self.resolve("1.6_rc2")
         (self.source / "psi_version").unlink()
-        self.resolve("1.6_b2", production=True)
+        self.resolve("1.6_rc1", production=True)
+
+    def test_version_files_are_not_tracked(self):
+        tracked = subprocess.check_output(
+            ["git", "ls-files", "--", "version", "psi_version"], cwd=ROOT, text=True)
+        self.assertEqual(tracked.strip(), "")
 
     def test_missing_version_without_git_fails(self):
         with self.assertRaises(subprocess.CalledProcessError) as error:

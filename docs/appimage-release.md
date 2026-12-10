@@ -21,9 +21,9 @@ The branch creation event starts packaging and, after smoke checks, attaches
 the AppImage, its checksum and source provenance to the existing release.
 Manual dispatch supports a build-only run or explicit publication. Pull
 requests build the image but never publish.
-PR builds read the committed root `psi_version` file; if absent, they select the
-nearest reachable supported application tag. The all-in-one archive records
-that version in its root `psi_version` file. CMake reads the file without a Git
+PR builds select the nearest reachable supported application release tag.
+The all-in-one archive generates a root `psi_version` file with the selected
+version; this file is not tracked in Git. CMake reads the file without a Git
 checkout or a separate PSI_VERSION override. The actual PR merge commit is
 recorded in build-info; this does not publish or change the release tag.
 

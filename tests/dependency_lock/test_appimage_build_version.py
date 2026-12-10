@@ -7,7 +7,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location(
-    "appimage_build_version", ROOT / ".github/scripts/appimage-build-version.py")
+    "appimage_build_version", ROOT / "packaging/source/release_version.py")
 version = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(version)
 
@@ -42,13 +42,10 @@ class AppImageBuildVersionTest(unittest.TestCase):
         self.assertEqual(version.select_version(source, self.repo), "1.6_rc1")
         self.assertEqual(version.select_version("HEAD", self.repo), "1.6_rc2")
 
-    def test_committed_file_takes_priority(self):
+    def test_generated_file_does_not_change_git_selection(self):
         self.git("tag", "1.6_b2")
-        (Path(self.repo) / "psi_version").write_text("1.6_rc2\n")
-        self.git("add", "psi_version")
-        source = self.commit("version file")
         (Path(self.repo) / "psi_version").write_text("2.0\n")
-        self.assertEqual(version.select_version(source, self.repo), "1.6_rc2")
+        self.assertEqual(version.select_version("HEAD", self.repo), "1.6_b2")
 
     def test_no_release_tag_is_an_error(self):
         self.git("tag", "windows-sdk-msys2-qt5-v10")
@@ -57,5 +54,5 @@ class AppImageBuildVersionTest(unittest.TestCase):
 
     def test_workflow_uses_selector_for_pull_requests(self):
         workflow = (ROOT / ".github/workflows/appimage.yml").read_text()
-        self.assertIn('version=$(python3 .github/scripts/appimage-build-version.py "$source_sha")', workflow)
+        self.assertIn('version=$(python3 packaging/source/release_version.py "$source_sha")', workflow)
         self.assertNotIn("version=1.6_b2", workflow)

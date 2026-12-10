@@ -6,8 +6,7 @@ on:
     paths:
       - '.github/workflows/appimage.yml'
       - '.github/workflows/appimage-packaging.yml'
-      - '.github/scripts/appimage-build-version.py'
-      - 'psi_version'
+      - 'packaging/source/release_version.py'
       - 'cmake/modules/get-version.cmake'
       - 'CMakeLists.txt'
       - 'cmake/modules/psi-plugin-sources.cmake'
@@ -72,7 +71,7 @@ jobs:
           tag_sha=
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             source_sha="$GITHUB_SHA"
-            version=$(python3 .github/scripts/appimage-build-version.py "$source_sha")
+            version=$(python3 packaging/source/release_version.py "$source_sha")
             cmake "-DPSI_RELEASE_VERSION=$version" -P cmake/modules/psi-release-version.cmake
           else
             if [[ "$GITHUB_EVENT_NAME" == create ]]; then

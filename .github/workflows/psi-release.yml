@@ -41,6 +41,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Validate release version and immutable source
         id: verify
@@ -54,7 +55,7 @@ jobs:
           case "$GITHUB_EVENT_NAME" in
             create) version="${GITHUB_REF_NAME#release/}"; publish=true ;;
             workflow_dispatch) version="$INPUT_VERSION"; publish="$INPUT_PUBLISH" ;;
-            pull_request) version="$(cat psi_version)" ;;
+            pull_request) version="$(python3 packaging/source/release_version.py HEAD)" ;;
           esac
           cmake "-DPSI_RELEASE_VERSION=$version" -P cmake/modules/psi-release-version.cmake
           if [[ "$version" == 1.6_b1 || "$version" == 1.6_b2 ]]; then
@@ -62,7 +63,6 @@ jobs:
             exit 1
           fi
           if [[ "$publish" == true ]]; then
-            test "$(cat psi_version)" = "$version" || { echo "::error::Update psi_version before releasing"; exit 1; }
             master_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq '.object.sha')"
             test "$GITHUB_SHA" = "$master_sha"
             if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then

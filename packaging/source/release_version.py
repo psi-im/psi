@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Select the base application version for a non-publishing AppImage build."""
+"""Select the base application version for a source export or non-publishing package."""
 import re
 import subprocess
 import sys
@@ -13,13 +13,6 @@ def git(*args, cwd=None):
 
 
 def select_version(source, cwd=None):
-    # Read the committed file at the requested source, not a dirty worktree.
-    files = git("ls-tree", "--name-only", source, "psi_version", cwd=cwd)
-    if files:
-        version = git("show", f"{source}:psi_version", cwd=cwd)
-        if not RELEASE_TAG.fullmatch(version):
-            raise ValueError("Invalid release version in source version file: " + version)
-        return version
     tags = [tag for tag in git("tag", "--merged", source, cwd=cwd).splitlines()
             if RELEASE_TAG.fullmatch(tag)]
     if not tags:
@@ -30,7 +23,7 @@ def select_version(source, cwd=None):
 
 if __name__ == "__main__":
     if len(sys.argv) != 2:
-        sys.exit("Usage: appimage-build-version.py SOURCE_SHA")
+        sys.exit("Usage: release_version.py SOURCE_SHA")
     try:
         print(select_version(sys.argv[1]))
     except (ValueError, subprocess.CalledProcessError) as exc:

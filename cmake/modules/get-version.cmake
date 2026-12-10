@@ -28,7 +28,18 @@ endfunction()
 
 function(obtain_git_version GIT_VERSION GIT_FULL_VERSION)
   if(EXISTS "${PROJECT_SOURCE_DIR}/.git")
-    run_git(MAIN_VER describe --tags --abbrev=0 --match "[0-9]*.[0-9]*" --exclude "windows-sdk-*")
+    # Filter the reachable tags before passing exact names to git describe.
+    run_git(TAGS tag --merged HEAD)
+    string(REPLACE "\n" ";" TAGS "${TAGS}")
+    set(matches)
+    foreach(tag IN LISTS TAGS)
+      if(tag MATCHES "^([0-9]+\\.[0-9]+(\\.[0-9]+)?|1\\.6_(b|rc)[0-9]+)$")
+        list(APPEND matches --match "${tag}")
+      endif()
+    endforeach()
+    if(matches)
+      run_git(MAIN_VER describe --tags --abbrev=0 ${matches})
+    endif()
     if(MAIN_VER)
       set(APP_VERSION
           "${MAIN_VER}"

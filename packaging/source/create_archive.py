@@ -50,15 +50,25 @@ def fetch(repo, url, ref):
     return revision(repo)
 
 
+def write_version_file(dest, version):
+    # Immutable historical revisions retain their original resolver and filename.
+    version_file = dest / 'psi_version'
+    if not version_file.exists() and (dest / 'version').exists():
+        version_file = dest / 'version'
+    version_file.write_text(version + '\n', encoding='utf-8')
+
+
 def main():
+    from release_version import select_version
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, default=Path("."))
-    parser.add_argument("--version", help="Version to stamp (defaults to committed psi_version)")
+    parser.add_argument("--version", help="Version to stamp (defaults to the nearest reachable release tag)")
     parser.add_argument("--output-dir", type=Path, default=Path("packages"))
     args = parser.parse_args()
     source = args.source.resolve()
     commit = revision(source)
-    version = args.version or git(source, "show", f"{commit}:psi_version").decode().strip()
+    version = args.version or select_version(commit, cwd=source)
     if not re.fullmatch(r"[0-9]+\.[0-9]+(?:\.[0-9]+)?|1\.6_(?:b|rc)[0-9]+", version):
         parser.error("invalid release version")
     subprocess.run(["cmake", f"-DPSI_RELEASE_VERSION={version}", "-P",
@@ -109,11 +119,7 @@ def main():
                     shutil.copy2(exported / filename, dest / relative / filename)
             else:
                 export_tree(checkout, sha, dest / relative, manifest, relative)
-        # Retain the old filename only when exporting immutable historical sources.
-        version_file = dest / "psi_version"
-        if not version_file.exists() and (dest / "version").exists():
-            version_file = dest / "version"
-        version_file.write_text(version + "\n", encoding="utf-8")
+        write_version_file(dest, version)
         (dest / "SOURCE-MANIFEST.json").write_text(
             json.dumps({"version": version, "revisions": manifest}, indent=2, sort_keys=True) + "\n",
             encoding="utf-8")

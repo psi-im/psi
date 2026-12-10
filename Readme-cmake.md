@@ -15,7 +15,7 @@ cd psi
 
 For an existing checkout run git submodule update --init --recursive. GitHub's automatically generated source archive does not contain submodule contents. Use the all-in-one archive, or initialize the submodules in a checkout.
 
-The all-in-one source archive includes Psi, its recursive Git submodules, official Plugins, PsiMedia and translations at the selected release revisions. The archive preserves the historical merged layout (plugins/generic, plugins/unix, plugins/generic/psimedia and translations); Psi's plugin API headers are kept in plugins/include and cannot be overwritten. SOURCE-MANIFEST.json identifies the actual revisions. The root `psi_version` file is the authoritative application version for normal builds, including unpacked source archives. Git is only consulted for version inference when the file is absent; an explicit `-DPSI_VERSION` remains a manual override. To create an archive from a checked-out release:
+The all-in-one source archive includes Psi, its recursive Git submodules, official Plugins, PsiMedia and translations at the selected release revisions. The archive preserves the historical merged layout (plugins/generic, plugins/unix, plugins/generic/psimedia and translations); Psi's plugin API headers are kept in plugins/include and cannot be overwritten. SOURCE-MANIFEST.json identifies the actual revisions. Git release tags are the only tracked application version source. In a normal checkout CMake infers the version and development revision from the nearest reachable release tag; shallow checkouts need the relevant tag and ancestry. Source exports generate the root `psi_version` file, which is authoritative for builds without Git. An explicit `-DPSI_VERSION` remains a manual override. To create an archive from a checked-out release:
 
 ```sh
 git submodule update --init --recursive
@@ -163,7 +163,7 @@ Boolean values are ON/OFF unless noted. Platform-specific options are available 
 | --- | --- | --- |
 | PSI_PLUS | OFF | Build the Psi+ variant. |
 | PRODUCTION | OFF | Use the release-style application version instead of development metadata. |
-| PSI_VERSION | root `psi_version`, then Git | Explicit manual override of the public version. |
+| PSI_VERSION | generated `psi_version`, otherwise Git | Explicit manual override of the public version. |
 | BUILD_PLUGINS | AUTO | NONE, ALL, a semicolon-separated plugin allowlist, or a list of names prefixed by minus for exclusions. AUTO preserves the legacy ENABLE_PLUGINS behavior. |
 | ENABLE_PLUGINS | OFF | Compatibility switch selecting ALL when BUILD_PLUGINS=AUTO; not a runtime plugin-loader switch. |
 | BUILD_PSIMEDIA | OFF | Build PsiMedia independently of the other plugins. |
