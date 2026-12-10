@@ -42,6 +42,14 @@ class AppImageBuildVersionTest(unittest.TestCase):
         self.assertEqual(version.select_version(source, self.repo), "1.6_rc1")
         self.assertEqual(version.select_version("HEAD", self.repo), "1.6_rc2")
 
+    def test_committed_file_takes_priority(self):
+        self.git("tag", "1.6_b2")
+        (Path(self.repo) / "version").write_text("1.6_rc2\n")
+        self.git("add", "version")
+        source = self.commit("version file")
+        (Path(self.repo) / "version").write_text("2.0\n")
+        self.assertEqual(version.select_version(source, self.repo), "1.6_rc2")
+
     def test_no_release_tag_is_an_error(self):
         self.git("tag", "windows-sdk-msys2-qt5-v10")
         with self.assertRaisesRegex(ValueError, "No supported application release tag"):

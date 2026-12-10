@@ -109,9 +109,10 @@ $configureArgs = @(
     '-DINSTALL_EXTRA_FILES=ON'
 )
 
-# The release workflow selects the exact user-facing version.
+# Stamp the disposable packaging checkout, just like the source archive.
+# The root file is the version consumed by CMake and other build tools.
 if ($ReleaseVersion) {
-    $configureArgs += "-DPSI_VERSION=$ReleaseVersion"
+    Set-Content (Join-Path $sourceDir "version") $ReleaseVersion -Encoding ascii
 }
 
 & cmake @configureArgs 2>&1 | Tee-Object -FilePath $configureLog

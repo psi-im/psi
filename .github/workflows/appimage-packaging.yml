@@ -207,6 +207,8 @@ jobs:
           tar -xJf "$RUNNER_TEMP/source-archive/psi-$VERSION-all-in-one.tar.xz" -C "$RUNNER_TEMP"
           source_dir="$RUNNER_TEMP/psi-$VERSION-all-in-one"
           manifest="$source_dir/SOURCE-MANIFEST.json"
+          test "$(cat "$source_dir/version")" = "$VERSION"
+          test "$(jq -r .version "$manifest")" = "$VERSION"
           test "$(jq -r '.revisions["."]' "$manifest")" = "$SOURCE_SHA"
           test "$(jq -r '.revisions.iris' "$manifest")" = "$(git -C iris rev-parse HEAD)"
           test "$(jq -r '.revisions.plugins' "$manifest")" = "$(jq -r '.plugins.commit' "$GITHUB_WORKSPACE/dependencies.lock.json")"
@@ -251,7 +253,7 @@ jobs:
             -DENABLE_PLUGINS=ON -DBUILD_PSIMEDIA=ON -DBUILD_PLUGINS=ALL -DENABLE_AVCALL=ON \
             -DPLUGINS_ROOT_DIR="$PSI_SOURCE_DIR/plugins" -DUSE_KEYCHAIN=ON -DBUNDLED_KEYCHAIN=OFF \
             -DTRANSLATIONS_DIR="$PSI_SOURCE_DIR/translations" -DPSI_FETCH_MISSING_SOURCES=OFF \
-            -DPSI_VERSION="$VERSION" -DBUILD_TESTING=OFF -DUSE_CPACK=ON \
+            -DPRODUCTION=ON -DBUILD_TESTING=OFF -DUSE_CPACK=ON \
             -DPSI_APPIMAGE_GSTREAMER_SDK="$GSTREAMER_EXTRA_SDK" \
             -DPSIMEDIA_ENABLE_SRTP=ON -DSRTP_ROOT="$GSTREAMER_EXTRA_SDK/srtp" \
             -DPSIMEDIA_SRTP_INCLUDE_DIR="$GSTREAMER_EXTRA_SDK/srtp/include" \

@@ -21,10 +21,11 @@ The branch creation event starts packaging and, after smoke checks, attaches
 the AppImage, its checksum and source provenance to the existing release.
 Manual dispatch supports a build-only run or explicit publication. Pull
 requests build the image but never publish.
-PR builds use the nearest reachable supported application release tag as their
-base display version, not a fixed beta version or an unrelated SDK tag. The
-source is still the PR merge commit, recorded separately in build-info; this
-does not publish or change the release tag.
+PR builds read the committed root `version` file; if absent, they select the
+nearest reachable supported application tag. The all-in-one archive records
+that version in its root `version` file. CMake reads the file without a Git
+checkout or a separate PSI_VERSION override. The actual PR merge commit is
+recorded in build-info; this does not publish or change the release tag.
 
 For 1.6_b2 only, the source is pinned to the reviewed packaging-only
 revision `081cc6cc702f0a456e6df0b05699501bf41cfd83` containing the

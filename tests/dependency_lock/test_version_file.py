@@ -1,0 +1,55 @@
+"""Exercise the real CMake version resolver without Qt or a source checkout."""
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+MODULE = ROOT / "cmake/modules/get-version.cmake"
+
+
+class VersionFileTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.source = self.root / "source"
+        self.source.mkdir()
+
+    def resolve(self, expected, *args, production=False):
+        script = self.root / "resolve.cmake"
+        script.write_text(
+            'cmake_minimum_required(VERSION 3.10)\n'
+            f'set(PROJECT_SOURCE_DIR "{self.source.as_posix()}")\n'
+            f'set(PRODUCTION {"ON" if production else "OFF"})\n'
+            f'include("{MODULE.as_posix()}")\n'
+            f'if(NOT PSI_VERSION STREQUAL "{expected}")\n'
+            '  message(FATAL_ERROR "Unexpected version: ${PSI_VERSION}")\n'
+            'endif()\n')
+        subprocess.run(["cmake", *args, "-P", str(script)], check=True,
+                       capture_output=True, text=True)
+
+    def git(self, *args):
+        subprocess.run(["git", *args], cwd=self.source, check=True, capture_output=True)
+
+    def test_archive_has_exact_version_with_or_without_production(self):
+        (self.source / "version").write_text("1.6_rc2\n")
+        self.resolve("1.6_rc2", "-DCMAKE_DISABLE_FIND_PACKAGE_Git=TRUE")
+        self.resolve("1.6_rc2", production=True)
+        self.resolve("2.0", "-DPSI_VERSION=2.0")
+
+    def test_version_file_takes_priority_over_git(self):
+        self.git("init", "-q")
+        self.git("config", "user.name", "Test")
+        self.git("config", "user.email", "test@example.invalid")
+        self.git("commit", "--allow-empty", "-qm", "Initial")
+        self.git("tag", "1.6_b2")
+        (self.source / "version").write_text("1.6_rc2\n")
+        self.resolve("1.6_rc2")
+        (self.source / "version").unlink()
+        self.resolve("1.6_b2", production=True)
+
+    def test_missing_version_without_git_fails(self):
+        with self.assertRaises(subprocess.CalledProcessError) as error:
+            self.resolve("1.5", "-DCMAKE_DISABLE_FIND_PACKAGE_Git=TRUE")
+        self.assertIn("Cannot determine Psi version", error.exception.stderr)

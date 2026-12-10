@@ -7,7 +7,6 @@ on:
         description: New public release version
         type: string
         required: true
-        default: 1.6_rc1
       publish:
         description: Publish a new release after all platform checks
         type: boolean
@@ -55,7 +54,7 @@ jobs:
           case "$GITHUB_EVENT_NAME" in
             create) version="${GITHUB_REF_NAME#release/}"; publish=true ;;
             workflow_dispatch) version="$INPUT_VERSION"; publish="$INPUT_PUBLISH" ;;
-            pull_request) version=1.6_rc1 ;;
+            pull_request) version="$(cat version)" ;;
           esac
           cmake "-DPSI_RELEASE_VERSION=$version" -P cmake/modules/psi-release-version.cmake
           if [[ "$version" == 1.6_b1 || "$version" == 1.6_b2 ]]; then
@@ -63,6 +62,7 @@ jobs:
             exit 1
           fi
           if [[ "$publish" == true ]]; then
+            test "$(cat version)" = "$version" || { echo "::error::Update the root version file before releasing"; exit 1; }
             master_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq '.object.sha')"
             test "$GITHUB_SHA" = "$master_sha"
             if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then

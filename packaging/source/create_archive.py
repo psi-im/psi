@@ -53,16 +53,16 @@ def fetch(repo, url, ref):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, default=Path("."))
-    parser.add_argument("--version", required=True)
+    parser.add_argument("--version", help="Version to stamp (defaults to committed root version)")
     parser.add_argument("--output-dir", type=Path, default=Path("packages"))
     args = parser.parse_args()
     source = args.source.resolve()
-    version = args.version
+    commit = revision(source)
+    version = args.version or git(source, "show", f"{commit}:version").decode().strip()
     if not re.fullmatch(r"[0-9]+\.[0-9]+(?:\.[0-9]+)?|1\.6_(?:b|rc)[0-9]+", version):
         parser.error("invalid release version")
     subprocess.run(["cmake", f"-DPSI_RELEASE_VERSION={version}", "-P",
                     str(Path(__file__).resolve().parents[2] / "cmake/modules/psi-release-version.cmake")], check=True)
-    commit = revision(source)
     lock = json.loads(git(source, "show", f"{commit}:dependencies.lock.json"))
     extensions = [
         ("plugins", "https://github.com/psi-im/plugins.git",

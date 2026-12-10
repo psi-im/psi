@@ -192,3 +192,9 @@ Qt 5.15.18 and Qt 6.10.2 each passed 18 native chat, history and widget test tar
 
 - [x] Diagnose the stale About version: the PR-only AppImage wrapper forced 1.6_b2 despite newer sources. Derive the base version from the nearest reachable supported application tag, retaining exact PR source provenance and unchanged release publication rules.
 - [ ] Verify the next PR AppImage reports 1.6_rc1 in its embedded version smoke test.
+
+## Restore the root version file contract
+
+- [x] Set the tracked root version to the current RC1. Normal CMake builds read the file first; Git is a fallback only when it is missing. Retain explicit manual PSI_VERSION overrides.
+- [x] Use the committed file for PR packaging; stamp the selected version in the archive or disposable Windows release checkout, and consume it without CMake overrides. Keep explicit release inputs for historical rebuilds; require a matching committed version for new publication.
+- [ ] Verify CMake file-first and Git fallback tests, all source/package workflows and the embedded AppImage version. A future release must update the root version before publication.
