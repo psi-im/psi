@@ -221,6 +221,16 @@ public:
     virtual Session *startSession(int account, const Context &sessionContext) = 0;
 
     // Optional UI factories. Psi owns the returned widgets.
+    // Providers sharing a key store/settings page should advertise Settings on only
+    // one provider. A settings widget may expose the following optional Qt contract
+    // (no change to the provider vtable):
+    //   encryptionSettingsId property: stable page identity, defaults to method id.
+    //   encryptionSettingsName property: optional translated page title.
+    //   settingsChanged() signal: enable the host Apply action.
+    //   applySettings(), restoreSettings() slots: commit/reload pending options.
+    //   setSettingsAccount(int) slot: rebind account-specific data without losing
+    //   pending global settings. Only called for the same registered provider.
+    // Widgets without this contract retain their existing immediate-action behavior.
     virtual QWidget *createSettingsWidget(int account, QWidget *parent)
     {
         Q_UNUSED(account);

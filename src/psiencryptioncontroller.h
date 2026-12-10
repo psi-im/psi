@@ -114,6 +114,7 @@ public:
     void pluginMethodStateChanged(EncryptionMethodProvider *provider);
 
     QWidget *createSettingsWidget(const QString &methodId, QWidget *parent = nullptr) const;
+    bool rebindSettingsWidget(const QString &methodId, QWidget *widget, PsiEncryptionController *previous);
     QWidget *createKeyManagementWidget(const QString &methodId, const XMPP::Jid &jid, QWidget *parent = nullptr) const;
     QWidget *createDeviceManagementWidget(const QString &methodId, const XMPP::Jid &jid,
                                           QWidget *parent = nullptr) const;
