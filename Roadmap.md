@@ -185,3 +185,7 @@ Qt 5.15.18 and Qt 6.10.2 each passed 18 native chat, history and widget test tar
 - [x] Separate settings page identity from wire method identity without changing the provider ABI. Hide methods without settings rather than creating placeholder tabs.
 - [x] Reconcile live pages, support optional Qt Apply/restore hooks and transfer a rebindable page's lifetime registration on account change.
 - [ ] Integrate the reviewed inline OpenPGP plugin revision and verify the shared page, account switching, Apply/Cancel, plugin disable/re-enable and both wire protocols in packaged Psi.
+
+- [x] Merge Psi #1243 and Plugins #181 after green CI. Request Plugins 1.6.5 release at 8458d1473248d292c2b09aa2995dacb5f77b0997.
+- [x] Start a build-only AppImage using the exact merged plugin sources in parallel with official plugin packaging; verify the source manifest and presence of the OpenPGP plugin.
+- [ ] Before merge, verify published Plugins 1.6.5 tag/assets and all PR checks. Manually verify the embedded OpenPGP page and remaining Wayland EGL warning.

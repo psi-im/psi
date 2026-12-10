@@ -209,6 +209,7 @@ jobs:
           manifest="$source_dir/SOURCE-MANIFEST.json"
           test "$(jq -r '.revisions["."]' "$manifest")" = "$SOURCE_SHA"
           test "$(jq -r '.revisions.iris' "$manifest")" = "$(git -C iris rev-parse HEAD)"
+          test "$(jq -r '.revisions.plugins' "$manifest")" = "$(jq -r '.plugins.commit' "$GITHUB_WORKSPACE/dependencies.lock.json")"
           test "$(jq -r '.revisions["plugins/generic/psimedia"]' "$manifest")" = "$PSIMEDIA_SRTP_REF"
           test "$(jq -r '.revisions.translations' "$manifest")" = "$PSI_L10N_REF"
           test "$(jq -r .qca.commit "$source_dir/plugins/dependencies.lock.json")" = "$QCA_COMMIT"
@@ -279,6 +280,7 @@ jobs:
           test -x squashfs-root/usr/bin/psi
           test -s squashfs-root/usr/lib/psi/plugins/libmediaplugin.so
           test -s squashfs-root/usr/lib/psi/plugins/libotrplugin.so
+          test -s squashfs-root/usr/lib/psi/plugins/libopenpgpplugin.so
           test -n "$(find squashfs-root -name libqsqlite.so -print -quit)"
           qtplugins="$PWD/squashfs-root/usr/lib/x86_64-linux-gnu/qt6/plugins"
           test -s "$qtplugins/crypto/libqca-ossl.so"
