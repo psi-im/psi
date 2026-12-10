@@ -12,6 +12,10 @@
 #include <QElapsedTimer>
 #include <QDesktopServices>
 #include <QDialog>
+#include <QDialogButtonBox>
+#include <QDragEnterEvent>
+#include <QDropEvent>
+#include <QMimeData>
 #include <QMessageBox>
 #include <QTreeWidget>
 #include <QUrl>
@@ -330,9 +334,100 @@ public:
         }
     }
 
+    QTextEdit *composer(QWidget *widget) const
+    {
+        if (widget)
+            for (auto *editor : widget->findChildren<QTextEdit *>())
+                if (editor->inherits("ChatEdit") && !editor->isReadOnly())
+                    return editor;
+        return nullptr;
+    }
+
+    QWidget *fileShareDialog() const
+    {
+        for (auto *widget : QApplication::topLevelWidgets())
+            if (widget->inherits("FileShareDlg") && widget->isVisible())
+                return widget;
+        return nullptr;
+    }
+
+    bool dropTestFile()
+    {
+        const auto path = qEnvironmentVariable("PSI_UI_OMEMO_FILE");
+        if (!QFile::exists(path))
+            return false;
+        QMimeData mime;
+        mime.setUrls({QUrl::fromLocalFile(path)});
+        const QPoint pos(10, 10);
+        QDragEnterEvent enter(pos, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(chat, &enter);
+        if (!enter.isAccepted())
+            return false;
+        QDropEvent drop(QPointF(pos), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(chat, &drop);
+        return true;
+    }
+
+    void omemoFileStep(bool alice)
+    {
+        const auto caption = alice ? QStringLiteral("omemo-ui-file-caption-alice")
+                                   : QStringLiteral("omemo-ui-file-caption-bob");
+        const auto cancelled = caption + QStringLiteral("-cancelled");
+        if (stage == 30 || stage == 32) {
+            auto *edit = composer(chat);
+            if (!edit) {
+                fail("File sharing composer missing");
+                return;
+            }
+            edit->setPlainText(stage == 30 ? cancelled : caption);
+            if (!dropTestFile()) {
+                fail("File sharing drag and drop failed");
+                return;
+            }
+            stage = stage == 30 ? 31 : 33;
+        } else if (stage == 31 || stage == 33) {
+            auto *dialog = fileShareDialog();
+            if (!dialog)
+                return;
+            auto *edit = composer(dialog);
+            auto *origin = composer(chat);
+            auto *encrypt = dialog->findChild<QCheckBox *>("cb_encrypt");
+            auto *buttons = dialog->findChild<QDialogButtonBox *>("buttonBox");
+            if (!edit || !origin || !origin->toPlainText().isEmpty()
+                || edit->toPlainText() != (stage == 31 ? cancelled : caption)
+                || !encrypt || !encrypt->isChecked() || !buttons) {
+                fail("File sharing lost the caption or encryption selection");
+                return;
+            }
+            auto *button = buttons->button(stage == 31 ? QDialogButtonBox::Cancel : QDialogButtonBox::Apply);
+            if (!button || !button->isEnabled()) {
+                fail("File sharing action missing");
+                return;
+            }
+            stage = stage == 31 ? 34 : 35;
+            button->click();
+        } else if (stage == 34) {
+            if (fileShareDialog())
+                return;
+            auto *edit = composer(chat);
+            if (!edit || edit->toPlainText() != cancelled) {
+                fail("Cancelled file share did not restore the original draft");
+                return;
+            }
+            qInfo("UI-PROBE OMEMO FILE CANCELLED");
+            stage = 32;
+        } else if (stage == 35) {
+            if (fileShareDialog() || !otrRenderedMessages().contains(caption))
+                return;
+            qInfo("UI-PROBE OMEMO FILE SENT");
+            stage = 36;
+        }
+    }
+
     void omemoStep()
     {
-        if (elapsed.elapsed() > (qEnvironmentVariableIsSet("PSI_UI_OMEMO_HISTORY") ? 300000 : 120000)) {
+        if (elapsed.elapsed() > ((qEnvironmentVariableIsSet("PSI_UI_OMEMO_HISTORY")
+                                  || qEnvironmentVariableIsSet("PSI_UI_OMEMO_FILE")) ? 420000 : 120000)) {
             qCritical().noquote() << "UI-PROBE OMEMO RENDERED:" << otrRenderedMessages();
             fail("First-contact OMEMO timed out");
             return;
@@ -616,7 +711,17 @@ public:
             stage = 20;
         } else if (stage >= 20 && stage <= 22) {
             omemoHistoryStep(alice);
-        } else if ((stage == 9 || stage == 23) && omemoBarrier("finish")) {
+        } else if ((stage == 9 || stage == 23) && !pgp && !otr && omemoBarrier("file-start")) {
+            auto *area = qobject_cast<QAbstractScrollArea *>(historyTimeline());
+            if (!area) {
+                fail("Native file sharing timeline missing");
+                return;
+            }
+            area->verticalScrollBar()->triggerAction(QAbstractSlider::SliderToMaximum);
+            stage = 30;
+        } else if (stage >= 30 && stage <= 35) {
+            omemoFileStep(alice);
+        } else if ((stage == 9 || stage == 23 || stage == 36) && omemoBarrier("finish")) {
             timer.stop();
             qInfo("UI-PROBE PASS: first-contact OMEMO");
             for (auto *widget : QApplication::topLevelWidgets())

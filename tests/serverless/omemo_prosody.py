@@ -2,11 +2,16 @@
 """Two real Psi GUI clients; fresh accounts and keys, OMEMO, OpenPGP or OTR."""
 import argparse
 import base64
+import json
 from datetime import datetime, timezone
 import os
 from pathlib import Path
 import re
 import sqlite3
+import struct
+import urllib.parse
+import urllib.request
+import zlib
 import subprocess
 import sys
 import tempfile
@@ -101,6 +106,21 @@ def generate_key(home, identity):
     return key_id, gpg(home, "--armor", "--export", key_id).stdout
 
 
+def test_png(role):
+    # A real PNG with a distinct, deterministic pixel pattern for each sender.
+    width, height = 48, 32
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    seed = 43 if role == "alice" else 97
+    pixels = b"".join(
+        b"\0" + bytes((x * 7 + y * 13 + seed + channel * 41) % 256
+                       for x in range(width) for channel in range(3))
+        for y in range(height))
+    return (b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(pixels)) + chunk(b"IEND", b""))
+
+
 def run(args, base):
     logs = args.output
     logs.mkdir(parents=True, exist_ok=True)
@@ -114,6 +134,14 @@ def run(args, base):
     pgp = ox or args.profile == "openpgp"
     otr = args.profile == "otr"
     history = not pgp and not otr and args.history
+    files = not pgp and not otr and args.files
+    file_inputs = {}
+    if files:
+        inputs = base / "file-inputs"
+        inputs.mkdir()
+        for role in roles:
+            file_inputs[role] = inputs / f"omemo-test-{role}.png"
+            file_inputs[role].write_bytes(test_png(role))
     try:
         if (pgp or otr) and not args.plugin:
             raise RuntimeError(f"{args.profile} requires the real plugin library")
@@ -144,6 +172,10 @@ def run(args, base):
             xml = ET.fromstring(path.read_text())
             ns = "{http://psi-im.org/options}"
             options = xml.find(ns + "options")
+            if files:
+                chat_options = ET.SubElement(options.find(ns + "ui"), ns + "chat")
+                ET.SubElement(chat_options, ns + "show-previews", type="bool").text = "true"
+                ET.SubElement(chat_options, ns + "auto-download-size", type="qlonglong").text = str(1024 * 1024)
             subscriptions = ET.SubElement(options, ns + "subscriptions")
             ET.SubElement(subscriptions, ns + "automatically-allow-authorization", type="bool").text = "true"
             ET.register_namespace("", "http://psi-im.org/options")
@@ -171,6 +203,8 @@ def run(args, base):
                        QT_LOGGING_RULES="psi.omemo.trust.debug=true")
             if history:
                 env["PSI_UI_OMEMO_HISTORY"] = "1"
+            if files:
+                env["PSI_UI_OMEMO_FILE"] = str(file_inputs[role])
             if otr:
                 env["QT_LOGGING_RULES"] += ";psi.rtt.delivery.debug=true"
             if pgp:
@@ -336,7 +370,7 @@ def run(args, base):
                 try:
                     with sqlite3.connect(f"file:{database.resolve()}?mode=ro", uri=True, timeout=.25) as db:
                         samples = db.execute(
-                            "SELECT e.m_text FROM events e JOIN contacts c ON c.id=e.contact_id "
+                            "SELECT e.m_text,e.direction,e.extra_data FROM events e JOIN contacts c ON c.id=e.contact_id "
                             "WHERE c.jid=? AND e.m_text LIKE 'omemo-ui-history-%'",
                             (roles["bob" if role == "alice" else "alice"] + "@localhost",)).fetchall()
                         anchor = db.execute(
@@ -349,6 +383,9 @@ def run(args, base):
                     raise RuntimeError(f"{role}: duplicate persisted encrypted sample")
                 if len(samples) != len(expected) or {row[0] for row in samples} != expected:
                     return None
+                if any(row[1] != (1 if role == "alice" else 0)
+                       or not json.loads(row[2]).get("psi:encrypted") for row in samples):
+                    raise RuntimeError(f"{role}: persisted encrypted sample lost direction or security metadata")
                 if len(anchor) != 1 or not anchor[0][0]:
                     return None
                 return anchor[0][0]
@@ -365,6 +402,71 @@ def run(args, base):
             if not marker("UI-PROBE OMEMO HISTORY EVICTED"):
                 raise RuntimeError("Missing eviction proof")
             print("OMEMO_UI_HISTORY_PASS", flush=True)
+
+        if files:
+            (barriers / "file-start").touch()
+            wait_for(lambda: marker("UI-PROBE OMEMO FILE SENT"),
+                     "encrypted file sharing dialogs completed", processes, 90)
+            if not marker("UI-PROBE OMEMO FILE CANCELLED"):
+                raise RuntimeError("File sharing cancellation was not exercised")
+
+            def received_share(role):
+                other = "bob" if role == "alice" else "alice"
+                database = base / role / "profiles/default/history/history.db"
+                try:
+                    with sqlite3.connect(f"file:{database.resolve()}?mode=ro", uri=True, timeout=.25) as db:
+                        caption = db.execute("SELECT extra_data FROM events WHERE m_text=? AND direction=0",
+                                             (f"omemo-ui-file-caption-{other}",)).fetchall()
+                        cancelled = db.execute("SELECT count(*) FROM events WHERE m_text LIKE 'omemo-ui-file-%-cancelled'").fetchone()[0]
+                        links = db.execute("SELECT m_text,extra_data FROM events WHERE direction=0 "
+                                           "AND m_text LIKE 'aesgcm://%'").fetchall()
+                except sqlite3.OperationalError:
+                    return None
+                if cancelled or len(caption) > 1 or len(links) > 1:
+                    raise RuntimeError(f"{role}: cancelled or duplicate encrypted file delivery")
+                if not caption or not links:
+                    return None
+                url, extras = links[0]
+                extra = json.loads(extras)
+                if not json.loads(caption[0][0]).get("psi:encrypted") or not extra.get("psi:encrypted"):
+                    raise RuntimeError(f"{role}: plaintext caption or attachment")
+                parsed = urllib.parse.urlsplit(url)
+                if parsed.scheme != "aesgcm" or parsed.hostname != "localhost" or len(parsed.fragment) != 88:
+                    raise RuntimeError(f"{role}: invalid encrypted upload URL")
+                if args.profile == "omemo2":
+                    # Full-stanza encryption must preserve the actual SFS MIME
+                    # rather than the HTTP upload's application/octet-stream.
+                    sfs = extra.get("urn:xmpp:sfs:0", [])
+                    if not any(element.tag.endswith("}media-type") and element.text == "image/png"
+                               for sharing in sfs for element in ET.fromstring(sharing).iter()):
+                        raise RuntimeError(f"{role}: OMEMO 2 lost original image MIME")
+                elif not parsed.path.lower().endswith(".png"):
+                    raise RuntimeError(f"{role}: legacy encrypted URL lost the image extension")
+                return urllib.parse.urlunsplit(("https", parsed.netloc, parsed.path, parsed.query, ""))
+
+            for role in roles:
+                other = "bob" if role == "alice" else "alice"
+                wait_for(lambda: received_share(role), f"{role} encrypted attachment in EDB", processes, 30)
+                plain = file_inputs[other].read_bytes()
+                # Inspect the bytes stored at the real XEP-0363 service,
+                # using only the transport URL, never the key fragment.
+                with urllib.request.urlopen(received_share(role), timeout=15) as response:
+                    ciphertext = response.read()
+                if len(ciphertext) != len(plain) + 16 or plain in ciphertext:
+                    raise RuntimeError(f"{role}: server did not store authenticated ciphertext")
+
+                def exact_cached_image():
+                    root = base / role / "profiles/default/shares"
+                    for path in root.rglob("*"):
+                        try:
+                            if path.is_file() and path.stat().st_size == len(plain) and path.read_bytes() == plain:
+                                return True
+                        except FileNotFoundError:
+                            continue
+                    return False
+
+                wait_for(exact_cached_image, f"{role} authenticated download with exact PNG bytes", processes, 45)
+            print("OMEMO_UI_FILE_PASS", flush=True)
 
         (barriers / "finish").touch()
         for process in processes:
@@ -394,6 +496,8 @@ def main():
     parser.add_argument("--plugin", type=Path, help="Real plugin library for OpenPGP or OTR")
     parser.add_argument("--history", action="store_true",
                         help="Assert committed encrypted history eviction and restoration (OMEMO profiles)")
+    parser.add_argument("--files", action="store_true",
+                        help="Test encrypted HTTP upload/download on a TLS-enabled Prosody fixture")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="psi-omemo-ui-") as temporary:
         run(args, Path(temporary))

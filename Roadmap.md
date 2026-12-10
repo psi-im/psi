@@ -147,3 +147,5 @@ Qt 5.15.18 and Qt 6.10.2 each passed 18 native chat, history and widget test tar
 - [x] Reuse the existing compile-gated RC seek/diagnostic API and the existing server wire audit; no production change or separate build.
 - [ ] Validate the new scenario in CI; investigate any failing persistence/projection path before release.
 - [ ] Extend existing fixture with actual encrypted HTTP attachment transfer, receiver integrity/MIME and cancellation checks; avoid duplicating component tests.
+- [x] Add bidirectional real HTTPS upload/download with disposable CA, cancelled file share/draft restore, correct encrypted caption, SFS MIME or legacy extension, ciphertext-only storage, and receiver cache byte equality. Reject visible file key material on the XMPP wire.
+- [ ] Validate the new real HTTPS/GUI fixture on CI; separate transport, persistence and widget failures using logs.
