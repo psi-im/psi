@@ -383,7 +383,8 @@ prepare_sources() {
 
     log "Psi version is ${VERSION}"
 
-    echo "${VERSION}" > psi_version
+    # Archive metadata contains a release tag, not a development display string.
+    echo "${cur_ver}" > .archive-version
 }
 
 src_compile() {

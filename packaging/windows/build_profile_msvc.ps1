@@ -109,10 +109,10 @@ $configureArgs = @(
     '-DINSTALL_EXTRA_FILES=ON'
 )
 
-# Stamp the disposable packaging checkout, just like the source archive.
-# The root file is the version consumed by CMake and other build tools.
+# This profile builds directly from Git, not a source export. A requested
+# release may not be tagged yet, so pass its validated explicit version.
 if ($ReleaseVersion) {
-    Set-Content (Join-Path $sourceDir "psi_version") $ReleaseVersion -Encoding ascii
+    $configureArgs += "-DPSI_VERSION=$ReleaseVersion"
 }
 
 & cmake @configureArgs 2>&1 | Tee-Object -FilePath $configureLog

@@ -207,7 +207,7 @@ jobs:
           tar -xJf "$RUNNER_TEMP/source-archive/psi-$VERSION-all-in-one.tar.xz" -C "$RUNNER_TEMP"
           source_dir="$RUNNER_TEMP/psi-$VERSION-all-in-one"
           manifest="$source_dir/SOURCE-MANIFEST.json"
-          version_file=psi_version
+          version_file=.archive-version
           # Historical source tags use the old filename and their original resolver.
           if [[ ! -f "$source_dir/$version_file" ]]; then version_file=version; fi
           test "$(cat "$source_dir/$version_file")" = "$VERSION"
@@ -244,7 +244,7 @@ jobs:
           tools="$RUNNER_TEMP/appimage-tools"
           cmake --version
           legacy_version_args=()
-          if [[ ! -f "$PSI_SOURCE_DIR/psi_version" ]]; then
+          if [[ ! -f "$PSI_SOURCE_DIR/.archive-version" ]]; then
             legacy_version_args=(-DPSI_VERSION="$VERSION")
           fi
           cmake -S "$PSI_SOURCE_DIR" -B build-appimage -G Ninja \

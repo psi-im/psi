@@ -44,7 +44,7 @@ class AppImageBuildVersionTest(unittest.TestCase):
 
     def test_generated_file_does_not_change_git_selection(self):
         self.git("tag", "1.6_b2")
-        (Path(self.repo) / "psi_version").write_text("2.0\n")
+        (Path(self.repo) / ".archive-version").write_text("2.0\n")
         self.assertEqual(version.select_version("HEAD", self.repo), "1.6_b2")
 
     def test_no_release_tag_is_an_error(self):

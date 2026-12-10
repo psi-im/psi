@@ -22,8 +22,9 @@ the AppImage, its checksum and source provenance to the existing release.
 Manual dispatch supports a build-only run or explicit publication. Pull
 requests build the image but never publish.
 PR builds select the nearest reachable supported application release tag.
-The all-in-one archive generates a root `psi_version` file with the selected
-version; this file is not tracked in Git. CMake reads the file without a Git
+The root `.archive-version` template is expanded automatically by `git archive`
+(including GitHub source downloads). The all-in-one archive stamps the selected
+version into that same file. CMake reads it without a Git
 checkout or a separate PSI_VERSION override. The actual PR merge commit is
 recorded in build-info; this does not publish or change the release tag.
 

@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - 'packaging/source/**'
+      - '.archive-version'
+      - '.gitattributes'
       - '.github/workflows/source-packaging.yml'
       - 'dependencies.lock.json'
       - 'cmake/modules/psi-plugin-sources.cmake'
@@ -44,16 +46,17 @@ jobs:
           tar -tf "psi-$VERSION-all-in-one.tar.xz" > contents.txt
           for path in CMakeLists.txt iris/CMakeLists.txt plugins/include/applicationinfoaccessor.h \
               plugins/CMakeLists.txt plugins/generic/psimedia/CMakeLists.txt \
-              psi_version SOURCE-MANIFEST.json; do
+              .archive-version SOURCE-MANIFEST.json; do
             grep -Fx "psi-$VERSION-all-in-one/$path" contents.txt
           done
           if grep -Eq '(^|/)\.git(/|$)' contents.txt; then
             echo 'Unexpected Git metadata in source archive' >&2
             exit 1
           fi
-          test "$(tar -xOf "psi-$VERSION-all-in-one.tar.xz" "psi-$VERSION-all-in-one/psi_version")" = "$VERSION"
-          if grep -Fxq "psi-$VERSION-all-in-one/version" contents.txt; then
-            echo "Legacy root version file shadows the C++ standard header" >&2
+          test "$(tar -xOf "psi-$VERSION-all-in-one.tar.xz" "psi-$VERSION-all-in-one/.archive-version")" = "$VERSION"
+          if grep -Fxq "psi-$VERSION-all-in-one/version" contents.txt ||
+             grep -Fxq "psi-$VERSION-all-in-one/psi_version" contents.txt; then
+            echo "Unexpected obsolete root version filename" >&2
             exit 1
           fi
           rm contents.txt

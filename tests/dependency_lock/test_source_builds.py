@@ -63,11 +63,13 @@ class SourceBuildTests(unittest.TestCase):
             # The real export path stamps metadata only after git archive.
             dest = root / "export"
             archive.export_tree(source, archive.revision(source), dest, {})
-            archive.write_version_file(dest, "1.6_rc1")
-            self.assertEqual((dest / "psi_version").read_text(), "1.6_rc1\n")
+            archive.write_version_file(dest, "1.6_rc2")
+            self.assertEqual((dest / ".archive-version").read_text(), "1.6_rc2\n")
+            self.assertFalse((dest / "psi_version").exists())
             self.assertFalse((dest / "version").exists())
             self.assertFalse((dest / ".git").exists())
             self.assertFalse((source / "psi_version").exists())
+            self.assertFalse((source / ".archive-version").exists())
             self.assertFalse((source / "version").exists())
 
     def test_archive_exports_committed_submodules_only(self):

@@ -195,8 +195,10 @@ Qt 5.15.18 and Qt 6.10.2 each passed 18 native chat, history and widget test tar
 
 ## Release version and generated export metadata
 
-- [x] Remove both tracked root version filenames. The release tag is the only version source in Git; ignore generated psi_version in local packaging workspaces.
+- [x] Remove both old root version filenames. Use the same `.archive-version` export-subst template as QCA and Iris; it stores no concrete version.
 - [x] Resolve the nearest reachable application release tag, excluding SDK and malformed tags. Preserve development commit count and hash for ordinary Git builds.
-- [x] Generate psi_version in source exports and the disposable Windows release workspace. Exported CMake builds read it without Git. An explicit new release request selects the candidate version before its tag is published; the release workflow still creates the immutable tag only after validation.
+- [x] Expand `.archive-version` in ordinary git archives, and stamp the selected version into the same metadata file in all-in-one source exports. Exported CMake builds read it without Git. Git-based Windows release packaging uses the validated explicit release version. An explicit new release request selects the candidate version before its tag is published; the release workflow still creates the immutable tag only after validation.
 - [x] Fetch tag history for CI jobs that configure the application. Keep existing release tags and historical archive layout intact.
 - [ ] Verify the tag selection, generated export metadata, file-only CMake tests and all packaging checks in CI.
+
+- [x] Verify the actual git archive substitution with SDK tags and restore the Git Version configure diagnostic expected by the legacy Windows build profile.

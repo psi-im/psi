@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.10.0)
 
-set(VER_FILE ${PROJECT_SOURCE_DIR}/psi_version)
+set(VER_FILE "${PROJECT_SOURCE_DIR}/.archive-version")
 unset(APP_VERSION)
 unset(PSI_REVISION)
 unset(PSI_PLUS_REVISION)
@@ -68,18 +68,18 @@ endfunction()
 
 if(NOT PSI_VERSION)
   if(EXISTS "${VER_FILE}")
-    # A source package records its exact version here. Do not add a build
-    # date or consult Git (even when unpacked inside another checkout).
-    file(READ "${VER_FILE}" PSI_VERSION)
-    string(STRIP "${PSI_VERSION}" PSI_VERSION)
-    if(NOT PSI_VERSION MATCHES "^[0-9]+\\.[0-9]+" OR PSI_VERSION MATCHES "[\r\n;]")
-      message(FATAL_ERROR "Invalid Psi version file: ${VER_FILE}")
+    # git archive expands the tracked template; a normal checkout keeps
+    # the literal placeholder. Do not mistake it for a version.
+    file(READ "${VER_FILE}" archive_version)
+    string(STRIP "${archive_version}" archive_version)
+    if(archive_version MATCHES "^([0-9]+\\.[0-9]+(\\.[0-9]+)?|1\\.6_(b|rc)[0-9]+)$")
+      set(PSI_VERSION "${archive_version}")
+    elseif(NOT archive_version MATCHES "^[$]Format:" AND NOT archive_version STREQUAL "")
+      message(FATAL_ERROR "Invalid Psi archive version: ${VER_FILE}")
     endif()
-    if(PSI_VERSION MATCHES ", ([a-fA-F0-9]+)\\)")
-      set(PSI_REVISION "${CMAKE_MATCH_1}")
-    endif()
-  else()
-    # A checkout without a version file can still derive a development version.
+  endif()
+  if(NOT PSI_VERSION)
+    # A checkout with the unexpanded template derives its version from Git.
     if(NOT Git_FOUND)
       find_package(Git QUIET)
     endif()
@@ -87,6 +87,7 @@ if(NOT PSI_VERSION)
     if(NOT PSIVER OR NOT GITVER)
       message(FATAL_ERROR "Cannot determine Psi version: provide ${VER_FILE}, a tagged Git checkout, or PSI_VERSION")
     endif()
+    message(STATUS "Git Version ${PSIVER}")
     if(PRODUCTION AND (NOT PSI_PLUS))
       set(PSI_VERSION "${PSIVER}")
       set(APP_VERSION "${PSIVER}")

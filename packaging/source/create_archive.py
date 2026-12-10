@@ -51,8 +51,9 @@ def fetch(repo, url, ref):
 
 
 def write_version_file(dest, version):
-    # Immutable historical revisions retain their original resolver and filename.
-    version_file = dest / 'psi_version'
+    # Stamp the same metadata as git archive. An explicit release candidate
+    # may not have a tag yet. Historical revisions retain their original file.
+    version_file = dest / '.archive-version'
     if not version_file.exists() and (dest / 'version').exists():
         version_file = dest / 'version'
     version_file.write_text(version + '\n', encoding='utf-8')

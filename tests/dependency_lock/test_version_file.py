@@ -1,6 +1,8 @@
 """Exercise the real CMake version resolver without Qt or a source checkout."""
 from pathlib import Path
 import subprocess
+import io
+import tarfile
 import tempfile
 import unittest
 
@@ -33,7 +35,7 @@ class VersionFileTest(unittest.TestCase):
         subprocess.run(["git", *args], cwd=self.source, check=True, capture_output=True)
 
     def test_archive_has_exact_version_with_or_without_production(self):
-        (self.source / "psi_version").write_text("1.6_rc2\n")
+        (self.source / ".archive-version").write_text("1.6_rc2\n")
         self.resolve("1.6_rc2", "-DCMAKE_DISABLE_FIND_PACKAGE_Git=TRUE")
         self.resolve("1.6_rc2", production=True)
         self.resolve("2.0", "-DPSI_VERSION=2.0")
@@ -49,15 +51,40 @@ class VersionFileTest(unittest.TestCase):
         self.git("commit", "--allow-empty", "-qm", "SDK")
         self.git("tag", "windows-sdk-msvc-qt6-v11")
         self.git("tag", "2.0-invalid")
-        (self.source / "psi_version").write_text("1.6_rc2\n")
+        (self.source / ".archive-version").write_text("1.6_rc2\n")
         self.resolve("1.6_rc2")
-        (self.source / "psi_version").unlink()
+        (self.source / ".archive-version").write_bytes((ROOT / ".archive-version").read_bytes())
         self.resolve("1.6_rc1", production=True)
 
-    def test_version_files_are_not_tracked(self):
+    def test_obsolete_version_files_are_not_tracked(self):
         tracked = subprocess.check_output(
             ["git", "ls-files", "--", "version", "psi_version"], cwd=ROOT, text=True)
         self.assertEqual(tracked.strip(), "")
+        self.assertTrue((ROOT / ".archive-version").read_text().startswith("$Format:"))
+
+    def test_git_archive_expands_version_without_git(self):
+        self.git("init", "-q")
+        self.git("config", "user.name", "Test")
+        self.git("config", "user.email", "test@example.invalid")
+        for name in (".gitattributes", ".archive-version"):
+            (self.source / name).write_bytes((ROOT / name).read_bytes())
+        self.git("add", ".")
+        self.git("commit", "-qm", "Template")
+        self.git("tag", "1.6_rc1")
+        self.git("commit", "--allow-empty", "-qm", "SDK")
+        self.git("tag", "windows-sdk-msvc-qt6-v11")
+        self.git("tag", "2.0-invalid")
+        self.assertTrue((self.source / ".archive-version").read_text().startswith("$Format:"))
+        self.resolve("1.6_rc1", production=True)
+        archive_data = subprocess.check_output(
+            ["git", "archive", "HEAD", ".archive-version"], cwd=self.source)
+        with tarfile.open(fileobj=io.BytesIO(archive_data)) as archive:
+            metadata = archive.extractfile(".archive-version").read()
+        self.assertEqual(metadata, b"1.6_rc1\n")
+        self.source = self.root / "export"
+        self.source.mkdir()
+        (self.source / ".archive-version").write_bytes(metadata)
+        self.resolve("1.6_rc1", "-DCMAKE_DISABLE_FIND_PACKAGE_Git=TRUE")
 
     def test_missing_version_without_git_fails(self):
         with self.assertRaises(subprocess.CalledProcessError) as error:

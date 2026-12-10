@@ -7,6 +7,8 @@ on:
       - '.github/workflows/appimage.yml'
       - '.github/workflows/appimage-packaging.yml'
       - 'packaging/source/release_version.py'
+      - '.archive-version'
+      - '.gitattributes'
       - 'cmake/modules/get-version.cmake'
       - 'CMakeLists.txt'
       - 'cmake/modules/psi-plugin-sources.cmake'

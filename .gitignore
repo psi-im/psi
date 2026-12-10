@@ -89,5 +89,3 @@ compile_commands.json
 # Nix build artifacts
 result*
 
-# Generated version metadata (source exports and packaging workspaces only)
-/psi_version
