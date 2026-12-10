@@ -15,23 +15,10 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
-function Invoke-Checked {
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$FilePath,
-
-        [Parameter(ValueFromRemainingArguments = $true)]
-        [string[]]$Arguments
-    )
-
-    & $FilePath @Arguments
-    if ($LASTEXITCODE -ne 0) {
-        throw "$FilePath failed with exit code $LASTEXITCODE"
-    }
-}
+. (Join-Path $PSScriptRoot 'invoke_checked.ps1')
 
 if ($ReleaseVersion) {
-    Invoke-Checked cmake "-DPSI_RELEASE_VERSION=$ReleaseVersion" -P cmake/modules/psi-release-version.cmake
+    Invoke-Checked cmake @("-DPSI_RELEASE_VERSION=$ReleaseVersion", '-P', 'cmake/modules/psi-release-version.cmake')
 }
 
 $sourceDir = (Get-Location).Path
@@ -43,8 +30,8 @@ $ccache = (Get-Command ccache.exe -ErrorAction Stop).Source
 $ccacheDir = Join-Path $sourceDir '.ccache'
 New-Item -ItemType Directory -Force $ccacheDir | Out-Null
 $env:CCACHE_DIR = $ccacheDir
-Invoke-Checked $ccache --max-size=1G
-Invoke-Checked $ccache --zero-stats
+Invoke-Checked $ccache @('--max-size=1G')
+Invoke-Checked $ccache @('--zero-stats')
 
 $buildDir = Join-Path $sourceDir 'build-msvc-modern'
 $stageDir = Join-Path $sourceDir 'package-msvc-modern'
@@ -55,14 +42,14 @@ Remove-Item $buildDir, $stageDir, $l10nDir -Recurse -Force -ErrorAction Silently
 
 # Psi translations live in psi-l10n. Keep the release package independent of
 # whatever translation checkout happens to exist in the source workspace.
-Invoke-Checked git clone --depth 1 --filter=blob:none --sparse `
-    https://github.com/psi-im/psi-l10n.git $l10nDir
-Invoke-Checked git -C $l10nDir sparse-checkout set translations
+Invoke-Checked git @('clone', '--depth', '1', '--filter=blob:none', '--sparse',
+    'https://github.com/psi-im/psi-l10n.git', $l10nDir)
+Invoke-Checked git @('-C', $l10nDir, 'sparse-checkout', 'set', 'translations')
 if (-not $env:PSI_L10N_REF -or $env:PSI_L10N_REF -notmatch '^[a-f0-9]{40}$') {
     throw 'Expected an exact Psi translations SHA from dependencies.lock.json'
 }
-Invoke-Checked git -C $l10nDir fetch --depth 1 origin $env:PSI_L10N_REF
-Invoke-Checked git -C $l10nDir checkout --detach $env:PSI_L10N_REF
+Invoke-Checked git @('-C', $l10nDir, 'fetch', '--depth', '1', 'origin', $env:PSI_L10N_REF)
+Invoke-Checked git @('-C', $l10nDir, 'checkout', '--detach', $env:PSI_L10N_REF)
 $l10nRevision = (git -C $l10nDir rev-parse HEAD).Trim()
 if ($l10nRevision -ne $env:PSI_L10N_REF) { throw 'Psi translations checkout differs from lock' }
 
@@ -77,8 +64,8 @@ if (-not (Test-Path (Join-Path $qcaDir 'Qca3-qt6Config.cmake'))) {
     throw "Shared QCA SDK is missing: $qcaDir"
 }
 $qcaPluginPath = Join-Path $sdkDir 'lib\qca3-qt6'
-Invoke-Checked python (Join-Path $PSScriptRoot 'qca_providers.py') `
-    --sdk $sdkDir --require wincrypto cyrus-sasl wingss
+Invoke-Checked python @((Join-Path $PSScriptRoot 'qca_providers.py'),
+    '--sdk', $sdkDir, '--require', 'wincrypto', 'cyrus-sasl', 'wingss')
 
 $configureLog = Join-Path $outputDir 'configure-modern.log'
 $configureArgs = @(
@@ -153,7 +140,7 @@ foreach ($required in @(
     }
 }
 
-Invoke-Checked cmake --build $buildDir --parallel 4
+Invoke-Checked cmake @('--build', $buildDir, '--parallel', '4')
 if ($RunTests) {
     $testingArg = [Array]::IndexOf($configureArgs, '-DBUILD_TESTING=OFF')
     if ($testingArg -lt 0) {
@@ -161,14 +148,14 @@ if ($RunTests) {
     }
     $configureArgs[$testingArg] = '-DBUILD_TESTING=ON'
     $configureArgs += '-DIRIS_BUILD_TESTS=ON'
-    Invoke-Checked cmake @configureArgs
+    Invoke-Checked cmake $configureArgs
     $testTargets = @(
         'avcallpolicy_test', 'avcall_backend_lifecycle_test', 'avcall_capability_refresh_test',
         'discovery_items_test', 'crypto_native_provider_test',
         'omemo_element_test', 'omemo_bundle_item_test', 'omemo_jet_test',
         'jingle_jetcipher_test', 'jingle_jet_connection_test'
     )
-    Invoke-Checked cmake --build $buildDir --target @testTargets --parallel 4
+    Invoke-Checked cmake (@('--build', $buildDir, '--target') + $testTargets + @('--parallel', '4'))
     $testPath = "$(Join-Path $env:QT_ROOT_DIR 'bin');$(Join-Path $sdkDir 'bin');$env:PATH"
     # The test binaries run from the build tree; point QCA at the SDK providers
     # and fail instead of skipping when DTLS-SRTP or a required OMEMO primitive
@@ -218,16 +205,16 @@ if ($BuildOnly) {
 if (-not $ReleaseVersion) {
     throw 'All-in-one packaging requires an explicit release version'
 }
-Invoke-Checked cmake --install $buildDir
+Invoke-Checked cmake @('--install', $buildDir)
 
 # Only an explicit all-in-one Psi release includes externally released
 # plugins and PsiMedia. Ordinary CI/branch builds package Psi alone.
 if ($ReleaseVersion) {
-    Invoke-Checked python packaging/windows/stage_released_extensions.py `
-        --root $stageDir `
-        --plugins (Join-Path $sourceDir 'released-plugins') `
-        --media (Join-Path $sourceDir 'released-media') `
-        --lock (Join-Path $sourceDir 'dependencies.lock.json')
+    Invoke-Checked python @('packaging/windows/stage_released_extensions.py',
+        '--root', $stageDir,
+        '--plugins', (Join-Path $sourceDir 'released-plugins'),
+        '--media', (Join-Path $sourceDir 'released-media'),
+        '--lock', (Join-Path $sourceDir 'dependencies.lock.json'))
 }
 
 $psiExe = Join-Path $stageDir 'psi.exe'
@@ -244,13 +231,13 @@ if (-not $translation) {
 Copy-Item (Join-Path $sourceDir 'COPYING') (Join-Path $stageDir 'COPYING')
 Copy-Item (Join-Path $sourceDir 'README.html') (Join-Path $stageDir 'README.html')
 
-Invoke-Checked python packaging/windows/prepare_package_msvc.py `
-    --root $stageDir `
-    --sdk $sdkDir `
-    --qt-root $env:QT_ROOT_DIR `
-    --source-root $sourceDir `
-    --qt-conf (Join-Path $sourceDir 'win32\qt.conf') `
-    --report $report
+Invoke-Checked python @('packaging/windows/prepare_package_msvc.py',
+    '--root', $stageDir,
+    '--sdk', $sdkDir,
+    '--qt-root', $env:QT_ROOT_DIR,
+    '--source-root', $sourceDir,
+    '--qt-conf', (Join-Path $sourceDir 'win32\qt.conf'),
+    '--report', $report)
 
 # CMake owns the version mapping. NSIS must use the same display version
 # and numeric fields as the actual executable, not a second parser.
@@ -282,18 +269,17 @@ $zipFile = Join-Path $outputDir "$packageBase.zip"
 $setupFile = Join-Path $outputDir "$packageBase-setup.exe"
 $manifest = Join-Path $outputDir 'uninstall-modern.nsh'
 
-Invoke-Checked python packaging/windows/generate_nsis_manifest.py `
-    --root $stageDir `
-    --output $manifest
+Invoke-Checked python @('packaging/windows/generate_nsis_manifest.py',
+    '--root', $stageDir, '--output', $manifest)
 
 Remove-Item $zipFile, $setupFile -Force -ErrorAction SilentlyContinue
 Push-Location $stageDir
 try {
-    Invoke-Checked cmake '-E' tar cf $zipFile --format=zip .
+    Invoke-Checked cmake @('-E', 'tar', 'cf', $zipFile, '--format=zip', '.')
 } finally {
     Pop-Location
 }
-Invoke-Checked cmake '-E' tar tf $zipFile
+Invoke-Checked cmake @('-E', 'tar', 'tf', $zipFile)
 
 $makensis = (Get-Command makensis.exe -ErrorAction Stop).Source
 $nsisArgs = @(
@@ -307,7 +293,7 @@ $nsisArgs = @(
     (Join-Path $sourceDir 'packaging\windows\psi.nsi')
 )
 
-Invoke-Checked $makensis @nsisArgs
+Invoke-Checked $makensis $nsisArgs
 
 if (-not (Test-Path $setupFile) -or (Get-Item $setupFile).Length -eq 0) {
     throw "Installer was not created: $setupFile"

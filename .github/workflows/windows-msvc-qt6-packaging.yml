@@ -3,6 +3,11 @@ name: Windows MSVC Qt 6.12 all-in-one packaging
 # The only entry point that builds full Windows ZIP/NSIS packages.
 # Both manual packaging and Psi releases reuse this exact workflow.
 on:
+  pull_request:
+    paths:
+      - 'packaging/windows/**'
+      - '.github/workflows/windows-msvc-qt6-profile.yml'
+      - '.github/workflows/windows-msvc-qt6-packaging.yml'
   workflow_dispatch:
     inputs:
       release_version:
@@ -45,7 +50,7 @@ jobs:
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ inputs.release_version }}
+          VERSION: ${{ inputs.release_version || '1.6_rc1' }}
           PUBLISH: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
           REPLACE: ${{ github.event_name == 'workflow_dispatch' && inputs.replace }}
         shell: bash
@@ -74,7 +79,7 @@ jobs:
     uses: ./.github/workflows/windows-msvc-qt6-profile.yml
     with:
       package: true
-      release_version: ${{ inputs.release_version }}
+      release_version: ${{ inputs.release_version || '1.6_rc1' }}
     permissions:
       contents: read
 
@@ -95,7 +100,7 @@ jobs:
       - name: Publish verified Windows packages
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ inputs.release_version }}
+          VERSION: ${{ inputs.release_version || '1.6_rc1' }}
           TAG_REF: ${{ needs.plan.outputs.tag_ref }}
           REPLACE: ${{ inputs.replace }}
         run: bash .github/scripts/publish-windows-assets.sh release-assets
