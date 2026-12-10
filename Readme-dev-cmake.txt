@@ -32,7 +32,7 @@ This file contains the CMake files description
 ./cmake/modules/FindQca.cmake - finds qca-qt library
 ./cmake/modules/FindPsiPluginsApi.cmake - module to search files useful at build plugins
 ./cmake/modules/get-version.cmake - determines clien version using git utility or by parsing
-    a ../version file
+    a ../psi_version file
 ./cmake/modules/win32-prepare-deps.cmake - generates a list of files to install
     with make prepare-bin-libs command, which install dependency libraries
     into output build directory. Or using windeployqt utility if available

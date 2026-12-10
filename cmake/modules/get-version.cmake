@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.10.0)
 
-set(VER_FILE ${PROJECT_SOURCE_DIR}/version)
+set(VER_FILE ${PROJECT_SOURCE_DIR}/psi_version)
 unset(APP_VERSION)
 unset(PSI_REVISION)
 unset(PSI_PLUS_REVISION)

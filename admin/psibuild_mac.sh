@@ -374,7 +374,7 @@ prepare_sources() {
     local rev_date=$(git log -n1 --date=short --pretty=format:'%ad')
 
     cd ${PSI_DIR}/build
-    local cur_ver=$(cat ./version | grep -Eoe "^[^\-]+")
+    local cur_ver=$(cat ./psi_version | grep -Eoe "^[^\-]+")
 
     if [ -z $VERSION ];
     then

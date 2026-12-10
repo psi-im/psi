@@ -112,7 +112,7 @@ $configureArgs = @(
 # Stamp the disposable packaging checkout, just like the source archive.
 # The root file is the version consumed by CMake and other build tools.
 if ($ReleaseVersion) {
-    Set-Content (Join-Path $sourceDir "version") $ReleaseVersion -Encoding ascii
+    Set-Content (Join-Path $sourceDir "psi_version") $ReleaseVersion -Encoding ascii
 }
 
 & cmake @configureArgs 2>&1 | Tee-Object -FilePath $configureLog

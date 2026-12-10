@@ -56,7 +56,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then VERSION="$(cat version)"; fi
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then VERSION="$(cat psi_version)"; fi
           cmake "-DPSI_RELEASE_VERSION=$VERSION" -P cmake/modules/psi-release-version.cmake
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           if [[ "$REPLACE" == true && "$PUBLISH" != true ]]; then

@@ -57,7 +57,7 @@ if [[ -n "${PSI_RELEASE_VERSION:-}" ]]; then
         set -- "-DPSI_VERSION=$PSI_RELEASE_VERSION" "$@"
     else
         # Release archives already carry the selected version.
-        test "$(cat version)" = "$PSI_RELEASE_VERSION"
+        test "$(cat psi_version)" = "$PSI_RELEASE_VERSION"
     fi
 fi
 

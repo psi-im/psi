@@ -33,7 +33,7 @@ class VersionFileTest(unittest.TestCase):
         subprocess.run(["git", *args], cwd=self.source, check=True, capture_output=True)
 
     def test_archive_has_exact_version_with_or_without_production(self):
-        (self.source / "version").write_text("1.6_rc2\n")
+        (self.source / "psi_version").write_text("1.6_rc2\n")
         self.resolve("1.6_rc2", "-DCMAKE_DISABLE_FIND_PACKAGE_Git=TRUE")
         self.resolve("1.6_rc2", production=True)
         self.resolve("2.0", "-DPSI_VERSION=2.0")
@@ -44,9 +44,9 @@ class VersionFileTest(unittest.TestCase):
         self.git("config", "user.email", "test@example.invalid")
         self.git("commit", "--allow-empty", "-qm", "Initial")
         self.git("tag", "1.6_b2")
-        (self.source / "version").write_text("1.6_rc2\n")
+        (self.source / "psi_version").write_text("1.6_rc2\n")
         self.resolve("1.6_rc2")
-        (self.source / "version").unlink()
+        (self.source / "psi_version").unlink()
         self.resolve("1.6_b2", production=True)
 
     def test_missing_version_without_git_fails(self):

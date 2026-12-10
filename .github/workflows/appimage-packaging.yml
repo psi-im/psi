@@ -207,7 +207,10 @@ jobs:
           tar -xJf "$RUNNER_TEMP/source-archive/psi-$VERSION-all-in-one.tar.xz" -C "$RUNNER_TEMP"
           source_dir="$RUNNER_TEMP/psi-$VERSION-all-in-one"
           manifest="$source_dir/SOURCE-MANIFEST.json"
-          test "$(cat "$source_dir/version")" = "$VERSION"
+          version_file=psi_version
+          # Historical source tags use the old filename and their original resolver.
+          if [[ ! -f "$source_dir/$version_file" ]]; then version_file=version; fi
+          test "$(cat "$source_dir/$version_file")" = "$VERSION"
           test "$(jq -r .version "$manifest")" = "$VERSION"
           test "$(jq -r '.revisions["."]' "$manifest")" = "$SOURCE_SHA"
           test "$(jq -r '.revisions.iris' "$manifest")" = "$(git -C iris rev-parse HEAD)"
@@ -240,6 +243,10 @@ jobs:
           set -euo pipefail
           tools="$RUNNER_TEMP/appimage-tools"
           cmake --version
+          legacy_version_args=()
+          if [[ ! -f "$PSI_SOURCE_DIR/psi_version" ]]; then
+            legacy_version_args=(-DPSI_VERSION="$VERSION")
+          fi
           cmake -S "$PSI_SOURCE_DIR" -B build-appimage -G Ninja \
             -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
             -DCMAKE_INSTALL_LIBDIR=lib/x86_64-linux-gnu \
@@ -253,7 +260,7 @@ jobs:
             -DENABLE_PLUGINS=ON -DBUILD_PSIMEDIA=ON -DBUILD_PLUGINS=ALL -DENABLE_AVCALL=ON \
             -DPLUGINS_ROOT_DIR="$PSI_SOURCE_DIR/plugins" -DUSE_KEYCHAIN=ON -DBUNDLED_KEYCHAIN=OFF \
             -DTRANSLATIONS_DIR="$PSI_SOURCE_DIR/translations" -DPSI_FETCH_MISSING_SOURCES=OFF \
-            -DPRODUCTION=ON -DBUILD_TESTING=OFF -DUSE_CPACK=ON \
+            "${legacy_version_args[@]}" -DBUILD_TESTING=OFF -DUSE_CPACK=ON \
             -DPSI_APPIMAGE_GSTREAMER_SDK="$GSTREAMER_EXTRA_SDK" \
             -DPSIMEDIA_ENABLE_SRTP=ON -DSRTP_ROOT="$GSTREAMER_EXTRA_SDK/srtp" \
             -DPSIMEDIA_SRTP_INCLUDE_DIR="$GSTREAMER_EXTRA_SDK/srtp/include" \

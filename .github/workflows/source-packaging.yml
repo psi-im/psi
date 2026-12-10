@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'packaging/source/**'
+      - 'psi_version'
       - '.github/workflows/source-packaging.yml'
       - 'dependencies.lock.json'
       - 'cmake/modules/psi-plugin-sources.cmake'
@@ -32,19 +33,25 @@ jobs:
           persist-credentials: false
       - name: Assemble versioned source archive
         env:
-          VERSION: ${{ inputs.release_version || '1.6_rc1' }}
+          VERSION: ${{ inputs.release_version }}
         run: |
+          VERSION="${VERSION:-$(cat psi_version)}"
           python3 packaging/source/create_archive.py --version "$VERSION"
           cd packages
           sha256sum *.tar.xz > SHA256SUMS-source.txt
           tar -tf "psi-$VERSION-all-in-one.tar.xz" > contents.txt
           for path in CMakeLists.txt iris/CMakeLists.txt plugins/include/applicationinfoaccessor.h \
               plugins/CMakeLists.txt plugins/generic/psimedia/CMakeLists.txt \
-              SOURCE-MANIFEST.json; do
+              psi_version SOURCE-MANIFEST.json; do
             grep -Fx "psi-$VERSION-all-in-one/$path" contents.txt
           done
           if grep -Eq '(^|/)\.git(/|$)' contents.txt; then
             echo 'Unexpected Git metadata in source archive' >&2
+            exit 1
+          fi
+          test "$(tar -xOf "psi-$VERSION-all-in-one.tar.xz" "psi-$VERSION-all-in-one/psi_version")" = "$VERSION"
+          if grep -Fxq "psi-$VERSION-all-in-one/version" contents.txt; then
+            echo "Legacy root version file shadows the C++ standard header" >&2
             exit 1
           fi
           rm contents.txt

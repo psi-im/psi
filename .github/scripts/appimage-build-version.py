@@ -14,9 +14,9 @@ def git(*args, cwd=None):
 
 def select_version(source, cwd=None):
     # Read the committed file at the requested source, not a dirty worktree.
-    files = git("ls-tree", "--name-only", source, "version", cwd=cwd)
+    files = git("ls-tree", "--name-only", source, "psi_version", cwd=cwd)
     if files:
-        version = git("show", f"{source}:version", cwd=cwd)
+        version = git("show", f"{source}:psi_version", cwd=cwd)
         if not RELEASE_TAG.fullmatch(version):
             raise ValueError("Invalid release version in source version file: " + version)
         return version
