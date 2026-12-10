@@ -286,9 +286,10 @@ jobs:
           # A regular runner has the fixed-prefix QCA package installed too.
           # Ensure the extracted image never searches that host crypto path.
           test -d /usr/lib/qca3-qt6/crypto
-          qca_library=$(find "$QCA_APPIMAGE_PREFIX/lib" -maxdepth 1 -name 'libqca-qt6.so.3' -print -quit)
+          qca_library=$(find "$QCA_APPIMAGE_PREFIX/lib" -maxdepth 1 -name 'libqca3-qt6.so.3' -print -quit)
           test -n "$qca_library"
-          cmp "$qca_library" "$PWD/squashfs-root/usr/lib/x86_64-linux-gnu/libqca-qt6.so.3" || {
+          test -s "$PWD/squashfs-root/usr/lib/x86_64-linux-gnu/libqca3-qt6.so.3"
+          cmp "$qca_library" "$PWD/squashfs-root/usr/lib/x86_64-linux-gnu/libqca3-qt6.so.3" || {
             # CPack may patch ELF RPATH. The live probe below checks the loaded
             # library's relocation behavior rather than requiring identical ELF bytes.
             echo "QCA ELF bytes changed during CPack; checking runtime isolation"

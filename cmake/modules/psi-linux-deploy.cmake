@@ -312,11 +312,12 @@ endforeach()
 # The Iris SDK can still resolve the distro QCA while scanning its ELF
 # dependencies. Always deploy the exact same-ABI relocatable QCA last.
 if(_qca_prefix)
-    set(_qca_soname "libqca-qt@QT_DEFAULT_MAJOR_VERSION@.so.3")
+    set(_qca_soname "libqca3-qt@QT_DEFAULT_MAJOR_VERSION@.so.3")
     if(NOT EXISTS "${_qca_prefix}/lib/${_qca_soname}")
         message(FATAL_ERROR "Relocatable QCA runtime missing: ${_qca_soname}")
     endif()
     file(REAL_PATH "${_qca_prefix}/lib/${_qca_soname}" _qca_real)
+    file(REMOVE "${_lib_dest}/${_qca_soname}")
     file(INSTALL DESTINATION "${_lib_dest}" TYPE FILE FILES "${_qca_real}" RENAME "${_qca_soname}")
 endif()
 
