@@ -66,7 +66,7 @@ jobs:
             libhttp-parser-dev libhunspell-dev libminizip-dev libomemo-c-dev \
             libotr5-dev libprotobuf-c-dev libsm-dev libssl-dev \
             libtidy-dev libusrsctp-dev libxss-dev libx11-dev libxcb1-dev zlib1g-dev \
-            libsecret-1-dev libsasl2-modules \
+            libsecret-1-dev libsasl2-dev libsasl2-modules \
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
             libgstreamer-plugins-bad1.0-dev gstreamer1.0-tools \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
@@ -167,6 +167,29 @@ jobs:
           require-iris: 'true'
           qca-asset: qca3-deb-ubuntu-24.04.zip
           qca-install-mode: apt
+      - name: Build relocatable QCA from the locked release
+        shell: bash
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/qca-appimage-src"
+          prefix="$RUNNER_TEMP/qca-appimage"
+          git init "$src"
+          git -C "$src" fetch --depth 1 https://github.com/psi-im/qca.git "$QCA_COMMIT"
+          git -C "$src" checkout --detach FETCH_HEAD
+          test "$(git -C "$src" rev-parse HEAD)" = "$QCA_COMMIT"
+          cmake -S "$src" -B "$RUNNER_TEMP/qca-appimage-build" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$prefix" \
+            -DQCA_LIBRARY_INSTALL_DIR="$prefix/lib" \
+            -DQCA_PLUGINS_INSTALL_DIR="$prefix/lib/qca3-qt6" \
+            -DUSE_RELATIVE_PATHS=ON -DBUILD_WITH_QT6=ON \
+            -DBUILD_TESTS=OFF -DBUILD_TOOLS=OFF -DBUILD_OSSL_STATIC_PROVIDER=OFF \
+            '-DBUILD_PLUGINS=ossl;cyrus-sasl' 2>&1 | tee "$RUNNER_TEMP/qca-configure.log"
+          grep -F 'Installed package is relocatable' "$RUNNER_TEMP/qca-configure.log"
+          cmake --build "$RUNNER_TEMP/qca-appimage-build" --parallel 4
+          cmake --install "$RUNNER_TEMP/qca-appimage-build"
+          test -s "$prefix/lib/qca3-qt6/crypto/libqca-ossl.so"
+          test -s "$prefix/lib/qca3-qt6/crypto/libqca-cyrus-sasl.so"
+          echo "QCA_APPIMAGE_PREFIX=$prefix" >> "$GITHUB_ENV"
       - name: Select Iris release SDK or pinned submodule
         env:
           IRIS_INSTALL_PREFIX: ${{ runner.temp }}/iris-sdk
@@ -217,7 +240,8 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
             -DCMAKE_INSTALL_LIBDIR=lib/x86_64-linux-gnu \
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
-            -DCMAKE_PREFIX_PATH="$IRIS_PREFIX;$RUNNER_TEMP/keychain" \
+            -DCMAKE_PREFIX_PATH="$QCA_APPIMAGE_PREFIX;$IRIS_PREFIX;$RUNNER_TEMP/keychain" \
+            -DPSI_APPIMAGE_QCA_PREFIX="$QCA_APPIMAGE_PREFIX" \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DUSE_QT6=ON -DQT_DEFAULT_MAJOR_VERSION=6 \
             -DBUNDLED_IRIS="$IRIS_BUNDLED" -DIRIS_BUNDLED_QCA=OFF -DIRIS_SYSTEM_QCA=3 \
@@ -255,7 +279,20 @@ jobs:
           test -s squashfs-root/usr/lib/psi/plugins/libmediaplugin.so
           test -s squashfs-root/usr/lib/psi/plugins/libotrplugin.so
           test -n "$(find squashfs-root -name libqsqlite.so -print -quit)"
-          test -n "$(find squashfs-root -name libqca-ossl.so -print -quit)"
+          qtplugins="$PWD/squashfs-root/usr/lib/x86_64-linux-gnu/qt6/plugins"
+          test -s "$qtplugins/crypto/libqca-ossl.so"
+          test -s "$qtplugins/crypto/libqca-cyrus-sasl.so"
+          test -n "$(find "$qtplugins/wayland-graphics-integration-client" -maxdepth 1 -name '*wayland*egl*.so' -print -quit)"
+          # A regular runner has the fixed-prefix QCA package installed too.
+          # Ensure the extracted image never searches that host crypto path.
+          test -d /usr/lib/qca3-qt6/crypto
+          qca_library=$(find "$QCA_APPIMAGE_PREFIX/lib" -maxdepth 1 -name 'libqca-qt6.so.3' -print -quit)
+          test -n "$qca_library"
+          cmp "$qca_library" "$PWD/squashfs-root/usr/lib/x86_64-linux-gnu/libqca-qt6.so.3" || {
+            # CPack may patch ELF RPATH. The live probe below checks the loaded
+            # library's relocation behavior rather than requiring identical ELF bytes.
+            echo "QCA ELF bytes changed during CPack; checking runtime isolation"
+          }
           # Verify the exact plugin directory selected by the bundled qt.conf.
           for theme in libqxdgdesktopportal.so libqgtk3.so; do
             test -s "squashfs-root/usr/lib/x86_64-linux-gnu/qt6/plugins/platformthemes/$theme" || {
@@ -352,6 +389,17 @@ jobs:
           # Replace only the extracted test copy of the executable, not the
           # release artifact. AppRun sets precisely the production environment.
           mv squashfs-root/usr/bin/psi squashfs-root/usr/bin/psi-real
+          # Compile against the same private QCA and run through AppRun. Inject
+          # host lookup paths to ensure the launcher discards them.
+          PKG_CONFIG_PATH="$QCA_APPIMAGE_PREFIX/lib/pkgconfig" \
+            pkg-config --exists qca3-qt6
+          c++ -std=c++17 -fPIC -Wall -Wextra -Werror \
+            "$GITHUB_WORKSPACE/tests/appimage/qca-probe.cpp" \
+            $(PKG_CONFIG_PATH="$QCA_APPIMAGE_PREFIX/lib/pkgconfig" pkg-config --cflags --libs qca3-qt6 Qt6Core) \
+            -o qca-probe
+          install -m 755 qca-probe squashfs-root/usr/bin/psi
+          env QCA_PLUGIN_PATH=/usr/lib/qca3-qt6 QT_PLUGIN_PATH=/usr/lib/x86_64-linux-gnu/qt6/plugins \
+            timeout 30s ./squashfs-root/AppRun
           install -m 755 pipewire-probe squashfs-root/usr/bin/psi
           mkdir -m 700 "$PWD/pipewire-runtime"
           # No server in this isolated directory: failure to connect must be
@@ -374,6 +422,7 @@ jobs:
             "$SOURCE_SHA" "$TAG_SHA" "$(git -C "$GITHUB_WORKSPACE/iris" rev-parse HEAD)" "$QCA_COMMIT" \
             "$PLUGINS_SHA" "$PSIMEDIA_SRTP_REF" "$QTKEYCHAIN_COMMIT" "$PSI_L10N_REF" \
             > "psi-$VERSION-linux-x86_64-build-info.txt"
+          printf 'QCA runtime: relocatable build from locked source\n' >> "psi-$VERSION-linux-x86_64-build-info.txt"
           printf 'GStreamer extra SDK: %s\nGStreamer extra SDK SHA-256: %s\n' \
             "$GSTREAMER_EXTRA_TAG" "$GSTREAMER_EXTRA_SHA256" >> "psi-$VERSION-linux-x86_64-build-info.txt"
       - uses: actions/upload-artifact@v4

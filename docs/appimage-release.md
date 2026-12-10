@@ -82,3 +82,19 @@ The extracted image test initializes a real PipeWire thread loop and context
 and invokes the GStreamer device provider through AppRun, with deliberately
 invalid inherited lookup paths and an isolated runtime directory without a
 server. This catches initialization crashes that gst-inspect alone misses.
+
+## Relocatable crypto and Wayland
+
+The released distro QCA package has a compiled-in absolute provider path.
+For AppImage only, build the same locked QCA source with
+`USE_RELATIVE_PATHS=ON` and the OpenSSL and Cyrus SASL providers in a private
+prefix. CPack deploys that library and its providers together, with the
+providers under the bundled Qt plugin directory. AppRun replaces inherited
+Qt and QCA plugin lookup environment variables. The extracted-image smoke
+test exercises the real QCA provider discovery through AppRun while the
+runner's fixed-prefix QCA is still installed, with deliberately injected host
+paths. It requires the bundled providers and rejects paths outside the image.
+Normal distro packages continue to use fixed-prefix QCA.
+Wayland client graphics integration modules are included and the EGL module
+is required by the extracted-image check. A real compositor/hardware rendering
+test still requires a suitable Wayland session.
