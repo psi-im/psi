@@ -166,3 +166,6 @@ Qt 5.15.18 and Qt 6.10.2 each passed 18 native chat, history and widget test tar
 - [x] Update DOAP for evidenced protocol subsets, record the actual published beta2 in AppStream, and prepare RC1 notes without inventing a publication date.
 - [x] Apply final asset verification to the all-platform build-only run as well as publication.
 - [ ] Verify published Iris/Plugins assets, final master gate, metadata checks and all-platform build-only run. Confirm legacy Windows package scope and obtain approval before creating the Psi RC1 release branch.
+- [x] Iris v1.6.6 and Plugins 1.6.3 published at the locked SHAs; both macOS architectures remain in the release matrix. No Linux or Windows ARM64 package requested.
+- [x] Dry run 48523137624 Windows package job failed before compilation: Invoke-Checked bound CMake -P to ambiguous PowerShell common parameters. Pass native arguments as explicit arrays at every call site, exercise real CMake version validation and argv/exit-code forwarding before ordinary MSVC builds, and trigger the existing Windows package smoke workflow on packaging PRs only.
+- [ ] Verify targeted Windows ZIP/NSIS package and rerun unified dry run on the reviewed final source. Do not publish from the failed run.

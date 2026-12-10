@@ -94,7 +94,7 @@ class DependencyLockTests(unittest.TestCase):
         profile = (ROOT / ".github/workflows/windows-msvc-qt6-profile.yml").read_text()
         builder = (ROOT / "packaging/windows/build_profile_msvc.ps1").read_text()
         self.assertIn("if: inputs.package", profile)
-        self.assertIn("if ($ReleaseVersion) {\n    Invoke-Checked python packaging/windows/stage_released_extensions.py", builder)
+        self.assertIn("if ($ReleaseVersion) {\n    Invoke-Checked python @('packaging/windows/stage_released_extensions.py',", builder)
 
     def test_windows_ci_and_release_share_explicit_packaging_entry_point(self):
         workflow_root = ROOT / ".github/workflows"
@@ -119,7 +119,12 @@ class DependencyLockTests(unittest.TestCase):
         self.assertIn("windows-msvc-qt6-packaging.yml", release)
         self.assertNotIn("windows-msvc-qt6-profile.yml", release)
         self.assertIn("if ($BuildOnly) {", builder)
-        self.assertIn("Invoke-Checked cmake --install $buildDir", builder)
+        self.assertIn("Invoke-Checked cmake @('--install', $buildDir)", builder)
+        helper = (ROOT / "packaging/windows/invoke_checked.ps1").read_text()
+        self.assertNotIn("ValueFromRemainingArguments", helper)
+        self.assertIn("& $FilePath @Arguments", helper)
+        self.assertIn("test_windows_native_arguments.ps1", profile)
+        self.assertIn("'packaging/windows/**'", packaging)
 
     def test_appimage_build_is_reusable_without_release_publication(self):
         root = ROOT / ".github/workflows"

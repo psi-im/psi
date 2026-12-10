@@ -50,6 +50,8 @@ jobs:
         run: |
           foreach ($path in @(
             'packaging/windows/build_profile_msvc.ps1',
+            'packaging/windows/invoke_checked.ps1',
+            'tests/dependency_lock/test_windows_native_arguments.ps1',
             'packaging/windows/smoke_installer.ps1'
           )) {
             $tokens = $null
@@ -63,6 +65,9 @@ jobs:
             }
             Write-Host "PowerShell syntax OK: $path"
           }
+
+      - name: Verify native packaging argument forwarding
+        run: '& tests/dependency_lock/test_windows_native_arguments.ps1'
 
       - name: Fetch bundled sources shallowly
         shell: bash
