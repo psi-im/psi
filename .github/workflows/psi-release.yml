@@ -170,8 +170,9 @@ jobs:
       release_version: ${{ needs.gate.outputs.version }}
 
   publish:
+    name: Verify release assets and optionally publish
     needs: [gate, windows, linux, macos, source]
-    if: needs.gate.outputs.publish == 'true'
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -250,7 +251,14 @@ jobs:
           done
           diff -u <(printf '%s\n' "${expected[@]}" | sort) <(printf '%s\n' * | sort)
           for asset in "${expected[@]}"; do test -s "$asset"; done
+      - name: Check out release notes
+        if: needs.gate.outputs.publish == 'true' && needs.gate.outputs.version == '1.6_rc1'
+        uses: actions/checkout@v4
+        with:
+          path: release-notes-source
+          persist-credentials: false
       - name: Publish all verified assets
+        if: needs.gate.outputs.publish == 'true'
         run: |
           set -euo pipefail
           # Recheck absence before publication. Do not amend existing releases.
@@ -260,8 +268,13 @@ jobs:
           test -z "$tag_ref"
           prerelease=()
           [[ "$VERSION" != *_* ]] || prerelease+=(--prerelease)
+          notes=(--generate-notes)
+          if [[ "$VERSION" == 1.6_rc1 ]]; then
+            test -s release-notes-source/docs/release-notes/1.6_rc1.md
+            notes=(--notes-file release-notes-source/docs/release-notes/1.6_rc1.md)
+          fi
           gh release create "$VERSION" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Psi $VERSION" "${prerelease[@]}" --generate-notes release/*
+            --title "Psi $VERSION" "${prerelease[@]}" "${notes[@]}" release/*
           tag_ref="$(git ls-remote "https://github.com/$GITHUB_REPOSITORY.git" "refs/tags/$VERSION" "refs/tags/$VERSION^{}")"
           test "$(tail -n1 <<< "$tag_ref" | cut -f1)" = "$GITHUB_SHA"
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$VERSION" > "$RUNNER_TEMP/release.json"

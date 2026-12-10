@@ -643,6 +643,15 @@
       </xmpp:SupportedXep>
     </implements>
 
+    <!-- XEP-0301: In-Band Real Time Text -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0301.html'/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Live text in direct chats, with encrypted transport where supported by the active encryption method; body-only OpenPGP pauses live text.</xmpp:note>
+      </xmpp:SupportedXep>
+    </implements>
+
     <!-- XEP-0308: Last Message Correction -->
     <implements>
       <xmpp:SupportedXep>
@@ -706,6 +715,15 @@
       </xmpp:SupportedXep>
     </implements>
 
+    <!-- XEP-0358: Publishing Available Jingle Sessions -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0358.html'/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Native Jingle publication discovery and file-sharing sources; not a general-purpose publication browser.</xmpp:note>
+      </xmpp:SupportedXep>
+    </implements>
+
     <!-- XEP-0359: Unique and Stable Stanza IDs -->
     <implements>
       <xmpp:SupportedXep>
@@ -757,6 +775,24 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0372.html'/>
         <xmpp:status>complete</xmpp:status>
+      </xmpp:SupportedXep>
+    </implements>
+
+    <!-- XEP-0373: OpenPGP for XMPP -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0373.html'/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>OpenPGP stanza provider via the GnuPG plugin; not a claim of full key discovery and lifecycle conformance.</xmpp:note>
+      </xmpp:SupportedXep>
+    </implements>
+
+    <!-- XEP-0374: OpenPGP for XMPP Instant Messaging -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0374.html'/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Authenticated encrypted chat content and live text through the OpenPGP plugin; peer keys must be available and assigned.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
 
@@ -836,7 +872,7 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0420.html'/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>Native OMEMO 2 stanza content envelopes, including supported message extensions.</xmpp:note>
+        <xmpp:note xml:lang='en'>Native OMEMO 2 stanza content envelopes, including supported message extensions; OpenPGP full-content encryption is available through its plugin.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
 
@@ -868,13 +904,40 @@
       </xmpp:SupportedXep>
     </implements>
 
+    <!-- XEP-0428: Fallback Indication -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0428.html'/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Parses and produces fallback ranges for supported message extensions, including replies and media sharing.</xmpp:note>
+      </xmpp:SupportedXep>
+    </implements>
+
     <!-- XEP-0444: Message Reactions -->
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0444.html'/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>No allowed reaction handling / everything is allowed</xmpp:note>
+        <xmpp:note xml:lang='en'>Sending and receiving message reactions; allowed-reaction constraints are not implemented.</xmpp:note>
         <xmpp:version>0.2.1</xmpp:version>
+      </xmpp:SupportedXep>
+    </implements>
+
+    <!-- XEP-0447: Stateless File Sharing -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0447.html'/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>File metadata, URL and Jingle sources, compatibility with SIMS and authenticated encrypted file sources.</xmpp:note>
+      </xmpp:SupportedXep>
+    </implements>
+
+    <!-- XEP-0448: Encrypted File Sharing -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0448.html'/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Encrypted SFS sources with authenticated AES-GCM HTTP media transfer; supported cipher and transport subset.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
 
@@ -893,6 +956,15 @@
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0454.html'/>
         <xmpp:status>partial</xmpp:status>
         <xmpp:note xml:lang='en'>Encrypted HTTP media and file sharing with aesgcm URLs; authentication before exposing decrypted data.</xmpp:note>
+      </xmpp:SupportedXep>
+    </implements>
+
+    <!-- XEP-0461: Message Replies -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0461.html'/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Reply references, quoted previews and fallback handling in supported conversations.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
 
