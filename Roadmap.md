@@ -151,3 +151,6 @@ Qt 5.15.18 and Qt 6.10.2 each passed 18 native chat, history and widget test tar
 - [ ] Validate the new real HTTPS/GUI fixture on CI; separate transport, persistence and widget failures using logs.
 - [x] Add session-only encrypted history load and verify zero persisted test events after the shutdown barrier. Run persisted history, session-only and file scenarios independently with fresh profiles and Prosody, sharing one build.
 - [ ] Verify the three independent scenarios for each OMEMO profile in CI.
+- [x] Initial Psi CI 48436883410: all platform builds, both session-only profiles and existing OTR/OpenPGP suites pass. Both persisted-history cases and the legacy attachment EDB lookup used an incorrect incoming direction (0); HistoryEventFactory encodes incoming as 2, outgoing as 1. Correct the test without weakening encryption assertions. OMEMO 2 file case also exits unexpectedly after upload; collect native debugger backtrace and process exit status before cleanup to diagnose separately.
+- [x] Update Iris gitlink to merged #221 (e8a8353b) so the verified control-stanza fix is included in Psi's RC integration run.
+- [ ] Confirm persisted history and encrypted file cases in the next CI; diagnose any remaining native crash rather than guessing at production code.

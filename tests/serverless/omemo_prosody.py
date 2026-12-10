@@ -22,6 +22,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "qa/integration/mam
 from muc_runtime import FixtureClient, profile
 from otr_prosody import roster_subscription, stop
 
+# HistoryEventFactory::encode uses 1 for originLocal and 2 for remote.
+EDB_OUTGOING = 1
+EDB_INCOMING = 2
+
 
 def fixture(port, user):
     return FixtureClient(port, user, "ci-pass-" + user[-2:], "omemo-fixture")
@@ -77,8 +81,9 @@ def signed_presence_ready(client, user, require_signature=True):
 def wait_for(predicate, label, processes, timeout=45):
     deadline = time.monotonic() + timeout
     while not predicate():
-        if any(process.poll() is not None for process in processes):
-            raise RuntimeError(f"Psi exited while waiting for {label}")
+        exited = [(process.pid, process.returncode) for process in processes if process.poll() is not None]
+        if exited:
+            raise RuntimeError(f"Psi exited while waiting for {label}: {exited}")
         if time.monotonic() >= deadline:
             raise RuntimeError(f"Timed out waiting for {label}")
         time.sleep(.1)
@@ -231,10 +236,23 @@ def run(args, base):
                 temp = home / "tmp"
                 temp.mkdir()
                 env["TMPDIR"] = str(temp)
+            command = [str(args.psi.resolve()), "--profile=default"]
+            if files:
+                # Capture a native backtrace instead of losing the process
+                # exit cause behind a generic wait_for failure.
+                command = ["gdb", "--batch", "--return-child-result",
+                           "-ex", "set pagination off",
+                           "-ex", "set debuginfod enabled off",
+                           "-ex", "set disable-randomization off",
+                           "-ex", "run", "-ex", "thread apply all bt",
+                           "--args", *command]
+                env["QT_LOGGING_RULES"] += ";psi.media.*.debug=true"
             with (logs / (role + ".log")).open("w") as output:
-                processes.append(subprocess.Popen(
-                    ["dbus-run-session", "--", str(args.psi.resolve()), "--profile=default"],
-                    env=env, stdout=output, stderr=subprocess.STDOUT, start_new_session=True))
+                process = subprocess.Popen(["dbus-run-session", "--", *command],
+                                           env=env, stdout=output, stderr=subprocess.STDOUT,
+                                           start_new_session=True)
+                processes.append(process)
+                print(f"PSI_UI_PROCESS role={role} pid={process.pid}", flush=True)
 
         def marker(text):
             return all(text in (logs / (role + ".log")).read_text() for role in roles)
@@ -396,9 +414,14 @@ def run(args, base):
                     raise RuntimeError(f"{role}: duplicate persisted encrypted sample")
                 if len(samples) != len(expected) or {row[0] for row in samples} != expected:
                     return None
-                if any(row[1] != (1 if role == "alice" else 0)
-                       or not json.loads(row[2]).get("psi:encrypted") for row in samples):
-                    raise RuntimeError(f"{role}: persisted encrypted sample lost direction or security metadata")
+                direction = EDB_OUTGOING if role == "alice" else EDB_INCOMING
+                for body, stored_direction, extras in samples:
+                    extra = json.loads(extras)
+                    if stored_direction != direction or not extra.get("psi:encrypted"):
+                        raise RuntimeError(f"{role}: sample {body} direction={stored_direction} "
+                                           f"(expected {direction}), encrypted={extra.get('psi:encrypted')}, "
+                                           f"protocol={extra.get('psi:encryption-protocol')}, "
+                                           f"decoded={extra.get('psi:decoded')}")
                 if len(anchor) != 1 or not anchor[0][0]:
                     return None
                 return anchor[0][0]
@@ -428,11 +451,11 @@ def run(args, base):
                 database = base / role / "profiles/default/history/history.db"
                 try:
                     with sqlite3.connect(f"file:{database.resolve()}?mode=ro", uri=True, timeout=.25) as db:
-                        caption = db.execute("SELECT extra_data FROM events WHERE m_text=? AND direction=0",
-                                             (f"omemo-ui-file-caption-{other}",)).fetchall()
+                        caption = db.execute("SELECT extra_data FROM events WHERE m_text=? AND direction=?",
+                                             (f"omemo-ui-file-caption-{other}", EDB_INCOMING)).fetchall()
                         cancelled = db.execute("SELECT count(*) FROM events WHERE m_text LIKE 'omemo-ui-file-%-cancelled'").fetchone()[0]
-                        links = db.execute("SELECT m_text,extra_data FROM events WHERE direction=0 "
-                                           "AND m_text LIKE 'aesgcm://%'").fetchall()
+                        links = db.execute("SELECT m_text,extra_data FROM events WHERE direction=? "
+                                           "AND m_text LIKE 'aesgcm://%'", (EDB_INCOMING,)).fetchall()
                 except sqlite3.OperationalError:
                     return None
                 if cancelled or len(caption) > 1 or len(links) > 1:
@@ -503,6 +526,7 @@ def run(args, base):
             print("OMEMO_UI_SESSION_ONLY_PASS", flush=True)
         print(f"{'OPENPGP' if pgp else 'OTR' if otr else 'OMEMO'}_UI_PASS={args.profile}", flush=True)
     finally:
+        print("PSI_UI_EXIT_STATUS_BEFORE_CLEANUP=" + repr([(p.pid, p.poll()) for p in processes]), flush=True)
         for process in processes:
             stop(process)
         for client in clients:

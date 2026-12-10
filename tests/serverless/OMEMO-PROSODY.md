@@ -64,3 +64,5 @@ For both OMEMO profiles `--files` exercises the actual file drop and FileShareDl
 ## Session-only encrypted history
 
 `--session-only` disables account logging in a fresh profile, sends the same 320 encrypted samples, requires bounded session-only rows and zero committed messages on both peers, then checks the actual EDB after clean shutdown for zero test events. The CI uses independent fresh Prosody/profile runs for history, session-only, and files per wire profile, sharing the same build; one failed case cannot mask the others.
+
+EDB direction values match `HistoryEventFactory::encode`: outgoing is 1 and incoming is 2. The file-sharing cases run under the existing CI GDB setup to capture a native backtrace on an unexpected process exit. Exit status is recorded before fixture cleanup.
