@@ -175,4 +175,7 @@ Qt 5.15.18 and Qt 6.10.2 each passed 18 native chat, history and widget test tar
 - [x] Build the locked QCA source as a private relocatable AppImage runtime; deploy matching providers and override inherited Qt/QCA lookup paths.
 - [x] Include Wayland client graphics integrations and test bundled QCA discovery with hostile inherited paths.
 - [ ] Verify AppImage packaging CI and startup on Kubuntu 26.04. The original intermittent first-start failure was not reproduced by the successful traces.
-- [ ] Integrate the next reviewed Plugins release for OpenPGP settings and cached availability in a subsequent RC; keep the RC1 tag immutable.
+- [x] QCA relocation and extracted AppImage smoke checks passed in PR #1241; maintainer startup trace confirms bundled OpenSSL/Cyrus SASL providers and all four DTLS-SRTP profiles. EGL warning remains under investigation.
+- [x] Pin published Plugins 1.6.4 (f95856d8d9f4f6d6602da6447a47126434e40fd6), including OpenPGP/OX Security settings and cached GnuPG availability, for the next RC; keep the RC1 tag immutable.
+- [ ] Verify the new dependency lock, AppImage build and bundled plugin revision in CI; exercise OpenPGP/OX Security key management and real GnuPG operations on the packaged build.
+- [ ] Investigate remaining EGL warning in a real Wayland session; packaging presence alone is not runtime validation.
