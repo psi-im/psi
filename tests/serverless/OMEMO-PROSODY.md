@@ -60,3 +60,7 @@ For both OMEMO profiles the shared workflow enables the existing RC history diag
 ## Encrypted HTTP file sharing
 
 For both OMEMO profiles `--files` exercises the actual file drop and FileShareDlg, cancelled caption restoration, encrypted publication, a separate caption and attachment, original SFS MIME (OMEMO 2) or legacy filename extension, real Prosody XEP-0363 upload over trusted HTTPS, ciphertext length, and exact authenticated PNG bytes in the other profile's media cache. Both peers send different fixture images. The server rejects visible aesgcm key material, filenames and plaintext marker bodies. TLS certificate verification is not disabled.
+
+## Session-only encrypted history
+
+`--session-only` disables account logging in a fresh profile, sends the same 320 encrypted samples, requires bounded session-only rows and zero committed messages on both peers, then checks the actual EDB after clean shutdown for zero test events. The CI uses independent fresh Prosody/profile runs for history, session-only, and files per wire profile, sharing the same build; one failed case cannot mask the others.

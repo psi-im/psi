@@ -214,18 +214,23 @@ jobs:
           test -x build/psi/psi
           test -f build/tests/serverless/styles/libserverless_ui_probe.so
           failed=0
-          profiles=()
+          cases=()
           if [[ "$ENCRYPTION_SUITE" == all || "$ENCRYPTION_SUITE" == omemo ]]; then
-            profiles+=(legacy omemo2)
+            # Independent fresh server/profiles: a failing retention scenario
+            # must not hide an upload failure or session-only regression.
+            cases+=(legacy:history legacy:session-only legacy:files
+                    omemo2:history omemo2:session-only omemo2:files)
           fi
           if [[ "$ENCRYPTION_SUITE" == all || "$ENCRYPTION_SUITE" == openpgp ]]; then
-            profiles+=(openpgp openpgp-ox)
+            cases+=(openpgp:roundtrip openpgp-ox:roundtrip)
           fi
           if [[ "$ENCRYPTION_SUITE" == all || "$ENCRYPTION_SUITE" == otr ]]; then
-            profiles+=(otr)
+            cases+=(otr:roundtrip)
           fi
-          for profile in "${profiles[@]}"; do
-            output="$RUNNER_TEMP/encryption-ui/$profile"
+          for test_case in "${cases[@]}"; do
+            profile="${test_case%%:*}"
+            scenario="${test_case#*:}"
+            output="$RUNNER_TEMP/encryption-ui/$profile-$scenario"
             mkdir -p "$output"
             docker run -d --name omemo-ui-prosody -p 127.0.0.1:55323:5222 -p 127.0.0.1:55324:5281 \
               -v "$RUNNER_TEMP/omemo-http-tls/server.crt:/opt/omemo-tls/server.crt:ro" \
@@ -247,7 +252,7 @@ jobs:
               test -f "$plugin"
               flags+=(--plugin "$plugin")
             else
-              flags+=(--history --files)
+              flags+=("--$scenario")
             fi
             python3 tests/serverless/omemo_prosody.py --psi build/psi/psi \
               --probe build/tests/serverless --output "$output" --profile "$profile" "${flags[@]}" || failed=1

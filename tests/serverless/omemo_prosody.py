@@ -133,7 +133,8 @@ def run(args, base):
     ox = args.profile == "openpgp-ox"
     pgp = ox or args.profile == "openpgp"
     otr = args.profile == "otr"
-    history = not pgp and not otr and args.history
+    history = not pgp and not otr and (args.history or args.session_only)
+    session_only = history and args.session_only
     files = not pgp and not otr and args.files
     file_inputs = {}
     if files:
@@ -168,6 +169,12 @@ def run(args, base):
             home = base / role
             profile(home, args.port, "default", user, "ci-pass-" + user[-2:])
             (home / "psirc").write_text("[General]\nlast_profile=default\nauto_open=true\nlast_lang=en\n")
+            if session_only:
+                account_path = home / "profiles/default/accounts.xml"
+                account_xml = account_path.read_text()
+                assert '<log type="bool">true</log>' in account_xml
+                account_path.write_text(account_xml.replace('<log type="bool">true</log>',
+                                                           '<log type="bool">false</log>'))
             path = home / "profiles/default/options.xml"
             xml = ET.fromstring(path.read_text())
             ns = "{http://psi-im.org/options}"
@@ -361,6 +368,12 @@ def run(args, base):
             wait_for(lambda: marker("UI-PROBE OMEMO HISTORY TAIL"),
                      "320 real encrypted composer deliveries", processes, 120)
 
+            if session_only:
+                (barriers / "session-only").touch()
+                wait_for(lambda: marker("UI-PROBE OMEMO HISTORY SESSION ONLY"),
+                         "bounded encrypted session-only timeline", processes, 45)
+
+        if history and not session_only:
             expected = {f"omemo-ui-history-{number:04d}" for number in range(1, 321)}
             anchors = {"alice": "omemo-ui-first-contact-bob",
                        "bob": "omemo-ui-first-contact-alice"}
@@ -474,6 +487,20 @@ def run(args, base):
                 raise RuntimeError("Psi exited unsuccessfully")
         if not marker("UI-PROBE PASS: first-contact OMEMO"):
             raise RuntimeError("Missing GUI pass marker")
+        if session_only:
+            # Verify the actual DB after shutdown's final write barrier, not
+            # only the in-process residency counters.
+            for role in roles:
+                database = base / role / "profiles/default/history/history.db"
+                if not database.exists():
+                    continue
+                with sqlite3.connect(f"file:{database.resolve()}?mode=ro", uri=True) as db:
+                    exists = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='events'").fetchone()
+                    if exists:
+                        count = db.execute("SELECT count(*) FROM events WHERE m_text LIKE 'omemo-ui-%'").fetchone()[0]
+                        if count:
+                            raise RuntimeError(f"{role}: session-only encrypted messages reached EDB")
+            print("OMEMO_UI_SESSION_ONLY_PASS", flush=True)
         print(f"{'OPENPGP' if pgp else 'OTR' if otr else 'OMEMO'}_UI_PASS={args.profile}", flush=True)
     finally:
         for process in processes:
@@ -496,6 +523,8 @@ def main():
     parser.add_argument("--plugin", type=Path, help="Real plugin library for OpenPGP or OTR")
     parser.add_argument("--history", action="store_true",
                         help="Assert committed encrypted history eviction and restoration (OMEMO profiles)")
+    parser.add_argument("--session-only", action="store_true",
+                        help="Test bounded encrypted history with account logging disabled")
     parser.add_argument("--files", action="store_true",
                         help="Test encrypted HTTP upload/download on a TLS-enabled Prosody fixture")
     args = parser.parse_args()

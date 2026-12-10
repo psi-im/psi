@@ -149,3 +149,5 @@ Qt 5.15.18 and Qt 6.10.2 each passed 18 native chat, history and widget test tar
 - [ ] Extend existing fixture with actual encrypted HTTP attachment transfer, receiver integrity/MIME and cancellation checks; avoid duplicating component tests.
 - [x] Add bidirectional real HTTPS upload/download with disposable CA, cancelled file share/draft restore, correct encrypted caption, SFS MIME or legacy extension, ciphertext-only storage, and receiver cache byte equality. Reject visible file key material on the XMPP wire.
 - [ ] Validate the new real HTTPS/GUI fixture on CI; separate transport, persistence and widget failures using logs.
+- [x] Add session-only encrypted history load and verify zero persisted test events after the shutdown barrier. Run persisted history, session-only and file scenarios independently with fresh profiles and Prosody, sharing one build.
+- [ ] Verify the three independent scenarios for each OMEMO profile in CI.

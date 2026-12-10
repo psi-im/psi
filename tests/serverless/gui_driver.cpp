@@ -299,6 +299,44 @@ public:
             qInfo("UI-PROBE OMEMO HISTORY TAIL");
             stage = 21;
         } else if (stage == 21) {
+            if (omemoBarrier("session-only")) {
+                auto *timeline = historyTimeline();
+                QString stats;
+                if (!timeline || !QMetaObject::invokeMethod(timeline, "rcMemoryStats", Qt::DirectConnection,
+                                                            Q_RETURN_ARG(QString, stats))) {
+                    fail("Missing session-only history statistics");
+                    return;
+                }
+                QHash<QString, qint64> values;
+                for (const auto &field : stats.split(QLatin1Char(' '))) {
+                    const int equals = field.indexOf(QLatin1Char('='));
+                    if (equals > 0) {
+                        bool ok = false;
+                        const auto value = field.mid(equals + 1).toLongLong(&ok);
+                        if (ok)
+                            values.insert(field.left(equals), value);
+                    }
+                }
+                for (const auto &field : { "rows", "resident_messages", "committed_messages",
+                                          "session_only_messages", "materialized" }) {
+                    if (!values.contains(QLatin1String(field))) {
+                        fail("Incomplete session-only history statistics");
+                        return;
+                    }
+                }
+                if (values.value("committed_messages") != 0) {
+                    fail("Session-only encrypted history was committed");
+                    return;
+                }
+                const auto resident = values.value("resident_messages");
+                const auto bound = 100 + values.value("materialized");
+                if (resident < 1 || resident > bound || values.value("rows") > bound + 4
+                    || values.value("session_only_messages") != resident)
+                    return; // Wait for the existing eviction policy to settle.
+                qInfo().noquote() << "UI-PROBE OMEMO HISTORY SESSION ONLY" << stats;
+                stage = 23;
+                return;
+            }
             QFile input(qEnvironmentVariable("PSI_UI_OMEMO_BARRIERS") + QLatin1Char('/')
                         + (alice ? QStringLiteral("seek-alice") : QStringLiteral("seek-bob")));
             if (!input.open(QIODevice::ReadOnly))
