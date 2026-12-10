@@ -23,4 +23,4 @@
 ## RC1 live regression (Psi #1238)
 
 - [x] Extend both existing OMEMO wire-profile GUI tests with real Prosody HTTP File Upload over trusted HTTPS, file sharing cancellation and caption restoration, bidirectional encrypted captions and PNG attachment delivery, SFS MIME or legacy URL extension, ciphertext-only upload and exact decrypted receiver-cache bytes.
-- [ ] CI validation; independent-client and non-OMEMO file-sharing profiles remain separate coverage.
+- [x] Both OMEMO profiles passed the full live HTTPS fixture in CI 48506689373 after Iris #222 fixed borrowed SFS DOM ownership. Independent-client and non-OMEMO file-sharing profiles remain separate coverage.

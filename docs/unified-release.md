@@ -26,14 +26,24 @@ The unified workflow is the only automatic PR entry point for DMG packaging;
 the platform-specific workflow remains available for manual dispatch and
 reusable calls. This avoids two ARM64 builds for the same PR revision. The other platforms retain
 their existing packaging entry points; a build-only manual unified run
-exercises all platforms together.
+exercises all platforms together and runs the same final asset-set, version,
+provenance and checksum checks as publication, without creating a tag or release.
+
+```sh
+gh workflow run psi-release.yml --ref master -f release_version=1.6_rc1 -f publish=false
+```
+
+The RC1 publication uses the reviewed [release notes](release-notes/1.6_rc1.md).
+Windows 7 / Qt5 remains covered by ordinary compatibility CI; the current
+unified package matrix produces Windows 10/11 Qt6 packages only. A separate
+legacy package requires a maintainer decision and independent verification.
 
 ## RC1 preparation checklist
 
 - [x] Reuse the existing Windows, AppImage, DMG and all-in-one source jobs.
 - [x] Gate publication on exact source and required published dependency assets.
 - [x] Verify arm64 and x86_64 DMG jobs in the unified workflow.
-- [ ] Publish or select an approved Iris release at the pinned gitlink.
+- [ ] Verify publication of Iris v1.6.6 at the pinned gitlink and Plugins 1.6.3 at the locked commit (release branches requested).
 - [x] Publish the matching PsiMedia Windows SDK and set its release tag in
   the dependency lock (v1.2.3).
 - [ ] Verify all-platform build-only run and the exact master CI.
