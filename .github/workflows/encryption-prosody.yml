@@ -109,7 +109,7 @@ jobs:
             targets+=(openpgpplugin)
           fi
           cmake -S . -B build -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_BUILD_TYPE=Release -DPSI_RC_MUC_RUNTIME_TEST=ON \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DUSE_QT6=ON -DQT_DEFAULT_MAJOR_VERSION=6 \
@@ -186,6 +186,26 @@ jobs:
             done
           done
           exit "$failed"
+      - name: Generate disposable trusted HTTPS upload certificate
+        if: ${{ !cancelled() && steps.linkage.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tls="$RUNNER_TEMP/omemo-http-tls"
+          mkdir -p "$tls"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=Psi CI temporary upload CA' \
+            -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' \
+            -keyout "$tls/ca.key" -out "$tls/ca.crt"
+          openssl req -new -newkey rsa:2048 -nodes -subj '/CN=localhost' \
+            -keyout "$tls/server.key" -out "$tls/server.csr"
+          printf 'subjectAltName=DNS:localhost\nextendedKeyUsage=serverAuth\nbasicConstraints=critical,CA:FALSE\n' > "$tls/server.ext"
+          openssl x509 -req -in "$tls/server.csr" -CA "$tls/ca.crt" -CAkey "$tls/ca.key" \
+            -CAcreateserial -days 1 -extfile "$tls/server.ext" -out "$tls/server.crt"
+          # The container has a different UID; only the ephemeral leaf key
+          # and certificate are exposed to it, not the CA private key.
+          chmod 644 "$tls/server.key" "$tls/server.crt"
+          sudo install -m 644 "$tls/ca.crt" /usr/local/share/ca-certificates/psi-ci-upload.crt
+          sudo update-ca-certificates
       - name: Two-client encryption and RTT runtime against fresh Prosody servers
         if: ${{ !cancelled() && steps.linkage.outcome == 'success' }}
         shell: bash
@@ -194,20 +214,27 @@ jobs:
           test -x build/psi/psi
           test -f build/tests/serverless/styles/libserverless_ui_probe.so
           failed=0
-          profiles=()
+          cases=()
           if [[ "$ENCRYPTION_SUITE" == all || "$ENCRYPTION_SUITE" == omemo ]]; then
-            profiles+=(legacy omemo2)
+            # Independent fresh server/profiles: a failing retention scenario
+            # must not hide an upload failure or session-only regression.
+            cases+=(legacy:history legacy:session-only legacy:files
+                    omemo2:history omemo2:session-only omemo2:files)
           fi
           if [[ "$ENCRYPTION_SUITE" == all || "$ENCRYPTION_SUITE" == openpgp ]]; then
-            profiles+=(openpgp openpgp-ox)
+            cases+=(openpgp:roundtrip openpgp-ox:roundtrip)
           fi
           if [[ "$ENCRYPTION_SUITE" == all || "$ENCRYPTION_SUITE" == otr ]]; then
-            profiles+=(otr)
+            cases+=(otr:roundtrip)
           fi
-          for profile in "${profiles[@]}"; do
-            output="$RUNNER_TEMP/encryption-ui/$profile"
+          for test_case in "${cases[@]}"; do
+            profile="${test_case%%:*}"
+            scenario="${test_case#*:}"
+            output="$RUNNER_TEMP/encryption-ui/$profile-$scenario"
             mkdir -p "$output"
-            docker run -d --name omemo-ui-prosody -p 127.0.0.1:55323:5222 \
+            docker run -d --name omemo-ui-prosody -p 127.0.0.1:55323:5222 -p 127.0.0.1:55324:5281 \
+              -v "$RUNNER_TEMP/omemo-http-tls/server.crt:/opt/omemo-tls/server.crt:ro" \
+              -v "$RUNNER_TEMP/omemo-http-tls/server.key:/opt/omemo-tls/server.key:ro" \
               -e OMEMO_TEST_PROFILE="$profile" \
               -v "$GITHUB_WORKSPACE/tests/serverless/omemo-prosody.cfg.lua:/etc/prosody/prosody.cfg.lua:ro" \
               -v "$GITHUB_WORKSPACE/tests/serverless/omemo-modules:/opt/omemo-test:ro" \
@@ -224,6 +251,8 @@ jobs:
               plugin="$(find build -name 'libotrplugin.so' -print -quit)"
               test -f "$plugin"
               flags+=(--plugin "$plugin")
+            else
+              flags+=("--$scenario")
             fi
             python3 tests/serverless/omemo_prosody.py --psi build/psi/psi \
               --probe build/tests/serverless --output "$output" --profile "$profile" "${flags[@]}" || failed=1

@@ -12,6 +12,10 @@
 #include <QElapsedTimer>
 #include <QDesktopServices>
 #include <QDialog>
+#include <QDialogButtonBox>
+#include <QDragEnterEvent>
+#include <QDropEvent>
+#include <QMimeData>
 #include <QMessageBox>
 #include <QTreeWidget>
 #include <QUrl>
@@ -42,6 +46,8 @@ public:
     bool              sentOtrReply = false;
     bool              tracedOxDraft = false;
     qint64            oxDraftStarted = -1;
+    int               historySent = 0;
+    QString           historyAnchor;
     QString           lastRestartUiStatus;
     qint64            deletionStarted = -1;
     qint64            restartOnlineSince = -1;
@@ -262,9 +268,204 @@ public:
         return false;
     }
 
+    QWidget *historyTimeline() const
+    {
+        if (chat)
+            for (auto *area : chat->findChildren<QAbstractScrollArea *>())
+                if (area->inherits("MamChatWidget"))
+                    return area;
+        return nullptr;
+    }
+
+    void omemoHistoryStep(bool alice)
+    {
+        const int count = 320;
+        const auto sample = [](int number) {
+            return QStringLiteral("omemo-ui-history-%1").arg(number, 4, 10, QLatin1Char('0'));
+        };
+        if (stage == 20) {
+            if (alice && historySent < count) {
+                // Use the existing composer, not an injected MessageEvent.
+                // Advance only after the previous local echo was rendered.
+                if (historySent && !otrRenderedMessages().contains(sample(historySent)))
+                    return;
+                if (!sendChatMessage(chat, sample(++historySent))) {
+                    fail("Could not send encrypted history sample");
+                    return;
+                }
+            }
+            if (!otrRenderedMessages().contains(sample(count)))
+                return;
+            qInfo("UI-PROBE OMEMO HISTORY TAIL");
+            stage = 21;
+        } else if (stage == 21) {
+            if (omemoBarrier("session-only")) {
+                auto *timeline = historyTimeline();
+                QString stats;
+                if (!timeline || !QMetaObject::invokeMethod(timeline, "rcMemoryStats", Qt::DirectConnection,
+                                                            Q_RETURN_ARG(QString, stats))) {
+                    fail("Missing session-only history statistics");
+                    return;
+                }
+                QHash<QString, qint64> values;
+                for (const auto &field : stats.split(QLatin1Char(' '))) {
+                    const int equals = field.indexOf(QLatin1Char('='));
+                    if (equals > 0) {
+                        bool ok = false;
+                        const auto value = field.mid(equals + 1).toLongLong(&ok);
+                        if (ok)
+                            values.insert(field.left(equals), value);
+                    }
+                }
+                for (const auto &field : { "rows", "resident_messages", "committed_messages",
+                                          "session_only_messages", "materialized" }) {
+                    if (!values.contains(QLatin1String(field))) {
+                        fail("Incomplete session-only history statistics");
+                        return;
+                    }
+                }
+                if (values.value("committed_messages") != 0) {
+                    fail("Session-only encrypted history was committed");
+                    return;
+                }
+                const auto resident = values.value("resident_messages");
+                const auto bound = 100 + values.value("materialized");
+                if (resident < 1 || resident > bound || values.value("rows") > bound + 4
+                    || values.value("session_only_messages") != resident)
+                    return; // Wait for the existing eviction policy to settle.
+                qInfo().noquote() << "UI-PROBE OMEMO HISTORY SESSION ONLY" << stats;
+                stage = 23;
+                return;
+            }
+            QFile input(qEnvironmentVariable("PSI_UI_OMEMO_BARRIERS") + QLatin1Char('/')
+                        + (alice ? QStringLiteral("seek-alice") : QStringLiteral("seek-bob")));
+            if (!input.open(QIODevice::ReadOnly))
+                return;
+            const auto id = QString::fromUtf8(input.readAll()).trimmed();
+            if (id.isEmpty())
+                return;
+            auto *timeline = historyTimeline();
+            QString stats;
+            bool evicted = false;
+            if (!timeline || !QMetaObject::invokeMethod(timeline, "rcMemoryStats", Qt::DirectConnection,
+                                                        Q_RETURN_ARG(QString, stats))
+                || !QMetaObject::invokeMethod(timeline, "rcSeekEvictedMessage", Qt::DirectConnection,
+                                              Q_RETURN_ARG(bool, evicted), Q_ARG(QString, id))
+                || !evicted) {
+                qCritical().noquote() << "UI-PROBE OMEMO HISTORY STATS" << stats;
+                fail("Expected a committed evicted encrypted message");
+                return;
+            }
+            historyAnchor = alice ? QStringLiteral("omemo-ui-first-contact-bob")
+                                  : QStringLiteral("omemo-ui-first-contact-alice");
+            qInfo().noquote() << "UI-PROBE OMEMO HISTORY EVICTED" << stats;
+            stage = 22;
+        } else if (stage == 22) {
+            for (auto *text : chat->findChildren<QTextEdit *>()) {
+                if (text->isVisible() && text->isReadOnly() && text->inherits("ChatMessageText")
+                    && text->toPlainText().contains(historyAnchor)) {
+                    qInfo("UI-PROBE OMEMO HISTORY RESTORED");
+                    stage = 23;
+                    return;
+                }
+            }
+        }
+    }
+
+    QTextEdit *composer(QWidget *widget) const
+    {
+        if (widget)
+            for (auto *editor : widget->findChildren<QTextEdit *>())
+                if (editor->inherits("ChatEdit") && !editor->isReadOnly())
+                    return editor;
+        return nullptr;
+    }
+
+    QWidget *fileShareDialog() const
+    {
+        for (auto *widget : QApplication::topLevelWidgets())
+            if (widget->inherits("FileShareDlg") && widget->isVisible())
+                return widget;
+        return nullptr;
+    }
+
+    bool dropTestFile()
+    {
+        const auto path = qEnvironmentVariable("PSI_UI_OMEMO_FILE");
+        if (!QFile::exists(path))
+            return false;
+        QMimeData mime;
+        mime.setUrls({QUrl::fromLocalFile(path)});
+        const QPoint pos(10, 10);
+        QDragEnterEvent enter(pos, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(chat, &enter);
+        if (!enter.isAccepted())
+            return false;
+        QDropEvent drop(QPointF(pos), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(chat, &drop);
+        return true;
+    }
+
+    void omemoFileStep(bool alice)
+    {
+        const auto caption = alice ? QStringLiteral("omemo-ui-file-caption-alice")
+                                   : QStringLiteral("omemo-ui-file-caption-bob");
+        const auto cancelled = caption + QStringLiteral("-cancelled");
+        if (stage == 30 || stage == 32) {
+            auto *edit = composer(chat);
+            if (!edit) {
+                fail("File sharing composer missing");
+                return;
+            }
+            edit->setPlainText(stage == 30 ? cancelled : caption);
+            if (!dropTestFile()) {
+                fail("File sharing drag and drop failed");
+                return;
+            }
+            stage = stage == 30 ? 31 : 33;
+        } else if (stage == 31 || stage == 33) {
+            auto *dialog = fileShareDialog();
+            if (!dialog)
+                return;
+            auto *edit = composer(dialog);
+            auto *origin = composer(chat);
+            auto *encrypt = dialog->findChild<QCheckBox *>("cb_encrypt");
+            auto *buttons = dialog->findChild<QDialogButtonBox *>("buttonBox");
+            if (!edit || !origin || !origin->toPlainText().isEmpty()
+                || edit->toPlainText() != (stage == 31 ? cancelled : caption)
+                || !encrypt || !encrypt->isChecked() || !buttons) {
+                fail("File sharing lost the caption or encryption selection");
+                return;
+            }
+            auto *button = buttons->button(stage == 31 ? QDialogButtonBox::Cancel : QDialogButtonBox::Apply);
+            if (!button || !button->isEnabled()) {
+                fail("File sharing action missing");
+                return;
+            }
+            stage = stage == 31 ? 34 : 35;
+            button->click();
+        } else if (stage == 34) {
+            if (fileShareDialog())
+                return;
+            auto *edit = composer(chat);
+            if (!edit || edit->toPlainText() != cancelled) {
+                fail("Cancelled file share did not restore the original draft");
+                return;
+            }
+            qInfo("UI-PROBE OMEMO FILE CANCELLED");
+            stage = 32;
+        } else if (stage == 35) {
+            if (fileShareDialog() || !otrRenderedMessages().contains(caption))
+                return;
+            qInfo("UI-PROBE OMEMO FILE SENT");
+            stage = 36;
+        }
+    }
+
     void omemoStep()
     {
-        if (elapsed.elapsed() > 120000) {
+        if (elapsed.elapsed() > ((qEnvironmentVariableIsSet("PSI_UI_OMEMO_HISTORY")
+                                  || qEnvironmentVariableIsSet("PSI_UI_OMEMO_FILE")) ? 420000 : 120000)) {
             qCritical().noquote() << "UI-PROBE OMEMO RENDERED:" << otrRenderedMessages();
             fail("First-contact OMEMO timed out");
             return;
@@ -538,7 +739,27 @@ public:
                 return;
             qInfo("UI-PROBE OMEMO ROUNDTRIP");
             stage = 9;
-        } else if (stage == 9 && omemoBarrier("finish")) {
+        } else if (stage == 9 && !pgp && !otr && omemoBarrier("history-start")) {
+            auto *area = qobject_cast<QAbstractScrollArea *>(historyTimeline());
+            if (!area) {
+                fail("Native history timeline missing");
+                return;
+            }
+            area->verticalScrollBar()->triggerAction(QAbstractSlider::SliderToMaximum);
+            stage = 20;
+        } else if (stage >= 20 && stage <= 22) {
+            omemoHistoryStep(alice);
+        } else if ((stage == 9 || stage == 23) && !pgp && !otr && omemoBarrier("file-start")) {
+            auto *area = qobject_cast<QAbstractScrollArea *>(historyTimeline());
+            if (!area) {
+                fail("Native file sharing timeline missing");
+                return;
+            }
+            area->verticalScrollBar()->triggerAction(QAbstractSlider::SliderToMaximum);
+            stage = 30;
+        } else if (stage >= 30 && stage <= 35) {
+            omemoFileStep(alice);
+        } else if ((stage == 9 || stage == 23 || stage == 36) && omemoBarrier("finish")) {
             timer.stop();
             qInfo("UI-PROBE PASS: first-contact OMEMO");
             for (auto *widget : QApplication::topLevelWidgets())

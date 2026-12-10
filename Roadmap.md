@@ -140,3 +140,20 @@ Qt 5.15.18 and Qt 6.10.2 each passed 18 native chat, history and widget test tar
 - [ ] Maintainer accepted deferring further logical-history compaction beyond RC1; preserve the current bounded payload policy and document residual per-known-row metadata growth separately.
 - [x] CI 48421983607: normal refills and active clear settled with zero handles, tokens and events in both persisted fixtures. Active close reached timeline=0 but the probe omitted the row counter; the strict polling introduced in db3d2ff therefore raised KeyError before checking retirement. Emit rows=0 when no timeline exists and explicitly check timeline presence/absence after clear/close. Ubuntu's unrelated serverless_ui heap-corruption failure passed on rerun; its underlying cause has not been established.
 - [x] Rebase the complete branch, including the derived-cache merge, onto master 1ddb62a (Intel ordinary macOS CI; both architectures remain in release packaging).
+
+## RC encrypted history regression coverage
+
+- [x] Extend the existing first-contact GUI/Prosody fixture for both OMEMO wire profiles with 320 encrypted composer messages, exact SQLite persistence and a known evicted incoming anchor restored through EDB on both peers.
+- [x] Reuse the existing compile-gated RC seek/diagnostic API and the existing server wire audit; no production change or separate build.
+- [ ] Validate the new scenario in CI; investigate any failing persistence/projection path before release.
+- [ ] Extend existing fixture with actual encrypted HTTP attachment transfer, receiver integrity/MIME and cancellation checks; avoid duplicating component tests.
+- [x] Add bidirectional real HTTPS upload/download with disposable CA, cancelled file share/draft restore, correct encrypted caption, SFS MIME or legacy extension, ciphertext-only storage, and receiver cache byte equality. Reject visible file key material on the XMPP wire.
+- [ ] Validate the new real HTTPS/GUI fixture on CI; separate transport, persistence and widget failures using logs.
+- [x] Add session-only encrypted history load and verify zero persisted test events after the shutdown barrier. Run persisted history, session-only and file scenarios independently with fresh profiles and Prosody, sharing one build.
+- [ ] Verify the three independent scenarios for each OMEMO profile in CI.
+- [x] Initial Psi CI 48436883410: all platform builds, both session-only profiles and existing OTR/OpenPGP suites pass. Both persisted-history cases and the legacy attachment EDB lookup used an incorrect incoming direction (0); HistoryEventFactory encodes incoming as 2, outgoing as 1. Correct the test without weakening encryption assertions. OMEMO 2 file case also exits unexpectedly after upload; collect native debugger backtrace and process exit status before cleanup to diagnose separately.
+- [x] Update Iris gitlink to merged #221 (e8a8353b) so the verified control-stanza fix is included in Psi's RC integration run.
+- [ ] Confirm persisted history and encrypted file cases in the next CI; diagnose any remaining native crash rather than guessing at production code.
+- [x] CI 48444008338: corrected EDB assertions confirm both 320-message persisted-history/eviction cases, both session-only cases, Legacy HTTPS attachments and existing OTR/OpenPGP suites. OMEMO 2 HTTPS file exchange alone crashes in the GUI thread at EncryptionJob::~EncryptionJob (QtXml); GDB backtrace confirms it is not an upload timeout or EDB lookup error.
+- [x] Test Iris #222 candidate with isolated owning DOM for SFS raw URL and opaque source subtrees. Existing file-sharing UI scenario remains unchanged; the Iris lifetime test covers the previously borrowed-node behavior separately.
+- [x] CI 48501032086 confirmed all encrypted history, file and session-only cases pass with the SFS DOM ownership fix; all seven Psi workflows passed. Iris #222 merged after normal and sanitizer lifetime tests passed. Pin final Iris master squash commit 83b31da798347ccf679d9ab56b3ccae842a9a40e.

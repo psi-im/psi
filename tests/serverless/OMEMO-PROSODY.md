@@ -52,3 +52,17 @@ server verifies the legacy `jabber:x:encrypted` stanza namespace and rejects
 plaintext test payloads. This is a runtime smoke test, not a test of manual
 key creation, password prompts or interoperability with another implementation.
 No developer keyring is used; temporary agents are stopped on cleanup.
+
+## Encrypted history residency
+
+For both OMEMO profiles the shared workflow enables the existing RC history diagnostics and runs the first-contact GUI scenario with `--history`. Alice sends 320 distinct messages through the real composer, and both profiles must commit every sample exactly once in EDB. The probe seeks to a known evicted incoming message by its committed stanza ID and requires its original decrypted text to be materialized again. The Prosody wire audit rejects cleartext sample bodies. The diagnostic option remains disabled in normal builds.
+
+## Encrypted HTTP file sharing
+
+For both OMEMO profiles `--files` exercises the actual file drop and FileShareDlg, cancelled caption restoration, encrypted publication, a separate caption and attachment, original SFS MIME (OMEMO 2) or legacy filename extension, real Prosody XEP-0363 upload over trusted HTTPS, ciphertext length, and exact authenticated PNG bytes in the other profile's media cache. Both peers send different fixture images. The server rejects visible aesgcm key material, filenames and plaintext marker bodies. TLS certificate verification is not disabled.
+
+## Session-only encrypted history
+
+`--session-only` disables account logging in a fresh profile, sends the same 320 encrypted samples, requires bounded session-only rows and zero committed messages on both peers, then checks the actual EDB after clean shutdown for zero test events. The CI uses independent fresh Prosody/profile runs for history, session-only, and files per wire profile, sharing the same build; one failed case cannot mask the others.
+
+EDB direction values match `HistoryEventFactory::encode`: outgoing is 1 and incoming is 2. The file-sharing cases run under the existing CI GDB setup to capture a native backtrace on an unexpected process exit. Exit status is recorded before fixture cleanup.

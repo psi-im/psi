@@ -19,3 +19,8 @@
 - [x] Merge Iris #212 and update the gitlink to the accepted Iris commit.
 - [ ] Confirm the minimum compatible released Iris version (provisionally 1.6.3).
 - [ ] Mixed accounts with mutually exclusive OMEMO profiles may require a broader message delivery design; a single wire stanza cannot address two incompatible profiles.
+
+## RC1 live regression (Psi #1238)
+
+- [x] Extend both existing OMEMO wire-profile GUI tests with real Prosody HTTP File Upload over trusted HTTPS, file sharing cancellation and caption restoration, bidirectional encrypted captions and PNG attachment delivery, SFS MIME or legacy URL extension, ciphertext-only upload and exact decrypted receiver-cache bytes.
+- [ ] CI validation; independent-client and non-OMEMO file-sharing profiles remain separate coverage.

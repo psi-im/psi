@@ -39,8 +39,13 @@ local function audit_message(event)
         module:log("error", "OMEMO_UI_PLAINTEXT_RTT %s %s", from, to)
     end
     local body = stanza:get_child_text("body") or ""
-    if body:find("omemo-ui-first-contact-", 1, true) or body:find("otr-ui-first-contact-", 1, true) then
+    if body:find("omemo-ui-", 1, true) or body:find("otr-ui-first-contact-", 1, true) then
         module:log("error", "OMEMO_UI_PLAINTEXT %s %s", from, to)
+    end
+    local outer = tostring(stanza)
+    if outer:find("aesgcm://", 1, true) or outer:find("omemo-test-alice.png", 1, true)
+        or outer:find("omemo-test-bob.png", 1, true) then
+        module:log("error", "OMEMO_UI_PLAINTEXT_FILE %s %s", from, to)
     end
     if stanza:get_child("openpgp", ox) and not stanza:get_child("body") then
         module:log("info", "OX_BODYLESS_WIRE %s %s", from, to)

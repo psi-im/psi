@@ -15,4 +15,16 @@ modules_disabled = { "tls"; "s2s"; }
 default_archive_policy = true
 archive_expires_after = "1w"
 log = { info = "*console"; error = "*console"; }
+-- Use the real XEP-0363 HTTP service. The CI-only CA is trusted by both
+-- Psi profiles; TLS checks must stay enabled.
+http_ports = {}
+https_ports = { 5281 }
+https_interfaces = { "0.0.0.0" }
+https_ssl = {
+    certificate = "/opt/omemo-tls/server.crt";
+    key = "/opt/omemo-tls/server.key";
+}
 VirtualHost "localhost"
+Component "upload.localhost" "http_file_share"
+    http_host = "localhost"
+    http_external_url = "https://localhost:55324/"
