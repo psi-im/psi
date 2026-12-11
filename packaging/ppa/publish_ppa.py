@@ -119,7 +119,7 @@ def upload_signed(archive, changes):
         print(result.stdout, flush=True)
         if result.returncode == 0:
             return
-        transfers = re.findall(r"^\s*Uploading ([^\n]+): (.+)$", result.stdout, re.MULTILINE)
+        transfers = re.findall(r"^[ \t]+Uploading ([^\s:]+): ([^\n]+)$", result.stdout, re.MULTILINE)
         first_file_failure = (len(transfers) == 1 and transfers[0][0] == dsc
                               and transfers[0][1] == "550 Requested action not taken: internal server error")
         if not first_file_failure or attempt == 2:

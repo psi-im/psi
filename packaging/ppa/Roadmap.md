@@ -14,4 +14,5 @@
 
 - [x] Confirm key import, signing and JDNS FTP transfer in both Ubuntu series (run 48896415116).
 - [x] Independently verify signed control files and add bounded retry for the exact FTP 550 failure on the first DSC transfer; never blindly retry ambiguous partial uploads.
-- [ ] Confirm JDNS acceptance in Launchpad and retry the remaining publications after review.
+- [x] Maintainer confirmed Launchpad Accepted notifications for JDNS in both Ubuntu series.
+- [ ] Retry the remaining publications after review.
