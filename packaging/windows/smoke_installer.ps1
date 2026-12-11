@@ -42,7 +42,7 @@ try {
 
     foreach ($obsolete in @('Qt6WebEngineCore.dll', 'Qt6WebEngineWidgets.dll')) {
         if (Test-Path (Join-Path $installDir $obsolete)) {
-            throw "BASIC installer unexpectedly contains $obsolete"
+            throw "Windows installer unexpectedly contains $obsolete"
         }
     }
 
@@ -50,11 +50,11 @@ try {
     if (-not (Test-Path $buildInfo)) {
         throw 'Installed package is missing BUILD-INFO.txt'
     }
-    if ((Get-Content $buildInfo -Raw) -notmatch "(?m)^Chat rendering: BASIC\r?$") {
-        throw "Installed package does not report Chat rendering: BASIC"
+    if ((Get-Content $buildInfo -Raw) -notmatch "(?m)^Chat rendering: Native\r?$") {
+        throw "Installed package does not report Chat rendering: Native"
     }
 
-    Write-Host "Launching installed BASIC Psi (without SDK or build-tree DLLs)"
+    Write-Host "Launching installed Psi (without SDK or build-tree DLLs)"
     $oldPath = $env:PATH
     try {
         # Avoid accidentally resolving DLLs against the runner's Qt and SDK paths.

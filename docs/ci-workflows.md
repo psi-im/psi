@@ -11,7 +11,7 @@ and manual dispatch:
 
 - `ubuntu.yml`, `fedora.yml`: Linux Qt6 BASIC.
 - `macos-intel.yml`: macOS Intel (x86_64) Qt6 BASIC on `macos-15-intel`.
-- `windows-msvc-qt6.yml`: Windows 10/11 Qt6 BASIC.
+- `windows-msvc-qt6.yml`: Windows 10/11 Qt6.
 - `windows-msys2-qt5.yml`: Windows 7 Qt5 compatibility.
 - `dependency-lock.yml`: lightweight lock and CI contract checks (PRs to
   master). No additional AI-branch push run. The release gate requires a
@@ -53,7 +53,7 @@ lock unless a manual revision override is supplied.
 | `appimage.yml` | Supplemental release-appimage branch creation, targeted packaging PRs, manual dispatch |
 | `source-packaging.yml` | Source packaging/lock PRs, dispatch or release call |
 | `macos-packaging.yml` | Dispatch or reusable release call |
-| `windows-msvc-qt6-packaging.yml` | Windows packaging/profile PRs (build-only), dispatch or reusable release call |
+| `windows-msvc-qt6-packaging.yml` | Windows packaging/profile PRs (build-only), dispatch or reusable release call; artifact `psi-windows-msvc-qt612-x64` |
 | `appimage-packaging.yml` | Reusable call only |
 | `macos-profile.yml`, `windows-msvc-qt6-profile.yml`, `windows-msys2-qt5-profile.yml` | Reusable calls only |
 | `windows-sdk-msvc-qt6.yml`, `windows-sdk-msys2-qt5.yml` | Manual SDK rebuild or reusable call when SDK is missing |

@@ -1,4 +1,4 @@
-name: Psi 1.6 beta 1 Windows BASIC release
+name: Psi 1.6 beta 1 Windows release
 
 # A release branch is created from the reviewed master commit after the normal
 # CI passes. The branch creation starts a tagged Windows build; tag/release
@@ -49,7 +49,7 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
   package:
-    name: Package and smoke-test Psi 1.6 beta 1 BASIC
+    name: Package and smoke-test Psi 1.6 beta 1
     needs: gate
     uses: ./.github/workflows/windows-msvc-qt6-packaging.yml
     with:
@@ -66,10 +66,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Download verified Windows BASIC packages
+      - name: Download verified Windows packages
         uses: actions/download-artifact@v4
         with:
-          name: psi-windows-msvc-qt612-BASIC-x64
+          name: psi-windows-msvc-qt612-x64
           path: release
 
       - name: Verify artifact identity and checksums
@@ -96,10 +96,10 @@ jobs:
               if missing:
                   raise SystemExit(f"Required release payload missing: {missing}")
               info = z.read(names["BUILD-INFO.txt"]).decode("utf-8-sig")
-              if f"Psi version: {version}" not in info or "Chat rendering: BASIC" not in info:
+              if f"Psi version: {version}" not in info or "Chat rendering: Native" not in info:
                   raise SystemExit(f"Incorrect beta source or chat backend: {info}")
               if "Qt6WebEngineCore.dll" in names:
-                  raise SystemExit("BASIC installer unexpectedly bundles Qt WebEngine")
+                  raise SystemExit("Windows installer unexpectedly bundles Qt WebEngine")
           PY
           sha256sum "psi-$VERSION-win10-x64.zip" "psi-$VERSION-win10-x64-setup.exe" > SHA256SUMS.txt
           cat SHA256SUMS.txt
@@ -117,7 +117,7 @@ jobs:
           cat > release-notes.md <<'EOF'
           Psi 1.6 beta 1 — Windows 10/11 x64 preview
 
-          - Built with MSVC 2022, Qt 6.12 and the BASIC native chat renderer (no Qt WebEngine).
+          - Built with MSVC 2022, Qt 6.12 and the native chat renderer (no Qt WebEngine).
           - Includes separately released Plugins 1.6 and PsiMedia v1.2.1 with GStreamer.
           - Installs via NSIS or runs from the portable ZIP.
           - Automated verification silently installs the NSIS package and starts the installed psi.exe; manual verification also covered XMPP audio/video calling.
@@ -129,7 +129,7 @@ jobs:
           gh release create "$VERSION" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
-            --title "Psi $VERSION — Windows x64 Qt 6.12 BASIC" \
+            --title "Psi $VERSION — Windows x64 Qt 6.12" \
             --prerelease \
             --notes-file release-notes.md \
             release/*.zip release/*-setup.exe release/SHA256SUMS.txt

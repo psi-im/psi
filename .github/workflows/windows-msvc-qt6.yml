@@ -1,4 +1,4 @@
-name: Windows MSVC Qt 6.12 compile/test CI (BASIC default)
+name: Windows MSVC Qt 6.12 compile/test CI
 
 on:
   push:
@@ -97,7 +97,7 @@ jobs:
       force_rebuild: false
 
   modern:
-    name: Compile and test Windows 10/11 MSVC Qt 6.12 (BASIC)
+    name: Compile and test Windows 10/11 MSVC Qt 6.12
     needs:
       - check-sdk
       - build-sdk

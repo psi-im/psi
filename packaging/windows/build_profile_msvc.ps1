@@ -261,7 +261,7 @@ Windows profile: modern
 Compiler: MSVC $env:VCToolsVersion
 Target baseline: Windows 10 (_WIN32_WINNT=0x0A00, WINVER=0x0A00)
 Qt: $qtVersion
-Chat rendering: BASIC
+Chat rendering: Native
 Translations: psi-im/psi-l10n $l10nRevision
 "@ | Set-Content (Join-Path $stageDir 'BUILD-INFO.txt') -Encoding utf8
 
