@@ -188,7 +188,9 @@ Qt 5.15.18 and Qt 6.10.2 each passed 18 native chat, history and widget test tar
 
 - [x] Merge Psi #1243 and Plugins #181 after green CI. Request Plugins 1.6.5 release at 8458d1473248d292c2b09aa2995dacb5f77b0997.
 - [x] Start a build-only AppImage using the exact merged plugin sources in parallel with official plugin packaging; verify the source manifest and presence of the OpenPGP plugin.
-- [ ] Before merge, verify published Plugins 1.6.5 tag/assets and all PR checks. Manually verify the embedded OpenPGP page and remaining Wayland EGL warning.
+- [x] Plugins 1.6.5 packaging failed on the Windows runner (missing unzip). Plugins #182 replaced unzip with CMake archive extraction and passed all platform checks. Official Plugins 1.6.6 release published from 291321910a7d84cf972d60cf75b424c259503ce8; verified immutable tag and all four release assets.
+- [x] Maintainer confirmed the locally built crypto settings UI is now correct.
+- [ ] Verify all final Psi CI checks against Plugins 1.6.6, including released Windows/macOS binaries and AppImage source provenance. Remaining manual runtime checks: account switching and Apply/Cancel, both wire protocols, Wayland EGL.
 
 - [x] Diagnose the stale About version: the PR-only AppImage wrapper forced 1.6_b2 despite newer sources. Derive the base version from the nearest reachable supported application tag, retaining exact PR source provenance and unchanged release publication rules.
 - [ ] Verify the next PR AppImage reports 1.6_rc1 in its embedded version smoke test.
@@ -204,4 +206,6 @@ Qt 5.15.18 and Qt 6.10.2 each passed 18 native chat, history and widget test tar
 - [x] Verify the actual git archive substitution with SDK tags and restore the Git Version configure diagnostic expected by the legacy Windows build profile.
 
 - [x] Support offline shallow development checkouts using the requested 1.5.99 fallback with the available short Git hash and no invented commit count. Require exact version metadata for production. Accept an externally generated, ignored .version file (QCA/Iris convention). Add real shallow-clone and tagged-clone regressions.
-- [ ] Verify the shallow-clone regressions in CI.
+- [x] Shallow-clone regressions passed in dependency-lock CI at 26c1139d3e19204c65c138be30d38734a5954430.
+- [x] Pin published Plugins 1.6.6 in dependencies.lock.json for the final packaging run; preserve the existing RC1 release tag.
+- [ ] Verify all packaging jobs at the updated lock.
