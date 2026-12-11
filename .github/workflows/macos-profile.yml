@@ -50,11 +50,34 @@ jobs:
           version: ${{ steps.deps.outputs.qt6_version }}
           modules: qtmultimedia qtimageformats
           cache: true
-      - name: Install build tools and crypto dependencies
+      - name: Install prebuilt ccache
+        shell: bash
         run: |
-          brew list ccache >/dev/null 2>&1 || brew install ccache
-          brew list ninja >/dev/null 2>&1 || brew install ninja
-          brew list pkgconf >/dev/null 2>&1 || brew install pkgconf
+          set -euo pipefail
+          # The Intel runner may lack Homebrew bottles. Installing ccache via
+          # brew can rebuild LLVM, Rust and OpenSSL before compiling Psi.
+          version=4.14.4
+          archive="$RUNNER_TEMP/ccache-$version-darwin.tar.gz"
+          curl --fail --location --retry 3 --max-time 180 \
+            "https://github.com/ccache/ccache/releases/download/v$version/ccache-$version-darwin.tar.gz" \
+            -o "$archive"
+          printf '%s  %s\n' de1429cbcd37d761c5b01153aa99f6f7df7b9a6796d0bd6661bea72782954c72 "$archive" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/ccache-dist" "$RUNNER_TEMP/ccache-bin"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/ccache-dist"
+          binary=$(find "$RUNNER_TEMP/ccache-dist" -type f -name ccache -print -quit)
+          test -n "$binary"
+          install -m 755 "$binary" "$RUNNER_TEMP/ccache-bin/ccache"
+          lipo "$RUNNER_TEMP/ccache-bin/ccache" -verify_arch "$(uname -m)"
+          "$RUNNER_TEMP/ccache-bin/ccache" --version
+          echo "$RUNNER_TEMP/ccache-bin" >> "$GITHUB_PATH"
+      - name: Install build tools and crypto dependencies
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: |
+          set -euo pipefail
+          command -v cmake
+          command -v ninja >/dev/null || brew install ninja
+          command -v pkg-config >/dev/null || brew install pkgconf
           brew list openssl@3 >/dev/null 2>&1 || brew install openssl@3
           echo "OPENSSL_ROOT_DIR=$(brew --prefix openssl@3)" >> "$GITHUB_ENV"
       - name: Install official GStreamer SDK and OpenSSL-backed libSRTP
