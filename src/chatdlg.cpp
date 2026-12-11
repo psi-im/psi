@@ -1085,13 +1085,14 @@ void ChatDlg::appendMessage(const Message &m, bool local, qint64 historyId, cons
     // }
 
 #ifdef PSI_PLUGINS
-    const auto originalHtml = htmlElem.toString("span");
+    const auto originalHtml = htmlElem.body().isNull() ? QString() : htmlElem.toString("span");
     QDomElement html = htmlElem.body();
     PluginManager::instance()->appendingChatMessage(account(), jid().full(), body, html, local);
 
     if (!html.isNull())
         htmlElem.setBody(html);
-    if (body != dm.body() || originalHtml != htmlElem.toString("span"))
+    const auto renderedHtml = htmlElem.body().isNull() ? QString() : htmlElem.toString("span");
+    if (body != dm.body() || originalHtml != renderedHtml)
         mv.preserveHistoryPayload();
 #endif
     if (dm.body() != dm.body(dm.lang()))
@@ -1099,7 +1100,11 @@ void ChatDlg::appendMessage(const Message &m, bool local, qint64 historyId, cons
 
     if (PsiOptions::instance()->getOption("options.html.chat.render").toBool() && !htmlElem.body().isNull()
         && !htmlElem.body().firstChild().isNull()) {
+#ifdef PSI_PLUGINS
+        mv.setHtml(renderedHtml);
+#else
         mv.setHtml(htmlElem.toString("span"));
+#endif
     } else {
         mv.setPlainText(body);
     }
