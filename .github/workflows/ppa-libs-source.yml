@@ -36,7 +36,8 @@ jobs:
         with:
           persist-credentials: false
       - run: |
-          bash -n packaging/ppa/prepare-libs-source.sh packaging/ppa/sign-and-publish.sh
+          bash -n packaging/ppa/prepare-libs-source.sh
+          bash -n packaging/ppa/sign-and-publish.sh
           python3 -m unittest discover -s packaging/ppa -p 'test_*.py'
   source:
     needs: test

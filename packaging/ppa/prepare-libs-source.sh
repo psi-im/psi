@@ -65,10 +65,14 @@ for name in "${components[@]}"; do
     ref=$(cat "$work/$name.tag")
     sha=$(cat "$work/$name.commit")
     upstream=${ref#v}
-    version="$upstream-$revision"
+    package_revision=$revision
+    if [[ "$name" != "$component" ]]; then
+        package_revision="1~${revision#*~}"
+    fi
+    version="$upstream-$package_revision"
     dest="$output/$name"
     mkdir "$dest"
-    (cd "$work/$name" && debian/prepare-source "$ref" "$series" "$revision" "$dest")
+    (cd "$work/$name" && debian/prepare-source "$ref" "$series" "$package_revision" "$dest")
     dsc="$dest/${package}_${version}.dsc"
     changes="$dest/${package}_${version}_source.changes"
     test -s "$dsc"
