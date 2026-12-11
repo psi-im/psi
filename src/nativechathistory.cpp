@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "nativechathistory.h"
+#include "chatmessagecontent.h"
 #include "eventdb.h"
 #include "filesharingmanager.h"
 #include "historysync.h"
@@ -83,25 +84,22 @@ MessageView nativeHistoryMessage(PsiAccount *account, const XMPP::Jid &peer, con
 {
     const bool subject = message.body().isEmpty() && !message.subject().isNull()
         && !MessageFileShares::hasFileShares(message) && message.html().body().isNull();
-    QString body = subject ? message.subject() : message.body();
-    auto html = message.html();
-    bool changedByPlugin = false;
+    ChatMessageFilter filter;
 #ifdef PSI_PLUGINS
     if (account && applyPlugins && !subject) {
-        const auto originalHtml = html.toString("span");
-        auto element = html.body();
-        PluginManager::instance()->appendingChatMessage(account, peer.full(), body, element, local);
-        if (!element.isNull())
-            html.setBody(element);
-        changedByPlugin = body != message.body() || originalHtml != html.toString("span");
+        filter = [account, &peer, local](QString &body, QDomElement &html) {
+            PluginManager::instance()->appendingChatMessage(account, peer.full(), body, html, local);
+        };
     }
 #else
     Q_UNUSED(applyPlugins);
 #endif
-    auto view = MessageView::fromPlainText(body, subject ? MessageView::Subject : MessageView::Message);
-    if (PsiOptions::instance()->getOption("options.html.chat.render").toBool() && !html.body().firstChild().isNull())
-        view.setHtml(html.toString("span"));
-    if (changedByPlugin)
+    const auto content = prepareChatMessageContent(subject ? message.subject() : message.body(), message.html(),
+        PsiOptions::instance()->getOption("options.html.chat.render").toBool(), filter);
+    auto view = MessageView::fromPlainText(content.body, subject ? MessageView::Subject : MessageView::Message);
+    if (content.renderHtml)
+        view.setHtml(content.html);
+    if (content.changedByFilter)
         view.preserveHistoryPayload();
     if (account)
         account->psi()->fileSharingManager()->fillMessageView(view, message, account);

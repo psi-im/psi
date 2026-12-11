@@ -182,7 +182,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: psi-windows-msvc-qt612-BASIC-x64
+          name: psi-windows-msvc-qt612-x64
           path: windows
       - uses: actions/download-artifact@v4
         with:
@@ -232,7 +232,7 @@ jobs:
               if any(n not in names for n in required):
                   raise SystemExit("Missing Windows release payload")
               info = z.read(names["BUILD-INFO.txt"]).decode("utf-8-sig").splitlines()
-              if (f"Psi version: {version}" not in info or "Chat rendering: BASIC" not in info
+              if (f"Psi version: {version}" not in info or "Chat rendering: Native" not in info
                       or f"Psi revision: {os.environ['GITHUB_SHA']}" not in info):
                   raise SystemExit("Unexpected Windows package version or renderer")
               if "Qt6WebEngineCore.dll" in names:

@@ -210,8 +210,16 @@ Qt 5.15.18 and Qt 6.10.2 each passed 18 native chat, history and widget test tar
 - [x] Pin published Plugins 1.6.6 in dependencies.lock.json for the final packaging run; preserve the existing RC1 release tag.
 - [ ] Verify all packaging jobs at the updated lock.
 
+## RC Windows packaging naming
+
+- [x] Remove the obsolete BASIC label from Windows packaging artifacts and workflow names; align all artifact consumers.
+- [x] Report the native chat renderer in BUILD-INFO and verify it consistently in smoke and publication checks.
+- [x] Extend the dependency-lock contract for canonical artifact names; preserve legacy release-asset cleanup.
+- [ ] Validate the Windows all-in-one packaging workflow and dependency-lock CI.
+
 ## RC: direct chat HTML stability
 
-- [x] Skip serialization of absent HTML during plugin history-payload comparison.
-- [x] Reuse the serialized plugin-adjusted HTML for rendering.
-- [ ] Validate Windows and other platform CI; confirm the reported crash is resolved.
+- [x] Share optional HTML presentation between live delivery and native history replay.
+- [x] Keep plugin-adjusted content resident when it differs from stored content.
+- [x] Add local QtTest coverage for text, rich text and presentation filters; include the target in MSVC CI.
+- [ ] Verify the QtTest and Windows runtime results; obtain reporter confirmation.
