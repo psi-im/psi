@@ -376,8 +376,21 @@ class DependencyLockTests(unittest.TestCase):
         self.assertNotIn("chat_type:", packaging)
         self.assertNotIn("-DCHAT_TYPE", builder)
         self.assertNotIn("Chatlog type - Basic", builder)
-        self.assertIn("Chat rendering: BASIC", builder)
-        self.assertIn("BASIC installer unexpectedly contains", smoke)
+        self.assertIn("Chat rendering: Native", builder)
+        self.assertIn("Windows installer unexpectedly contains", smoke)
+        self.assertIn("Chat rendering: Native", smoke)
+        workflow_dir = ROOT / ".github/workflows"
+        artifact = "psi-windows-msvc-qt612-x64"
+        self.assertIn(f"name: {artifact}", profile)
+        self.assertIn("name: psi-windows-msvc-qt612-diagnostics", profile)
+        for workflow in ("windows-msvc-qt6-packaging.yml", "psi-release.yml",
+                         "psi-1.6-beta1-release.yml", "psi-1.6-beta2-release.yml"):
+            consumer = (workflow_dir / workflow).read_text()
+            self.assertIn(f"name: {artifact}", consumer, workflow)
+            self.assertNotIn("BASIC", consumer, workflow)
+        self.assertNotIn("BASIC", profile)
+        self.assertIn("Chat rendering: Native",
+                      (ROOT / ".github/scripts/publish-windows-assets.sh").read_text())
 
 
 if __name__ == "__main__":
