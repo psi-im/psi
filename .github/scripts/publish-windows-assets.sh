@@ -29,7 +29,7 @@ with zipfile.ZipFile(archive) as package:
             raise SystemExit(f"Missing package member: {required}")
     info = package.read(names["BUILD-INFO.txt"]).decode("utf-8-sig").splitlines()
     for required in (f"Psi version: {version}", f"Psi revision: {revision}",
-                     "Chat rendering: BASIC"):
+                     "Chat rendering: Native"):
         if required not in info:
             raise SystemExit(f"Incorrect package provenance: {required}")
 PY
