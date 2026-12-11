@@ -18,6 +18,7 @@
  */
 
 #include "chatdlg.h"
+#include "chatmessagecontent.h"
 #include "chateditproxy.h"
 #include "rtt/rttsendqueue.h"
 
@@ -1078,31 +1079,22 @@ void ChatDlg::appendMessage(const Message &m, bool local, qint64 historyId, cons
 
     MessageView mv(MessageView::Message);
 
-    QString     body     = dm.body();
-    HTMLElement htmlElem = dm.html();
-    // if (m.forwarded().type() == Forwarding::ForwardedMessage) {
-    //     TODO
-    // }
-
+    ChatMessageFilter filter;
 #ifdef PSI_PLUGINS
-    const auto originalHtml = htmlElem.toString("span");
-    QDomElement html = htmlElem.body();
-    PluginManager::instance()->appendingChatMessage(account(), jid().full(), body, html, local);
-
-    if (!html.isNull())
-        htmlElem.setBody(html);
-    if (body != dm.body() || originalHtml != htmlElem.toString("span"))
-        mv.preserveHistoryPayload();
+    filter = [this, local](QString &body, QDomElement &html) {
+        PluginManager::instance()->appendingChatMessage(account(), jid().full(), body, html, local);
+    };
 #endif
-    if (dm.body() != dm.body(dm.lang()))
+    const auto content = prepareChatMessageContent(dm.body(), dm.html(),
+        PsiOptions::instance()->getOption("options.html.chat.render").toBool(), filter);
+    const auto &body = content.body;
+    if (content.changedByFilter || dm.body() != dm.body(dm.lang()))
         mv.preserveHistoryPayload();
 
-    if (PsiOptions::instance()->getOption("options.html.chat.render").toBool() && !htmlElem.body().isNull()
-        && !htmlElem.body().firstChild().isNull()) {
-        mv.setHtml(htmlElem.toString("span"));
-    } else {
+    if (content.renderHtml)
+        mv.setHtml(content.html);
+    else
         mv.setPlainText(body);
-    }
     mv.setMessageId(dm.id());
     mv.setReactionTargetId(MessageView::reactionTarget(dm));
     mv.setRetractionTargetId(MessageView::retractionTarget(dm));

@@ -216,3 +216,10 @@ Qt 5.15.18 and Qt 6.10.2 each passed 18 native chat, history and widget test tar
 - [x] Report the native chat renderer in BUILD-INFO and verify it consistently in smoke and publication checks.
 - [x] Extend the dependency-lock contract for canonical artifact names; preserve legacy release-asset cleanup.
 - [ ] Validate the Windows all-in-one packaging workflow and dependency-lock CI.
+
+## RC: direct chat HTML stability
+
+- [x] Share optional HTML presentation between live delivery and native history replay.
+- [x] Keep plugin-adjusted content resident when it differs from stored content.
+- [x] Add local QtTest coverage for text, rich text and presentation filters; include the target in MSVC CI.
+- [ ] Verify the QtTest and Windows runtime results; obtain reporter confirmation.

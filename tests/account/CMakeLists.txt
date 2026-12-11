@@ -80,6 +80,14 @@ if(ACCOUNT_IRIS_TARGET)
 
     # Disk-cache reader uses real Iris modern and legacy vCard parsers.
     find_package(Qt${QT_DEFAULT_MAJOR_VERSION} REQUIRED COMPONENTS Xml)
+    add_executable(account_chat_message_content_test chatmessagecontenttest.cpp)
+    set_target_properties(account_chat_message_content_test PROPERTIES AUTOMOC ON)
+    target_include_directories(account_chat_message_content_test PRIVATE ../../src)
+    target_link_libraries(account_chat_message_content_test PRIVATE ${ACCOUNT_IRIS_TARGET}
+        ${ACCOUNT_IRIS_STATIC_CYCLE} Qt${QT_DEFAULT_MAJOR_VERSION}::Xml Qt${QT_DEFAULT_MAJOR_VERSION}::Test)
+    add_test(NAME account_chat_message_content COMMAND account_chat_message_content_test)
+    set_tests_properties(account_chat_message_content PROPERTIES TIMEOUT 15)
+
     add_executable(account_vcard_disk_cache_test vcarddiskcachetest.cpp ../../src/vcardfactory_data.cpp)
     set_target_properties(account_vcard_disk_cache_test PROPERTIES AUTOMOC ON CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
     target_include_directories(account_vcard_disk_cache_test PRIVATE ../../src)

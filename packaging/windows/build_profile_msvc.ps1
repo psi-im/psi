@@ -151,6 +151,7 @@ if ($RunTests) {
     $configureArgs += '-DIRIS_BUILD_TESTS=ON'
     Invoke-Checked cmake $configureArgs
     $testTargets = @(
+        'account_chat_message_content_test',
         'avcallpolicy_test', 'avcall_backend_lifecycle_test', 'avcall_capability_refresh_test',
         'discovery_items_test', 'crypto_native_provider_test',
         'omemo_element_test', 'omemo_bundle_item_test', 'omemo_jet_test',
@@ -167,7 +168,7 @@ if ($RunTests) {
         '--test-dir', $buildDir,
         '--output-on-failure',
         '--no-tests=error',
-        '-R', '^(avcall(policy|_(backend_lifecycle|capability_refresh))_test|discovery_items|crypto_native_provider|omemo_(element|bundle_item|jet)|jingle_(jetcipher|jet_connection))$',
+        '-R', '^(account_chat_message_content|avcall(policy|_(backend_lifecycle|capability_refresh))_test|discovery_items|crypto_native_provider|omemo_(element|bundle_item|jet)|jingle_(jetcipher|jet_connection))$',
         '-j', '1'
     )
     & cmake @testArgs
