@@ -27,6 +27,23 @@ private slots:
         QVERIFY(!content.changedByFilter);
     }
 
+    void plainTextFilter()
+    {
+        int calls = 0;
+        const auto unchanged = prepareChatMessageContent(QStringLiteral("hello"), {}, true,
+            [&calls](QString &, QDomElement &) { ++calls; });
+        QCOMPARE(calls, 1);
+        QCOMPARE(unchanged.body, QStringLiteral("hello"));
+        QVERIFY(!unchanged.renderHtml);
+        QVERIFY(!unchanged.changedByFilter);
+
+        const auto changed = prepareChatMessageContent(QStringLiteral("hello"), {}, true,
+            [](QString &body, QDomElement &) { body = QStringLiteral("translated"); });
+        QCOMPARE(changed.body, QStringLiteral("translated"));
+        QVERIFY(!changed.renderHtml);
+        QVERIFY(changed.changedByFilter);
+    }
+
     void richText()
     {
         const auto html = formattedBody();
