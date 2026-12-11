@@ -209,3 +209,9 @@ Qt 5.15.18 and Qt 6.10.2 each passed 18 native chat, history and widget test tar
 - [x] Shallow-clone regressions passed in dependency-lock CI at 26c1139d3e19204c65c138be30d38734a5954430.
 - [x] Pin published Plugins 1.6.6 in dependencies.lock.json for the final packaging run; preserve the existing RC1 release tag.
 - [ ] Verify all packaging jobs at the updated lock.
+
+## RC: direct chat HTML stability
+
+- [x] Skip serialization of absent HTML during plugin history-payload comparison.
+- [x] Reuse the serialized plugin-adjusted HTML for rendering.
+- [ ] Validate Windows and other platform CI; confirm the reported crash is resolved.
