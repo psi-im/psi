@@ -79,7 +79,7 @@ jobs:
 
   package:
     needs: plan
-    name: All-in-one Windows BASIC ZIP/NSIS and smoke test
+    name: All-in-one Windows ZIP/NSIS and smoke test
     uses: ./.github/workflows/windows-msvc-qt6-profile.yml
     with:
       package: true
@@ -99,7 +99,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: psi-windows-msvc-qt612-BASIC-x64
+          name: psi-windows-msvc-qt612-x64
           path: release-assets
       - name: Publish verified Windows packages
         env:
