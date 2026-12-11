@@ -47,6 +47,26 @@ class PublishingTests(unittest.TestCase):
                                Path("."), "fingerprint", "gpg", False)
             run.assert_not_called()
 
+    def test_retry_only_first_file_server_error(self):
+        archive = Mock(target="ppa:owner/archive")
+        changes = Path("qca/qca3_3.5.0-1_source.changes")
+        failure = Mock(returncode=1, stdout="Uploading to ppa (via ftp to ppa.launchpad.net):\n  Uploading qca3_3.5.0-1.dsc: 550 Requested action not taken: internal server error\n")
+        success = Mock(returncode=0, stdout="Successfully uploaded packages.")
+        with patch("publish_ppa.subprocess.run", side_effect=[failure, success]) as run, patch("publish_ppa.time.sleep") as sleep:
+            p.upload_signed(archive, changes)
+            self.assertEqual(run.call_count, 2)
+            sleep.assert_called_once_with(30)
+
+    def test_no_retry_after_partial_upload(self):
+        archive = Mock(target="ppa:owner/archive")
+        changes = Path("qca/qca3_3.5.0-1_source.changes")
+        failure = Mock(returncode=1, stdout="  Uploading qca3_3.5.0-1.dsc: done.\n  Uploading qca3_3.5.0.orig.tar.gz: 550 Requested action not taken: internal server error\n")
+        with patch("publish_ppa.subprocess.run", return_value=failure) as run, patch("publish_ppa.time.sleep") as sleep:
+            with self.assertRaisesRegex(RuntimeError, "check Launchpad"):
+                p.upload_signed(archive, changes)
+            run.assert_called_once()
+            sleep.assert_not_called()
+
     def test_historical_version_is_not_reused(self):
         archive = Mock()
         archive.active.return_value = None
