@@ -7,7 +7,6 @@ on:
         description: New public release version
         type: string
         required: true
-        default: 1.6_rc1
       publish:
         description: Publish a new release after all platform checks
         type: boolean
@@ -42,6 +41,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Validate release version and immutable source
         id: verify
@@ -55,7 +55,7 @@ jobs:
           case "$GITHUB_EVENT_NAME" in
             create) version="${GITHUB_REF_NAME#release/}"; publish=true ;;
             workflow_dispatch) version="$INPUT_VERSION"; publish="$INPUT_PUBLISH" ;;
-            pull_request) version=1.6_rc1 ;;
+            pull_request) version="$(python3 packaging/source/release_version.py HEAD)" ;;
           esac
           cmake "-DPSI_RELEASE_VERSION=$version" -P cmake/modules/psi-release-version.cmake
           if [[ "$version" == 1.6_b1 || "$version" == 1.6_b2 ]]; then

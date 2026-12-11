@@ -15,11 +15,11 @@ cd psi
 
 For an existing checkout run git submodule update --init --recursive. GitHub's automatically generated source archive does not contain submodule contents. Use the all-in-one archive, or initialize the submodules in a checkout.
 
-The all-in-one source archive includes Psi, its recursive Git submodules, official Plugins, PsiMedia and translations at the selected release revisions. The archive preserves the historical merged layout (plugins/generic, plugins/unix, plugins/generic/psimedia and translations); Psi's plugin API headers are kept in plugins/include and cannot be overwritten. SOURCE-MANIFEST.json identifies the actual revisions. To create an archive from a checked-out release:
+The all-in-one source archive includes Psi, its recursive Git submodules, official Plugins, PsiMedia and translations at the selected release revisions. The archive preserves the historical merged layout (plugins/generic, plugins/unix, plugins/generic/psimedia and translations); Psi's plugin API headers are kept in plugins/include and cannot be overwritten. SOURCE-MANIFEST.json identifies the actual revisions. Git release tags are the only tracked application version source. In a normal checkout CMake infers the version and development revision from the nearest reachable release tag; shallow checkouts need the relevant tag and ancestry for an exact version. Without them, development builds warn and use `1.5.99` (with the available Git revision); production builds fail instead. An external packaging tool can supply a generated, untracked `.version` file, as in QCA and Iris. CMake never fetches history itself. Git expands the tracked `.archive-version` template through `.gitattributes` `export-subst` when exporting a tarball or ZIP. The template has no hardcoded version. All-in-one exports stamp the requested release version into the same file (including candidates not yet tagged). CMake ignores the unexpanded template in a normal checkout and reads expanded metadata in builds without Git. GitHub-generated archives still omit submodule contents; prefer the all-in-one archive for offline builds. An explicit `-DPSI_VERSION` remains a manual override. To create an archive from a checked-out release:
 
 ```sh
 git submodule update --init --recursive
-python3 packaging/source/create_archive.py --version 1.6_rc1
+python3 packaging/source/create_archive.py
 ```
 
 Use Python 3.12 or later for archive generation. Building an extracted archive does not require this script or Git for the included sources. The archive is not a complete compiler/Qt SDK and does not vendor every transitive library. In particular, bundled Iris dependencies and bundled QtKeychain can fetch additional sources. For distro/offline builds provide system libraries and disable those bundled choices as shown below.
@@ -163,7 +163,7 @@ Boolean values are ON/OFF unless noted. Platform-specific options are available 
 | --- | --- | --- |
 | PSI_PLUS | OFF | Build the Psi+ variant. |
 | PRODUCTION | OFF | Use the release-style application version instead of development metadata. |
-| PSI_VERSION | inferred | Override the public version explicitly. |
+| PSI_VERSION | generated `.version`, expanded `.archive-version`, then Git | Explicit manual override of the public version. Untagged development fallback: `1.5.99`. |
 | BUILD_PLUGINS | AUTO | NONE, ALL, a semicolon-separated plugin allowlist, or a list of names prefixed by minus for exclusions. AUTO preserves the legacy ENABLE_PLUGINS behavior. |
 | ENABLE_PLUGINS | OFF | Compatibility switch selecting ALL when BUILD_PLUGINS=AUTO; not a runtime plugin-loader switch. |
 | BUILD_PSIMEDIA | OFF | Build PsiMedia independently of the other plugins. |

@@ -31,8 +31,8 @@ This file contains the CMake files description
 ./cmake/modules/FindLibGcrypt.cmake - finds libgctypt or libgcrypt2 library [moved to the OTR plugin sources]
 ./cmake/modules/FindQca.cmake - finds qca-qt library
 ./cmake/modules/FindPsiPluginsApi.cmake - module to search files useful at build plugins
-./cmake/modules/get-version.cmake - determines clien version using git utility or by parsing
-    a ../version file
+./cmake/modules/get-version.cmake - determines clien version from Git release tags or the generated
+    ../.archive-version file in a source export
 ./cmake/modules/win32-prepare-deps.cmake - generates a list of files to install
     with make prepare-bin-libs command, which install dependency libraries
     into output build directory. Or using windeployqt utility if available

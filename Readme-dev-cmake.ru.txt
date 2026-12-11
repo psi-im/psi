@@ -34,7 +34,7 @@
 ./cmake/modules/FindQca.cmake - ищет qca-qt5
 ./cmake/modules/FindZLIB.cmake - ищет zlib
 ./cmake/modules/FindPsiPluginsApi.cmake - модуль поиска файлов, необходимых для сборки плагинов
-./cmake/modules/get-version.cmake - определяет версию клиента по содержимому файла ../version
+./cmake/modules/get-version.cmake - определяет версию клиента по тегам Git или сгенерированному при экспорте файлу ../.archive-version
 ./cmake/modules/win32-prepare-deps.cmake - генерирует список файлов для установки
     командой make prepare-bin-libs, которая установит библиотеки зависимостей
     в выходной каталог сборки. Если доступно использует windeployqt

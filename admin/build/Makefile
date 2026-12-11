@@ -91,7 +91,7 @@ packages/$(psimedia_mac_file):
 	cd deps && tar jxvf ../packages/$(psimedia_mac_file) && cd ..
 
 apply-version:
-	test "$(VERSION)" != "" && echo "$(VERSION)" > ../../version
+	test "$(VERSION)" != "" && echo "$(VERSION)" > ../../.archive-version
 
 build/uni/psi/ok: packages/$(qca_mac_file) packages/$(growl_file) packages/$(gstbundle_mac_file) packages/$(psimedia_mac_file)
 	mkdir -p build

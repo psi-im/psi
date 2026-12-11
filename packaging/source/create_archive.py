@@ -50,19 +50,30 @@ def fetch(repo, url, ref):
     return revision(repo)
 
 
+def write_version_file(dest, version):
+    # Stamp the same metadata as git archive. An explicit release candidate
+    # may not have a tag yet. Historical revisions retain their original file.
+    version_file = dest / '.archive-version'
+    if not version_file.exists() and (dest / 'version').exists():
+        version_file = dest / 'version'
+    version_file.write_text(version + '\n', encoding='utf-8')
+
+
 def main():
+    from release_version import select_version
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, default=Path("."))
-    parser.add_argument("--version", required=True)
+    parser.add_argument("--version", help="Version to stamp (defaults to the nearest reachable release tag)")
     parser.add_argument("--output-dir", type=Path, default=Path("packages"))
     args = parser.parse_args()
     source = args.source.resolve()
-    version = args.version
+    commit = revision(source)
+    version = args.version or select_version(commit, cwd=source)
     if not re.fullmatch(r"[0-9]+\.[0-9]+(?:\.[0-9]+)?|1\.6_(?:b|rc)[0-9]+", version):
         parser.error("invalid release version")
     subprocess.run(["cmake", f"-DPSI_RELEASE_VERSION={version}", "-P",
                     str(Path(__file__).resolve().parents[2] / "cmake/modules/psi-release-version.cmake")], check=True)
-    commit = revision(source)
     lock = json.loads(git(source, "show", f"{commit}:dependencies.lock.json"))
     extensions = [
         ("plugins", "https://github.com/psi-im/plugins.git",
@@ -109,7 +120,7 @@ def main():
                     shutil.copy2(exported / filename, dest / relative / filename)
             else:
                 export_tree(checkout, sha, dest / relative, manifest, relative)
-        (dest / "version").write_text(version + "\n", encoding="utf-8")
+        write_version_file(dest, version)
         (dest / "SOURCE-MANIFEST.json").write_text(
             json.dumps({"version": version, "revisions": manifest}, indent=2, sort_keys=True) + "\n",
             encoding="utf-8")

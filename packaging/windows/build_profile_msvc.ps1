@@ -109,7 +109,8 @@ $configureArgs = @(
     '-DINSTALL_EXTRA_FILES=ON'
 )
 
-# The release workflow selects the exact user-facing version.
+# This profile builds directly from Git, not a source export. A requested
+# release may not be tagged yet, so pass its validated explicit version.
 if ($ReleaseVersion) {
     $configureArgs += "-DPSI_VERSION=$ReleaseVersion"
 }

@@ -52,7 +52,13 @@ ccache --max-size=1G
 build_dir="${PSI_BUILD_DIR:-build}"
 if [[ -n "${PSI_RELEASE_VERSION:-}" ]]; then
     cmake "-DPSI_RELEASE_VERSION=$PSI_RELEASE_VERSION" -P cmake/modules/psi-release-version.cmake
-    set -- "-DPSI_VERSION=$PSI_RELEASE_VERSION" "$@"
+    if [[ -e .git ]]; then
+        # Explicit manual override for a local checkout.
+        set -- "-DPSI_VERSION=$PSI_RELEASE_VERSION" "$@"
+    else
+        # Release archives already carry the selected version.
+        test "$(cat .archive-version)" = "$PSI_RELEASE_VERSION"
+    fi
 fi
 
 cmake -S . -B "$build_dir" -G Ninja \

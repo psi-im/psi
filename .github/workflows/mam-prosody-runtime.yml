@@ -87,6 +87,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           submodules: recursive
       - uses: hendrikmuhs/ccache-action@v1
         with:

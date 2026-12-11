@@ -48,6 +48,30 @@ class SourceBuildTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("PsiMedia sources not found", result.stderr)
 
+    def test_export_generates_version_only_in_export(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "source"
+            source.mkdir()
+            archive.git(source, "init", "-q")
+            archive.git(source, "config", "user.email", "test@example.invalid")
+            archive.git(source, "config", "user.name", "Test")
+            (source / "tracked.txt").write_text("source")
+            archive.git(source, "add", ".")
+            archive.git(source, "commit", "-qm", "Initial")
+            archive.git(source, "tag", "1.6_rc1")
+            # The real export path stamps metadata only after git archive.
+            dest = root / "export"
+            archive.export_tree(source, archive.revision(source), dest, {})
+            archive.write_version_file(dest, "1.6_rc2")
+            self.assertEqual((dest / ".archive-version").read_text(), "1.6_rc2\n")
+            self.assertFalse((dest / "psi_version").exists())
+            self.assertFalse((dest / "version").exists())
+            self.assertFalse((dest / ".git").exists())
+            self.assertFalse((source / "psi_version").exists())
+            self.assertFalse((source / ".archive-version").exists())
+            self.assertFalse((source / "version").exists())
+
     def test_archive_exports_committed_submodules_only(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

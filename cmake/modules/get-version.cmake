@@ -1,40 +1,9 @@
 cmake_minimum_required(VERSION 3.10.0)
 
-set(VER_FILE ${PROJECT_SOURCE_DIR}/version)
+set(VER_FILE "${PROJECT_SOURCE_DIR}/.archive-version")
 unset(APP_VERSION)
 unset(PSI_REVISION)
 unset(PSI_PLUS_REVISION)
-set(DEFAULT_VER "1.5")
-
-if(NOT Git_FOUND)
-  include(FindGit)
-  find_package(Git)
-  if((NOT IRIS_BUNDLED_USRSCTP OR NOT IRIS_BUNDLED_QCA) AND (NOT Git_FOUND))
-    message(STATUS "Git utility not found")
-  endif()
-endif()
-
-if(EXISTS "${PROJECT_SOURCE_DIR}/generate-single-repo.sh")
-  set(IS_SNAPSHOT ON)
-endif()
-
-function(read_version_file VF_RESULT)
-  if(EXISTS "${VER_FILE}")
-    message(STATUS "Found Psi version file: ${VER_FILE}")
-    file(STRINGS "${VER_FILE}" VER_LINES)
-    if(VER_LINES)
-      set(${VF_RESULT}
-          ${VER_LINES}
-          PARENT_SCOPE)
-    else()
-      message(FATAL_ERROR "Can't read ${VER_FILE} contents")
-    endif()
-    unset(VER_LINES)
-  else()
-    message(FATAL_ERROR "${VER_FILE} not found")
-  endif()
-endfunction()
-
 function(run_git RESULT)
   if(GIT_EXECUTABLE)
     execute_process(
@@ -58,8 +27,19 @@ function(run_git RESULT)
 endfunction()
 
 function(obtain_git_version GIT_VERSION GIT_FULL_VERSION)
-  if(EXISTS "${PROJECT_SOURCE_DIR}/\.git" AND (NOT IS_SNAPSHOT))
-    run_git(MAIN_VER describe --tags --abbrev=0 --exclude "windows-sdk-*")
+  if(EXISTS "${PROJECT_SOURCE_DIR}/.git")
+    # Filter the reachable tags before passing exact names to git describe.
+    run_git(TAGS tag --merged HEAD)
+    string(REPLACE "\n" ";" TAGS "${TAGS}")
+    set(matches)
+    foreach(tag IN LISTS TAGS)
+      if(tag MATCHES "^([0-9]+\\.[0-9]+(\\.[0-9]+)?|1\\.6_(b|rc)[0-9]+)$")
+        list(APPEND matches --match "${tag}")
+      endif()
+    endforeach()
+    if(matches)
+      run_git(MAIN_VER describe --tags --abbrev=0 ${matches})
+    endif()
     if(MAIN_VER)
       set(APP_VERSION
           "${MAIN_VER}"
@@ -83,76 +63,60 @@ function(obtain_git_version GIT_VERSION GIT_FULL_VERSION)
         endif()
       endif()
     endif()
-  elseif(IS_SNAPSHOT)
-    message(
-      STATUS "${PROJECT_NAME} snapshot detected. Reading version from file...")
-  else()
-    message(
-      STATUS
-        "${PROJECT_SOURCE_DIR}/\.git directory not found. Reading version from file..."
-    )
-  endif()
-endfunction()
-
-function(obtain_psi_file_version VERSION_LINES OUTPUT_VERSION)
-  # match version in formats N.N.N and N.N_SN.N and even N.N_SN.N_SN
-  # where N - number and S - prerelease marker (a, b or rc)
-  string(REGEX MATCH "^([0-9]+(\\.[0-9a-bA-BrRcC_]+)+)+" VER_LINE_A "${VERSION_LINES}")
-  set(_APP_VERSION "${CMAKE_MATCH_1}")
-  # specifies the revision, if it is present within the parentheses
-  if("${VERSION_LINES}" MATCHES "\\(([^)]*)\\)")
-    set(_INNER_TEXT "${CMAKE_MATCH_1}")
-    if("${_INNER_TEXT}" MATCHES ", ([a-fA-F0-9]+)")
-      set(_PSI_REVISION "${CMAKE_MATCH_1}")
-    endif()
-  endif()
-  if(_APP_VERSION)
-    message(STATUS "Psi version found: ${_APP_VERSION}")
-  else()
-    message(
-      WARNING "Psi+ version not found! ${DEFAULT_VER} version will be set")
-      set(_APP_VERSION ${DEFAULT_VER})
-  endif()
-  set(APP_VERSION ${_APP_VERSION} PARENT_SCOPE)
-  # Psi revision
-  if(_PSI_REVISION)
-    set(PSI_REVISION ${_PSI_REVISION} PARENT_SCOPE)
-    message(STATUS "Psi revision found: ${_PSI_REVISION}")
-  endif()
-  # Form OUTPUT_VERSION
-  if(_APP_VERSION AND _PSI_REVISION)
-    set(${OUTPUT_VERSION}
-    "${_APP_VERSION} \(${PSI_COMPILATION_DATE}, ${_PSI_REVISION}${PSI_VER_SUFFIX}\)"
-    PARENT_SCOPE)
-  else()
-    if(PRODUCTION AND (NOT PSI_PLUS))
-      set(${OUTPUT_VERSION} "${_APP_VERSION}" PARENT_SCOPE)
-    else()
-      set(${OUTPUT_VERSION}
-      "${_APP_VERSION} \(${PSI_COMPILATION_DATE}${PSI_VER_SUFFIX}\)"
-      PARENT_SCOPE)
-    endif()
   endif()
 endfunction()
 
 if(NOT PSI_VERSION)
-  obtain_git_version(PSIVER GITVER)
-  if(PSIVER AND GITVER)
-    message(STATUS "Git Version ${PSIVER}")
-    if(PRODUCTION AND (NOT PSI_PLUS))
-      set(PSI_VERSION "${PSIVER}")
-      set(APP_VERSION "${PSIVER}")
-    else()
-      set(PSI_VERSION "${GITVER}")
+  # Optional metadata supplied by an external packaging tool for a shallow
+  # checkout, following the QCA/Iris convention. Never tracked in Git.
+  if(EXISTS "${PROJECT_SOURCE_DIR}/.version")
+    file(READ "${PROJECT_SOURCE_DIR}/.version" generated_version)
+    string(STRIP "${generated_version}" generated_version)
+    if(NOT generated_version MATCHES "^([0-9]+\\.[0-9]+(\\.[0-9]+)?|1\\.6_(b|rc)[0-9]+)$")
+      message(FATAL_ERROR "Invalid Psi version in .version")
     endif()
-  else()
-    read_version_file(VER_LINES)
-    obtain_psi_file_version("${VER_LINES}" FILEVER)
-    if(FILEVER)
-      set(PSI_VERSION "${FILEVER}")
+    set(PSI_VERSION "${generated_version}")
+  elseif(EXISTS "${VER_FILE}")
+    # git archive expands the tracked template; a normal checkout keeps
+    # the literal placeholder. Do not mistake it for a version.
+    file(READ "${VER_FILE}" archive_version)
+    string(STRIP "${archive_version}" archive_version)
+    if(archive_version MATCHES "^([0-9]+\\.[0-9]+(\\.[0-9]+)?|1\\.6_(b|rc)[0-9]+)$")
+      set(PSI_VERSION "${archive_version}")
+    elseif(NOT archive_version MATCHES "^[$]Format:" AND NOT archive_version STREQUAL "")
+      message(FATAL_ERROR "Invalid Psi archive version: ${VER_FILE}")
     endif()
   endif()
-  unset(VER_LINES)
+  if(NOT PSI_VERSION)
+    # A checkout with the unexpanded template derives its version from Git.
+    if(NOT Git_FOUND)
+      find_package(Git QUIET)
+    endif()
+    obtain_git_version(PSIVER GITVER)
+    if(PSIVER AND GITVER)
+      message(STATUS "Git Version ${PSIVER}")
+      if(PRODUCTION AND (NOT PSI_PLUS))
+        set(PSI_VERSION "${PSIVER}")
+        set(APP_VERSION "${PSIVER}")
+      else()
+        set(PSI_VERSION "${GITVER}")
+      endif()
+    elseif(PRODUCTION)
+      message(FATAL_ERROR "Cannot determine Psi version: provide .version, an expanded .archive-version, a tagged Git checkout (git fetch --unshallow), or PSI_VERSION")
+    else()
+      # A shallow clone may have no reachable release tag. Do not fetch,
+      # modify the checkout or pretend to know a commit count.
+      set(APP_VERSION "1.5.99")
+      set(PSI_VERSION "${APP_VERSION}")
+      if(EXISTS "${PROJECT_SOURCE_DIR}/.git")
+        run_git(PSI_REVISION rev-parse --short HEAD)
+        if(PSI_REVISION)
+          string(APPEND PSI_VERSION " (git: ${PSI_REVISION})")
+        endif()
+      endif()
+      message(WARNING "Cannot determine Psi version from local metadata or Git tags; using development fallback ${PSI_VERSION}. Fetch the release history or provide .version or PSI_VERSION for an exact version.")
+    endif()
+  endif()
 endif()
 
 # Preserve the display version. Numeric platform metadata is derived separately.

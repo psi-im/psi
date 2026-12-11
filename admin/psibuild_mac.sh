@@ -374,7 +374,7 @@ prepare_sources() {
     local rev_date=$(git log -n1 --date=short --pretty=format:'%ad')
 
     cd ${PSI_DIR}/build
-    local cur_ver=$(cat ./version | grep -Eoe "^[^\-]+")
+    local cur_ver=$(cd "${PSI_DIR}/psi" && python3 packaging/source/release_version.py HEAD)
 
     if [ -z $VERSION ];
     then
@@ -383,7 +383,8 @@ prepare_sources() {
 
     log "Psi version is ${VERSION}"
 
-    echo "${VERSION}" > version
+    # Archive metadata contains a release tag, not a development display string.
+    echo "${cur_ver}" > .archive-version
 }
 
 src_compile() {
