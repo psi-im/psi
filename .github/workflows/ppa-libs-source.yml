@@ -1,0 +1,53 @@
+name: PPA library source packages
+on:
+  pull_request:
+    paths:
+      - 'packaging/ppa/**'
+      - '.github/workflows/ppa-libs-source.yml'
+  workflow_dispatch:
+    inputs:
+      iris_tag:
+        description: Exact released Iris tag (JDNS and QCA are taken from its lock)
+        required: true
+        default: v1.6.6
+        type: string
+      iris_commit:
+        description: Exact commit of the Iris tag
+        required: true
+        default: 83b31da798347ccf679d9ab56b3ccae842a9a40e
+        type: string
+permissions:
+  contents: read
+jobs:
+  source:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            series: noble
+            revision: 1~ubuntu24.04.1
+          - os: ubuntu-26.04
+            series: resolute
+            revision: 1~ubuntu26.04.1
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install source packaging tools
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get install -y --no-install-recommends debhelper dpkg-dev cmake ninja-build qt6-base-dev jq
+      - name: Assemble and verify unsigned source packages
+        env:
+          IRIS_TAG: ${{ inputs.iris_tag || 'v1.6.6' }}
+          IRIS_COMMIT: ${{ inputs.iris_commit || '83b31da798347ccf679d9ab56b3ccae842a9a40e' }}
+          SERIES: ${{ matrix.series }}
+          REVISION: ${{ matrix.revision }}
+        run: bash packaging/ppa/prepare-libs-source.sh "$IRIS_TAG" "$IRIS_COMMIT" "$SERIES" "$REVISION" ppa-source
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ppa-libs-source-${{ matrix.series }}
+          path: ppa-source/
+          if-no-files-found: error
