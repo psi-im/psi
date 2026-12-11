@@ -51,6 +51,7 @@ lock unless a manual revision override is supplied.
 | --- | --- |
 | `psi-release.yml` | Release branch creation or manual dispatch; targeted PR smoke packaging for macOS packaging/profile or startup changes |
 | `appimage.yml` | Supplemental release-appimage branch creation, targeted packaging PRs, manual dispatch |
+| `ppa-libs-source.yml` | PPA helper PRs or manual dispatch; unsigned dependency source uploads only |
 | `source-packaging.yml` | Source packaging/lock PRs, dispatch or release call |
 | `macos-packaging.yml` | Dispatch or reusable release call |
 | `windows-msvc-qt6-packaging.yml` | Windows packaging/profile PRs (build-only), dispatch or reusable release call; artifact `psi-windows-msvc-qt612-x64` |
