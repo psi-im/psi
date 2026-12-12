@@ -262,3 +262,12 @@ Qt 5.15.18 and Qt 6.10.2 each passed 18 native chat, history and widget test tar
 - [x] Add a Windows-only notification icon backend using public Win32 APIs; retain the Qt backend on other platforms and on native window creation failure.
 - [x] Handle Explorer restart, icon updates, click and context-menu activation, keyboard access and hover exit; use a short-lived hover timer for Windows versions missing popup callbacks.
 - [ ] Verify Qt 5/6 Windows CI and manually test Windows 7/10/11 (including overflow tray, mixed DPI, Explorer restart, all click modes and full account list).
+
+## RC shared ranked emoji picker
+
+- [x] Use the single PsiCon picker for composer and reaction selection; isolate the one-shot reaction destination from composer signals.
+- [x] Port Matterleast's bounded 16-entry popularity model (cooling, count aging and weak initial seeds), migrate old MRU data and persist under the profile options.
+- [x] Derive up to ten quick reactions from the shared ranking and current pack; only local reaction additions count.
+- [x] Leave the default pack empty when creating a profile with the platform emoji font installed; preserve existing profiles and fallback otherwise.
+- [x] Add ranking, real picker routing/pack switching and quick reaction regressions.
+- [ ] Verify CI and native UI behavior, including profile creation on all three platforms.
