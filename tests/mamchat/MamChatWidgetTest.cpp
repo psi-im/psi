@@ -991,7 +991,10 @@ private slots:
             QTest::mouseClick(body->viewport(), Qt::LeftButton, Qt::NoModifier, from);
             dragWidget(body->viewport(), from, to);
             QVERIFY(body->textCursor().hasSelection());
-            QTRY_COMPARE(clipboard->text(), QStringLiteral("selectable"));
+            QCOMPARE(clipboard->text(), QStringLiteral("selectable"));
+            body->selectAll();
+            QCoreApplication::processEvents();
+            QCOMPARE(clipboard->text(), QStringLiteral("selectable"));
             clipboard->setText(QStringLiteral("keep"));
             QTest::mouseClick(body->viewport(), Qt::LeftButton, Qt::NoModifier, from);
             QCoreApplication::processEvents();
