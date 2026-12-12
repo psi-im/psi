@@ -413,7 +413,7 @@ void IconSelect::updateGrid()
         auto sorted = sortEmojis();
         for (auto *icon : sorted)
             if (!reactionOnly_ || !reactionText(icon).isEmpty())
-                toRender.emplace_back(icon, nullptr);
+                toRender.push_back(Item { icon, nullptr });
     }
     // Classic-only packs have no valid XEP-0444 reaction. Fall back to Unicode
     // for reactions instead of offering choices that cannot be sent.
@@ -431,7 +431,7 @@ void IconSelect::updateGrid()
                 auto rect = QFontMetrics(font).boundingRect(emoji.code);
                 if (!rect.isEmpty() && rect.width() < rect.height() * 1.4 && rect.height() < rect.width() * 1.4) {
                     totalSize += rect.size();
-                    toRender.emplace_back(nullptr, &emoji);
+                    toRender.push_back(Item { nullptr, &emoji });
                     if (!titleFilter.isEmpty() && toRender.size() == 40) {
                         break;
                     }
@@ -614,13 +614,13 @@ public:
             if (reactionSelected && !registry.isEmoji(name))
                 continue;
             if (auto *icon = iconsByText.value(name)) {
-                list.emplace_back(icon, nullptr);
+                list.push_back(Item { icon, nullptr });
                 continue;
             }
             auto it = std::find_if(registry.begin(), registry.end(),
                                    [&name](const auto &emoji) { return emoji.code == name; });
             if (it != registry.end())
-                list.emplace_back(nullptr, &*it);
+                list.push_back(Item { nullptr, &*it });
         }
         recentSel_->setPreferredIconSize(emotsSel_->preferredIconSize());
         recentSel_->setIcons(list);
