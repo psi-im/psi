@@ -24,6 +24,7 @@
 #ifdef IRIS_ENABLE_OMEMO
 #include "iris/xmpp_omemo.h"
 #include "psiomemostorage.h"
+#include "widgets/KeyTreeWidget.h"
 #endif
 
 #include <QAbstractItemView>
@@ -107,14 +108,11 @@ public:
                                    "Newly discovered devices are added to this list while it is open."), this);
         intro->setWordWrap(true);
         layout->addWidget(intro);
-        tree_ = new QTreeWidget(this);
+        tree_ = new KeyTreeWidget(this);
         tree_->setColumnCount(5);
         tree_->setHeaderLabels({ tr("Device"), tr("Address"), tr("Profile"), tr("Fingerprint"), tr("Action") });
         tree_->setRootIsDecorated(false);
         tree_->setSelectionMode(QAbstractItemView::NoSelection);
-        for (int column : { 0, 1, 2, 4 })
-            tree_->header()->setSectionResizeMode(column, QHeaderView::ResizeToContents);
-        tree_->header()->setSectionResizeMode(3, QHeaderView::Stretch);
         layout->addWidget(tree_);
         auto *hint = new QLabel(tr("Trust / approve selected verifies the checked identities and authorizes "
                                   "session repair only for rows marked for repair. Repair cannot recover "
@@ -194,6 +192,7 @@ public:
                 updateRow(*existing);
             }
         }
+        tree_->fitInitialColumns();
         approve_->setEnabled(!rows_.isEmpty());
         distrust_->setEnabled(!rows_.isEmpty());
     }
@@ -281,7 +280,7 @@ private:
     }
 
     PsiEncryptionController *controller_;
-    QTreeWidget *tree_ = nullptr;
+    KeyTreeWidget *tree_ = nullptr;
     QPushButton *approve_ = nullptr;
     QPushButton *distrust_ = nullptr;
     QList<Request> requests_;

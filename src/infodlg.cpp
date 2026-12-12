@@ -43,6 +43,7 @@
 #include "userlist.h"
 #include "vcardfactory.h"
 #include "vcardphotodlg.h"
+#include "widgets/KeyTreeWidget.h"
 
 #include <QAction>
 #ifdef IRIS_ENABLE_OMEMO
@@ -379,12 +380,9 @@ InfoWidget::InfoWidget(int type, const Jid &j, const VCard4::VCard &vcard, PsiAc
             const Jid owner(j.bare());
             auto *page = new QWidget(m_ui.tabwidget);
             auto *layout = new QVBoxLayout(page);
-            auto *keys = new QTreeWidget(page);
+            auto *keys = new KeyTreeWidget(page);
             keys->setRootIsDecorated(false);
             keys->setHeaderLabels({ tr("Device"), tr("ID"), tr("Profile"), tr("Trust"), tr("Fingerprint") });
-            for (int column = 0; column < 4; ++column)
-                keys->header()->setSectionResizeMode(column, QHeaderView::ResizeToContents);
-            keys->header()->setStretchLastSection(true);
             layout->addWidget(keys);
             auto *trust = new QPushButton(tr("Trust"), page);
             auto *distrust = new QPushButton(tr("Do not trust"), page);
@@ -469,6 +467,7 @@ InfoWidget::InfoWidget(int type, const Jid &j, const VCard4::VCard &vcard, PsiAc
                            device.protocol == XMPP::OmemoProtocol::Legacy ? tr("Legacy OMEMO") : QStringLiteral("OMEMO 2"),
                            PsiOmemo::trustText(device.trust), device.identityKey, true);
                 }
+                keys->fitInitialColumns();
                 const int index = m_ui.tabwidget->indexOf(page);
                 if (keys->topLevelItemCount() && index < 0)
                     m_ui.tabwidget->addTab(page, tr("Security"));
