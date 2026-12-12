@@ -107,6 +107,28 @@ def minimum_version(entry, explicit_revision):
     return entry["version"] if explicit_revision else entry["upstream"]
 
 
+def upload_signed(archive, changes):
+    # Retry only the known server-side failure on the first file. Once any
+    # file has been transferred, acceptance is ambiguous: inspect Launchpad
+    # rather than blindly repeating an upload.
+    dsc = changes.name.removesuffix("_source.changes") + ".dsc"
+    for attempt in range(3):
+        result = subprocess.run(["dput", archive.target, changes.name],
+                                cwd=changes.parent, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True, check=False)
+        print(result.stdout, flush=True)
+        if result.returncode == 0:
+            return
+        transfers = re.findall(r"^[ \t]+Uploading ([^\s:]+): ([^\n]+)$", result.stdout, re.MULTILINE)
+        first_file_failure = (len(transfers) == 1 and transfers[0][0] == dsc
+                              and transfers[0][1] == "550 Requested action not taken: internal server error")
+        if not first_file_failure or attempt == 2:
+            raise RuntimeError(f"{changes.name}: dput failed; check Launchpad before retrying")
+        delay = 30 * (attempt + 1)
+        print(f"{changes.name}: FTP rejected first file; retrying in {delay}s", flush=True)
+        time.sleep(delay)
+
+
 def upload_if_needed(archive, entry, directory, fingerprint, gpg_command, explicit_revision):
     package = entry["source"]
     minimum = minimum_version(entry, explicit_revision)
@@ -120,7 +142,12 @@ def upload_if_needed(archive, entry, directory, fingerprint, gpg_command, explic
     changes = directory / entry["changes"]
     subprocess.run(["debsign", "-k" + fingerprint, "-p" + gpg_command, changes.name],
                    cwd=changes.parent, check=True)
-    subprocess.run(["dput", archive.target, changes.name], cwd=changes.parent, check=True)
+    # dput may emit a spurious SignatureVerifyError: 0 (Debian #1140954).
+    # Independently verify all three signed control files and fail closed.
+    stem = changes.name.removesuffix("_source.changes")
+    for name in (stem + ".dsc", stem + "_source.buildinfo", changes.name):
+        subprocess.run(["gpg", "--batch", "--verify", name], cwd=changes.parent, check=True)
+    upload_signed(archive, changes)
     print(f"{package}: uploaded {entry['version']}; awaiting Launchpad acceptance", flush=True)
 
 
