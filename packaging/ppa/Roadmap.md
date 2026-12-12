@@ -26,3 +26,5 @@
 - [ ] Configure the app archive dependency on psi-plus/libs, verify both architectures and publish RC2 manually.
 - [ ] Confirm automatic publication on the next release branch and update installation instructions after real binary publication.
 - [ ] Review component copyright notices and potential package splitting for distribution submission.
+- [x] Confirm Noble compilation and linking of all 859 targets; fix debhelper's attempt to run a disabled CMake test target.
+- [x] Select the baseline amd64 PPA index on Resolute; dependency installation now succeeds.

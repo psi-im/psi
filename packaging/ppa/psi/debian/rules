@@ -13,3 +13,8 @@ override_dh_auto_configure:
 	    -DENABLE_AVCALL=ON -DPSIMEDIA_ENABLE_SRTP=ON \
 	    -DPSI_FETCH_MISSING_SOURCES=OFF -DUSE_CCACHE=OFF \
 	    -DBUILD_TESTING=OFF -DUSE_CPACK=OFF
+
+# Release packages omit the CMake test targets. The application CI runs the
+# regression suite; the PPA workflow separately tests the installed package.
+override_dh_auto_test:
+	@echo 'CMake test targets are disabled for the release package'
