@@ -69,6 +69,7 @@ set(HEADERS
     busywidget.h
     emojiregistry.h
     EmojiSupport.h
+    ReactionUsage.h
     emojidb.h
     eventnotifier.h
     fancylabel.h
