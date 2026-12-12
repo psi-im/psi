@@ -229,6 +229,10 @@ elseif(APPLE)
 endif()
 
 set(CONFIG_OUTPUT_FILE "${CMAKE_CURRENT_BINARY_DIR}/psi_config.h")
+# Escape display metadata only for the generated C++ string literal.
+string(REPLACE "\\" "\\\\" PSI_VERSION_CXX "${PSI_VERSION}")
+string(REPLACE "\"" "\\\"" PSI_VERSION_CXX "${PSI_VERSION_CXX}")
+string(REPLACE "\t" "\\t" PSI_VERSION_CXX "${PSI_VERSION_CXX}")
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/psi_config.h.in ${CONFIG_OUTPUT_FILE} @ONLY)
 
 prepare_iconsets(prepare-src)
