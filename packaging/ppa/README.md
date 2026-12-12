@@ -65,3 +65,50 @@ bash packaging/ppa/prepare-libs-source.sh iris v1.6.6 83b31da798347ccf679d9ab56b
 The original unsigned artifacts can still be signed and uploaded locally with
 debsign/dput; upload Iris only after its dependencies have been built and
 published. Verify SHA256SUMS.txt before signing.
+
+## Psi application publication
+
+The separate **PPA Psi source package** workflow uses the already published
+all-in-one source asset, checks its SHA256SUMS-source.txt, release tag commit
+and SOURCE-MANIFEST.json, and retains the original compressed tarball.
+The package uses system Qt6, Iris, QCA3, JDNS, QtKeychain and GStreamer.
+Psi, the matching official plugins, PsiMedia and translations are built
+together, with no network downloads during CMake configuration. The initial
+package intentionally replaces the older separately packaged Psi plugins
+and translations; it does not replace Psi+ packages.
+
+Configure the existing protected environment variable `PPA_PSI_TARGET`
+to the application archive (for example `ppa:psi-plus/ppa`). Do not point
+it at the library archive. In Launchpad, edit the application archive's
+dependencies to include `ppa:psi-plus/libs`, and enable amd64 and arm64.
+The same existing signing key can be used if authorized for this archive.
+The CI preflight builds and installs the real unsigned Debian source package
+against the published libs PPA on both Ubuntu releases.
+
+A successful release-branch run of **Psi unified release** triggers the
+application workflow on master. For the already published RC2 (or manual
+release publication), explicitly dispatch after configuration:
+
+```sh
+gh workflow run ppa-psi-source.yml -R psi-im/psi --ref master -f tag=1.6_rc2 -f publish=true
+```
+
+Without publish=true, manual runs produce unsigned artifacts only. The
+Debian version is 1.6~rc2-1~ubuntu24.04.1 or 1.6~rc2-1~ubuntu26.04.1,
+while the installed application reports 1.6_rc2. The tilde ensures correct
+ordering before the final 1.6 release. Repackaging requires an increased
+revision. Do not change the published release asset.
+
+Once both series have published binaries, installation uses both archives:
+
+```sh
+sudo add-apt-repository ppa:psi-plus/libs
+sudo add-apt-repository ppa:psi-plus/ppa
+sudo apt update
+sudo apt install psi
+```
+
+These installation commands assume the example target is selected and the
+application package is actually published; until then they may select the
+older Ubuntu package. System GStreamer capabilities can differ from the
+private AppImage SDK. Installed-package media behavior requires validation.

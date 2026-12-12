@@ -1,0 +1,31 @@
+Source: psi
+Section: net
+Priority: optional
+Maintainer: Psi maintainers <rion4ik@gmail.com>
+Build-Depends:
+ debhelper-compat (= 13), cmake (>= 3.19), ninja-build, pkgconf,
+ qt6-base-dev, qt6-base-dev-tools, qt6-multimedia-dev, qt6-svg-dev,
+ qt6-tools-dev, qt6-l10n-tools, qtkeychain-qt6-dev,
+ libiris-qt6-dev (>= @IRIS@), libqca3-qt6-dev (>= @QCA@),
+ libqjdns-qt6-dev (>= @JDNS@),
+ libhttp-parser-dev, libhunspell-dev, libminizip-dev, libomemo-c-dev,
+ libotr5-dev, libprotobuf-c-dev, libsm-dev, libssl-dev, libsrtp2-dev,
+ libtidy-dev, libusrsctp-dev, libxss-dev, libx11-dev, libxcb1-dev, zlib1g-dev,
+ libgstreamer1.0-dev, libgstreamer-plugins-base1.0-dev,
+ libgstreamer-plugins-bad1.0-dev, libpipewire-0.3-dev
+Standards-Version: 4.6.2
+Rules-Requires-Root: no
+Homepage: https://psi-im.org/
+
+Package: psi
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, libqca3-qt6-plugins,
+ libqt6sql6-sqlite, libsasl2-modules, gstreamer1.0-plugins-base,
+ gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-libav
+Recommends: gnupg, gstreamer1.0-pipewire, gstreamer1.0-alsa, qt6-wayland
+Conflicts: psi-plugins, psi-l10n, psi-plugin-psimedia
+Replaces: psi-plugins, psi-l10n, psi-plugin-psimedia
+Provides: psi-plugins, psi-l10n, psi-translations, psi-plugin-psimedia
+Description: Qt-based XMPP client with official plugins
+ Psi supports messaging, file sharing, encryption and audio/video calls.
+ This package includes the matching official plugins, PsiMedia and translations.

@@ -1,0 +1,9 @@
+Psi is developed by the Psi project and its contributors.
+Upstream: https://github.com/psi-im/psi
+
+The upstream source archive contains the original copyright and license
+notices, including those of the bundled plugins, translations and third-party
+sources. The Psi COPYING file (including its linking exceptions) is appended
+to this file during source package preparation. Individual files retain their
+original license terms. See the corresponding upstream sources for component
+specific notices.
