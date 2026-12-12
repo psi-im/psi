@@ -238,3 +238,10 @@ Qt 5.15.18 and Qt 6.10.2 each passed 18 native chat, history and widget test tar
 - [x] Read the authoritative `.version` line for assembled snapshots: version token for packaging, full line for UI and XMPP.
 - [x] Cover legacy prereleases and future major/minor release tags with standalone CMake/Git regression tests.
 - [ ] Validate CI and merge before deploying the corresponding snapshot generator update.
+
+## RC chat selection auto-copy regression
+
+- [x] Restore the existing auto-copy option for native private and group chats on non-Linux platforms.
+- [x] Copy only the selected fragment on left mouse release; preserve native Linux selection, manual copy and whole-message selection.
+- [x] Add native widget regression coverage for enabled/disabled, empty and programmatic selections.
+- [ ] Validate widget CI and Windows runtime clipboard behavior.
