@@ -30,6 +30,21 @@ For building from source, see the [CMake build guide](Readme-cmake.md) (minimal,
 
 GNU/Linux and *BSD users may install [packages](https://github.com/psi-im/psi#packages-and-installers) from official and unofficial repositories, ports, etc.
 
+### Ubuntu (PPA)
+
+Official Psi packages are available from the [Psi PPA](https://launchpad.net/~psi-plus/+archive/ubuntu/ppa). The [shared libraries PPA](https://launchpad.net/~psi-plus/+archive/ubuntu/libs) provides the required libraries, including JDNS, QCA3 and Iris. Enable both PPAs to install Psi and receive updates through APT:
+
+```sh
+sudo add-apt-repository ppa:psi-plus/libs
+sudo add-apt-repository ppa:psi-plus/ppa
+sudo apt update
+sudo apt install psi
+```
+
+Packages are currently built for Ubuntu 24.04 LTS (Noble) and 26.04 LTS (Resolute), on amd64 and arm64. Check the PPA pages for current package availability. For other distributions or Ubuntu releases, see the distribution packages and source build instructions above.
+
+### Other platforms
+
 macOS users may install and update official builds using [Homebrew](https://brew.sh/) cask:
 
 ```
@@ -140,7 +155,8 @@ If you want to donate some money for development of Psi and Psi+ project, it is 
 * [Psi+ builds for Linux](https://sourceforge.net/projects/psiplus/files/Linux/tehnick/) (AppImage)
 * [Psi+ builds for macOS](https://sourceforge.net/projects/psiplus/files/macOS/tehnick/)
 * [Psi+ package in Haiku](https://depot.haiku-os.org/psi_plus)
-* [Official PPA for Ubuntu and distros based on it](https://launchpad.net/~psi-plus/+archive/ubuntu/ppa) (daily builds)
+* [Official Psi PPA for Ubuntu](https://launchpad.net/~psi-plus/+archive/ubuntu/ppa) (release and pre-release packages; see [installation instructions](#ubuntu-ppa))
+* [Official shared libraries PPA](https://launchpad.net/~psi-plus/+archive/ubuntu/libs) (required dependencies)
 * [Unofficial PPA for Debian and Ubuntu](http://notesalexp.org/index-old.html)
 * [Unofficial PPA for openSUSE](https://software.opensuse.org/package/psi-plus) (daily builds)
 * [Unofficial PPA for Fedora](https://copr.fedorainfracloud.org/coprs/valdikss/psi-plus-snapshots/) (outdated)
