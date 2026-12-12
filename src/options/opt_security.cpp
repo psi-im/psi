@@ -19,6 +19,7 @@
 #include "psicontactlist.h"
 #include "psiencryptioncontroller.h"
 #include "psioptions.h"
+#include "widgets/KeyTreeWidget.h"
 
 #include <QApplication>
 #include <QButtonGroup>
@@ -126,17 +127,12 @@ QWidget *OptionsTabSecurity::widget()
         knownKeysPage);
     knownKeysHint->setWordWrap(true);
     knownKeysLayout->addWidget(knownKeysHint);
-    knownKeys_ = new QTreeWidget(knownKeysPage);
+    knownKeys_ = new KeyTreeWidget(knownKeysPage);
     knownKeys_->setColumnCount(5);
     knownKeys_->setHeaderLabels({ tr("User"), tr("Device ID"), tr("Profile"), tr("Trust"), tr("Fingerprint") });
     knownKeys_->setRootIsDecorated(false);
     knownKeys_->setSelectionBehavior(QAbstractItemView::SelectRows);
     knownKeys_->setSelectionMode(QAbstractItemView::ExtendedSelection);
-    knownKeys_->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
-    knownKeys_->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
-    knownKeys_->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
-    knownKeys_->header()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
-    knownKeys_->header()->setSectionResizeMode(4, QHeaderView::Stretch);
     knownKeysLayout->addWidget(knownKeys_, 1);
     auto *knownKeyActions = new QHBoxLayout;
     trustKey_             = new QPushButton(tr("Trust"), knownKeysPage);
@@ -173,16 +169,12 @@ QWidget *OptionsTabSecurity::widget()
         ownDevicesPage);
     otherDevicesHint->setWordWrap(true);
     ownDevicesLayout->addWidget(otherDevicesHint);
-    ownDevices_ = new QTreeWidget(ownDevicesPage);
+    ownDevices_ = new KeyTreeWidget(ownDevicesPage);
     ownDevices_->setColumnCount(4);
     ownDevices_->setHeaderLabels({ tr("Device"), tr("Device ID"), tr("Profile"), tr("Fingerprint") });
     ownDevices_->setRootIsDecorated(false);
     ownDevices_->setSelectionBehavior(QAbstractItemView::SelectRows);
     ownDevices_->setSelectionMode(QAbstractItemView::SingleSelection);
-    ownDevices_->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
-    ownDevices_->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
-    ownDevices_->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
-    ownDevices_->header()->setSectionResizeMode(3, QHeaderView::Stretch);
     ownDevicesLayout->addWidget(ownDevices_, 1);
     auto *ownDeviceActions = new QHBoxLayout;
     retireOwnDevice_       = new QPushButton(tr("Retire device"), ownDevicesPage);
@@ -614,6 +606,8 @@ void OptionsTabSecurity::refreshOmemo()
         item->setData(0, OwnDeviceIdRole, device.id);
         item->setData(0, OwnDeviceProtocolRole, static_cast<quint32>(device.protocol));
     }
+    knownKeys_->fitInitialColumns();
+    ownDevices_->fitInitialColumns();
 #else
     ownDeviceId_->setText(tr("OMEMO support is not compiled in."));
     setUpOmemo_->setEnabled(false);
