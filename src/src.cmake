@@ -344,7 +344,9 @@ elseif(HAIKU)
 elseif(WIN32)
     list(APPEND SOURCES
         activeprofiles_win.cpp
+        wintrayicon.cpp
         )
+    list(APPEND HEADERS wintrayicon.h)
 endif()
 
 # Source files

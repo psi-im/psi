@@ -8,6 +8,9 @@
 class PsiIcon;
 class QMenu;
 class QPoint;
+#ifdef Q_OS_WIN
+class WinTrayIcon;
+#endif
 
 class PsiTrayIcon : public QObject {
     Q_OBJECT
@@ -16,7 +19,7 @@ public:
     ~PsiTrayIcon();
 
     void setContextMenu(QMenu *);
-    void setToolTip(const QString &);
+    void setToolTip(const QString &, const QString &rich = QString());
     void setIcon(const PsiIcon *);
     void setBadge(int attentionCount, bool unreadMuc);
 
@@ -40,7 +43,10 @@ protected:
 private:
     PsiIcon         *icon_;
     QPointer<PsiIcon> sourceIcon_;
-    QSystemTrayIcon *trayicon_;
+    QSystemTrayIcon *trayicon_ = nullptr;
+#ifdef Q_OS_WIN
+    WinTrayIcon *winTray_ = nullptr;
+#endif
     int              attentionCount_ = 0;
     bool             unreadMuc_ = false;
 };
