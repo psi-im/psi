@@ -1,4 +1,6 @@
 import unittest
+import json
+import tempfile
 from unittest.mock import Mock, patch
 from pathlib import Path
 import publish_ppa as p
@@ -18,6 +20,22 @@ def binary(name, arch, status="Published", version="3.5.0-1~ubuntu24.04.1"):
 
 
 class PublishingTests(unittest.TestCase):
+    def test_psi_debian_release_order(self):
+        self.assertTrue(p.compare("1.6~rc2", "gt", "1.6~rc1"))
+        self.assertTrue(p.compare("1.6", "gt", "1.6~rc2"))
+        self.assertTrue(p.compare("1.6~rc2", "gt", "1.5+dfsg1"))
+        with tempfile.TemporaryDirectory() as root:
+            directory = Path(root)
+            (directory / "psi").mkdir()
+            version = "1.6~rc2-1~ubuntu24.04.1"
+            changes = f"psi/psi_{version}_source.changes"
+            (directory / changes).touch()
+            entry = dict(component="psi", source="psi", upstream="1.6~rc2",
+                         version=version, changes=changes)
+            data = dict(component="psi", series="noble", packages=[entry])
+            (directory / "manifest.json").write_text(json.dumps(data))
+            self.assertEqual(p.read_manifest(directory), data)
+
     def test_newest_active_version(self):
         records = [source("3.4.1-1"), source("3.6.0-1", "Deleted"),
                    source("3.5.0-1"), source("3.5.1-1", "Pending")]

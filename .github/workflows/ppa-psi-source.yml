@@ -1,0 +1,153 @@
+name: PPA Psi source package
+on:
+  pull_request:
+    paths:
+      - 'packaging/ppa/**'
+      - '.github/workflows/ppa-psi-source.yml'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Exact published Psi release tag
+        required: true
+        type: string
+      revision:
+        description: Debian packaging revision
+        default: '1'
+        type: string
+      publish:
+        description: Sign and publish to the application PPA
+        default: false
+        type: boolean
+  workflow_run:
+    workflows: [Psi unified release]
+    types: [completed]
+    branches: ['release/**']
+permissions:
+  contents: read
+jobs:
+  source:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'create' &&
+       github.event.workflow_run.head_repository.full_name == 'psi-im/psi')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            series: noble
+          - os: ubuntu-26.04
+            series: resolute
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install source packaging tools
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get install -y --no-install-recommends debhelper dpkg-dev cmake ninja-build jq software-properties-common
+      - name: Prepare unsigned source package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event_name == 'pull_request' && '1.6_rc2' || inputs.tag }}
+          RELEASE_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          COMMIT: ${{ github.event.workflow_run.head_sha }}
+          REVISION: ${{ inputs.revision || '1' }}
+          SERIES: ${{ matrix.series }}
+        run: |
+          set -euo pipefail
+          bash -n packaging/ppa/prepare-psi-source.sh
+          python3 -m unittest discover -s packaging/ppa -p 'test_*.py'
+          if [[ "$GITHUB_EVENT_NAME" == workflow_run ]]; then
+            [[ "$RELEASE_BRANCH" == release/* ]]
+            TAG="${RELEASE_BRANCH#release/}"
+          fi
+          bash packaging/ppa/prepare-psi-source.sh "$TAG" "$COMMIT" "$SERIES" "$REVISION" ppa-source
+      - name: Build Debian binary against the published library PPA
+        run: |
+          set -euo pipefail
+          sudo add-apt-repository -y --no-update ppa:psi-plus/libs
+          # Resolute runners select amd64v3 for the Ubuntu archive. The PPA
+          # publishes baseline amd64; restrict only its source to that index.
+          mapfile -t sources < <(grep -l 'ppa.launchpadcontent.net/psi-plus/libs/ubuntu' /etc/apt/sources.list.d/*.sources)
+          test "${#sources[@]}" = 1
+          sudo sed -i '/^Architectures:/d' "${sources[0]}"
+          sudo sed -i "1iArchitectures: $(dpkg --print-architecture)" "${sources[0]}"
+          sudo apt-get -o Acquire::Retries=3 update
+          apt-cache policy libiris-qt6-dev libqca3-qt6-dev libqjdns-qt6-dev
+          dsc="$(realpath ppa-source/psi/*.dsc)"
+          sudo apt-get build-dep -y "$dsc"
+          mkdir -p deb-build
+          dpkg-source -x "$dsc" deb-build/source
+          (cd deb-build/source && DEB_BUILD_OPTIONS=parallel=4 dpkg-buildpackage -b -us -uc)
+      - name: Install and smoke test the Debian package
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y xvfb xauth
+          deb="$(find deb-build -maxdepth 1 -name 'psi_*.deb' -type f)"
+          test -f "$deb"
+          sudo apt-get install -y "./$deb"
+          test -x /usr/bin/psi
+          test -s /usr/lib/psi/plugins/libmediaplugin.so
+          test -s /usr/lib/psi/plugins/libotrplugin.so
+          test -s /usr/lib/psi/plugins/libopenpgpplugin.so
+          test -n "$(find /usr/share/psi/translations -name '*.qm' -print -quit)"
+          home="$(mktemp -d)"
+          env HOME="$home" XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" \
+            XDG_CACHE_HOME="$home/cache" QT_QPA_PLATFORM=xcb \
+            xvfb-run -a timeout 30s /usr/bin/psi --version 2>&1 | tee version.txt
+          tag="$(jq -er '.packages[0].tag' ppa-source/manifest.json)"
+          grep -F "$tag" version.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ppa-psi-source-${{ matrix.series }}
+          path: ppa-source/
+          if-no-files-found: error
+  publish:
+    if: >-
+      github.repository == 'psi-im/psi' && github.ref == 'refs/heads/master' &&
+      ((github.event_name == 'workflow_dispatch' && inputs.publish) ||
+       (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'create' &&
+        github.event.workflow_run.head_repository.full_name == 'psi-im/psi'))
+    needs: source
+    environment: ppa-publish
+    strategy:
+      fail-fast: false
+      matrix:
+        series: [noble, resolute]
+    concurrency:
+      group: ppa-psi-publish-${{ matrix.series }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ppa-psi-source-${{ matrix.series }}
+          path: ppa-source
+      - name: Verify source artifacts and install signing tools
+        run: |
+          (cd ppa-source && sha256sum -c SHA256SUMS.txt)
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get install -y --no-install-recommends devscripts dput gnupg
+      - name: Sign, upload and wait for published binaries
+        env:
+          PPA_TARGET: ${{ vars.PPA_PSI_TARGET }}
+          PPA_GPG_FINGERPRINT: ${{ vars.PPA_GPG_FINGERPRINT }}
+          PPA_GPG_PRIVATE_KEY: ${{ secrets.PPA_GPG_PRIVATE_KEY }}
+          PPA_GPG_PASSPHRASE: ${{ secrets.PPA_GPG_PASSPHRASE }}
+          REVISION: ${{ inputs.revision || '1' }}
+        run: |
+          set -euo pipefail
+          test "$PPA_TARGET" != ppa:psi-plus/libs
+          args=()
+          if [[ "$REVISION" != 1 ]]; then args+=(--explicit-revision); fi
+          bash packaging/ppa/sign-and-publish.sh ppa-source "${args[@]}"

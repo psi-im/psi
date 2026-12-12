@@ -11,6 +11,7 @@ from urllib.request import urlopen
 
 API = "https://api.launchpad.net/1.0"
 PACKAGES = {
+    "psi": ("psi", {"psi"}),
     "jdns": ("libjdns", {"libjdns3", "libjdns-dev", "libqjdns-qt6-3", "libqjdns-qt6-dev", "jdns"}),
     "qca": ("qca3", {"libqca3-qt6-3", "libqca3-qt6-dev", "libqca3-qt6-plugins", "qca3-qt6-utils"}),
     "iris": ("iris", {"libiris-qt6-1", "libiris-qt6-dev"}),
@@ -184,7 +185,8 @@ def read_manifest(directory):
         name = entry["component"]
         source = PACKAGES[name][0]
         upstream = entry["upstream"]
-        if not re.fullmatch(r"[13]\.[0-9]+\.[0-9]+", upstream):
+        pattern = r"(?:[0-9]+\.[0-9]+(?:\.[0-9]+)?|1\.6~(?:b|rc)[1-9][0-9]*)" if name == "psi" else r"[13]\.[0-9]+\.[0-9]+"
+        if not re.fullmatch(pattern, upstream):
             raise ValueError("Invalid upstream version")
         if not re.fullmatch(re.escape(upstream) + r"-[1-9][0-9]*~ubuntu(?:24|26)\.04\.1", entry["version"]):
             raise ValueError("Invalid Debian version")
