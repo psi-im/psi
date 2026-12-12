@@ -23,7 +23,7 @@
 #include "emojiregistry.h"
 #include "EmojiSupport.h"
 #include "ReactionUsage.h"
-#include "iconaction.h"
+#include <QAction>
 #include "iconset.h"
 // #include "qdebug.h"
 
@@ -599,21 +599,21 @@ public:
     QScrollArea   *emotsScrollArea_ = nullptr;
 
     ActionLineEdit *findBar_    = nullptr;
-    IconAction     *findAct_    = nullptr;
+    QAction        *findAct_    = nullptr;
     QWidgetAction  *findAction_ = nullptr;
     PsiEmoji::ReactionUsageModel ranking { 16 };
+    QHash<QString, PsiIcon *> iconsByText;
     QPointer<QObject> reactionContext;
     std::function<void(const QString &)> reactionSelected;
 
     void updateRanked()
     {
         List list;
-        const auto icons = hashedIconset(emotsSel_->iconset());
         const auto &registry = EmojiRegistry::instance();
         for (const auto &name : ranking.topNames()) {
             if (reactionSelected && !registry.isEmoji(name))
                 continue;
-            if (auto *icon = icons.value(name)) {
+            if (auto *icon = iconsByText.value(name)) {
                 list.emplace_back(icon, nullptr);
                 continue;
             }
@@ -687,8 +687,8 @@ IconSelectPopup::IconSelectPopup(QWidget *parent) : QMenu(parent), d(new Private
 {
     d->findAction_ = new QWidgetAction(this);
     d->findBar_    = new ActionLineEdit(this);
-    d->findAct_    = new IconAction(d->findBar_);
-    d->findAct_->setPsiIcon("psi/search");
+    d->findAct_    = new QAction(d->findBar_);
+    d->findAct_->setIcon(QIcon(IconsetFactory::iconPixmap(QStringLiteral("psi/search"), QSize(16, 16))));
     d->findBar_->addAction(d->findAct_);
     d->findAction_->setDefaultWidget(d->findBar_);
     d->parent_->addAction(d->findAction_);
@@ -725,6 +725,7 @@ void IconSelectPopup::setIconset(const Iconset &i)
 {
     d->recentSel_->setIcons({}); // Release old pack references before replacing it.
     d->emotsSel_->setIconset(i);
+    d->iconsByText = hashedIconset(d->emotsSel_->iconset());
     d->updateRanked();
 }
 
@@ -736,10 +737,9 @@ void IconSelectPopup::restoreRanking(const QByteArray &data, const QStringList &
 {
     d->ranking.restore(PsiEmoji::deserializeReactionUsage(data));
     if (!d->ranking.size()) {
-        const auto icons = hashedIconset(iconset());
         // Old MRU was newest first. Replay oldest first to preserve its order.
         for (auto it = legacyRecent.crbegin(); it != legacyRecent.crend(); ++it) {
-            const auto emoji = reactionText(icons.value(*it));
+            const auto emoji = reactionText(d->iconsByText.value(*it));
             d->ranking.recordUse(emoji.isEmpty() ? *it : emoji);
         }
         d->ranking.seedIfEmpty(PsiEmoji::defaultReactionSeedNames());
@@ -755,10 +755,12 @@ QByteArray IconSelectPopup::rankingData() const
 QStringList IconSelectPopup::rankedReactions(int limit) const
 {
     QStringList result;
+    if (limit == 0)
+        return result;
     for (const auto &name : d->ranking.topNames()) {
         if (EmojiRegistry::instance().isEmoji(name)) {
             result.append(name);
-            if (result.size() >= limit)
+            if (limit > 0 && result.size() >= limit)
                 break;
         }
     }
@@ -767,10 +769,8 @@ QStringList IconSelectPopup::rankedReactions(int limit) const
 
 QPixmap IconSelectPopup::reactionPixmap(const QString &emoji, const QSize &size) const
 {
-    for (auto *icon : iconset())
-        for (const auto &alias : icon->text())
-            if (alias.text == emoji)
-                return icon->pixmap(size);
+    if (auto *icon = d->iconsByText.value(emoji))
+        return icon->pixmap(size);
     return {};
 }
 
