@@ -1466,6 +1466,12 @@ void PsiCon::doStatusPresets()
 
 void PsiCon::optionChanged(const QString &option)
 {
+    // The picker owns this persistent UI state. Its initial seed is saved
+    // before the network manager exists; later uses must not reconfigure
+    // unrelated application services either.
+    if (option == QLatin1String("options.ui.emoticons.ranking"))
+        return;
+
     // bool notifyRestart = true;
 
     // Global shortcuts
