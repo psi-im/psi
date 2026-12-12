@@ -245,3 +245,5 @@ Qt 5.15.18 and Qt 6.10.2 each passed 18 native chat, history and widget test tar
 - [x] Copy only the selected fragment on left mouse release; preserve native Linux selection, manual copy and whole-message selection.
 - [x] Add native widget regression coverage for enabled/disabled, empty and programmatic selections.
 - [ ] Validate widget CI and Windows runtime clipboard behavior.
+
+- [x] Remove deferred clipboard callbacks: copy synchronously after each text widget's native mouse-release handler, including preview labels and code editors. Test immediate clipboard availability and independence from later programmatic selections.
