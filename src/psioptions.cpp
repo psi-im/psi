@@ -31,9 +31,12 @@
 #include "iris/xmpp_xmlcommon.h"
 #include "psitoolbar.h"
 #include "statuspreset.h"
+#include "widgets/EmojiSupport.h"
 
 #include <QCoreApplication>
 #include <QDomDocument>
+#include <QFontDatabase>
+#include <QGuiApplication>
 #include <QTimer>
 
 using namespace XMPP;
@@ -137,6 +140,16 @@ bool PsiOptions::newProfile()
     bool ok = true;
     if (!load(":/options/newprofile.xml")) {
         ok = false;
+    }
+    // Only new profiles: preserve the user's existing choice on upgrades.
+    if (qobject_cast<QGuiApplication *>(QCoreApplication::instance())) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+        const auto families = QFontDatabase::families();
+#else
+        const auto families = QFontDatabase().families();
+#endif
+        if (families.contains(EmojiSupport::platformFamily(), Qt::CaseInsensitive))
+            setOption(QStringLiteral("options.iconsets.emoticons"), QStringList {});
     }
     StatusPreset(tr("Away from desk"), tr("I am away from my desk.  Leave a message."), XMPP::Status::Away)
         .toOptions(this);
