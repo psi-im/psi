@@ -46,6 +46,15 @@ class ReconciliationTests(unittest.TestCase):
             r.next_action(data, self.archive, self.archive,
                           {key: self.now - datetime.timedelta(minutes=21)}, self.now)
 
+    def test_release_upload_respects_receipts(self):
+        data = request("iris")
+        key = r.attempt_key(self.archive.target, "noble", data["packages"][0])
+        with self.assertRaisesRegex(RuntimeError, "previous upload"):
+            r.guard_attempts(data, self.archive, {key: self.now})
+        r.guard_attempts(data, self.archive, {key: self.now}, allow_retry=True)
+        self.archive.active.return_value = {"status": "Pending"}
+        r.guard_attempts(data, self.archive, {key: self.now})
+
     def test_psi_waits_for_library_publication(self):
         with patch("reconcile_ppa.psi_dependencies_ready", return_value=False):
             self.assertFalse(r.next_action(request("psi"), self.archive, self.archive, {}, self.now))

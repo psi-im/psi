@@ -56,12 +56,14 @@ recompile Psi merely to check status. Pending builds/publication are normal,
 not failures. The scheduler also monitors current accepted sources that
 predate the request queue.
 
-The exact tag, commit (libraries), Debian revision and series are retained.
+The exact tag, commit, Debian revision and series are retained.
 Only the newest requested Debian version per component/series is advanced.
 Real build failures are reported. Upload attempt receipts are retained for
 90 days; if an attempted version is still absent after 20 minutes, inspect
 acceptance/rejection manually rather than blindly uploading again. A manually
-dispatched source workflow remains the explicit retry mechanism after inspection.
+dispatched source workflow with `retry_ambiguous=true` is the explicit retry
+mechanism after inspection. All normal release submissions and scheduled
+continuations check receipts inside the serialized publishing job.
 A runner loss before the receipt artifact is uploaded can leave an ambiguous
 transfer; inspect Launchpad before rerunning interrupted publishing jobs.
 Requests lost before their manifest is retained, or expired after 90 days,

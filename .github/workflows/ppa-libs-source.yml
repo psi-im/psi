@@ -27,12 +27,17 @@ on:
         type: choice
         options: [all, noble, resolute]
         default: all
+      retry_ambiguous:
+        description: Retry an absent version after manually verifying an earlier upload
+        type: boolean
+        default: false
       publish:
         description: Submit to the configured PPA; reconcile publication separately
         type: boolean
         default: false
 permissions:
   contents: read
+  actions: read
 jobs:
   test:
     runs-on: ubuntu-24.04
@@ -110,6 +115,12 @@ jobs:
           (cd ppa-source && sha256sum -c SHA256SUMS.txt)
           sudo apt-get -o Acquire::Retries=3 update
           sudo apt-get install -y --no-install-recommends devscripts dput gnupg
+      - name: Check earlier upload receipts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PPA_TARGET: ${{ vars.PPA_TARGET }}
+          ALLOW_RETRY: ${{ inputs.retry_ambiguous || false }}
+        run: python3 packaging/ppa/reconcile_ppa.py --check-attempts ppa-source/manifest.json --allow-retry "$ALLOW_RETRY"
       - name: Sign and submit eligible sources
         env:
           PPA_TARGET: ${{ vars.PPA_TARGET }}

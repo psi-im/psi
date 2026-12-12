@@ -36,3 +36,4 @@
 - [x] Check both configured architectures, log build states and publication counts, and distinguish pending from actual build failures.
 - [x] Add unit coverage for deferred dependencies, explicit revisions, ambiguous uploads and non-blocking passes.
 - [ ] Validate scheduled and manual reconciliation on master with real Launchpad publication, including a subsequent library dependency chain.
+- [x] Verify exact Psi commit on continuation and check prior upload receipts under the per-series publishing lock, including normal release dispatches.

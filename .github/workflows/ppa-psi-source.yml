@@ -10,6 +10,9 @@ on:
         description: Exact published Psi release tag
         required: true
         type: string
+      commit:
+        description: Expected published tag commit (used by reconciliation)
+        type: string
       revision:
         description: Debian packaging revision
         default: '1'
@@ -19,6 +22,10 @@ on:
         type: choice
         options: [all, noble, resolute]
         default: all
+      retry_ambiguous:
+        description: Retry an absent version after manually verifying an earlier upload
+        type: boolean
+        default: false
       publish:
         description: Submit to the configured PPA; reconcile publication separately
         default: false
@@ -29,6 +36,7 @@ on:
     branches: ['release/**']
 permissions:
   contents: read
+  actions: read
 jobs:
   source:
     if: >-
@@ -55,7 +63,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event_name == 'pull_request' && '1.6_rc2' || inputs.tag }}
           RELEASE_BRANCH: ${{ github.event.workflow_run.head_branch }}
-          COMMIT: ${{ github.event.workflow_run.head_sha }}
+          COMMIT: ${{ github.event.workflow_run.head_sha || inputs.commit }}
           REVISION: ${{ inputs.revision || '1' }}
           SERIES: ${{ matrix.series }}
         run: |
@@ -174,6 +182,13 @@ jobs:
           (cd ppa-source && sha256sum -c SHA256SUMS.txt)
           sudo apt-get -o Acquire::Retries=3 update
           sudo apt-get install -y --no-install-recommends devscripts dput gnupg
+      - name: Check earlier upload receipts
+        if: steps.preflight.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PPA_TARGET: ${{ vars.PPA_PSI_TARGET }}
+          ALLOW_RETRY: ${{ inputs.retry_ambiguous || false }}
+        run: python3 packaging/ppa/reconcile_ppa.py --check-attempts ppa-source/manifest.json --allow-retry "$ALLOW_RETRY"
       - name: Sign and submit eligible sources
         if: steps.preflight.outputs.ready == 'true'
         env:
