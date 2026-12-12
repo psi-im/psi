@@ -26,6 +26,7 @@ SOURCES += \
 HEADERS += \
     $PWD/emojiregistry.h \
     $PWD/EmojiSupport.h \
+    $PWD/ReactionUsage.h \
     $$PWD/stretchwidget.h \
     $$PWD/busywidget.h \
     $$PWD/fancylabel.h \
