@@ -150,9 +150,9 @@ void OptionsTabPlugins::listPlugins()
     }
     if (d->tw_Plugins->topLevelItemCount() > 0) {
         d->tw_Plugins->sortItems(C_NAME, Qt::AscendingOrder);
-        d->tw_Plugins->header()->setSectionResizeMode(C_NAME, QHeaderView::Fixed);
+        d->tw_Plugins->header()->setStretchLastSection(false);
+        d->tw_Plugins->header()->setSectionResizeMode(QHeaderView::Interactive);
         d->tw_Plugins->resizeColumnToContents(C_NAME);
-        d->tw_Plugins->header()->setSectionResizeMode(C_DESCRIPTION, QHeaderView::Stretch);
         d->tw_Plugins->resizeColumnToContents(C_DESCRIPTION);
         d->tw_Plugins->resizeColumnToContents(C_VERSION);
         d->tw_Plugins->resizeColumnToContents(C_ABOUT);
