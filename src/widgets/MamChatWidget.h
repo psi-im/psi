@@ -41,6 +41,7 @@ class MamChatWidget final : public Mattermost::LongListWidget {
     // The log around the messages comes from the theme. A style sheet can
     // override it: MamChatWidget { qproperty-hoverHighlight: true; }
     Q_PROPERTY(bool hoverHighlight READ hoverHighlight WRITE setStyleHoverHighlight)
+    Q_PROPERTY(bool autoCopyTextSelection READ autoCopyTextSelection)
     Q_PROPERTY(QColor backgroundColor READ backgroundColor WRITE setStyleBackgroundColor)
     // A file or resource path, or "none" to drop the theme's image.
     Q_PROPERTY(QString backgroundImage READ backgroundImage WRITE setStyleBackgroundImage)
@@ -169,6 +170,7 @@ public:
     // owns keyboard focus but has no selection of its own.
     bool copyCurrentTextSelection();
     void setAutoCopySelectedText(bool enabled) { autoCopySelectedText_ = enabled; }
+    bool autoCopyTextSelection() const { return autoCopySelectedText_ && selectedKeys_.isEmpty(); }
     void cancelMessageSelection();
     void setLocalDeletionEnabled(bool enabled) { localDeletionEnabled_ = enabled; }
     void removeLocallyDeleted(const QList<qint64> &events, const QStringList &incomingIds,
