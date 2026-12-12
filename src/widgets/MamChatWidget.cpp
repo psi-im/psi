@@ -2042,7 +2042,7 @@ void MamChatWidget::refreshQuickReactions()
 
 void MamChatWidget::setQuickReactionsExpanded(bool expanded)
 {
-    if (expanded && quickReactions_->maximumWidth() == 0)
+    if (expanded && (quickReactions_->maximumWidth() == 0 || quickAnimation_->endValue().toInt() == 0))
         refreshQuickReactions();
     quickHideTimer_->stop();
     const int end = expanded ? quickReactions_->layout()->sizeHint().width() : 0;
