@@ -756,6 +756,20 @@ private slots:
         QVERIFY(parts.size() >= 2);
         blocks.first()->copyAction()->trigger();
         QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("int number = 42;"));
+
+        auto *editor = blocks.first()->editor();
+        const auto word = editor->document()->find(QStringLiteral("number"));
+        QVERIFY(!word.isNull());
+        QTextCursor start = word;
+        start.setPosition(word.selectionStart());
+        QTextCursor end = word;
+        end.setPosition(word.selectionEnd());
+        const QPoint from = editor->cursorRect(start).center();
+        const QPoint to = editor->cursorRect(end).center();
+        chat.setAutoCopySelectedText(true);
+        dragWidget(editor->viewport(), from, to);
+        QCOMPARE(editor->textCursor().selectedText(), QStringLiteral("number"));
+        QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("number"));
     }
 
     void replyPreviewUsesTheSameCodeWidgetsAsTheMessage()
