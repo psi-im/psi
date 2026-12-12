@@ -5745,5 +5745,34 @@ bool MamChatWidget::eventFilter(QObject *target, QEvent *event)
             }
         }
     }
+    if (autoCopySelectedText_ && selectedKeys_.isEmpty() && widget && eventRow(target)
+        && event->type() == QEvent::MouseButtonRelease
+        && static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton) {
+        // The filter runs before Qt finalizes the selection. Copy only from
+        // the widget receiving this release, never from another resident row
+        // or from the whole-message selection.
+        QWidget *source = widget;
+        if (auto *area = qobject_cast<QAbstractScrollArea *>(widget->parentWidget());
+            area && area->viewport() == widget)
+            source = area;
+        if (qobject_cast<QTextEdit *>(source) || qobject_cast<QPlainTextEdit *>(source)
+            || qobject_cast<QLabel *>(source)) {
+            QTimer::singleShot(0, this, [this, source = QPointer<QWidget>(source)] {
+                if (!autoCopySelectedText_ || !selectedKeys_.isEmpty() || !source
+                    || !isAncestorOf(source.data()) || !eventRow(source.data()))
+                    return;
+                if (auto *text = qobject_cast<QTextEdit *>(source.data())) {
+                    if (text->isReadOnly() && text->textCursor().hasSelection())
+                        text->copy();
+                } else if (auto *code = qobject_cast<QPlainTextEdit *>(source.data())) {
+                    if (code->isReadOnly() && code->textCursor().hasSelection())
+                        code->copy();
+                } else if (auto *label = qobject_cast<QLabel *>(source.data())) {
+                    if (label->hasSelectedText())
+                        QApplication::clipboard()->setText(label->selectedText());
+                }
+            });
+        }
+    }
     return Mattermost::LongListWidget::eventFilter(target, event);
 }
