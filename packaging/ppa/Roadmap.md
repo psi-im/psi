@@ -8,7 +8,7 @@
 - [x] Review and merge the central workflow; configure target and protected signing environment.
 - [x] Wire the three successful release workflows to explicit dispatch on Psi master using a restricted credential.
 - [x] Verify a real signed source upload, all enabled architecture builds and binary publication. Never bypass checks.
-- [ ] Consider a durable dispatch queue if overlapping release jobs become frequent; no recurring polling or nightly uploads.
+- [x] Replace long-running publication waits with short submission passes and scheduled reconciliation of retained requests.
 
 ## First publication follow-up
 
@@ -28,3 +28,12 @@
 - [ ] Review component copyright notices and potential package splitting for distribution submission.
 - [x] Confirm Noble compilation and linking of all 859 targets; fix debhelper's attempt to run a disabled CMake test target.
 - [x] Select the baseline amd64 PPA index on Resolute; dependency installation now succeeds.
+
+## Non-blocking publication reconciliation
+
+- [x] Preserve exact request manifests and ambiguous upload receipts in Actions artifacts; keep signing restricted to the existing protected environment.
+- [x] Reconcile every 15 minutes and dispatch only actionable continuation requests; defer Psi preflight until its required libraries are published.
+- [x] Check both configured architectures, log build states and publication counts, and distinguish pending from actual build failures.
+- [x] Add unit coverage for deferred dependencies, explicit revisions, ambiguous uploads and non-blocking passes.
+- [ ] Validate scheduled and manual reconciliation on master with real Launchpad publication, including a subsequent library dependency chain.
+- [x] Verify exact Psi commit on continuation and check prior upload receipts under the per-series publishing lock, including normal release dispatches.

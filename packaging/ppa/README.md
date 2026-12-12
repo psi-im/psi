@@ -2,7 +2,8 @@
 
 The existing release binary builds in JDNS, QCA and Iris remain independent.
 This workflow handles Debian source uploads and Launchpad publication only.
-It has no scheduled trigger and does not publish from pull requests.
+Source workflows never publish from pull requests. A separate scheduled workflow
+reconciles real publication requests every 15 minutes.
 
 ## Manual or release-triggered use
 
@@ -37,20 +38,42 @@ the environment; enable deployment approval if desired.
 
 ## Publication policy
 
-The two Ubuntu series are independent. Each series serializes publishing jobs
-to avoid concurrent uploads. Iris uploads any missing locked dependencies
-(JDNS and QCA can build in parallel), then waits for both before uploading
-Iris. Already accepted same/newer upstream versions are reused, including
-packages currently building; a higher explicit Debian revision applies only
-to the requested library. A removed historical version is not reused.
-The workflow checks Launchpad build results and Published binary records
-for every architecture reported for the source; source acceptance alone is
-not success. Failures, missing acceptance and timeouts require inspection
-and manual dispatch after the cause is resolved. Do not force re-upload.
+The two Ubuntu series are independent. Each series serializes publishing jobs.
+Iris submits missing locked JDNS and QCA releases together; it submits Iris
+only once both dependencies have published binaries for amd64 and arm64.
+Already accepted same/newer upstream versions are reused. A higher explicit
+Debian revision applies only to the requested component. Historical versions
+cannot be reused.
 
-GitHub concurrency permits one running and one pending job per group; a new
-pending job may replace an older pending job. Check cancelled release dispatches
-and rerun manually if necessary. Never depend on job order across repositories.
+A real publication request retains its exact release manifest as a small
+Actions artifact for 90 days. The initial signing job makes a single pass
+and exits after submission; it does not wait for Launchpad's build queue
+or publisher. The **PPA publication reconciliation** workflow runs every
+15 minutes (or by manual dispatch), reads these trusted master requests,
+checks actual source, build and binary records, and dispatches a continuation
+only when it can make progress. It does not download source archives or
+recompile Psi merely to check status. Pending builds/publication are normal,
+not failures. The scheduler also monitors current accepted sources that
+predate the request queue.
+
+The exact tag, commit, Debian revision and series are retained.
+Only the newest requested Debian version per component/series is advanced.
+Real build failures are reported. Upload attempt receipts are retained for
+90 days; if an attempted version is still absent after 20 minutes, inspect
+acceptance/rejection manually rather than blindly uploading again. A manually
+dispatched source workflow with `retry_ambiguous=true` is the explicit retry
+mechanism after inspection. All normal release submissions and scheduled
+continuations check receipts inside the serialized publishing job.
+A runner loss before the receipt artifact is uploaded can leave an ambiguous
+transfer; inspect Launchpad before rerunning interrupted publishing jobs.
+Requests lost before their manifest is retained, or expired after 90 days,
+require manual dispatch.
+
+The reconciliation job uses the repository's Actions-write token only to
+dispatch the existing master workflows. It never imports signing credentials.
+There is no new secret or external state service. Existing release callers
+remain compatible. A new pending GitHub concurrency job may replace an older
+pending one; retained requests allow reconciliation to resume later.
 
 ## Local source-only shortcut
 
@@ -83,7 +106,9 @@ it at the library archive. In Launchpad, edit the application archive's
 dependencies to include `ppa:psi-plus/libs`, and enable amd64 and arm64.
 The same existing signing key can be used if authorized for this archive.
 The CI preflight builds and installs the real unsigned Debian source package
-against the published libs PPA on both Ubuntu releases.
+against the published libs PPA on both Ubuntu releases. A publication request
+with missing or pending library binaries is retained without attempting the
+build; reconciliation dispatches that exact series when dependencies are ready.
 
 A successful release-branch run of **Psi unified release** triggers the
 application workflow on master. For the already published RC2 (or manual

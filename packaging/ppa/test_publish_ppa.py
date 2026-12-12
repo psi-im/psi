@@ -51,6 +51,7 @@ class PublishingTests(unittest.TestCase):
         self.assertTrue(p.binaries_ready(source(), builds, binaries, {"dev", "runtime"}))
         self.assertFalse(p.binaries_ready(source(status="Pending"), builds, binaries, {"dev", "runtime"}))
         self.assertFalse(p.binaries_ready(source(), [], binaries, {"dev", "runtime"}))
+        self.assertFalse(p.binaries_ready(source(), [build("amd64")], binaries, {"dev", "runtime"}))
         self.assertFalse(p.binaries_ready(source(), [build("amd64", "Currently building")], binaries, {"dev"}))
 
     def test_failed_build_stops(self):
@@ -64,6 +65,17 @@ class PublishingTests(unittest.TestCase):
             p.upload_if_needed(archive, {"source": "qca3", "upstream": "3.5.0", "version": "3.5.0-1"},
                                Path("."), "fingerprint", "gpg", False)
             run.assert_not_called()
+
+    def test_one_pass_does_not_wait_for_binaries(self):
+        data = {"component": "iris", "packages": [
+            {"component": "jdns"}, {"component": "qca"}, {"component": "iris"}]}
+        with patch("publish_ppa.upload_if_needed") as upload, \
+             patch("publish_ppa.entry_ready", side_effect=[True, False]) as ready, \
+             patch("publish_ppa.time.sleep") as sleep:
+            self.assertFalse(p.advance(Mock(), data, Path("."), "fingerprint", "gpg"))
+            self.assertEqual(upload.call_count, 2)
+            self.assertEqual(ready.call_count, 2)
+            sleep.assert_not_called()
 
     def test_retry_only_first_file_server_error(self):
         archive = Mock(target="ppa:owner/archive")

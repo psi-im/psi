@@ -1,0 +1,27 @@
+name: PPA publication reconciliation
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+concurrency:
+  group: ppa-reconcile
+  cancel-in-progress: false
+jobs:
+  reconcile:
+    if: github.repository == 'psi-im/psi' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: ppa-publish
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reconcile requests with Launchpad
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PPA_TARGET: ${{ vars.PPA_TARGET }}
+          PPA_PSI_TARGET: ${{ vars.PPA_PSI_TARGET }}
+        run: python3 packaging/ppa/reconcile_ppa.py

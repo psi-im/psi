@@ -22,12 +22,22 @@ on:
         description: Debian revision number; increase only for intentional repackaging
         default: '1'
         type: string
+      series:
+        description: Ubuntu series (all for normal release dispatches)
+        type: choice
+        options: [all, noble, resolute]
+        default: all
+      retry_ambiguous:
+        description: Retry an absent version after manually verifying an earlier upload
+        type: boolean
+        default: false
       publish:
-        description: Upload to the configured PPA and wait for published binaries
+        description: Submit to the configured PPA; reconcile publication separately
         type: boolean
         default: false
 permissions:
   contents: read
+  actions: read
 jobs:
   test:
     runs-on: ubuntu-24.04
@@ -44,13 +54,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-24.04
-            series: noble
-            suffix: ubuntu24.04.1
-          - os: ubuntu-26.04
-            series: resolute
-            suffix: ubuntu26.04.1
+        include: ${{ fromJSON(inputs.series == 'noble' && '[{"os":"ubuntu-24.04","series":"noble","suffix":"ubuntu24.04.1"}]' || inputs.series == 'resolute' && '[{"os":"ubuntu-26.04","series":"resolute","suffix":"ubuntu26.04.1"}]' || '[{"os":"ubuntu-24.04","series":"noble","suffix":"ubuntu24.04.1"},{"os":"ubuntu-26.04","series":"resolute","suffix":"ubuntu26.04.1"}]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -74,6 +78,16 @@ jobs:
         with:
           name: ppa-libs-source-${{ matrix.series }}
           path: ppa-source/
+          overwrite: true
+          if-no-files-found: error
+      - name: Record publication request
+        if: github.event_name == 'workflow_dispatch' && inputs.publish && github.repository == 'psi-im/psi' && github.ref == 'refs/heads/master'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ppa-request-${{ matrix.series }}
+          path: ppa-source/manifest.json
+          overwrite: true
+          retention-days: 90
           if-no-files-found: error
   publish:
     if: github.event_name == 'workflow_dispatch' && inputs.publish && github.repository == 'psi-im/psi' && github.ref == 'refs/heads/master'
@@ -82,12 +96,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        series: [noble, resolute]
+        series: ${{ fromJSON(inputs.series == 'noble' && '["noble"]' || inputs.series == 'resolute' && '["resolute"]' || '["noble","resolute"]') }}
     concurrency:
       group: ppa-publish-${{ matrix.series }}
       cancel-in-progress: false
     runs-on: ubuntu-24.04
-    timeout-minutes: 330
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -101,14 +115,29 @@ jobs:
           (cd ppa-source && sha256sum -c SHA256SUMS.txt)
           sudo apt-get -o Acquire::Retries=3 update
           sudo apt-get install -y --no-install-recommends devscripts dput gnupg
-      - name: Sign, upload and wait for published binaries
+      - name: Check earlier upload receipts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PPA_TARGET: ${{ vars.PPA_TARGET }}
+          ALLOW_RETRY: ${{ inputs.retry_ambiguous || false }}
+        run: python3 packaging/ppa/reconcile_ppa.py --check-attempts ppa-source/manifest.json --allow-retry "$ALLOW_RETRY"
+      - name: Sign and submit eligible sources
         env:
           PPA_TARGET: ${{ vars.PPA_TARGET }}
           PPA_GPG_FINGERPRINT: ${{ vars.PPA_GPG_FINGERPRINT }}
           PPA_GPG_PRIVATE_KEY: ${{ secrets.PPA_GPG_PRIVATE_KEY }}
           PPA_GPG_PASSPHRASE: ${{ secrets.PPA_GPG_PASSPHRASE }}
+          PPA_ATTEMPT_LOG: ${{ runner.temp }}/ppa-attempts.jsonl
           REVISION: ${{ inputs.revision }}
         run: |
           args=()
           if [[ "$REVISION" != 1 ]]; then args+=(--explicit-revision); fi
           bash packaging/ppa/sign-and-publish.sh ppa-source "${args[@]}"
+      - name: Retain upload attempts for reconciliation
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ppa-attempts-${{ matrix.series }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ppa-attempts.jsonl
+          retention-days: 90
+          if-no-files-found: ignore
