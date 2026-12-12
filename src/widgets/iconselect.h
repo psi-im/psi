@@ -22,6 +22,7 @@
 
 #include <QMenu>
 
+#include <functional>
 #include <memory>
 
 class Iconset;
@@ -37,15 +38,23 @@ public:
     void           setIconset(const Iconset &);
     const Iconset &iconset() const;
     void           setEmojiSortingEnabled(bool enabled);
-    void           setRecent(const QStringList &recent);
-    QStringList    recent() const;
+    void restoreRanking(const QByteArray &data, const QStringList &legacyRecent);
+    QByteArray rankingData() const;
+    QStringList rankedReactions(int limit = 10) const;
+    QPixmap reactionPixmap(const QString &emoji, const QSize &size) const;
+    void recordUse(const QString &text);
+    // An explicit one-shot destination; never emit composer selection signals
+    // for a reaction, even if its originating chat has been destroyed.
+    void popupForReaction(const QPoint &where, QObject *context, std::function<void(const QString &)> selected);
 
     // reimplemented
     void mousePressEvent(QMouseEvent *e) override;
     void showEvent(QShowEvent *e) override;
+    void hideEvent(QHideEvent *e) override;
 signals:
     void iconSelected(const PsiIcon *);
     void textSelected(QString);
+    void rankingChanged();
 
 private:
     class Private;
