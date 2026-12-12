@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "widgets/MamChatWidget.h"
+#include "widgets/KeyTreeWidget.h"
 #include "desktopcolorpalette.h"
 #include "filesharingmanager.h"
 #include "messagestyling.h"
@@ -171,6 +172,38 @@ public:
 class MamChatWidgetTest final : public QObject {
     Q_OBJECT
 private slots:
+    void keyTableColumnsRemainResizableAfterRefresh()
+    {
+        KeyTreeWidget keys;
+        keys.setHeaderLabels({ QStringLiteral("Device"), QStringLiteral("Fingerprint") });
+        keys.resize(320, 200);
+        keys.show();
+        keys.fitInitialColumns(); // An empty initial snapshot must not consume the fit.
+        const QString fingerprint = QStringLiteral("01234567 ").repeated(8);
+        new QTreeWidgetItem(&keys, { QStringLiteral("Phone"), fingerprint });
+        keys.fitInitialColumns();
+        auto *header = keys.header();
+        QTRY_VERIFY(keys.horizontalScrollBar()->maximum() > 0);
+        QVERIFY(!header->stretchLastSection());
+        for (int column = 0; column < keys.columnCount(); ++column)
+            QCOMPARE(header->sectionResizeMode(column), QHeaderView::Interactive);
+        QVERIFY(keys.columnWidth(1) >= keys.fontMetrics().horizontalAdvance(fingerprint));
+
+        const int before = keys.columnWidth(0);
+        const QPoint handle(header->sectionViewportPosition(0) + before - 1, header->height() / 2);
+        dragWidget(header->viewport(), handle, handle + QPoint(30, 0));
+        QTRY_VERIFY(keys.columnWidth(0) > before);
+        const int manual = keys.columnWidth(0);
+        const int last = keys.columnWidth(1);
+        keys.clear();
+        new QTreeWidgetItem(&keys, { QStringLiteral("Another longer device name"), fingerprint });
+        keys.fitInitialColumns();
+        QCOMPARE(keys.columnWidth(0), manual);
+        QCOMPARE(keys.columnWidth(1), last);
+        header->resizeSection(1, last + 40);
+        QCOMPARE(keys.columnWidth(1), last + 40);
+    }
+
     void rttDraftsFollowChronologicalHistory()
     {
         for (bool overflow : { false, true }) {
