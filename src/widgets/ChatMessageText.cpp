@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "ChatMessageText.h"
+#include "ChatSelectionCopy.h"
 #include "psirichtext.h"
 #include "urlobject.h"
 
@@ -440,6 +441,9 @@ void ChatMessageText::mouseReleaseEvent(QMouseEvent *event)
     // (whole-message selection), and does not reliably distinguish selection
     // state during a click inside the virtualized timeline.
     QTextEdit::mouseReleaseEvent(event);
+    if (event->button() == Qt::LeftButton && isReadOnly() && textCursor().hasSelection()
+        && ChatSelectionCopy::enabled(this))
+        copy();
     if (!pressPosition || event->button() != Qt::LeftButton
         || (event->pos() - *pressPosition).manhattanLength() > QApplication::startDragDistance())
         return;
