@@ -359,6 +359,7 @@ QLineEdit#le_status_text {
             <automatically-copy-selected-text type="bool">false</automatically-copy-selected-text>
             <emoticons>
                 <use-emoticons type="bool">true</use-emoticons>
+                <ranking type="QString"></ranking>
             </emoticons>
             <file-transfer>
                 <auto-popup type="bool">false</auto-popup>
