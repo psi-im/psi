@@ -3,6 +3,7 @@
 #include "ChatMessageBody.h"
 #include "EmojiSupport.h"
 #include "ChatMessageText.h"
+#include "ChatSelectionCopy.h"
 #include "MamHistoryLog.h"
 #include "MamMessageIdentity.h"
 #include "MediaViewer.h"
@@ -3165,7 +3166,7 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
     }
     if (message && (!mv.isEmote() || row->options.emoteAsMessage) && !inText) {
         if (!mv.isEmote()) {
-            auto *author = new QLabel(row->options.authorPrefix + nick + row->options.authorSuffix, row);
+            auto *author = new ChatSelectionCopy::Label(row->options.authorPrefix + nick + row->options.authorSuffix, row);
             author->setObjectName(QStringLiteral("mamAuthor"));
             author->setTextFormat(Qt::PlainText);
             author->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -3559,7 +3560,7 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
             cancel->hide();
             controls->addStretch();
             actions->addLayout(controls);
-            auto *status = new QLabel(footer);
+            auto *status = new ChatSelectionCopy::Label(footer);
             status->setObjectName(QStringLiteral("mamFileStatus"));
             status->setTextFormat(Qt::PlainText);
             status->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -5743,53 +5744,6 @@ bool MamChatWidget::eventFilter(QObject *target, QEvent *event)
                     }
                 }
             }
-        }
-    }
-    if (autoCopySelectedText_ && selectedKeys_.isEmpty() && widget && eventRow(target)
-        && event->type() == QEvent::MouseButtonRelease
-        && static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton) {
-        // The filter runs before Qt finalizes the selection. Copy only from
-        // the widget receiving this release, never from another resident row
-        // or from the whole-message selection.
-        QWidget *source = widget;
-        if (auto *area = qobject_cast<QAbstractScrollArea *>(widget->parentWidget());
-            area && area->viewport() == widget)
-            source = area;
-        const auto stillInChat = [this](QWidget *source) {
-            return autoCopySelectedText_ && selectedKeys_.isEmpty() && source
-                && isAncestorOf(source) && eventRow(source);
-        };
-        const auto copyEditorSelection = [this, stillInChat](auto *editor) {
-            if (!editor->isReadOnly())
-                return;
-            const auto cursor = editor->textCursor();
-            if (!cursor.hasSelection())
-                return;
-            // Never copy a different selection made before the deferred
-            // callback runs (e.g. a search or programmatic selectAll()).
-            const int start = cursor.selectionStart();
-            const int end = cursor.selectionEnd();
-            const int revision = editor->document()->revision();
-            QTimer::singleShot(0, this, [stillInChat, editor = QPointer(editor), start, end, revision] {
-                if (!stillInChat(editor.data()) || !editor->isReadOnly()
-                    || editor->document()->revision() != revision)
-                    return;
-                const auto current = editor->textCursor();
-                if (current.selectionStart() == start && current.selectionEnd() == end)
-                    editor->copy();
-            });
-        };
-        if (auto *text = qobject_cast<QTextEdit *>(source)) {
-            copyEditorSelection(text);
-        } else if (auto *code = qobject_cast<QPlainTextEdit *>(source)) {
-            copyEditorSelection(code);
-        } else if (auto *label = qobject_cast<QLabel *>(source); label && label->hasSelectedText()) {
-            const int start = label->selectionStart();
-            const QString text = label->selectedText();
-            QTimer::singleShot(0, this, [stillInChat, label = QPointer<QLabel>(label), start, text] {
-                if (stillInChat(label.data()) && label->selectionStart() == start && label->selectedText() == text)
-                    QApplication::clipboard()->setText(text);
-            });
         }
     }
     return Mattermost::LongListWidget::eventFilter(target, event);
