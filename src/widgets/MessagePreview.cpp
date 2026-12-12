@@ -2,6 +2,7 @@
 #include "MessagePreview.h"
 #include "ChatMessageBody.h"
 #include "ChatMessageText.h"
+#include "ChatSelectionCopy.h"
 #include "LinkButton.h"
 #include <QApplication>
 #include <QEvent>
@@ -23,10 +24,10 @@ bool isPlainClick(const QMouseEvent *event, const QPoint &pressPosition)
 }
 
 // A selectable heading that also reports a plain click on it.
-class PreviewTitle final : public QLabel {
+class PreviewTitle final : public ChatSelectionCopy::Label {
     Q_OBJECT
 public:
-    explicit PreviewTitle(QWidget *parent) : QLabel(parent) { }
+    explicit PreviewTitle(QWidget *parent) : ChatSelectionCopy::Label(parent) { }
 signals:
     void plainClicked();
 
@@ -38,7 +39,7 @@ protected:
     }
     void mouseReleaseEvent(QMouseEvent *event) override
     {
-        QLabel::mouseReleaseEvent(event);
+        ChatSelectionCopy::Label::mouseReleaseEvent(event);
         if (isPlainClick(event, pressPosition_) && !hasSelectedText())
             emit plainClicked();
     }
