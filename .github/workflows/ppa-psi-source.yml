@@ -69,8 +69,15 @@ jobs:
       - name: Build Debian binary against the published library PPA
         run: |
           set -euo pipefail
-          sudo add-apt-repository -y ppa:psi-plus/libs
+          sudo add-apt-repository -y --no-update ppa:psi-plus/libs
+          # Resolute runners select amd64v3 for the Ubuntu archive. The PPA
+          # publishes baseline amd64; restrict only its source to that index.
+          mapfile -t sources < <(grep -l 'ppa.launchpadcontent.net/psi-plus/libs/ubuntu' /etc/apt/sources.list.d/*.sources)
+          test "${#sources[@]}" = 1
+          sudo sed -i '/^Architectures:/d' "${sources[0]}"
+          sudo sed -i "1iArchitectures: $(dpkg --print-architecture)" "${sources[0]}"
           sudo apt-get -o Acquire::Retries=3 update
+          apt-cache policy libiris-qt6-dev libqca3-qt6-dev libqjdns-qt6-dev
           dsc="$(realpath ppa-source/psi/*.dsc)"
           sudo apt-get build-dep -y "$dsc"
           mkdir -p deb-build

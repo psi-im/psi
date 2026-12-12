@@ -112,3 +112,9 @@ These installation commands assume the example target is selected and the
 application package is actually published; until then they may select the
 older Ubuntu package. System GStreamer capabilities can differ from the
 private AppImage SDK. Installed-package media behavior requires validation.
+
+On Ubuntu 26.04 systems using the amd64v3 archive variant, add
+`Architectures: amd64` to the deb822 source stanza for each Psi PPA if
+APT cannot find its baseline amd64 packages. Keep the Ubuntu archive's
+variant selection unchanged. The build preflight explicitly selects the
+native dpkg architecture for the library PPA.
