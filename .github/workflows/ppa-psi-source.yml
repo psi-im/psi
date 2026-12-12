@@ -39,7 +39,7 @@ jobs:
             series: noble
           - os: ubuntu-26.04
             series: resolute
-    runs-on: $${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -51,12 +51,12 @@ jobs:
           sudo apt-get install -y --no-install-recommends debhelper dpkg-dev cmake ninja-build jq software-properties-common
       - name: Prepare unsigned source package
         env:
-          GH_TOKEN: $${{ github.token }}
-          TAG: $${{ github.event_name == 'pull_request' && '1.6_rc2' || inputs.tag }}
-          RELEASE_BRANCH: $${{ github.event.workflow_run.head_branch }}
-          COMMIT: $${{ github.event.workflow_run.head_sha }}
-          REVISION: $${{ inputs.revision || '1' }}
-          SERIES: $${{ matrix.series }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event_name == 'pull_request' && '1.6_rc2' || inputs.tag }}
+          RELEASE_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          COMMIT: ${{ github.event.workflow_run.head_sha }}
+          REVISION: ${{ inputs.revision || '1' }}
+          SERIES: ${{ matrix.series }}
         run: |
           set -euo pipefail
           bash -n packaging/ppa/prepare-psi-source.sh
@@ -96,7 +96,7 @@ jobs:
           grep -F "$tag" version.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: ppa-psi-source-$${{ matrix.series }}
+          name: ppa-psi-source-${{ matrix.series }}
           path: ppa-source/
           if-no-files-found: error
   publish:
@@ -114,7 +114,7 @@ jobs:
       matrix:
         series: [noble, resolute]
     concurrency:
-      group: ppa-psi-publish-$${{ matrix.series }}
+      group: ppa-psi-publish-${{ matrix.series }}
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 180
@@ -124,7 +124,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: ppa-psi-source-$${{ matrix.series }}
+          name: ppa-psi-source-${{ matrix.series }}
           path: ppa-source
       - name: Verify source artifacts and install signing tools
         run: |
@@ -133,11 +133,11 @@ jobs:
           sudo apt-get install -y --no-install-recommends devscripts dput gnupg
       - name: Sign, upload and wait for published binaries
         env:
-          PPA_TARGET: $${{ vars.PPA_PSI_TARGET }}
-          PPA_GPG_FINGERPRINT: $${{ vars.PPA_GPG_FINGERPRINT }}
-          PPA_GPG_PRIVATE_KEY: $${{ secrets.PPA_GPG_PRIVATE_KEY }}
-          PPA_GPG_PASSPHRASE: $${{ secrets.PPA_GPG_PASSPHRASE }}
-          REVISION: $${{ inputs.revision || '1' }}
+          PPA_TARGET: ${{ vars.PPA_PSI_TARGET }}
+          PPA_GPG_FINGERPRINT: ${{ vars.PPA_GPG_FINGERPRINT }}
+          PPA_GPG_PRIVATE_KEY: ${{ secrets.PPA_GPG_PRIVATE_KEY }}
+          PPA_GPG_PASSPHRASE: ${{ secrets.PPA_GPG_PASSPHRASE }}
+          REVISION: ${{ inputs.revision || '1' }}
         run: |
           set -euo pipefail
           test "$PPA_TARGET" != ppa:psi-plus/libs
