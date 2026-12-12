@@ -223,3 +223,11 @@ Qt 5.15.18 and Qt 6.10.2 each passed 18 native chat, history and widget test tar
 - [x] Keep plugin-adjusted content resident when it differs from stored content.
 - [x] Add local QtTest coverage for text, rich text and presentation filters; include the target in MSVC CI.
 - [ ] Verify the QtTest and Windows runtime results; obtain reporter confirmation.
+
+## macOS CI tool provisioning
+
+- [x] Replace Homebrew ccache installation with the pinned upstream universal Darwin binary, verifying SHA-256 and native architecture.
+- [x] Reuse runner-provided Ninja and pkg-config; disable Homebrew auto-updates in the remaining dependency installation step.
+- [x] Retain Intel-only ordinary macOS CI and release gates; avoid the congested ARM64 runner pool for routine checks. Both architectures remain in release packaging.
+- [ ] Verify Intel CI and both native DMG profiles with prebuilt ccache; retain the existing OpenSSL 3 SDK and cache layout.
+- [ ] Plan Intel release tooling migration before hosted Intel runners retire.
