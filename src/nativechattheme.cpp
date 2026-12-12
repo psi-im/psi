@@ -79,6 +79,15 @@ QString NativeChatViewThemeProvider::optionsDescription() const { return tr("Cho
 void configureNativeChat(MamChatWidget *view, PsiAccount *account, bool groupChat)
 {
     view->setMediaOpener(account->fileSharingDeviceOpener());
+#ifndef Q_OS_LINUX
+    // Linux already has its native primary selection; leave that behavior alone.
+    const QString autoCopy = QStringLiteral("options.ui.automatically-copy-selected-text");
+    view->setAutoCopySelectedText(PsiOptions::instance()->getOption(autoCopy).toBool());
+    QObject::connect(PsiOptions::instance(), &PsiOptions::optionChanged, view, [view, autoCopy](const QString &name) {
+        if (name == autoCopy)
+            view->setAutoCopySelectedText(PsiOptions::instance()->getOption(autoCopy).toBool());
+    });
+#endif
     const auto applyTimestampMode = [view] {
         view->setTimestampMode(ChatTimestamp::fromOption(
             PsiOptions::instance()->getOption(QString::fromLatin1(ChatTimestamp::OptionKey)).toString()));

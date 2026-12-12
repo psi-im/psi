@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "CodeBlockWidget.h"
+#include "ChatSelectionCopy.h"
 
 #include "OverlayScrollBarManager.h"
 #include "psicodelanguage.h"
@@ -116,6 +117,14 @@ public:
     explicit CodeEditor(QWidget *parent) : QPlainTextEdit(parent) { }
 
 protected:
+    void mouseReleaseEvent(QMouseEvent *event) override
+    {
+        QPlainTextEdit::mouseReleaseEvent(event);
+        if (event->button() == Qt::LeftButton && isReadOnly() && textCursor().hasSelection()
+            && ChatSelectionCopy::enabled(this))
+            copy();
+    }
+
     void wheelEvent(QWheelEvent *event) override
     {
         const int delta = event->pixelDelta().y() != 0 ? event->pixelDelta().y() : event->angleDelta().y();

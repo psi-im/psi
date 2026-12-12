@@ -3,6 +3,7 @@
 #include "ChatMessageBody.h"
 #include "EmojiSupport.h"
 #include "ChatMessageText.h"
+#include "ChatSelectionCopy.h"
 #include "MamHistoryLog.h"
 #include "MamMessageIdentity.h"
 #include "MediaViewer.h"
@@ -3165,7 +3166,7 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
     }
     if (message && (!mv.isEmote() || row->options.emoteAsMessage) && !inText) {
         if (!mv.isEmote()) {
-            auto *author = new QLabel(row->options.authorPrefix + nick + row->options.authorSuffix, row);
+            auto *author = new ChatSelectionCopy::Label(row->options.authorPrefix + nick + row->options.authorSuffix, row);
             author->setObjectName(QStringLiteral("mamAuthor"));
             author->setTextFormat(Qt::PlainText);
             author->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -3559,7 +3560,7 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
             cancel->hide();
             controls->addStretch();
             actions->addLayout(controls);
-            auto *status = new QLabel(footer);
+            auto *status = new ChatSelectionCopy::Label(footer);
             status->setObjectName(QStringLiteral("mamFileStatus"));
             status->setTextFormat(Qt::PlainText);
             status->setTextInteractionFlags(Qt::TextSelectableByMouse);

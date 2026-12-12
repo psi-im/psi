@@ -789,6 +789,20 @@ private slots:
         QVERIFY(parts.size() >= 2);
         blocks.first()->copyAction()->trigger();
         QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("int number = 42;"));
+
+        auto *editor = blocks.first()->editor();
+        const auto word = editor->document()->find(QStringLiteral("number"));
+        QVERIFY(!word.isNull());
+        QTextCursor start = word;
+        start.setPosition(word.selectionStart());
+        QTextCursor end = word;
+        end.setPosition(word.selectionEnd());
+        const QPoint from = editor->cursorRect(start).center();
+        const QPoint to = editor->cursorRect(end).center();
+        chat.setAutoCopySelectedText(true);
+        dragWidget(editor->viewport(), from, to);
+        QCOMPARE(editor->textCursor().selectedText(), QStringLiteral("number"));
+        QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("number"));
     }
 
     void replyPreviewUsesTheSameCodeWidgetsAsTheMessage()
@@ -987,6 +1001,55 @@ private slots:
         QVERIFY(
             chat.itemWidget(0)->findChild<ChatMessageText *>()->document()->toPlainText().contains("outgoing message"));
         QCOMPARE(retracted.size(), 0);
+    }
+
+    void autoCopySelectedText()
+    {
+        for (bool groupChat : { false, true }) {
+            MamChatWidget chat;
+            chat.resize(550, 350);
+            chat.setGroupChat(groupChat);
+            chat.setTheme(NativeChatThemes::instance()->theme(QStringLiteral("modern")));
+            chat.appendMessage(message("auto-copy", "Some selectable text for copying"));
+            chat.show();
+            QTRY_VERIFY(chat.itemWidget(0));
+            auto *body = chat.itemWidget(0)->findChild<ChatMessageText *>();
+            QVERIFY(body);
+            QTextCursor word = body->document()->find(QStringLiteral("selectable"));
+            QVERIFY(!word.isNull());
+            QTextCursor start = word;
+            start.setPosition(word.selectionStart());
+            QTextCursor end = word;
+            end.setPosition(word.selectionEnd());
+            const QPoint from = body->cursorRect(start).center();
+            const QPoint to = body->cursorRect(end).center();
+            auto *clipboard = QApplication::clipboard();
+            clipboard->setText(QStringLiteral("previous"));
+            dragWidget(body->viewport(), from, to);
+            QVERIFY(body->textCursor().hasSelection());
+            QCoreApplication::processEvents();
+            QCOMPARE(clipboard->text(), QStringLiteral("previous"));
+
+            chat.setAutoCopySelectedText(true);
+            QTest::mouseClick(body->viewport(), Qt::LeftButton, Qt::NoModifier, from);
+            body->selectAll();
+            QCoreApplication::processEvents();
+            QCOMPARE(clipboard->text(), QStringLiteral("previous"));
+            QTest::mouseClick(body->viewport(), Qt::LeftButton, Qt::NoModifier, from);
+            dragWidget(body->viewport(), from, to);
+            QVERIFY(body->textCursor().hasSelection());
+            QCOMPARE(clipboard->text(), QStringLiteral("selectable"));
+            body->selectAll();
+            QCoreApplication::processEvents();
+            QCOMPARE(clipboard->text(), QStringLiteral("selectable"));
+            clipboard->setText(QStringLiteral("keep"));
+            QTest::mouseClick(body->viewport(), Qt::LeftButton, Qt::NoModifier, from);
+            QCoreApplication::processEvents();
+            QCOMPARE(clipboard->text(), QStringLiteral("keep"));
+            chat.selectMessageRange(0, 0);
+            QCoreApplication::processEvents();
+            QCOMPARE(clipboard->text(), QStringLiteral("keep"));
+        }
     }
 
     void wholeMessageSelectionContextMenuUsesAllSelectedMessages()
