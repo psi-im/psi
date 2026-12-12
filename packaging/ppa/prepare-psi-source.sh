@@ -85,6 +85,7 @@ test -x "$work/extracted/debian/rules"
 jq -n --arg series "$series" --arg tag "$tag" --arg commit "$actual" \
     --arg upstream "$upstream" --arg version "$version" \
     --arg changes "psi/psi_${version}_source.changes" \
-    '{series:$series,component:"psi",packages:[{component:"psi",source:"psi",tag:$tag,commit:$commit,upstream:$upstream,version:$version,changes:$changes}]}' \
+    --arg iris "${iris_tag#v}" --arg qca "${qca_tag#v}" --arg jdns "${jdns_tag#v}" \
+    '{series:$series,component:"psi",dependencies:{iris:$iris,qca:$qca,jdns:$jdns},packages:[{component:"psi",source:"psi",tag:$tag,commit:$commit,upstream:$upstream,version:$version,changes:$changes}]}' \
     > "$output/manifest.json"
 (cd "$output" && find psi manifest.json -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt)

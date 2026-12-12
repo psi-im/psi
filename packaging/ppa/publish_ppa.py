@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Publish signed source uploads and wait for the actual PPA binaries."""
+"""Advance a signed PPA request without waiting for binary publication."""
 import argparse
 import json
+import os
 import re
 import subprocess
 import time
@@ -18,6 +19,7 @@ PACKAGES = {
 }
 ACTIVE = {"Pending", "Published"}
 BUILDING = {"Needs building", "Currently building", "Uploading build", "Gathering build output"}
+ARCHITECTURES = {"amd64", "arm64"}
 
 
 def compare(a, op, b):
@@ -41,7 +43,7 @@ def binaries_ready(source, builds, binaries, expected):
         state = build["buildstate"]
         if state != "Successfully built" and state not in BUILDING:
             raise RuntimeError(f"{state}: {build.get('web_link', build.get('self_link'))}")
-    if source["status"] != "Published" or not builds:
+    if source["status"] != "Published" or not ARCHITECTURES <= {b["arch_tag"] for b in builds}:
         return False
     if any(b["buildstate"] != "Successfully built" for b in builds):
         return False
@@ -101,6 +103,10 @@ class Archive:
         url = source["self_link"]
         builds = list(self.collection(url, **{"ws.op": "getBuilds"}))
         binaries = list(self.collection(url, **{"ws.op": "getPublishedBinaries"}))
+        states = ", ".join(f"{b['arch_tag']}: {b['buildstate']}" for b in builds) or "no builds yet"
+        published = sum(b["status"] == "Published" for b in binaries)
+        print(f"{source['source_package_version']}: source {source['status']}; {states}; "
+              f"{published}/{len(binaries)} binary records published", flush=True)
         return binaries_ready(source, builds, binaries, expected)
 
 
@@ -148,34 +154,49 @@ def upload_if_needed(archive, entry, directory, fingerprint, gpg_command, explic
     stem = changes.name.removesuffix("_source.changes")
     for name in (stem + ".dsc", stem + "_source.buildinfo", changes.name):
         subprocess.run(["gpg", "--batch", "--verify", name], cwd=changes.parent, check=True)
+    # Persist an attempt even if dput fails after transferring some files.
+    # Reconciliation must not retry an ambiguous upload automatically.
+    if attempt_log := os.environ.get("PPA_ATTEMPT_LOG"):
+        with Path(attempt_log).open("a") as log:
+            log.write(json.dumps(dict(target=archive.target, series=archive.series.rsplit("/", 1)[-1],
+                                      source=package, version=entry["version"])) + "\n")
     upload_signed(archive, changes)
     print(f"{package}: uploaded {entry['version']}; awaiting Launchpad acceptance", flush=True)
 
 
-def wait_for_binaries(archive, entry, explicit_revision, timeout=95 * 60):
-    package = entry["source"]
-    minimum = minimum_version(entry, explicit_revision)
-    deadline = time.monotonic() + timeout
-    acceptance_deadline = time.monotonic() + 20 * 60
-    seen = False
-    while time.monotonic() < deadline:
-        source = archive.active(package, minimum)
-        if source:
-            seen = True
-            if archive.ready(source, PACKAGES[entry["component"]][1]):
-                print(f"{package}: {source['source_package_version']} binaries published", flush=True)
-                return
-            print(f"{package}: waiting for builds/publication of {source['source_package_version']}", flush=True)
-        elif not seen and time.monotonic() >= acceptance_deadline:
-            raise RuntimeError(f"{package}: upload not visible; check Launchpad acceptance/rejection before retrying")
-        elif seen:
-            raise RuntimeError(f"{package}: accepted source disappeared; inspect Launchpad")
-        time.sleep(60)
-    raise RuntimeError(f"{package}: publication timed out; inspect Launchpad and rerun after resolving the cause")
+def entry_ready(archive, entry, explicit_revision=False):
+    source = archive.active(entry["source"], minimum_version(entry, explicit_revision))
+    if not source:
+        print(f"{entry['source']}: awaiting source acceptance or submission", flush=True)
+        return False
+    if archive.ready(source, PACKAGES[entry["component"]][1]):
+        print(f"{entry['source']}: {source['source_package_version']} binaries published", flush=True)
+        return True
+    return False
+
+
+def advance(archive, data, directory, fingerprint, gpg_command, explicit_revision=False):
+    entries = data["packages"]
+    groups = [entries[:2], entries[2:]] if data["component"] == "iris" else [entries]
+    for group in groups:
+        for entry in group:
+            explicit = explicit_revision and entry["component"] == data["component"]
+            upload_if_needed(archive, entry, directory, fingerprint, gpg_command, explicit)
+        states = [entry_ready(archive, entry, explicit_revision and entry["component"] == data["component"])
+                  for entry in group]
+        if not all(states):
+            print("Publication pending; the next reconciliation will continue the request.", flush=True)
+            return False
+    return True
 
 
 def read_manifest(directory):
-    data = json.loads((directory / "manifest.json").read_text())
+    return validate_manifest(json.loads((directory / "manifest.json").read_text()), directory)
+
+
+def validate_manifest(data, directory=None):
+    if data["series"] not in {"noble", "resolute"}:
+        raise ValueError("Invalid Ubuntu series")
     entries = data["packages"]
     component = data["component"]
     expected = ["jdns", "qca", "iris"] if component == "iris" else [component]
@@ -188,10 +209,11 @@ def read_manifest(directory):
         pattern = r"(?:[0-9]+\.[0-9]+(?:\.[0-9]+)?|1\.6~(?:b|rc)[1-9][0-9]*)" if name == "psi" else r"[13]\.[0-9]+\.[0-9]+"
         if not re.fullmatch(pattern, upstream):
             raise ValueError("Invalid upstream version")
-        if not re.fullmatch(re.escape(upstream) + r"-[1-9][0-9]*~ubuntu(?:24|26)\.04\.1", entry["version"]):
+        suffix = {"noble": "ubuntu24.04.1", "resolute": "ubuntu26.04.1"}[data["series"]]
+        if not re.fullmatch(re.escape(upstream) + r"-[1-9][0-9]*~" + re.escape(suffix), entry["version"]):
             raise ValueError("Invalid Debian version")
         changes = f"{name}/{source}_{entry['version']}_source.changes"
-        if entry["source"] != source or entry["changes"] != changes or not (directory / changes).is_file():
+        if entry["source"] != source or entry["changes"] != changes or (directory is not None and not (directory / changes).is_file()):
             raise ValueError("Invalid source changes file")
     return data
 
@@ -206,17 +228,7 @@ def main():
     args = parser.parse_args()
     data = read_manifest(args.directory)
     archive = Archive(args.target, data["series"])
-    entries = data["packages"]
-    # Submit the two independent dependencies before waiting for either.
-    groups = [entries[:2], entries[2:]] if data["component"] == "iris" else [entries]
-    for group in groups:
-        for entry in group:
-            # Explicit revision applies only to the requested component, not its dependencies.
-            explicit = args.explicit_revision and entry["component"] == data["component"]
-            upload_if_needed(archive, entry, args.directory, args.fingerprint, args.gpg_command, explicit)
-        for entry in group:
-            explicit = args.explicit_revision and entry["component"] == data["component"]
-            wait_for_binaries(archive, entry, explicit)
+    advance(archive, data, args.directory, args.fingerprint, args.gpg_command, args.explicit_revision)
 
 
 if __name__ == "__main__":
