@@ -5755,22 +5755,40 @@ bool MamChatWidget::eventFilter(QObject *target, QEvent *event)
         if (auto *area = qobject_cast<QAbstractScrollArea *>(widget->parentWidget());
             area && area->viewport() == widget)
             source = area;
-        if (qobject_cast<QTextEdit *>(source) || qobject_cast<QPlainTextEdit *>(source)
-            || qobject_cast<QLabel *>(source)) {
-            QTimer::singleShot(0, this, [this, source = QPointer<QWidget>(source)] {
-                if (!autoCopySelectedText_ || !selectedKeys_.isEmpty() || !source
-                    || !isAncestorOf(source.data()) || !eventRow(source.data()))
+        const auto stillInChat = [this](QWidget *source) {
+            return autoCopySelectedText_ && selectedKeys_.isEmpty() && source
+                && isAncestorOf(source) && eventRow(source);
+        };
+        const auto copyEditorSelection = [this, stillInChat](auto *editor) {
+            if (!editor->isReadOnly())
+                return;
+            const auto cursor = editor->textCursor();
+            if (!cursor.hasSelection())
+                return;
+            // Never copy a different selection made before the deferred
+            // callback runs (e.g. a search or programmatic selectAll()).
+            const int start = cursor.selectionStart();
+            const int end = cursor.selectionEnd();
+            const int revision = editor->document()->revision();
+            QTimer::singleShot(0, this, [stillInChat, editor = QPointer(editor), start, end, revision] {
+                if (!stillInChat(editor.data()) || !editor->isReadOnly()
+                    || editor->document()->revision() != revision)
                     return;
-                if (auto *text = qobject_cast<QTextEdit *>(source.data())) {
-                    if (text->isReadOnly() && text->textCursor().hasSelection())
-                        text->copy();
-                } else if (auto *code = qobject_cast<QPlainTextEdit *>(source.data())) {
-                    if (code->isReadOnly() && code->textCursor().hasSelection())
-                        code->copy();
-                } else if (auto *label = qobject_cast<QLabel *>(source.data())) {
-                    if (label->hasSelectedText())
-                        QApplication::clipboard()->setText(label->selectedText());
-                }
+                const auto current = editor->textCursor();
+                if (current.selectionStart() == start && current.selectionEnd() == end)
+                    editor->copy();
+            });
+        };
+        if (auto *text = qobject_cast<QTextEdit *>(source)) {
+            copyEditorSelection(text);
+        } else if (auto *code = qobject_cast<QPlainTextEdit *>(source)) {
+            copyEditorSelection(code);
+        } else if (auto *label = qobject_cast<QLabel *>(source); label && label->hasSelectedText()) {
+            const int start = label->selectionStart();
+            const QString text = label->selectedText();
+            QTimer::singleShot(0, this, [stillInChat, label = QPointer<QLabel>(label), start, text] {
+                if (stillInChat(label.data()) && label->selectionStart() == start && label->selectedText() == text)
+                    QApplication::clipboard()->setText(text);
             });
         }
     }
