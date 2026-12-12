@@ -522,8 +522,14 @@ bool PsiCon::init()
     d->iconSelect->setEmojiSortingEnabled(true);
     connect(PsiIconset::instance(), SIGNAL(emoticonsChanged()), d, SLOT(updateIconSelect()));
     d->updateIconSelect();
-    d->iconSelect->setRecent(
-        PsiOptions::instance()->getOption("options.ui.emoticons.recent", QStringList()).toStringList());
+    const auto rankingKey = QStringLiteral("options.ui.emoticons.ranking");
+    d->iconSelect->restoreRanking(options->getOption(rankingKey).toString().toUtf8(),
+        options->getOption("options.ui.emoticons.recent", QStringList()).toStringList());
+    const auto saveRanking = [this, rankingKey] {
+        PsiOptions::instance()->setOption(rankingKey, QString::fromUtf8(d->iconSelect->rankingData()));
+    };
+    saveRanking();
+    connect(d->iconSelect, &IconSelectPopup::rankingChanged, this, saveRanking);
 
     const QString css = options->getOption("options.ui.chat.css").toString();
     if (!css.isEmpty())
@@ -801,7 +807,6 @@ void PsiCon::updateStatusPresets() { emit statusPresetsChanged(); }
 
 void PsiCon::deinit()
 {
-    PsiOptions::instance()->setOption("options.ui.emoticons.recent", d->iconSelect->recent());
     // this deletes all dialogs except for mainwin
     deleteAllDialogs();
 
