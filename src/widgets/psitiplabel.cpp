@@ -19,11 +19,13 @@ PsiTipLabel *PsiTipLabel::instance_ = nullptr;
 
 PsiTipLabel *PsiTipLabel::instance() { return instance_; }
 
-PsiTipLabel::PsiTipLabel(QWidget *parent) :
-    QFrame(parent, Qt::ToolTip), doc(nullptr), isRichText(true), margin(5), enableColoring_(true)
+PsiTipLabel::PsiTipLabel(QWidget *parent, bool managed) :
+    QFrame(parent, Qt::ToolTip), doc(nullptr), isRichText(true), margin(5), enableColoring_(true), managed_(managed)
 {
-    delete instance_;
-    instance_ = this;
+    if (managed_) {
+        delete instance_;
+        instance_ = this;
+    }
 }
 
 void PsiTipLabel::init(const QString &text)
@@ -31,8 +33,10 @@ void PsiTipLabel::init(const QString &text)
     setText(text);
     initUi();
     resize(sizeHint());
-    qApp->installEventFilter(this);
-    startHideTimer();
+    if (managed_) {
+        qApp->installEventFilter(this);
+        startHideTimer();
+    }
     setWindowOpacity(style()->styleHint(QStyle::SH_ToolTipLabel_Opacity, nullptr, this) / 255.0);
     setForegroundRole(QPalette::ToolTipText);
     setBackgroundRole(QPalette::ToolTipBase);
@@ -198,7 +202,11 @@ void PsiTipLabel::paintEvent(QPaintEvent *)
     painter.restore();
 }
 
-PsiTipLabel::~PsiTipLabel() { instance_ = nullptr; }
+PsiTipLabel::~PsiTipLabel()
+{
+    if (instance_ == this)
+        instance_ = nullptr;
+}
 
 void PsiTipLabel::hideTip()
 {
@@ -214,7 +222,8 @@ void PsiTipLabel::enterEvent(QEnterEvent *e)
 #endif
 {
     Q_UNUSED(e);
-    hideTip();
+    if (managed_)
+        hideTip();
 }
 
 void PsiTipLabel::timerEvent(QTimerEvent *e)

@@ -9,7 +9,7 @@ class QTextDocument;
 class PsiTipLabel : public QFrame {
     Q_OBJECT
 public:
-    PsiTipLabel(QWidget *parent);
+    explicit PsiTipLabel(QWidget *parent, bool managed = true);
     ~PsiTipLabel();
 
     virtual void        init(const QString &text);
@@ -44,6 +44,7 @@ private:
     bool           isRichText;
     int            margin;
     bool           enableColoring_;
+    bool           managed_;
     // int indent;
 
     virtual void initUi();

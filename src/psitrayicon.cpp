@@ -8,13 +8,28 @@
 #include <QPixmap>
 #include <QIcon>
 #include <QSystemTrayIcon>
+#ifdef Q_OS_WIN
+#include "wintrayicon.h"
+#endif
 
 // TODO: remove the QPoint parameter from the signals when we finally move
 // to the new system.
 
 PsiTrayIcon::PsiTrayIcon(const QString &tip, QMenu *popup, QObject *parent) :
-    QObject(parent), icon_(nullptr), trayicon_(new QSystemTrayIcon())
+    QObject(parent), icon_(nullptr)
 {
+#ifdef Q_OS_WIN
+    winTray_ = new WinTrayIcon(this);
+    if (winTray_->isValid()) {
+        winTray_->setContextMenu(popup);
+        setToolTip(tip);
+        connect(winTray_, &WinTrayIcon::activated, this, &PsiTrayIcon::trayicon_activated);
+        return;
+    }
+    delete winTray_;
+    winTray_ = nullptr;
+#endif
+    trayicon_ = new QSystemTrayIcon();
     trayicon_->setContextMenu(popup);
     setToolTip(tip);
     connect(trayicon_, &QSystemTrayIcon::activated, this, &PsiTrayIcon::trayicon_activated);
@@ -23,6 +38,9 @@ PsiTrayIcon::PsiTrayIcon(const QString &tip, QMenu *popup, QObject *parent) :
 
 PsiTrayIcon::~PsiTrayIcon()
 {
+#ifdef Q_OS_WIN
+    delete winTray_;
+#endif
     delete trayicon_;
     if (icon_) {
         icon_->disconnect();
@@ -31,9 +49,29 @@ PsiTrayIcon::~PsiTrayIcon()
     }
 }
 
-void PsiTrayIcon::setContextMenu(QMenu *menu) { trayicon_->setContextMenu(menu); }
+void PsiTrayIcon::setContextMenu(QMenu *menu)
+{
+#ifdef Q_OS_WIN
+    if (winTray_) {
+        winTray_->setContextMenu(menu);
+        return;
+    }
+#endif
+    trayicon_->setContextMenu(menu);
+}
 
-void PsiTrayIcon::setToolTip(const QString &str) { trayicon_->setToolTip(str); }
+void PsiTrayIcon::setToolTip(const QString &str, const QString &rich)
+{
+#ifdef Q_OS_WIN
+    if (winTray_) {
+        winTray_->setToolTip(str, rich);
+        return;
+    }
+#else
+    Q_UNUSED(rich)
+#endif
+    trayicon_->setToolTip(str);
+}
 
 void PsiTrayIcon::setIcon(const PsiIcon *icon)
 {
@@ -75,9 +113,27 @@ void PsiTrayIcon::setBadge(int attentionCount, bool unreadMuc)
     animate();
 }
 
-void PsiTrayIcon::show() { trayicon_->show(); }
+void PsiTrayIcon::show()
+{
+#ifdef Q_OS_WIN
+    if (winTray_) {
+        winTray_->show();
+        return;
+    }
+#endif
+    trayicon_->show();
+}
 
-void PsiTrayIcon::hide() { trayicon_->hide(); }
+void PsiTrayIcon::hide()
+{
+#ifdef Q_OS_WIN
+    if (winTray_) {
+        winTray_->hide();
+        return;
+    }
+#endif
+    trayicon_->hide();
+}
 
 void PsiTrayIcon::trayicon_activated(QSystemTrayIcon::ActivationReason reason)
 {
@@ -111,8 +167,15 @@ void PsiTrayIcon::animate()
         Mattermost::TrayBadgePainter::paint(pixmap, kind, static_cast<std::uint32_t>(attentionCount_));
         composed.addPixmap(pixmap);
     }
-    if (!composed.isNull())
-        trayicon_->setIcon(composed);
+    if (composed.isNull())
+        return;
+#ifdef Q_OS_WIN
+    if (winTray_) {
+        winTray_->setIcon(composed);
+        return;
+    }
+#endif
+    trayicon_->setIcon(composed);
 }
 
 bool PsiTrayIcon::eventFilter(QObject *obj, QEvent *event)

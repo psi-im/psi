@@ -1325,7 +1325,7 @@ void MainWin::setTrayToolTip()
     str += "</qt>";
 
     d->ToolTipText = str;
-    d->tray->setToolTip(s);
+    d->tray->setToolTip(s, str);
 }
 
 void MainWin::doTrayToolTip(QObject *, QPoint p) { PsiToolTip::showText(p, d->ToolTipText); }

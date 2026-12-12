@@ -462,12 +462,12 @@ if(BUNDLED_KEYCHAIN)
 endif()
 
 #Add win32 additional dependencies
+if(WIN32)
+    list(APPEND EXTRA_LIBS user32 shell32 gdi32)
+endif()
 if(WIN32 AND MSVC)
     list(APPEND EXTRA_LIBS
         wsock32
-        user32
-        shell32
-        gdi32
         advapi32
     )
 endif()
