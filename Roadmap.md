@@ -231,3 +231,10 @@ Qt 5.15.18 and Qt 6.10.2 each passed 18 native chat, history and widget test tar
 - [x] Retain Intel-only ordinary macOS CI and release gates; avoid the congested ARM64 runner pool for routine checks. Both architectures remain in release packaging.
 - [ ] Verify Intel CI and both native DMG profiles with prebuilt ccache; retain the existing OpenSSL 3 SDK and cache layout.
 - [ ] Plan Intel release tooling migration before hosted Intel runners retire.
+
+## Psi+ rolling version metadata
+
+- [x] Share upstream release-tag selection and commit counting with the snapshot generator.
+- [x] Read the authoritative `.version` line for assembled snapshots: version token for packaging, full line for UI and XMPP.
+- [x] Cover legacy prereleases and future major/minor release tags with standalone CMake/Git regression tests.
+- [ ] Validate CI and merge before deploying the corresponding snapshot generator update.

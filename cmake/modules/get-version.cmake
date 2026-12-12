@@ -4,6 +4,8 @@ set(VER_FILE "${PROJECT_SOURCE_DIR}/.archive-version")
 unset(APP_VERSION)
 unset(PSI_REVISION)
 unset(PSI_PLUS_REVISION)
+unset(PSIVER)
+unset(GITVER)
 function(run_git RESULT)
   if(GIT_EXECUTABLE)
     execute_process(
@@ -66,16 +68,60 @@ function(obtain_git_version GIT_VERSION GIT_FULL_VERSION)
   endif()
 endfunction()
 
+# Snapshot generation uses the upstream Psi history, not the history of the
+# assembled source repository. Keep tag selection and commit counting shared.
+if(DEFINED PSI_SNAPSHOT_VERSION_OUTPUT)
+  if(NOT CMAKE_SCRIPT_MODE_FILE OR NOT DEFINED PROJECT_SOURCE_DIR)
+    message(FATAL_ERROR "Snapshot version generation requires script mode and PROJECT_SOURCE_DIR")
+  endif()
+  find_package(Git REQUIRED)
+  if(NOT PSI_COMPILATION_DATE)
+    run_git(PSI_COMPILATION_DATE show -s --date=short --format=%cd HEAD)
+  endif()
+  if(NOT PSI_COMPILATION_DATE)
+    message(FATAL_ERROR "Cannot determine upstream Psi revision date")
+  endif()
+  obtain_git_version(PSIVER GITVER)
+  if(NOT PSIVER OR NOT GITVER)
+    message(FATAL_ERROR "Cannot generate Psi+ version from upstream Psi Git history")
+  endif()
+  file(WRITE "${PSI_SNAPSHOT_VERSION_OUTPUT}" "${GITVER}\n")
+  return()
+endif()
+
+set(is_snapshot OFF)
+if(EXISTS "${PROJECT_SOURCE_DIR}/generate-single-repo.sh")
+  set(is_snapshot ON)
+endif()
+# Release metadata remains strict. Rolling versions can include a commit
+# count after a legacy prerelease or a historical three-component tag.
+set(metadata_pattern "^([0-9]+\\.[0-9]+(\\.[0-9]+)?|1\\.6_(b|rc)[0-9]+)$")
+if(PSI_PLUS OR is_snapshot)
+  set(metadata_pattern "^([0-9]+\\.[0-9]+(\\.[0-9]+)?(\\.[0-9]+)?|1\\.6_(b|rc)[0-9]+(\\.[0-9]+)?)$")
+endif()
+
 if(NOT PSI_VERSION)
   # Optional metadata supplied by an external packaging tool for a shallow
-  # checkout, following the QCA/Iris convention. Never tracked in Git.
+  # checkout, following the QCA/Iris convention. Tracked only in snapshots.
   if(EXISTS "${PROJECT_SOURCE_DIR}/.version")
     file(READ "${PROJECT_SOURCE_DIR}/.version" generated_version)
     string(STRIP "${generated_version}" generated_version)
-    if(NOT generated_version MATCHES "^([0-9]+\\.[0-9]+(\\.[0-9]+)?|1\\.6_(b|rc)[0-9]+)$")
+    # The first whitespace-delimited token is the package version. Preserve
+    # the whole line as the client version, including any descriptive suffix.
+    if(generated_version MATCHES "[\r\n]")
+      message(FATAL_ERROR "Expected a single line in .version")
+    endif()
+    string(REGEX MATCH "^[^ \t]+" metadata_version "${generated_version}")
+    if(NOT metadata_version MATCHES "${metadata_pattern}")
       message(FATAL_ERROR "Invalid Psi version in .version")
     endif()
+    set(APP_VERSION "${metadata_version}")
     set(PSI_VERSION "${generated_version}")
+    if(generated_version MATCHES " \\([0-9]+-[0-9]+-[0-9]+, ([0-9a-fA-F]+)\\)$")
+      set(PSI_REVISION "${CMAKE_MATCH_1}")
+    endif()
+  elseif(is_snapshot)
+    message(FATAL_ERROR "Psi+ snapshot is missing .version; regenerate the snapshot or supply PSI_VERSION")
   elseif(EXISTS "${VER_FILE}")
     # git archive expands the tracked template; a normal checkout keeps
     # the literal placeholder. Do not mistake it for a version.
