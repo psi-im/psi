@@ -238,3 +238,11 @@ Qt 5.15.18 and Qt 6.10.2 each passed 18 native chat, history and widget test tar
 - [x] Read the authoritative `.version` line for assembled snapshots: version token for packaging, full line for UI and XMPP.
 - [x] Cover legacy prereleases and future major/minor release tags with standalone CMake/Git regression tests.
 - [ ] Validate CI and merge before deploying the corresponding snapshot generator update.
+
+## RC interactive security table columns
+
+- [x] Allow manual resizing of all columns in known keys, own devices, vCard security and OMEMO trust review.
+- [x] Fit the first populated key snapshot; preserve user widths across device and trust updates.
+- [x] Enable manual resizing in the core plugin settings list.
+- [x] Add widget regression coverage for header dragging, long fingerprints, scrolling and refresh.
+- [ ] Verify CI and manual settings UI behavior.
