@@ -262,3 +262,9 @@ Qt 5.15.18 and Qt 6.10.2 each passed 18 native chat, history and widget test tar
 - [x] Add a Windows-only notification icon backend using public Win32 APIs; retain the Qt backend on other platforms and on native window creation failure.
 - [x] Handle Explorer restart, icon updates, click and context-menu activation, keyboard access and hover exit; use a short-lived hover timer for Windows versions missing popup callbacks.
 - [ ] Verify Qt 5/6 Windows CI and manually test Windows 7/10/11 (including overflow tray, mixed DPI, Explorer restart, all click modes and full account list).
+
+## RC chat-log Escape shortcut regression
+
+- [x] Remove the competing native timeline Escape shortcut; accept ShortcutOverride only for active whole-message selection and cancel it on KeyPress.
+- [x] Exercise the enclosing close action with composer focus, timeline focus after a message click, and consecutive Escape presses during and after selection.
+- [ ] Validate the native widget test on Qt 5 and Qt 6 and verify real tabbed and standalone chats.
