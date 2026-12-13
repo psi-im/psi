@@ -25,6 +25,7 @@
 
 #include <QAbstractTextDocumentLayout>
 #include <QApplication>
+#include <QAction>
 #include <QCheckBox>
 #include <QClipboard>
 #include <QFile>
@@ -5989,6 +5990,50 @@ private slots:
             list.setInformationalColor(QColor(100, 0, 140));
             QCOMPARE(list.itemWidget(1)->findChild<ChatMessageText *>()->palette().color(QPalette::Text), QColor(100, 0, 140));
         }
+    }
+
+    void escapeCancelsSelectionBeforeEnclosingCloseAction()
+    {
+        QWidget window;
+        auto *layout = new QVBoxLayout(&window);
+        auto *list = new MamChatWidget(&window);
+        auto *composer = new QPlainTextEdit(&window);
+        layout->addWidget(list, 1);
+        layout->addWidget(composer);
+        QAction closeAction(&window);
+        closeAction.setShortcut(QKeySequence(Qt::Key_Escape));
+        window.addAction(&closeAction);
+        QSignalSpy closed(&closeAction, &QAction::triggered);
+
+        window.resize(550, 480);
+        list->setHistoryLoading(true);
+        list->appendMessage(message("first", "First message"));
+        list->appendMessage(message("second", "Second message", 1));
+        window.show();
+        QApplication::setActiveWindow(&window);
+        QTRY_VERIFY(list->itemWidget(0) && list->itemWidget(1));
+
+        composer->setFocus();
+        QTRY_VERIFY(composer->hasFocus());
+        QTest::keyClick(composer, Qt::Key_Escape);
+        QCOMPARE(closed.count(), 1);
+
+        auto *body = list->itemWidget(0)->findChild<ChatMessageText *>();
+        QVERIFY(body);
+        QTest::mouseClick(body->viewport(), Qt::LeftButton);
+        QTRY_VERIFY(list->hasFocus() || list->isAncestorOf(QApplication::focusWidget()));
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_Escape);
+        QCOMPARE(closed.count(), 2);
+
+        list->selectMessageRange(0, 1);
+        QCOMPARE(list->selectedMessageCount(), 2);
+        list->setFocus();
+        QTRY_VERIFY(list->hasFocus());
+        QTest::keyClick(list, Qt::Key_Escape);
+        QCOMPARE(list->selectedMessageCount(), 0);
+        QCOMPARE(closed.count(), 2);
+        QTest::keyClick(list, Qt::Key_Escape);
+        QCOMPARE(closed.count(), 3);
     }
 
     void messageSelectionChecks_data()

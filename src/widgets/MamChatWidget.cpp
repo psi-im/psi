@@ -42,6 +42,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLocale>
 #include <QMenu>
@@ -470,9 +471,6 @@ MamChatWidget::MamChatWidget(QWidget *parent) : Mattermost::LongListWidget(paren
     copyShortcut->setContext(Qt::WidgetWithChildrenShortcut);
     copyShortcut->setEnabled(false); // Single-message QLabel Ctrl+C stays intact.
     connect(copyShortcut, &QShortcut::activated, this, &MamChatWidget::copySelectedMessages);
-    auto *escapeShortcut = new QShortcut(QKeySequence(Qt::Key_Escape), this);
-    escapeShortcut->setContext(Qt::WidgetWithChildrenShortcut);
-    connect(escapeShortcut, &QShortcut::activated, this, &MamChatWidget::cancelMessageSelection);
 
     // Scrolling (e.g. with the wheel) while the left button is held moves rows
     // under a stationary pointer without any MouseMove. Re-evaluate the drag
@@ -5479,6 +5477,18 @@ void MamChatWidget::hideEvent(QHideEvent *event)
 
 bool MamChatWidget::event(QEvent *event)
 {
+    // Claim Escape only while cancelling a whole-message selection. A second
+    // shortcut would be ambiguous with the enclosing chat\'s close action.
+    if (!selectedKeys_.isEmpty()
+        && (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)) {
+        auto *key = static_cast<QKeyEvent *>(event);
+        if (key->key() == Qt::Key_Escape && key->modifiers() == Qt::NoModifier) {
+            key->accept();
+            if (event->type() == QEvent::KeyPress)
+                cancelMessageSelection();
+            return true;
+        }
+    }
     if (event->type() == QEvent::WindowDeactivate) {
         // Windows can still report an active window during this transition.
         setHoveredRow(nullptr);
