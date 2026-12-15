@@ -9,7 +9,7 @@ Build-Depends:
  libiris-qt6-dev (>= @IRIS@), libqca3-qt6-dev (>= @QCA@),
  libqjdns-qt6-dev (>= @JDNS@),
  libhttp-parser-dev, libhunspell-dev, libminizip-dev, libomemo-c-dev,
- libotr5-dev, libprotobuf-c-dev, libsm-dev, libssl-dev, libsrtp2-dev,
+ libprotobuf-c-dev, libsm-dev, libssl-dev, libsrtp2-dev,
  libtidy-dev, libusrsctp-dev, libxss-dev, libx11-dev, libxcb1-dev, zlib1g-dev,
  libgstreamer1.0-dev, libgstreamer-plugins-base1.0-dev,
  libgstreamer-plugins-bad1.0-dev, libpipewire-0.3-dev

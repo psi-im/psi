@@ -64,7 +64,7 @@ jobs:
             qt6-tools-dev qt6-l10n-tools qt6-wayland libqt6sql6-sqlite \
             qt6-xdgdesktopportal-platformtheme qt6-gtk-platformtheme \
             libhttp-parser-dev libhunspell-dev libminizip-dev libomemo-c-dev \
-            libotr5-dev libprotobuf-c-dev libsm-dev libssl-dev \
+            libprotobuf-c-dev libsm-dev libssl-dev \
             libtidy-dev libusrsctp-dev libxss-dev libx11-dev libxcb1-dev zlib1g-dev \
             libsecret-1-dev libsasl2-dev libsasl2-modules \
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \

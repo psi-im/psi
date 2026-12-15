@@ -71,6 +71,7 @@
 #include <QMimeData>
 #include <QPainter>
 #include <QPixmap>
+#include <QPointer>
 #include <QMediaPlayer>
 #include <QTimer>
 #include <QUrl>
@@ -1062,16 +1063,24 @@ ITEMediaState *FileSharingDeviceOpener::mediaState(const QUrl &url)
         cache = manager->mediaChunkCache();
     const auto size   = item->fileSize();
     const auto source = FileSharingChunkSource::identity(item);
-    auto       update = [item, manager, cache, state, source, size] {
+    const QPointer<FileSharingItem>    resource(item);
+    const QPointer<FileSharingManager> owner(manager);
+    const QPointer<MediaChunkCache>    storage(cache);
+    const QPointer<ITEMediaState>      media(state);
+    const auto update = [resource, owner, storage, media, source, size] {
+        // The download can emit signals while QObject is deleting the item's
+        // children, after the item and its manager have been destroyed.
+        if (!resource || !owner || !storage || !media)
+            return;
         ITEMediaState::Ranges ranges;
         quint64 available = 0;
-        const bool complete = item->isCached();
+        const bool complete = resource->isCached();
         if (complete) {
             ranges.append({ 0, 1 });
             if (size)
                 available = *size;
         } else if (size && *size && !source.isEmpty()) {
-            for (const auto &range : cache->cachedRanges(source, *size)) {
+            for (const auto &range : storage->cachedRanges(source, *size)) {
                 if (range.first >= *size)
                     continue;
                 const quint64 count = std::min(range.second, *size - range.first);
@@ -1080,24 +1089,29 @@ ITEMediaState *FileSharingDeviceOpener::mediaState(const QUrl &url)
             }
         }
         QString error;
-        if (size && !source.isEmpty()) {
-            error = cache->fileState(source, *size).error;
-            state->setSourceError(error);
-        }
-        state->setCachedRanges(std::move(ranges));
-        if (!item->isUrlOnly() && size && *size) {
-            const auto controller = manager->currentDownload(item);
-            const auto status = !error.isEmpty() ? ITEMediaState::TransferStatus::Failed
+        const bool hasSource = size && !source.isEmpty();
+        if (hasSource)
+            error = storage->fileState(source, *size).error;
+
+        // URL-only shares have no verified byte-range cache.
+        quint64 total = 0;
+        auto status = ITEMediaState::TransferStatus::Waiting;
+        if (!resource->isUrlOnly() && size && *size) {
+            total = *size;
+            const auto controller = owner->currentDownload(resource);
+            status = !error.isEmpty() ? ITEMediaState::TransferStatus::Failed
                 : available == *size ? ITEMediaState::TransferStatus::Complete
-                : (state->downloading() || (controller && controller->hasActiveRequests()))
+                : (media->downloading() || (controller && controller->hasActiveRequests()))
                     ? ITEMediaState::TransferStatus::Transferring
                     : ITEMediaState::TransferStatus::Waiting;
-            state->setTransfer(available, *size, status, error);
-        } else {
-            // URL-only shares do not have a verified byte-range cache.
-            // Do not present an invented downloaded-byte count.
-            state->setTransfer(0, 0, ITEMediaState::TransferStatus::Waiting);
         }
+
+        if (hasSource)
+            media->setSourceError(error);
+        if (media)
+            media->setCachedRanges(std::move(ranges));
+        if (media)
+            media->setTransfer(available, total, status, total ? error : QString());
     };
     QObject::connect(cache, &MediaChunkCache::rangesChanged, state,
                      [update, source, size](const QString &changed, quint64 changedSize) {
@@ -1106,15 +1120,15 @@ ITEMediaState *FileSharingDeviceOpener::mediaState(const QUrl &url)
                      });
     // mediaState() must be read-only: the controller is created lazily by
     // the first player read, not just because a media widget becomes visible.
-    const auto observe = [state, update](FileDownload *download) {
-        QObject::connect(download, &FileDownload::transferActivityChanged, state, update);
-        QObject::connect(download, &QObject::destroyed, state, update);
+    const auto observe = [media, update](FileDownload *download) {
+        QObject::connect(download, &FileDownload::transferActivityChanged, media, update);
+        QObject::connect(download, &QObject::destroyed, media, update);
         update();
     };
     QObject::connect(manager, &FileSharingManager::downloadCreated, state,
-                     [item, manager, observe](FileSharingItem *resource) {
-                         if (resource == item)
-                             if (auto download = manager->currentDownload(item))
+                     [resource, owner, observe](FileSharingItem *createdFor) {
+                         if (owner && resource && resource == createdFor)
+                             if (auto download = owner->currentDownload(resource))
                                  observe(download);
                      });
     if (auto download = manager->currentDownload(item))

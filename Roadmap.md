@@ -271,3 +271,9 @@ Qt 5.15.18 and Qt 6.10.2 each passed 18 native chat, history and widget test tar
 - [x] Leave the default pack empty when creating a profile with the platform emoji font installed; preserve existing profiles and fallback otherwise.
 - [x] Add ranking, real picker routing/pack switching and quick reaction regressions.
 - [ ] Verify CI and native UI behavior, including profile creation on all three platforms.
+
+## RC chat-log Escape shortcut regression
+
+- [x] Remove the competing native timeline Escape shortcut; accept ShortcutOverride only for active whole-message selection and cancel it on KeyPress.
+- [x] Exercise the enclosing close action with composer focus, timeline focus after a message click, and consecutive Escape presses during and after selection.
+- [ ] Validate the native widget test on Qt 5 and Qt 6 and verify real tabbed and standalone chats.

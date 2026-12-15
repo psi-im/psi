@@ -42,6 +42,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLocale>
 #include <QMenu>
@@ -454,9 +455,6 @@ MamChatWidget::MamChatWidget(QWidget *parent) : Mattermost::LongListWidget(paren
     copyShortcut->setContext(Qt::WidgetWithChildrenShortcut);
     copyShortcut->setEnabled(false); // Single-message QLabel Ctrl+C stays intact.
     connect(copyShortcut, &QShortcut::activated, this, &MamChatWidget::copySelectedMessages);
-    auto *escapeShortcut = new QShortcut(QKeySequence(Qt::Key_Escape), this);
-    escapeShortcut->setContext(Qt::WidgetWithChildrenShortcut);
-    connect(escapeShortcut, &QShortcut::activated, this, &MamChatWidget::cancelMessageSelection);
 
     // Scrolling (e.g. with the wheel) while the left button is held moves rows
     // under a stationary pointer without any MouseMove. Re-evaluate the drag
@@ -3756,7 +3754,8 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
         strip->setContentsMargins(0, 0, 0, 0);
         strip->setSpacing(4);
         for (auto it = counts.cbegin(); it != counts.cend(); ++it) {
-            auto *chip = new QPushButton(it.key() + QStringLiteral(" %1").arg(it.value().size()), chips);
+            const auto count = it.value().size();
+            auto *chip = new QPushButton(count > 1 ? it.key() + QString::number(count) : it.key(), chips);
             chip->setObjectName(QStringLiteral("mamReactionChip"));
 #if QT_VERSION < QT_VERSION_CHECK(6, 9, 0)
             QFont chipFont = chip->font();
@@ -3921,6 +3920,16 @@ void MamChatWidget::applyPartStyle(QWidget *rowWidget, const MessageView &messag
         if (options.boldBody)
             proseFont.setBold(true);
         row->body->synchronizeTextFont(proseFont);
+    }
+    // Reaction chips have their own stylesheet, so their ButtonText palette
+    // can remain resolved against the previous application palette. Refresh
+    // it in place, including after the enclosing window is repolished.
+    const QPalette chatPalette = palette();
+    for (auto *chip : row->findChildren<QPushButton *>(QStringLiteral("mamReactionChip"))) {
+        changePartPalette(chip, [&chatPalette](QPalette &colors) {
+            for (auto group : { QPalette::Active, QPalette::Inactive, QPalette::Disabled })
+                colors.setColor(group, QPalette::ButtonText, chatPalette.color(group, QPalette::Text));
+        });
     }
     // Even an uncoloured nickname needs an explicit refresh: a style sheet on
     // the chat window can leave nested labels with their old resolved palette.
@@ -5523,6 +5532,18 @@ void MamChatWidget::hideEvent(QHideEvent *event)
 
 bool MamChatWidget::event(QEvent *event)
 {
+    // Claim Escape only while cancelling a whole-message selection. A second
+    // shortcut would be ambiguous with the enclosing chat\'s close action.
+    if (!selectedKeys_.isEmpty()
+        && (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)) {
+        auto *key = static_cast<QKeyEvent *>(event);
+        if (key->key() == Qt::Key_Escape && key->modifiers() == Qt::NoModifier) {
+            key->accept();
+            if (event->type() == QEvent::KeyPress)
+                cancelMessageSelection();
+            return true;
+        }
+    }
     if (event->type() == QEvent::WindowDeactivate) {
         // Windows can still report an active window during this transition.
         setHoveredRow(nullptr);

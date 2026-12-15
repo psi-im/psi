@@ -48,7 +48,7 @@ jobs:
             qt6-base-dev qt6-multimedia-dev qt6-svg-dev libqt6sql6-sqlite \
             gstreamer1.0-plugins-good gstreamer1.0-libav \
             libhttp-parser-dev libhunspell-dev libminizip-dev libomemo-c-dev \
-            libotr5-dev libprotobuf-c-dev libsm-dev libssl-dev \
+            libprotobuf-c-dev libsm-dev libssl-dev \
             libsrtp2-dev libtidy-dev libusrsctp-dev libxss-dev zlib1g-dev
       - name: Install locked QCA3 Qt6
         uses: ./.github/actions/load-dependencies
