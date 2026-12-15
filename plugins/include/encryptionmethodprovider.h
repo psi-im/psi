@@ -273,6 +273,18 @@ public:
     // scope->deleteLater() when the operation finishes; otherwise scope is null.
     // Older providers need not implement either method.
 
+    // Optional QObject discovery/lifecycle contract, without changing the vtable:
+    //   Q_INVOKABLE void setEncryptionDiscoveryManaged(bool managed);
+    //   Q_INVOKABLE QString encryptionDiscoveryTag(int account, const QString &jid, const QString &body) const;
+    //   Q_INVOKABLE void observeEncryptionDiscovery(int account, const QString &jid, const QString &body);
+    //   Q_INVOKABLE void encryptionPeerUnavailable(int account, const QString &jid);
+    // All four methods must be present. The host enables managed mode on registration.
+    // The tag is appended only to an outgoing plaintext wire body, never to history.
+    // Incoming discovery observes live, direct plaintext only, not replayed or decrypted content.
+    // The host routes discovery according to the selected method; providers must not change
+    // that preference. Unavailable presence is independent of method selection.
+    // Legacy providers/hosts may retain their own discovery path until both sides support this contract.
+
     // Only queried for providers advertising Groupchat.
     virtual GroupchatRequirements groupchatRequirements() const { return {}; }
 };
