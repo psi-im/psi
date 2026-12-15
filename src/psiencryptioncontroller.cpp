@@ -299,6 +299,7 @@ struct PsiEncryptionController::PluginRegistration {
     PluginMethodAdapter      *adapter   = nullptr;
     QMetaObject::Connection   lifetimeConnection;
     QList<QPointer<QWidget>>  settingsWidgets;
+    QList<QPointer<QObject>>  extraScopes;
 };
 
 PsiEncryptionController::PsiEncryptionController(PsiAccount *account, XMPP::Client *client,
@@ -571,7 +572,7 @@ QString PsiEncryptionController::groupchatAvailabilityError(const QString &metho
     return {};
 }
 
-void PsiEncryptionController::populateMethodMenu(
+QMenu *PsiEncryptionController::populateMethodMenu(
     QMenu *menu, const XMPP::Jid &jid, XMPP::EncryptionMethod::Capabilities capabilities,
     const std::function<QString(const QString &)> &unavailableReason,
     const std::function<void(const QString &)> &select) const
@@ -619,6 +620,105 @@ void PsiEncryptionController::populateMethodMenu(
                     }
                 }
             });
+    menu->addSeparator();
+    auto *extra = menu->addMenu(tr("Extra"));
+    extra->setObjectName(QStringLiteral("encryptionExtraMenu"));
+    const auto peer = groupchat ? jid : capabilityJid(jid);
+    const auto selected = [this, jid, groupchat](const QString &id) {
+        return (groupchat ? explicitlySelectedMethod(jid) : selectedMethod(jid)) == id;
+    };
+    for (const auto &info : methods(capabilities)) {
+        auto *provider = pluginProvider(info.id);
+        auto *object = dynamic_cast<QObject *>(provider);
+        if (!object || object->metaObject()->indexOfMethod("encryptionExtraActions(int,QString,bool)") < 0
+            || object->metaObject()->indexOfMethod("triggerEncryptionExtraAction(int,QString,QString,QObject*)") < 0)
+            continue;
+        const int accountId = pluginMethods_.value(provider)->accountId;
+        const auto descriptors = [object, accountId, peer, selected, id = info.id] {
+            QVariantList result;
+            QMetaObject::invokeMethod(object, "encryptionExtraActions", Qt::DirectConnection,
+                                      Q_RETURN_ARG(QVariantList, result), Q_ARG(int, accountId),
+                                      Q_ARG(QString, peer.full()), Q_ARG(bool, selected(id)));
+            return result;
+        };
+        const auto entries = descriptors();
+        if (entries.isEmpty())
+            continue;
+        auto *methodMenu = extra->addMenu(info.name);
+        methodMenu->setObjectName(QStringLiteral("encryptionExtra-") + info.id);
+        const QPointer<QObject> guard(object);
+        for (const auto &entry : entries) {
+            const auto item = entry.toMap();
+            const auto actionId = item.value(QStringLiteral("id")).toString();
+            const auto text = item.value(QStringLiteral("text")).toString();
+            if (actionId.isEmpty() || text.isEmpty())
+                continue;
+            auto *action = methodMenu->addAction(text);
+            action->setData(actionId);
+            const auto enabled = [selected, methodId = info.id](const QVariantMap &value) {
+                return value.value(QStringLiteral("enabled"), true).toBool()
+                    && (!value.value(QStringLiteral("requiresSelected")).toBool() || selected(methodId));
+            };
+            action->setEnabled(enabled(item));
+            connect(this, &PsiEncryptionController::selectedMethodChanged, action,
+                    [action, guard, descriptors, enabled, actionId](const XMPP::Jid &, const QString &) {
+                        if (!guard) {
+                            action->setEnabled(false);
+                            return;
+                        }
+                        for (const auto &candidate : descriptors()) {
+                            const auto value = candidate.toMap();
+                            if (value.value(QStringLiteral("id")).toString() == actionId) {
+                                action->setEnabled(enabled(value));
+                                return;
+                            }
+                        }
+                        action->setEnabled(false);
+                    });
+            connect(action, &QAction::triggered, methodMenu,
+                    [this, guard, descriptors, enabled, jid, peer, groupchat, accountId, actionId,
+                     methodId = info.id, menu] {
+                auto *registered = pluginProvider(methodId);
+                if (!guard || dynamic_cast<QObject *>(registered) != guard.data()
+                    || (!groupchat && capabilityJid(jid) != peer))
+                    return;
+                for (const auto &candidate : descriptors()) {
+                    const auto value = candidate.toMap();
+                    if (value.value(QStringLiteral("id")).toString() != actionId || !enabled(value))
+                        continue;
+                    QObject *scope = nullptr;
+                    if (value.value(QStringLiteral("requiresSelected")).toBool()) {
+                        scope = new QObject(menu->parentWidget());
+                        auto &scopes = pluginMethods_.value(registered)->extraScopes;
+                        scopes.erase(std::remove_if(scopes.begin(), scopes.end(),
+                                                    [](const auto &p) { return p.isNull(); }), scopes.end());
+                        scopes.append(scope);
+                        connect(this, &PsiEncryptionController::selectedMethodChanged, scope,
+                                [scope, jid, methodId](const XMPP::Jid &changed, const QString &id) {
+                                    if (changed.bare() == jid.bare() && id != methodId)
+                                        delete scope;
+                                });
+                        connect(this, &PsiEncryptionController::peerAvailabilityChanged, scope,
+                                [this, scope, jid, peer, groupchat](const XMPP::Jid &) {
+                                    if (!groupchat && capabilityJid(jid) != peer)
+                                        delete scope;
+                                });
+                    }
+                    if (!QMetaObject::invokeMethod(guard.data(), "triggerEncryptionExtraAction", Qt::DirectConnection,
+                                                   Q_ARG(int, accountId), Q_ARG(QString, peer.full()),
+                                                   Q_ARG(QString, actionId), Q_ARG(QObject *, scope)))
+                        delete scope;
+                    return;
+                }
+            });
+        }
+        connect(this, &PsiEncryptionController::methodsChanged, methodMenu,
+                [this, methodMenu, guard, methodId = info.id] {
+                    if (!guard || dynamic_cast<QObject *>(pluginProvider(methodId)) != guard.data())
+                        methodMenu->setEnabled(false);
+                });
+    }
+    return extra;
 }
 
 void PsiEncryptionController::requestGroupchatTrustDecision(const QString &methodId, const QList<XMPP::Jid> &members,
@@ -1043,6 +1143,8 @@ void PsiEncryptionController::unregisterPluginMethod(EncryptionMethodProvider *p
     pluginMethodsById_.remove(registration->adapter->id());
     disconnect(registration->lifetimeConnection);
 
+    for (const auto &scope : std::as_const(registration->extraScopes))
+        delete scope.data();
     for (const auto &widget : std::as_const(registration->settingsWidgets))
         delete widget.data();
     registration->adapter->detachProvider();
