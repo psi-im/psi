@@ -98,20 +98,17 @@ void configureNativeChat(MamChatWidget *view, PsiAccount *account, bool groupCha
         if (name == QLatin1String(ChatTimestamp::OptionKey))
             applyTimestampMode();
     });
-    // A separate instance of Psi's picker avoids also inserting the chosen
-    // reaction into the composer's shared emoticon popup.
     if (!view->isHistoryBrowserMode()) {
-        auto *picker = new IconSelectPopup(view);
-        picker->setIconset(account->psi()->iconSelectPopup()->iconset());
-        picker->setEmojiSortingEnabled(true);
+        auto *picker = account->psi()->iconSelectPopup();
+        view->setReactionRanking(
+            [picker] { return picker->rankedReactions(); },
+            [picker](const QString &emoji) { return picker->reactionPixmap(emoji, QSize(18, 18)); },
+            [picker](const QString &emoji) { picker->recordUse(emoji); });
         QObject::connect(view, &MamChatWidget::emojiChooserRequested, picker,
-                         [picker](const QString &target, const QPoint &where) {
-                             picker->setProperty("messageTarget", target);
-                             picker->popup(where);
-                         });
-        QObject::connect(picker, &IconSelectPopup::textSelected, view, [view, picker](const QString &emoji) {
-            if (EmojiRegistry::instance().isEmoji(emoji))
-                view->toggleReaction(picker->property("messageTarget").toString(), emoji);
+                         [picker, view](const QString &target, const QPoint &where) {
+            picker->popupForReaction(where, view, [view, target](const QString &emoji) {
+                view->toggleReaction(target, emoji);
+            });
         });
     }
     auto themeOption = [view, groupChat] {

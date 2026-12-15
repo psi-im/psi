@@ -3630,6 +3630,34 @@ private slots:
         QTRY_VERIFY(chat.itemWidget(0)->findChildren<QPushButton *>("mamReactionChip").isEmpty());
     }
 
+    void quickReactionsUseSharedRankingAndCountOnlyAdditions()
+    {
+        MamChatWidget chat;
+        QStringList ranked;
+        for (int i = 0; i < 16; ++i)
+            ranked.append(QString::number(i));
+        QStringList recorded;
+        chat.setReactionRanking([&ranked] { return ranked; }, {},
+                                [&recorded](const QString &emoji) { recorded.append(emoji); });
+        const auto buttons = [&chat] {
+            return chat.findChildren<QPushButton *>(QStringLiteral("mamQuickReaction"));
+        };
+        QCOMPARE(buttons().size(), 10);
+        QCOMPARE(buttons().first()->text(), ranked.first());
+        ranked.move(15, 0);
+        chat.setQuickReactionsExpanded(true);
+        QCOMPARE(buttons().size(), 10);
+        QCOMPARE(buttons().first()->text(), ranked.first());
+        auto original = message("ranked-reaction", "hello");
+        original.setReactionTargetId("ranked-origin");
+        chat.appendMessage(original);
+        const QString emoji = QString::fromUtf8("🔥");
+        chat.toggleReaction("ranked-origin", emoji);
+        QCOMPARE(recorded, QStringList { emoji });
+        chat.toggleReaction("ranked-origin", emoji);
+        QCOMPARE(recorded, QStringList { emoji });
+    }
+
     void floatingReactionBarUsesPsiChooserSignalAndOriginalTarget()
     {
         MamChatWidget chat;

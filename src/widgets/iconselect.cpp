@@ -22,7 +22,8 @@
 #include "actionlineedit.h"
 #include "emojiregistry.h"
 #include "EmojiSupport.h"
-#include "iconaction.h"
+#include "ReactionUsage.h"
+#include <QAction>
 #include "iconset.h"
 // #include "qdebug.h"
 
@@ -34,6 +35,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QQueue>
+#include <QPointer>
 #include <QScreen>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -60,6 +62,27 @@ struct Item {
     }
 };
 using List = std::deque<Item>;
+
+QString reactionText(const PsiIcon *icon)
+{
+    if (!icon)
+        return {};
+    const auto &registry = EmojiRegistry::instance();
+    if (registry.isEmoji(icon->defaultText()))
+        return icon->defaultText();
+    for (const auto &alias : icon->text())
+        if (registry.isEmoji(alias.text))
+            return alias.text;
+    return {};
+}
+
+QString rankingText(const Item &item)
+{
+    if (!item.icon)
+        return item.emoji->code;
+    const auto emoji = reactionText(item.icon);
+    return emoji.isEmpty() ? item.icon->defaultText() : emoji;
+}
 
 QHash<QString, PsiIcon *> hashedIconset(const Iconset &is)
 {
@@ -244,6 +267,7 @@ private:
     QString      titleFilter;
     bool         shown;
     bool         emojiSorting;
+    bool         reactionOnly_ = false;
 
 signals:
     void updatedGeometry();
@@ -261,6 +285,17 @@ public:
 
     inline void setEmojiSortingEnabled(bool enabled) { emojiSorting = enabled; }
     void        setTitleFilter(const QString &title);
+    void setReactionOnly(bool enabled)
+    {
+        if (reactionOnly_ == enabled)
+            return;
+        reactionOnly_ = enabled;
+        if (is.count()) {
+            rowSize_.reset();
+            shown = false;
+            updateGrid();
+        }
+    }
 
     inline void               setRowSize(int rs) { rowSize_ = rs; }
     inline std::optional<int> rowSize() const { return rowSize_; }
@@ -376,9 +411,13 @@ void IconSelect::updateGrid()
         toRender = *icons_;
     } else if (is.count() > 0) {
         auto sorted = sortEmojis();
-        std::transform(sorted.begin(), sorted.end(), std::back_inserter(toRender),
-                       [](auto icon) { return Item { icon }; });
-    } else {
+        for (auto *icon : sorted)
+            if (!reactionOnly_ || !reactionText(icon).isEmpty())
+                toRender.push_back(Item { icon, nullptr });
+    }
+    // Classic-only packs have no valid XEP-0444 reaction. Fall back to Unicode
+    // for reactions instead of offering choices that cannot be sent.
+    if (!icons_.has_value() && toRender.empty()) {
         QSizeF      totalSize;
         auto const &er = EmojiRegistry::instance();
         for (auto it = er.begin(); it != er.end(); ++it) {
@@ -392,7 +431,7 @@ void IconSelect::updateGrid()
                 auto rect = QFontMetrics(font).boundingRect(emoji.code);
                 if (!rect.isEmpty() && rect.width() < rect.height() * 1.4 && rect.height() < rect.width() * 1.4) {
                     totalSize += rect.size();
-                    toRender.emplace_back(nullptr, &emoji);
+                    toRender.push_back(Item { nullptr, &emoji });
                     if (!titleFilter.isEmpty() && toRender.size() == 40) {
                         break;
                     }
@@ -548,18 +587,9 @@ class IconSelectPopup::Private : public QObject {
 
 public:
     Private(IconSelectPopup *parent) : QObject(parent), parent_(parent) { }
-    ~Private()
-    {
-        for (auto const &item : recent) {
-            if (item.icon) {
-                delete item.icon;
-            }
-        }
-    }
 
     IconSelectPopup *parent_;
 
-    Iconset        recentIconset;
     IconSelect    *recentSel_    = nullptr;
     QWidgetAction *recentAction_ = nullptr;
     // QScrollArea   *recentScrollArea_ = nullptr;
@@ -569,9 +599,32 @@ public:
     QScrollArea   *emotsScrollArea_ = nullptr;
 
     ActionLineEdit *findBar_    = nullptr;
-    IconAction     *findAct_    = nullptr;
+    QAction        *findAct_    = nullptr;
     QWidgetAction  *findAction_ = nullptr;
-    List            recent;
+    PsiEmoji::ReactionUsageModel ranking { 16 };
+    QHash<QString, PsiIcon *> iconsByText;
+    QPointer<QObject> reactionContext;
+    std::function<void(const QString &)> reactionSelected;
+
+    void updateRanked()
+    {
+        List list;
+        const auto &registry = EmojiRegistry::instance();
+        for (const auto &name : ranking.topNames()) {
+            if (reactionSelected && !registry.isEmoji(name))
+                continue;
+            if (auto *icon = iconsByText.value(name)) {
+                list.push_back(Item { icon, nullptr });
+                continue;
+            }
+            auto it = std::find_if(registry.begin(), registry.end(),
+                                   [&name](const auto &emoji) { return emoji.code == name; });
+            if (it != registry.end())
+                list.push_back(Item { nullptr, &*it });
+        }
+        recentSel_->setPreferredIconSize(emotsSel_->preferredIconSize());
+        recentSel_->setIcons(list);
+    }
 
 public slots:
     void updatedGeometry()
@@ -608,41 +661,23 @@ public slots:
     {
         btn->clearFocus();
 
-        auto const &item = btn->item();
-        auto        it   = std::find_if(recent.begin(), recent.end(), [&item](auto const &r) { return item == r; });
-
-        auto rotated = false;
-        if (it != recent.end()) {
-            auto idx = std::distance(recent.begin(), it);
-            if (idx != 0) {
-                std::rotate(recent.begin(), recent.begin() + idx, recent.begin() + idx + 1);
-                rotated = true;
-            }
-        } else if (emotsSel_->rowSize()) {
-            auto copyItem = item;
-            if (copyItem.icon) {
-                copyItem.icon = new PsiIcon(*copyItem.icon);
-            }
-            recent.push_front(copyItem);
-            if (recent.size() > static_cast<decltype(recent.size())>(*emotsSel_->rowSize()) * 3) {
-                if (recent.back().icon) {
-                    delete recent.back().icon;
-                }
-                recent.pop_back();
-            }
-            rotated = true;
+        const auto &item = btn->item();
+        if (reactionSelected) {
+            const QString emoji = item.icon ? reactionText(item.icon) : item.emoji->code;
+            if (emoji.isEmpty())
+                return;
+            auto callback = std::move(reactionSelected);
+            const auto context = reactionContext;
+            parent_->close();
+            if (context)
+                callback(emoji);
+            return;
         }
-
-        if (item.icon) {
+        const QString text = item.icon ? item.icon->defaultText() : item.emoji->code;
+        parent_->recordUse(rankingText(item));
+        if (item.icon)
             emit parent_->iconSelected(item.icon);
-            emit parent_->textSelected(item.icon->defaultText());
-        } else {
-            emit parent_->textSelected(btn->text());
-        }
-
-        if (rotated) {
-            recentSel_->setIcons(recent);
-        }
+        emit parent_->textSelected(text);
     }
 
     void setTitleFilter(const QString &filter) { emotsSel_->setTitleFilter(filter); }
@@ -652,8 +687,8 @@ IconSelectPopup::IconSelectPopup(QWidget *parent) : QMenu(parent), d(new Private
 {
     d->findAction_ = new QWidgetAction(this);
     d->findBar_    = new ActionLineEdit(this);
-    d->findAct_    = new IconAction(d->findBar_);
-    d->findAct_->setPsiIcon("psi/search");
+    d->findAct_    = new QAction(d->findBar_);
+    d->findAct_->setIcon(QIcon(IconsetFactory::iconPixmap(QStringLiteral("psi/search"), QSize(16, 16))));
     d->findBar_->addAction(d->findAct_);
     d->findAction_->setDefaultWidget(d->findBar_);
     d->parent_->addAction(d->findAction_);
@@ -678,64 +713,90 @@ IconSelectPopup::IconSelectPopup(QWidget *parent) : QMenu(parent), d(new Private
     connect(d->emotsSel_, &IconSelect::selected, d, &IconSelectPopup::Private::selected);
 
     d->updatedGeometry();
+    connect(this, &QMenu::aboutToShow, this, [this] {
+        d->emotsSel_->setReactionOnly(bool(d->reactionSelected));
+        d->updateRanked();
+    });
 }
 
 IconSelectPopup::~IconSelectPopup() { }
 
 void IconSelectPopup::setIconset(const Iconset &i)
 {
-    auto prev_recent = recent();
-    for (auto const &r : d->recent) {
-        if (r.icon != nullptr)
-            delete r.icon;
-    }
-    d->recent.clear();
+    d->recentSel_->setIcons({}); // Release old pack references before replacing it.
     d->emotsSel_->setIconset(i);
-    setRecent(prev_recent);
+    d->iconsByText = hashedIconset(d->emotsSel_->iconset());
+    d->updateRanked();
 }
 
 const Iconset &IconSelectPopup::iconset() const { return d->emotsSel_->iconset(); }
 
 void IconSelectPopup::setEmojiSortingEnabled(bool enabled) { d->emotsSel_->setEmojiSortingEnabled(enabled); }
 
-void IconSelectPopup::setRecent(const QStringList &recent)
+void IconSelectPopup::restoreRanking(const QByteArray &data, const QStringList &legacyRecent)
 {
-    List        list;
-    auto const &er = EmojiRegistry::instance();
-
-    auto isIcons = hashedIconset(d->emotsSel_->iconset());
-
-    for (auto const &text : std::as_const(recent)) {
-        auto icon = isIcons.value(text);
-        if (icon) {
-            list.emplace_back(const_cast<PsiIcon *>(icon->copy()), nullptr);
-            continue;
+    d->ranking.restore(PsiEmoji::deserializeReactionUsage(data));
+    if (!d->ranking.size()) {
+        // Old MRU was newest first. Replay oldest first to preserve its order.
+        for (auto it = legacyRecent.crbegin(); it != legacyRecent.crend(); ++it) {
+            const auto emoji = reactionText(d->iconsByText.value(*it));
+            d->ranking.recordUse(emoji.isEmpty() ? *it : emoji);
         }
-        auto it = std::find_if(er.begin(), er.end(), [text](const EmojiRegistry::Emoji &e) { return e.code == text; });
-        if (it != er.end()) {
-            list.emplace_back(nullptr, &*it);
-        }
+        d->ranking.seedIfEmpty(PsiEmoji::defaultReactionSeedNames());
     }
-    d->recent = list;
-    d->recentSel_->setPreferredIconSize(d->emotsSel_->preferredIconSize());
-    d->recentSel_->setIcons(d->recent);
+    d->updateRanked();
 }
 
-QStringList IconSelectPopup::recent() const
+QByteArray IconSelectPopup::rankingData() const
 {
-    QStringList ret;
-    for (auto const &r : d->recent) {
-        QString txt;
-        if (r.icon) {
-            txt = r.icon->defaultText();
-        } else {
-            txt = r.emoji->code;
-        }
-        if (!ret.contains(txt)) {
-            ret << txt;
+    return PsiEmoji::serializeReactionUsage(d->ranking.ranking());
+}
+
+QStringList IconSelectPopup::rankedReactions(int limit) const
+{
+    QStringList result;
+    if (limit == 0)
+        return result;
+    for (const auto &name : d->ranking.topNames()) {
+        if (EmojiRegistry::instance().isEmoji(name)) {
+            result.append(name);
+            if (limit > 0 && result.size() >= limit)
+                break;
         }
     }
-    return ret;
+    return result;
+}
+
+QPixmap IconSelectPopup::reactionPixmap(const QString &emoji, const QSize &size) const
+{
+    if (auto *icon = d->iconsByText.value(emoji))
+        return icon->pixmap(size);
+    return {};
+}
+
+void IconSelectPopup::recordUse(const QString &text)
+{
+    if (text.trimmed().isEmpty())
+        return;
+    d->ranking.recordUse(text);
+    emit rankingChanged();
+}
+
+void IconSelectPopup::popupForReaction(const QPoint &where, QObject *context,
+                                       std::function<void(const QString &)> selected)
+{
+    if (isVisible())
+        close();
+    d->reactionContext = context;
+    d->reactionSelected = std::move(selected);
+    popup(where);
+}
+
+void IconSelectPopup::hideEvent(QHideEvent *event)
+{
+    d->reactionSelected = {};
+    d->reactionContext.clear();
+    QMenu::hideEvent(event);
 }
 
 /**

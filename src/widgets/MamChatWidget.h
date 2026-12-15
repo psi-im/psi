@@ -182,6 +182,9 @@ public:
     // Recheck the displayed tail when the containing chat window becomes active.
     void refreshVisibleUnreadState();
     void toggleReaction(const QString &messageId, const QString &emoji);
+    void setReactionRanking(std::function<QStringList()> names,
+                            std::function<QPixmap(const QString &)> image,
+                            std::function<void(const QString &)> record);
 
 signals:
     void groupChatChanged();
@@ -286,6 +289,11 @@ private:
     void                    hideMessageActions();
     void                    positionMessageActions();
     void                    setQuickReactionsExpanded(bool expanded);
+    void                    refreshQuickReactions();
+    std::function<QStringList()> rankedReactionNames_;
+    std::function<QPixmap(const QString &)> rankedReactionImage_;
+    std::function<void(const QString &)> recordReactionUse_;
+    QStringList quickReactionNames_;
     QString                 actionKey_;
     QFrame                 *messageActions_  = nullptr;
     QWidget                *quickReactions_  = nullptr;

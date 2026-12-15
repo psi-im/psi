@@ -378,23 +378,7 @@ MamChatWidget::MamChatWidget(QWidget *parent) : Mattermost::LongListWidget(paren
     // exists only while the slot is expanded.
     quickLayout->setContentsMargins(0, 0, 1, 0);
     quickLayout->setSpacing(1);
-    // Qt 6.9+ selects emoji fonts itself; preserve that and set only the size.
-    QFont emojiFont = quickReactions_->font();
-    EmojiSupport::applyLegacyFamily(emojiFont);
-    emojiFont.setPixelSize(18);
-    for (const auto &value : { QString::fromUtf8("👍"), QString::fromUtf8("🔥"), QString::fromUtf8("❤️") }) {
-        auto *button = makeActionButton(quickReactions_, QStringLiteral("mamQuickReaction"),
-                                        EmojiSupport::description(value));
-        button->setFont(emojiFont);
-        button->setText(value);
-        quickLayout->addWidget(button);
-        connect(button, &QPushButton::clicked, this, [this, value] {
-            const int at = indexOfKey(actionKey_);
-            if (at >= 0)
-                toggleReaction(reactionKey(items_.at(at)), value);
-            setQuickReactionsExpanded(false);
-        });
-    }
+    refreshQuickReactions();
     toolbar->addWidget(quickReactions_);
     quickAnimation_ = new QPropertyAnimation(quickReactions_, "maximumWidth", this);
     quickAnimation_->setDuration(110);
@@ -1907,16 +1891,19 @@ void MamChatWidget::toggleReaction(const QString &target, const QString &emoji)
         wireTarget = items_.at(at).message.messageId();
     }
     auto set = reactionEvents_.value(target).value(QStringLiteral("self")).emojis;
-    if (set.contains(emoji))
-        set.remove(emoji);
-    else
+    const bool adding = !set.contains(emoji);
+    if (adding)
         set.insert(emoji);
+    else
+        set.remove(emoji);
     MessageView event(MessageView::Reactions);
     event.setLocal(true);
     event.setReactionsId(wireTarget);
     event.setReactions(set);
     emit outgoingReactions(wireTarget, set);
     appendMessage(event);
+    if (adding && recordReactionUse_)
+        recordReactionUse_(emoji);
 }
 
 void MamChatWidget::hideMessageActions()
@@ -1996,8 +1983,65 @@ void MamChatWidget::positionMessageActions()
                           qBound(0, topLeft.y() - messageActions_->height() / 2, maxY));
 }
 
+void MamChatWidget::setReactionRanking(std::function<QStringList()> names,
+                                       std::function<QPixmap(const QString &)> image,
+                                       std::function<void(const QString &)> record)
+{
+    rankedReactionNames_ = std::move(names);
+    rankedReactionImage_ = std::move(image);
+    recordReactionUse_ = std::move(record);
+    refreshQuickReactions();
+}
+
+void MamChatWidget::refreshQuickReactions()
+{
+    const QStringList names = rankedReactionNames_ ? rankedReactionNames_().mid(0, 10)
+        : QStringList { QString::fromUtf8("👍"), QString::fromUtf8("🔥"), QString::fromUtf8("❤️") };
+    auto *layout = quickReactions_->layout();
+    if (names != quickReactionNames_) {
+        while (auto *item = layout->takeAt(0)) {
+            delete item->widget();
+            delete item;
+        }
+        QFont font = quickReactions_->font();
+        EmojiSupport::applyLegacyFamily(font);
+        font.setPixelSize(18);
+        for (const auto &emoji : names) {
+            auto *button = new QPushButton(quickReactions_);
+            button->setObjectName(QStringLiteral("mamQuickReaction"));
+            button->setFlat(true);
+            button->setFixedSize(28, 28);
+            button->setCursor(Qt::PointingHandCursor);
+            const auto description = EmojiSupport::description(emoji);
+            button->setToolTip(description);
+            button->setAccessibleName(description);
+            button->setFont(font);
+            button->setIconSize(QSize(18, 18));
+            button->installEventFilter(this);
+            layout->addWidget(button);
+            connect(button, &QPushButton::clicked, this, [this, emoji] {
+                const int at = indexOfKey(actionKey_);
+                if (at >= 0)
+                    toggleReaction(reactionKey(items_.at(at)), emoji);
+                setQuickReactionsExpanded(false);
+            });
+        }
+        quickReactionNames_ = names;
+    }
+    // The active pack can change without the order changing. Resolve from the
+    // shared picker on every expansion, not from a per-chat pack snapshot.
+    for (int i = 0; i < names.size(); ++i) {
+        auto *button = static_cast<QPushButton *>(layout->itemAt(i)->widget());
+        const auto pixmap = rankedReactionImage_ ? rankedReactionImage_(names.at(i)) : QPixmap();
+        button->setIcon(pixmap.isNull() ? QIcon() : QIcon(pixmap));
+        button->setText(pixmap.isNull() ? names.at(i) : QString());
+    }
+}
+
 void MamChatWidget::setQuickReactionsExpanded(bool expanded)
 {
+    if (expanded && (quickReactions_->maximumWidth() == 0 || quickAnimation_->endValue().toInt() == 0))
+        refreshQuickReactions();
     quickHideTimer_->stop();
     const int end = expanded ? quickReactions_->layout()->sizeHint().width() : 0;
     if (quickReactions_->maximumWidth() == end)

@@ -5,7 +5,7 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 enable_testing()
 set(QT_DEFAULT_MAJOR_VERSION 6 CACHE STRING "Qt major version")
-find_package(Qt${QT_DEFAULT_MAJOR_VERSION} REQUIRED COMPONENTS Core Widgets Test Multimedia Network Sql Svg)
+find_package(Qt${QT_DEFAULT_MAJOR_VERSION} REQUIRED COMPONENTS Core Widgets Test Multimedia Network Sql Svg Xml)
 set(PSI_WIDGETS ${CMAKE_CURRENT_LIST_DIR}/../../src/widgets)
 if(NOT TARGET qsourcehighlite)
     include(${CMAKE_CURRENT_LIST_DIR}/../../3rdparty/qsourcehighlite.cmake)
@@ -74,10 +74,18 @@ add_test(NAME mam_archive_peer_policy COMMAND mam_archive_peer_policy_test)
 # Standalone emoji presentation and conservative classic-emoticon matching.
 add_executable(mam_emoji_support_test EmojiSupportTest.cpp
     ${PSI_WIDGETS}/emojiregistry.cpp ${PSI_WIDGETS}/emojiregistry.h
-    ${PSI_WIDGETS}/EmojiSupport.cpp ${PSI_WIDGETS}/EmojiSupport.h)
-target_include_directories(mam_emoji_support_test PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../../src)
+    ${PSI_WIDGETS}/EmojiSupport.cpp ${PSI_WIDGETS}/EmojiSupport.h
+    ${PSI_WIDGETS}/iconselect.cpp ${PSI_WIDGETS}/iconselect.h
+    ${PSI_WIDGETS}/actionlineedit.cpp ${PSI_WIDGETS}/actionlineedit.h
+    ../../src/tools/iconset/iconset.cpp ../../src/tools/iconset/iconset.h
+    ../../src/tools/iconset/anim.cpp ../../src/tools/iconset/anim.h
+    ../../src/svgiconengine.cpp ../../src/svgiconengine.h)
+target_compile_definitions(mam_emoji_support_test PRIVATE NO_ICONSET_SOUND NO_ICONSET_ZIP)
+target_include_directories(mam_emoji_support_test PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../../src
+    ${CMAKE_CURRENT_LIST_DIR}/../../src/tools/iconset)
 target_link_libraries(mam_emoji_support_test PRIVATE
-    Qt${QT_DEFAULT_MAJOR_VERSION}::Widgets Qt${QT_DEFAULT_MAJOR_VERSION}::Test)
+    Qt${QT_DEFAULT_MAJOR_VERSION}::Widgets Qt${QT_DEFAULT_MAJOR_VERSION}::Test
+    Qt${QT_DEFAULT_MAJOR_VERSION}::Svg Qt${QT_DEFAULT_MAJOR_VERSION}::Xml)
 add_test(NAME mam_emoji_support COMMAND mam_emoji_support_test)
 
 # Actual MamChatWidget/LongListWidget implementation, backed by a small

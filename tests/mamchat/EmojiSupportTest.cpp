@@ -1,5 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "widgets/EmojiSupport.h"
+#include "widgets/ReactionUsage.h"
+#include "widgets/iconselect.h"
+#include "iconset.h"
+#include <QAbstractButton>
 #include <QFont>
 #include <QKeyEvent>
 #include <QTextCharFormat>
@@ -42,6 +46,81 @@ class EmojiSupportTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void rankingCoolsAndAgesAndRoundTrips()
+    {
+        PsiEmoji::ReactionUsageModel usage(16);
+        usage.seedIfEmpty(PsiEmoji::defaultReactionSeedNames());
+        QCOMPARE(usage.size(), 3);
+        usage.recordUse(QStringLiteral("new"));
+        QCOMPARE(usage.topNames(1), QStringList { QStringLiteral("new") });
+        for (int i = 0; i < 260; ++i)
+            usage.recordUse(QStringLiteral("habit"));
+        for (const auto &entry : usage.ranking())
+            QVERIFY(entry.count < PsiEmoji::ReactionUsageModel::CountAgingThreshold);
+        QCOMPARE(usage.topNames(1), QStringList { QStringLiteral("habit") });
+        for (int i = 0; i < 25; ++i)
+            usage.recordUse(QString::number(i));
+        QCOMPARE(usage.size(), 16);
+        const auto serialized = PsiEmoji::serializeReactionUsage(usage.ranking());
+        PsiEmoji::ReactionUsageModel restored(16);
+        restored.restore(PsiEmoji::deserializeReactionUsage(serialized));
+        QCOMPARE(restored.topNames(), usage.topNames());
+        QCOMPARE(PsiEmoji::serializeReactionUsage(restored.ranking()), serialized);
+    }
+
+    void sharedPickerRoutesSelectionAndReplacesPack()
+    {
+        IconSelectPopup picker;
+        const auto emoji = QString::fromUtf8("👍");
+        const auto pack = [&emoji](const QColor &color) {
+            QPixmap pixmap(24, 24);
+            pixmap.fill(color);
+            PsiIcon icon;
+            icon.setName(QStringLiteral("thumb"));
+            icon.setText({ PsiIcon::IconText(QString(), emoji) });
+            icon.setImpix(Impix(pixmap));
+            Iconset result;
+            result.setIcon(icon.name(), icon);
+            return result;
+        };
+        picker.setIconset(pack(Qt::red));
+        picker.restoreRanking({}, { emoji });
+        QCOMPARE(picker.rankedReactions(), QStringList { emoji });
+        QCOMPARE(picker.reactionPixmap(emoji, QSize(16, 16)).toImage().pixelColor(0, 0), QColor(Qt::red));
+        picker.setIconset(pack(Qt::blue));
+        QCOMPARE(picker.reactionPixmap(emoji, QSize(16, 16)).toImage().pixelColor(0, 0), QColor(Qt::blue));
+        QSignalSpy composer(&picker, &IconSelectPopup::textSelected);
+        QObject target;
+        QString reaction;
+        picker.popupForReaction(QPoint(50, 50), &target, [&reaction](const QString &value) { reaction = value; });
+        QTRY_VERIFY(picker.isVisible());
+        auto *ranked = picker.findChild<QWidget *>(QStringLiteral("recentSelect"));
+        QVERIFY(ranked);
+        auto *button = ranked->findChild<QAbstractButton *>();
+        QVERIFY(button);
+        button->click();
+        QCOMPARE(reaction, emoji);
+        QCOMPARE(composer.size(), 0);
+        QVERIFY(!picker.isVisible());
+        picker.popup(QPoint(50, 50));
+        QTRY_VERIFY(picker.isVisible());
+        button = ranked->findChild<QAbstractButton *>();
+        QVERIFY(button);
+        button->click();
+        QCOMPARE(composer.size(), 1);
+        QCOMPARE(composer.first().first().toString(), emoji);
+
+        // Dismissal cannot leave a stale reaction destination on the next use.
+        reaction.clear();
+        picker.popupForReaction(QPoint(50, 50), &target, [&reaction](const QString &value) { reaction = value; });
+        picker.close();
+        picker.popup(QPoint(50, 50));
+        QTRY_VERIFY(picker.isVisible());
+        ranked->findChild<QAbstractButton *>()->click();
+        QCOMPARE(composer.size(), 2);
+        QVERIFY(reaction.isEmpty());
+    }
+
     void classicSmileysConvertOnlyCompleteTokens()
     {
         const auto smile = EmojiSupport::completedClassicSmiley(QStringView(QStringLiteral("hello :-)")));
