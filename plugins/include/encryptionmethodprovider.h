@@ -259,6 +259,32 @@ public:
         return nullptr;
     }
 
+    // Optional QObject extension (no change to this interface's ABI):
+    //   Q_INVOKABLE QVariantList encryptionExtraActions(int account, const QString &jid,
+    //                                                  bool selected) const;
+    //   Q_INVOKABLE void triggerEncryptionExtraAction(int account, const QString &jid,
+    //                                               const QString &id, QObject *scope);
+    // Each QVariantMap in the list contains "id", "text", "enabled" (default true)
+    // and "requiresSelected" (default false). Psi owns the menu, revalidates the
+    // descriptor and current selection on activation, and never delegates method
+    // selection to the provider. For selected-only actions, scope is a host-owned
+    // lifetime token destroyed when selection, peer or registration changes.
+    // The provider must stop interactive work when scope is destroyed and call
+    // scope->deleteLater() when the operation finishes; otherwise scope is null.
+    // Older providers need not implement either method.
+
+    // Optional QObject discovery/lifecycle contract, without changing the vtable:
+    //   Q_INVOKABLE void setEncryptionDiscoveryManaged(bool managed);
+    //   Q_INVOKABLE QString encryptionDiscoveryTag(int account, const QString &jid, const QString &body) const;
+    //   Q_INVOKABLE void observeEncryptionDiscovery(int account, const QString &jid, const QString &body);
+    //   Q_INVOKABLE void encryptionPeerUnavailable(int account, const QString &jid);
+    // All four methods must be present. The host enables managed mode on registration.
+    // The tag is appended only to an outgoing plaintext wire body, never to history.
+    // Incoming discovery observes live, direct plaintext only, not replayed or decrypted content.
+    // The host routes discovery according to the selected method; providers must not change
+    // that preference. Unavailable presence is independent of method selection.
+    // Legacy providers/hosts may retain their own discovery path until both sides support this contract.
+
     // Only queried for providers advertising Groupchat.
     virtual GroupchatRequirements groupchatRequirements() const { return {}; }
 };

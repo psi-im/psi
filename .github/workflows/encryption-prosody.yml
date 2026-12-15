@@ -87,7 +87,9 @@ jobs:
         if: env.ENCRYPTION_SUITE != 'omemo'
         with:
           repository: psi-im/plugins
-          ref: ${{ inputs.plugins_ref || env.PLUGINS_REF }}
+          # Integration-only candidate until plugins #183 is released and locked.
+          # Remove this branch override when updating the release lock.
+          ref: ${{ inputs.plugins_ref || (github.event_name == 'pull_request' && github.head_ref == 'ai/encryption-extra-menu' && 'e016b6f9ee4e97d13b0933b445e59b780bd25da5') || env.PLUGINS_REF }}
           path: encryption-plugins
       - name: Configure compiler cache
         run: |
@@ -160,6 +162,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if [[ "$(git -C encryption-plugins rev-parse HEAD)" == "e016b6f9ee4e97d13b0933b445e59b780bd25da5" ]]; then
+            export PSI_UI_REQUIRE_OTR_EXTRAS=1
+            export PSI_UI_REQUIRE_OTR_DISCOVERY=1
+          fi
           plugin="$(find build -name 'libotrplugin.so' -print -quit)"
           test -f "$plugin"
           test -x build/psi/psi

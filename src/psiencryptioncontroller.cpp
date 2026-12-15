@@ -299,6 +299,8 @@ struct PsiEncryptionController::PluginRegistration {
     PluginMethodAdapter      *adapter   = nullptr;
     QMetaObject::Connection   lifetimeConnection;
     QList<QPointer<QWidget>>  settingsWidgets;
+    QList<QPointer<QObject>>  extraScopes;
+    bool                     managedDiscovery = false;
 };
 
 PsiEncryptionController::PsiEncryptionController(PsiAccount *account, XMPP::Client *client,
@@ -316,6 +318,13 @@ PsiEncryptionController::PsiEncryptionController(PsiAccount *account, XMPP::Clie
             [this](const QString &) { emit methodsChanged(); });
     connect(client_->capsManager(), &XMPP::CapsManager::capsChanged, this,
             [this](const XMPP::Jid &jid) { emit peerAvailabilityChanged(jid); });
+    // Unlike roster resource signals, this also covers non-roster endpoints
+    // and MUC occupants, before the contact's sessions are closed.
+    connect(client_, &XMPP::Client::presenceReceived, this,
+            [this](const XMPP::Jid &jid, const XMPP::Status &status) {
+                if (!status.hasError() && !status.isAvailable())
+                    peerUnavailable(jid);
+            });
     connect(client_, &XMPP::Client::resourceAvailable, this,
             [this](const XMPP::Jid &jid, const XMPP::Resource &) { emit peerAvailabilityChanged(jid); });
     connect(client_, &XMPP::Client::resourceUnavailable, this,
@@ -571,7 +580,7 @@ QString PsiEncryptionController::groupchatAvailabilityError(const QString &metho
     return {};
 }
 
-void PsiEncryptionController::populateMethodMenu(
+QMenu *PsiEncryptionController::populateMethodMenu(
     QMenu *menu, const XMPP::Jid &jid, XMPP::EncryptionMethod::Capabilities capabilities,
     const std::function<QString(const QString &)> &unavailableReason,
     const std::function<void(const QString &)> &select) const
@@ -619,6 +628,112 @@ void PsiEncryptionController::populateMethodMenu(
                     }
                 }
             });
+    menu->addSeparator();
+    auto *extra = menu->addMenu(tr("Extra"));
+    extra->setObjectName(QStringLiteral("encryptionExtraMenu"));
+    const auto peer = groupchat ? jid : capabilityJid(jid);
+    const auto selected = [this, jid, groupchat](const QString &id) {
+        return (groupchat ? explicitlySelectedMethod(jid) : selectedMethod(jid)) == id;
+    };
+    for (const auto &info : methods(capabilities)) {
+        auto *provider = pluginProvider(info.id);
+        auto *object = dynamic_cast<QObject *>(provider);
+        if (!object || object->metaObject()->indexOfMethod("encryptionExtraActions(int,QString,bool)") < 0
+            || object->metaObject()->indexOfMethod("triggerEncryptionExtraAction(int,QString,QString,QObject*)") < 0)
+            continue;
+
+        const int accountId = pluginMethods_.value(provider)->accountId;
+        const auto methodId = info.id;
+        const QPointer<QObject> guard(object);
+        const auto descriptors = [this, guard, accountId, jid, peer, groupchat, selected, methodId] {
+            QVariantList result;
+            if (guard && dynamic_cast<QObject *>(pluginProvider(methodId)) == guard.data()
+                && (groupchat || capabilityJid(jid) == peer)) {
+                QMetaObject::invokeMethod(guard.data(), "encryptionExtraActions", Qt::DirectConnection,
+                                          Q_RETURN_ARG(QVariantList, result), Q_ARG(int, accountId),
+                                          Q_ARG(QString, peer.full()), Q_ARG(bool, selected(methodId)));
+            }
+            return result;
+        };
+        const auto entries = descriptors();
+        if (entries.isEmpty())
+            continue;
+        auto *methodMenu = extra->addMenu(info.name);
+        methodMenu->setObjectName(QStringLiteral("encryptionExtra-") + methodId);
+        const auto enabled = [selected, methodId](const QVariantMap &value) {
+            return value.value(QStringLiteral("enabled"), true).toBool()
+                && (!value.value(QStringLiteral("requiresSelected")).toBool() || selected(methodId));
+        };
+        const auto currentEntry = [descriptors](const QString &id) {
+            for (const auto &entry : descriptors()) {
+                const auto value = entry.toMap();
+                if (value.value(QStringLiteral("id")).toString() == id)
+                    return value;
+            }
+            return QVariantMap {};
+        };
+        for (const auto &entry : entries) {
+            const auto item = entry.toMap();
+            const auto actionId = item.value(QStringLiteral("id")).toString();
+            const auto text = item.value(QStringLiteral("text")).toString();
+            if (actionId.isEmpty() || text.isEmpty())
+                continue;
+            auto *action = methodMenu->addAction(text);
+            action->setData(actionId);
+            action->setEnabled(enabled(item));
+            const auto refresh = [action, currentEntry, enabled, actionId] {
+                const auto value = currentEntry(actionId);
+                action->setEnabled(!value.isEmpty() && enabled(value));
+            };
+            connect(this, &PsiEncryptionController::selectedMethodChanged, action, refresh);
+            connect(this, &PsiEncryptionController::methodStateChanged, action, refresh);
+            connect(this, &PsiEncryptionController::peerAvailabilityChanged, action, refresh);
+            connect(this, &PsiEncryptionController::methodsChanged, action, refresh);
+            connect(action, &QAction::triggered, this,
+                    [this, guard, currentEntry, enabled, jid, peer, groupchat, accountId, actionId,
+                     methodId, menu] {
+                const auto value = currentEntry(actionId);
+                if (value.isEmpty() || !enabled(value) || !guard)
+                    return;
+                QObject *scope = nullptr;
+                if (value.value(QStringLiteral("requiresSelected")).toBool()) {
+                    scope = new QObject(menu->parentWidget());
+                    auto &scopes = pluginMethods_.value(pluginProvider(methodId))->extraScopes;
+                    scopes.erase(std::remove_if(scopes.begin(), scopes.end(),
+                                                [](const auto &p) { return p.isNull(); }), scopes.end());
+                    scopes.append(scope);
+                    connect(this, &PsiEncryptionController::selectedMethodChanged, scope,
+                            [scope, jid, methodId](const XMPP::Jid &changed, const QString &id) {
+                                if (changed.bare() == jid.bare() && id != methodId)
+                                    delete scope;
+                            });
+                    connect(this, &PsiEncryptionController::peerAvailabilityChanged, scope,
+                            [this, scope, jid, peer, groupchat](const XMPP::Jid &) {
+                                if (!groupchat && capabilityJid(jid) != peer)
+                                    delete scope;
+                            });
+                }
+                if (!QMetaObject::invokeMethod(guard.data(), "triggerEncryptionExtraAction", Qt::DirectConnection,
+                                               Q_ARG(int, accountId), Q_ARG(QString, peer.full()),
+                                               Q_ARG(QString, actionId), Q_ARG(QObject *, scope)))
+                    delete scope;
+            });
+        }
+    }
+    return extra;
+}
+
+void PsiEncryptionController::invalidateExtraActions(QMenu *menu) const
+{
+    // A chat's resource can change explicitly, independently of the roster.
+    menu->close();
+    delete menu->findChild<QMenu *>(QStringLiteral("encryptionExtraMenu"), Qt::FindDirectChildrenOnly);
+    for (auto *registration : pluginMethods_) {
+        const auto scopes = registration->extraScopes;
+        for (const auto &scope : scopes)
+            if (scope && scope->parent() == menu->parentWidget())
+                delete scope.data();
+    }
 }
 
 void PsiEncryptionController::requestGroupchatTrustDecision(const QString &methodId, const QList<XMPP::Jid> &members,
@@ -1025,6 +1140,19 @@ bool PsiEncryptionController::registerPluginMethod(int accountId, EncryptionMeth
         return false;
     }
 
+    if (auto *object = dynamic_cast<QObject *>(provider)) {
+        const auto *meta = object->metaObject();
+        if (meta->indexOfMethod("setEncryptionDiscoveryManaged(bool)") >= 0
+            && meta->indexOfMethod("encryptionDiscoveryTag(int,QString,QString)") >= 0
+            && meta->indexOfMethod("observeEncryptionDiscovery(int,QString,QString)") >= 0
+            && meta->indexOfMethod("encryptionPeerUnavailable(int,QString)") >= 0) {
+            registration->managedDiscovery = QMetaObject::invokeMethod(
+                object, "setEncryptionDiscoveryManaged", Qt::DirectConnection, Q_ARG(bool, true));
+            if (registration->managedDiscovery)
+                qInfo().noquote() << "Encryption discovery managed:" << provider->id();
+        }
+    }
+
     if (pluginLifetime) {
         pluginMethods_.value(provider)->lifetimeConnection = connect(
             pluginLifetime, &QObject::destroyed, this, [this, provider]() { unregisterPluginMethod(provider); });
@@ -1043,6 +1171,8 @@ void PsiEncryptionController::unregisterPluginMethod(EncryptionMethodProvider *p
     pluginMethodsById_.remove(registration->adapter->id());
     disconnect(registration->lifetimeConnection);
 
+    for (const auto &scope : std::as_const(registration->extraScopes))
+        delete scope.data();
     for (const auto &widget : std::as_const(registration->settingsWidgets))
         delete widget.data();
     registration->adapter->detachProvider();
@@ -1060,6 +1190,90 @@ void PsiEncryptionController::pluginMethodStateChanged(EncryptionMethodProvider 
     const auto id = adapter->id();
     adapter->updateFeatures();
     emit methodStateChanged(id);
+}
+
+void PsiEncryptionController::appendPlaintextDiscovery(QDomElement &stanza) const
+{
+    if (pluginMethods_.isEmpty() || stanza.tagName() != QLatin1String("message"))
+        return;
+    const auto type = stanza.attribute(QStringLiteral("type"), QStringLiteral("normal"));
+    if (type != QLatin1String("chat") && type != QLatin1String("normal"))
+        return;
+    const XMPP::Jid peer(stanza.attribute(QStringLiteral("to")));
+    if (!peer.isValid() || !selectedMethod(peer).isEmpty())
+        return;
+
+    // This is the wire DOM, not a Message copy (Iris Message is explicitly
+    // shared). Never append discovery to another method's encrypted envelope.
+    if (!stanza.elementsByTagNameNS(QStringLiteral("urn:xmpp:eme:0"), QStringLiteral("encryption")).isEmpty()
+        || client_->encryptionManager()->methodForStanza(stanza))
+        return;
+    QDomElement body;
+    for (auto child = stanza.firstChildElement(); !child.isNull(); child = child.nextSiblingElement()) {
+        const auto ns = child.namespaceURI();
+        if (child.tagName() == QLatin1String("encrypted")
+            || (child.tagName() == QLatin1String("x") && ns == QLatin1String("jabber:x:encrypted")))
+            return;
+        if (body.isNull() && child.tagName() == QLatin1String("body")
+            && (ns.isEmpty() || ns == QLatin1String("jabber:client")))
+            body = child;
+    }
+    if (body.isNull() || !body.firstChildElement().isNull() || body.text().isEmpty())
+        return;
+
+    const auto ids = pluginMethodsById_.keys();
+    for (const auto &id : ids) {
+        auto *provider = pluginProvider(id);
+        auto *registration = pluginMethods_.value(provider);
+        if (!registration || !registration->managedDiscovery)
+            continue;
+        auto *object = dynamic_cast<QObject *>(provider);
+        QString tag;
+        if (object && QMetaObject::invokeMethod(object, "encryptionDiscoveryTag", Qt::DirectConnection,
+                                                Q_RETURN_ARG(QString, tag), Q_ARG(int, registration->accountId),
+                                                Q_ARG(QString, peer.full()), Q_ARG(QString, body.text()))
+            && !tag.isEmpty())
+            body.appendChild(stanza.ownerDocument().createTextNode(tag));
+    }
+}
+
+void PsiEncryptionController::observePlaintextDiscovery(const XMPP::Jid &peer, const QString &body)
+{
+    if (!peer.isValid() || body.isEmpty())
+        return;
+
+    const auto ids = pluginMethodsById_.keys();
+    for (const auto &id : ids) {
+        // A different selected method must not be disturbed by discovery.
+        const auto selected = selectedMethod(peer);
+        if (!selected.isEmpty() && selected != id)
+            continue;
+        auto *provider = pluginProvider(id);
+        auto *registration = pluginMethods_.value(provider);
+        if (!registration || !registration->managedDiscovery)
+            continue;
+        if (auto *object = dynamic_cast<QObject *>(provider))
+            QMetaObject::invokeMethod(object, "observeEncryptionDiscovery", Qt::DirectConnection,
+                                      Q_ARG(int, registration->accountId), Q_ARG(QString, peer.full()),
+                                      Q_ARG(QString, body));
+    }
+}
+
+void PsiEncryptionController::peerUnavailable(const XMPP::Jid &peer)
+{
+    if (!peer.isValid())
+        return;
+
+    const auto ids = pluginMethodsById_.keys();
+    for (const auto &id : ids) {
+        auto *provider = pluginProvider(id);
+        auto *registration = pluginMethods_.value(provider);
+        if (!registration || !registration->managedDiscovery)
+            continue;
+        if (auto *object = dynamic_cast<QObject *>(provider))
+            QMetaObject::invokeMethod(object, "encryptionPeerUnavailable", Qt::DirectConnection,
+                                      Q_ARG(int, registration->accountId), Q_ARG(QString, peer.full()));
+    }
 }
 
 QWidget *PsiEncryptionController::createSettingsWidget(const QString &methodId, QWidget *parent) const

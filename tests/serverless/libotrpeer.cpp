@@ -6,6 +6,7 @@
 #include <QTimer>
 #include <iris/xmpp_client.h>
 #include <iris/xmpp_message.h>
+#include <qca-otr/negotiation.h>
 #include <memory>
 extern "C" {
 #include <libotr/auth.h>
@@ -113,6 +114,13 @@ public:
         destination = message.from();
         const auto wire = message.body().toUtf8();
         if (incoming && !initiated && wire.startsWith("serverless-otr-start")) {
+            if (qEnvironmentVariableIsSet("PSI_UI_TEST_OTR_DISCOVERY")) {
+                if (!QcaOtr::Negotiation::whitespaceBestVersion(wire)) {
+                    fail("Legacy peer did not receive the OTR discovery indication");
+                    return;
+                }
+                qInfo("PEER-OTR-DISCOVERY-OK");
+            }
             initiated = true;
             send("?OTRv3?");
             return;

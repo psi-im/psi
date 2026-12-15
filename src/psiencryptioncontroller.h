@@ -72,9 +72,10 @@ public:
     XMPP::EncryptionMethod::GroupchatRequirements groupchatRequirements(const QString &methodId) const;
     QString groupchatAvailabilityError(const QString &methodId, bool roomInfoKnown, bool membersOnly,
                                        bool nonAnonymous) const;
-    void populateMethodMenu(QMenu *menu, const XMPP::Jid &jid, XMPP::EncryptionMethod::Capabilities capabilities,
+    QMenu *populateMethodMenu(QMenu *menu, const XMPP::Jid &jid, XMPP::EncryptionMethod::Capabilities capabilities,
                             const std::function<QString(const QString &)> &unavailableReason,
                             const std::function<void(const QString &)> &select) const;
+    void invalidateExtraActions(QMenu *menu) const;
     // Retry only after at least one trust decision was requested and approved.
     void requestGroupchatTrustDecision(const QString &methodId, const QList<XMPP::Jid> &members,
                                        QWidget *parent, QObject *scope, std::function<void(bool)> completion);
@@ -112,6 +113,8 @@ public:
     bool registerPluginMethod(int accountId, EncryptionMethodProvider *provider, QObject *pluginLifetime = nullptr);
     void unregisterPluginMethod(EncryptionMethodProvider *provider);
     void pluginMethodStateChanged(EncryptionMethodProvider *provider);
+    void appendPlaintextDiscovery(QDomElement &stanza) const;
+    void observePlaintextDiscovery(const XMPP::Jid &peer, const QString &body);
 
     QWidget *createSettingsWidget(const QString &methodId, QWidget *parent = nullptr) const;
     bool rebindSettingsWidget(const QString &methodId, QWidget *widget, PsiEncryptionController *previous);
@@ -155,6 +158,7 @@ private:
                             std::function<void(bool)> completion);
 #endif
     struct PluginRegistration;
+    void peerUnavailable(const XMPP::Jid &peer);
 
     EncryptionMethodProvider *pluginProvider(const QString &methodId) const;
     void                      syncLegacySelection(const QString &bareJid, const QString &methodId);

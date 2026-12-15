@@ -529,6 +529,11 @@ void PsiChatDlg::setJid(const Jid &newJid)
     if (oldJid == jid())
         return;
 
+    if (encryptionMenu_) {
+        if (auto *controller = account()->encryptionController())
+            controller->invalidateExtraActions(encryptionMenu_);
+    }
+
     // Detect MUC PMs on resource changes, never on individual messages.
     roomOccupantChat_ = isRoomOccupantChat();
     if (nativeTimeline_)
@@ -1592,11 +1597,12 @@ void PsiChatDlg::buildEncryptionMenu()
     if (!controller)
         return;
 
+    delete encryptionMenu_->findChild<QMenu *>(QStringLiteral("encryptionExtraMenu"), Qt::FindDirectChildrenOnly);
     encryptionMenu_->clear();
 
     actions_->action("chat_pgp")->setChecked(!controller->selectedMethod(jid()).isEmpty());
 
-    controller->populateMethodMenu(encryptionMenu_, jid(), XMPP::EncryptionMethod::XmppStanza,
+    auto *extra = controller->populateMethodMenu(encryptionMenu_, jid(), XMPP::EncryptionMethod::XmppStanza,
         [this, controller](const QString &id) {
             return controller->availability(id, jid()) == PsiEncryptionController::Availability::Unavailable
                 ? tr("This encryption method is not available for the selected resource.") : QString();
@@ -1605,13 +1611,14 @@ void PsiChatDlg::buildEncryptionMenu()
 
 #ifdef HAVE_PGPUTIL
     if (controller->hasMethod(QStringLiteral("openpgp")) && account()->hasPgp() && PGPUtil::instance().pgpAvailable()) {
-        encryptionMenu_->addSeparator();
-        auto *pgpMenu = encryptionMenu_->addMenu(tr("OpenPGP management"));
+        auto *pgpMenu = extra->addMenu(tr("OpenPGP"));
+        pgpMenu->setObjectName(QStringLiteral("encryptionExtra-openpgp-management"));
         auto *pgpItem = account()->findFirstRelevant(jid());
         if (pgpItem) {
             auto *assignPgpKeyAction   = pgpMenu->addAction(tr("Assign Open&PGP Key"));
             auto *unassignPgpKeyAction = pgpMenu->addAction(tr("Unassign Open&PGP Key"));
             assignPgpKeyAction->setVisible(pgpItem->publicKeyID().isEmpty());
+            unassignPgpKeyAction->setObjectName(QStringLiteral("unassignOpenPgpKey"));
             unassignPgpKeyAction->setVisible(!pgpItem->publicKeyID().isEmpty());
             connect(assignPgpKeyAction, &QAction::triggered, this, [this]() { account()->actionAssignPgpKey(jid()); });
             connect(unassignPgpKeyAction, &QAction::triggered, this,
@@ -1631,8 +1638,8 @@ void PsiChatDlg::buildEncryptionMenu()
 
 #ifdef IRIS_ENABLE_OMEMO
     if (controller->omemoEncryption()) {
-        encryptionMenu_->addSeparator();
-        auto *showOmemoInfo = encryptionMenu_->addAction(tr("OMEMO devices and fingerprints…"));
+        auto *omemoMenu = extra->addMenu(tr("OMEMO"));
+        auto *showOmemoInfo = omemoMenu->addAction(tr("Devices and fingerprints…"));
         connect(showOmemoInfo, &QAction::triggered, this, [this, controller]() {
             auto *omemo = controller->omemoEncryption();
             if (!omemo)
@@ -1661,6 +1668,7 @@ void PsiChatDlg::buildEncryptionMenu()
         });
     }
 #endif
+    extra->setEnabled(!extra->isEmpty());
 }
 
 void PsiChatDlg::doClearButton()
