@@ -1596,7 +1596,7 @@ void PsiChatDlg::buildEncryptionMenu()
 
     actions_->action("chat_pgp")->setChecked(!controller->selectedMethod(jid()).isEmpty());
 
-    controller->populateMethodMenu(encryptionMenu_, jid(), XMPP::EncryptionMethod::XmppStanza,
+    auto *extra = controller->populateMethodMenu(encryptionMenu_, jid(), XMPP::EncryptionMethod::XmppStanza,
         [this, controller](const QString &id) {
             return controller->availability(id, jid()) == PsiEncryptionController::Availability::Unavailable
                 ? tr("This encryption method is not available for the selected resource.") : QString();
@@ -1605,8 +1605,7 @@ void PsiChatDlg::buildEncryptionMenu()
 
 #ifdef HAVE_PGPUTIL
     if (controller->hasMethod(QStringLiteral("openpgp")) && account()->hasPgp() && PGPUtil::instance().pgpAvailable()) {
-        encryptionMenu_->addSeparator();
-        auto *pgpMenu = encryptionMenu_->addMenu(tr("OpenPGP management"));
+        auto *pgpMenu = extra->addMenu(tr("OpenPGP"));
         auto *pgpItem = account()->findFirstRelevant(jid());
         if (pgpItem) {
             auto *assignPgpKeyAction   = pgpMenu->addAction(tr("Assign Open&PGP Key"));
@@ -1631,8 +1630,8 @@ void PsiChatDlg::buildEncryptionMenu()
 
 #ifdef IRIS_ENABLE_OMEMO
     if (controller->omemoEncryption()) {
-        encryptionMenu_->addSeparator();
-        auto *showOmemoInfo = encryptionMenu_->addAction(tr("OMEMO devices and fingerprints…"));
+        auto *omemoMenu = extra->addMenu(tr("OMEMO"));
+        auto *showOmemoInfo = omemoMenu->addAction(tr("Devices and fingerprints…"));
         connect(showOmemoInfo, &QAction::triggered, this, [this, controller]() {
             auto *omemo = controller->omemoEncryption();
             if (!omemo)
@@ -1661,6 +1660,7 @@ void PsiChatDlg::buildEncryptionMenu()
         });
     }
 #endif
+    extra->setEnabled(!extra->isEmpty());
 }
 
 void PsiChatDlg::doClearButton()
