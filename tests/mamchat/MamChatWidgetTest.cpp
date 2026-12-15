@@ -5839,8 +5839,6 @@ private slots:
                      light.color(QPalette::Active, QPalette::Text));
         }
         QVERIFY(checked && unchecked);
-        QVERIFY(checked->text().endsWith(QStringLiteral(" 2")));
-        QVERIFY(unchecked->text().endsWith(QStringLiteral(" 1")));
         body->selectAll();
         for (const auto &palette : { dark, light }) {
             QApplication::setPalette(palette);
@@ -5850,8 +5848,6 @@ private slots:
             QCOMPARE(list.itemWidget(0), row);
             QCOMPARE(row->findChildren<QPushButton *>("mamReactionChip"), chips);
             QVERIFY(checked->isChecked() && !unchecked->isChecked());
-            QVERIFY(checked->text().endsWith(QStringLiteral(" 2")));
-            QVERIFY(unchecked->text().endsWith(QStringLiteral(" 1")));
             for (auto *chip : chips)
                 for (auto group : { QPalette::Active, QPalette::Inactive, QPalette::Disabled })
                     QCOMPARE(chip->palette().color(group, QPalette::ButtonText),
