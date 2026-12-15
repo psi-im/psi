@@ -3876,6 +3876,16 @@ void MamChatWidget::applyPartStyle(QWidget *rowWidget, const MessageView &messag
             proseFont.setBold(true);
         row->body->synchronizeTextFont(proseFont);
     }
+    // Reaction chips have their own stylesheet, so their ButtonText palette
+    // can remain resolved against the previous application palette. Refresh
+    // it in place, including after the enclosing window is repolished.
+    const QPalette chatPalette = palette();
+    for (auto *chip : row->findChildren<QPushButton *>(QStringLiteral("mamReactionChip"))) {
+        changePartPalette(chip, [&chatPalette](QPalette &colors) {
+            for (auto group : { QPalette::Active, QPalette::Inactive, QPalette::Disabled })
+                colors.setColor(group, QPalette::ButtonText, chatPalette.color(group, QPalette::Text));
+        });
+    }
     // Even an uncoloured nickname needs an explicit refresh: a style sheet on
     // the chat window can leave nested labels with their old resolved palette.
     const QColor nickColor = nicknameColorResolver_ ? nicknameColorResolver_(message) : QColor();
