@@ -715,6 +715,19 @@ QMenu *PsiEncryptionController::populateMethodMenu(
     return extra;
 }
 
+void PsiEncryptionController::invalidateExtraActions(QMenu *menu) const
+{
+    // A chat's resource can change explicitly, independently of the roster.
+    menu->close();
+    delete menu->findChild<QMenu *>(QStringLiteral("encryptionExtraMenu"), Qt::FindDirectChildrenOnly);
+    for (auto *registration : pluginMethods_) {
+        const auto scopes = registration->extraScopes;
+        for (const auto &scope : scopes)
+            if (scope && scope->parent() == menu->parentWidget())
+                delete scope.data();
+    }
+}
+
 void PsiEncryptionController::requestGroupchatTrustDecision(const QString &methodId, const QList<XMPP::Jid> &members,
                                                             QWidget *parent, QObject *scope,
                                                             std::function<void(bool)> completion)
