@@ -13,6 +13,7 @@ packages=(
   "mingw-w64-x86_64-qt5-winextras-5.15.19-1-any.pkg.tar.zst"
   "mingw-w64-x86_64-qt5-svg-5.15.19+kde+r5-1-any.pkg.tar.zst"
   "mingw-w64-x86_64-usrsctp-0.9.5.0-3-any.pkg.tar.zst"
+  "mingw-w64-x86_64-hunspell-1.7.6-1-any.pkg.tar.zst"
 )
 
 local_paths=()
