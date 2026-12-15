@@ -75,6 +75,7 @@ public:
     QMenu *populateMethodMenu(QMenu *menu, const XMPP::Jid &jid, XMPP::EncryptionMethod::Capabilities capabilities,
                             const std::function<QString(const QString &)> &unavailableReason,
                             const std::function<void(const QString &)> &select) const;
+    void invalidateExtraActions(QMenu *menu) const;
     // Retry only after at least one trust decision was requested and approved.
     void requestGroupchatTrustDecision(const QString &methodId, const QList<XMPP::Jid> &members,
                                        QWidget *parent, QObject *scope, std::function<void(bool)> completion);
