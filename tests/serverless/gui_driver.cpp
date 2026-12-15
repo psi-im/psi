@@ -137,11 +137,14 @@ public:
                 continue;
             QRadioButton *disable = nullptr;
             QRadioButton *manual = nullptr;
+            QRadioButton *automatic = nullptr;
             for (auto *radio : otr->findChildren<QRadioButton *>()) {
                 if (radio->text() == "Disable private messaging")
                     disable = radio;
                 else if (radio->text() == "Manually start private messaging")
                     manual = radio;
+                else if (radio->text() == "Automatically start private messaging")
+                    automatic = radio;
             }
             if (!disable || !manual) {
                 fail("OTR tab has no plugin settings");
@@ -149,6 +152,13 @@ public:
             }
             disable->click();
             manual->click();
+            if (qEnvironmentVariableIsSet("PSI_UI_TEST_OTR_DISCOVERY")) {
+                if (!automatic) {
+                    fail("OTR automatic discovery policy is missing");
+                    return false;
+                }
+                automatic->click();
+            }
             qInfo("UI-PROBE OTR SETTINGS: OTR and OMEMO tabs are present and OTR policy controls are usable");
             return true;
         }
