@@ -5805,9 +5805,18 @@ private slots:
         };
         connect(&list, &MamChatWidget::paletteChanged, &list, apply);
         apply();
-        list.appendMessage(message("existing",
-                                   "<b>Existing text</b> <a href='https://example.org'>link</a> "
-                                   "<span style='color:#ff0000'>red</span>"));
+        auto existing = message("existing",
+                                "<b>Existing text</b> <a href='https://example.org'>link</a> "
+                                "<span style='color:#ff0000'>red</span>");
+        existing.setReactionTargetId("existing");
+        list.appendMessage(existing);
+        MessageView reaction(MessageView::Reactions);
+        reaction.setReactionsId("existing");
+        reaction.setNick(QStringLiteral("Peer"));
+        reaction.setUserId(QStringLiteral("peer@example.org"));
+        reaction.setReactions({ QString::fromUtf8("👍"), QString::fromUtf8("❤️") });
+        list.appendMessage(reaction);
+        list.toggleReaction("existing", QString::fromUtf8("👍"));
         MessageView subject(MessageView::Subject);
         subject.setPlainText("Room subject");
         list.appendMessage(subject);
@@ -5817,6 +5826,19 @@ private slots:
         auto *row      = list.itemWidget(0);
         auto *body     = row->findChild<ChatMessageText *>();
         auto *document = body->document();
+        const auto chips = row->findChildren<QPushButton *>("mamReactionChip");
+        QCOMPARE(chips.size(), 2);
+        QPushButton *checked = nullptr;
+        QPushButton *unchecked = nullptr;
+        for (auto *chip : chips) {
+            if (chip->isChecked())
+                checked = chip;
+            else
+                unchecked = chip;
+            QCOMPARE(chip->palette().color(QPalette::Active, QPalette::ButtonText),
+                     light.color(QPalette::Active, QPalette::Text));
+        }
+        QVERIFY(checked && unchecked);
         body->selectAll();
         for (const auto &palette : { dark, light }) {
             QApplication::setPalette(palette);
@@ -5824,6 +5846,12 @@ private slots:
             window.setStyleSheet(window.styleSheet()); // KDE/Psi repolishes after the palette update.
             QCoreApplication::processEvents();
             QCOMPARE(list.itemWidget(0), row);
+            QCOMPARE(row->findChildren<QPushButton *>("mamReactionChip"), chips);
+            QVERIFY(checked->isChecked() && !unchecked->isChecked());
+            for (auto *chip : chips)
+                for (auto group : { QPalette::Active, QPalette::Inactive, QPalette::Disabled })
+                    QCOMPARE(chip->palette().color(group, QPalette::ButtonText),
+                             palette.color(group, QPalette::Text));
             QCOMPARE(row->palette().color(QPalette::Base), palette.color(QPalette::Base));
             QCOMPARE(body->palette().color(QPalette::Text), palette.color(QPalette::Text));
             QCOMPARE(body->viewport()->palette().color(QPalette::Base), palette.color(QPalette::Base));
