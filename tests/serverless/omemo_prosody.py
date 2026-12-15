@@ -64,8 +64,10 @@ def signed_presence_ready(client, user, require_signature=True):
                 presence = ET.fromstring(raw)
                 if (presence.get("from", "").encode() == expected
                         and presence.get("type", "available") == "available"):
-                    if require_signature and presence.find("{jabber:x:signed}x") is None:
-                        raise RuntimeError(f"{user}: initial presence was not signed by OpenPGP")
+                    if require_signature:
+                        signatures = presence.findall("{jabber:x:signed}x")
+                        if len(signatures) != 1 or not (signatures[0].text or "").strip():
+                            raise RuntimeError(f"{user}: expected exactly one nonempty OpenPGP presence signature")
                     return True
                 continue
             client.socket.settimeout(max(.1, deadline - time.monotonic()))
@@ -137,6 +139,7 @@ def run(args, base):
     keyrings = {}
     ox = args.profile == "openpgp-ox"
     pgp = ox or args.profile == "openpgp"
+    managed_identity = pgp and os.environ.get("PSI_UI_REQUIRE_OPENPGP_IDENTITY_SERVICES") == "1"
     otr = args.profile == "otr"
     history = not pgp and not otr and (args.history or args.session_only)
     session_only = history and args.session_only
@@ -261,6 +264,9 @@ def run(args, base):
             for client, user in zip(clients, roles.values()):
                 signed_presence_ready(client, user, require_signature=pgp)
             print("OPENPGP_UI_SIGNED_PRESENCE_READY" if pgp else "OTR_UI_PRESENCE_READY", flush=True)
+            if managed_identity:
+                wait_for(lambda: marker("Encryption identity services managed: openpgp"),
+                         "both controller-managed OpenPGP identity services", processes, 15)
         else:
             wait_for(lambda: all(devices_ready(client, args.profile) for client in clients),
                      "real PEP device lists", processes, 60)
@@ -283,6 +289,13 @@ def run(args, base):
                             f"<body>{escape(import_key.decode())}</body></message>")
             wait_for(lambda: all(gpg(keyrings[role], "--list-keys", import_id, check=False).returncode == 0
                                  for role in roles), "OpenPGP plugin automatic public key import", processes)
+            if managed_identity:
+                wait_for(lambda: marker("Encryption public key message consumed: openpgp"),
+                         "both imported key messages consumed by the controller", processes, 15)
+                for role in roles:
+                    log = (logs / (role + ".log")).read_text()
+                    if log.count("Encryption public key message consumed: openpgp") != 1:
+                        raise RuntimeError(f"{role}: expected one consumed key message")
             print("OPENPGP_UI_IMPORT_PASS", flush=True)
         for client in clients:
             client.close()
