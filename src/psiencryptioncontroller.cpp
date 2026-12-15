@@ -300,6 +300,7 @@ struct PsiEncryptionController::PluginRegistration {
     QMetaObject::Connection   lifetimeConnection;
     QList<QPointer<QWidget>>  settingsWidgets;
     QList<QPointer<QObject>>  extraScopes;
+    bool                     managedDiscovery = false;
 };
 
 PsiEncryptionController::PsiEncryptionController(PsiAccount *account, XMPP::Client *client,
@@ -317,6 +318,13 @@ PsiEncryptionController::PsiEncryptionController(PsiAccount *account, XMPP::Clie
             [this](const QString &) { emit methodsChanged(); });
     connect(client_->capsManager(), &XMPP::CapsManager::capsChanged, this,
             [this](const XMPP::Jid &jid) { emit peerAvailabilityChanged(jid); });
+    // Unlike roster resource signals, this also covers non-roster endpoints
+    // and MUC occupants, before the contact's sessions are closed.
+    connect(client_, &XMPP::Client::presenceReceived, this,
+            [this](const XMPP::Jid &jid, const XMPP::Status &status) {
+                if (!status.hasError() && !status.isAvailable())
+                    peerUnavailable(jid);
+            });
     connect(client_, &XMPP::Client::resourceAvailable, this,
             [this](const XMPP::Jid &jid, const XMPP::Resource &) { emit peerAvailabilityChanged(jid); });
     connect(client_, &XMPP::Client::resourceUnavailable, this,
@@ -1132,6 +1140,19 @@ bool PsiEncryptionController::registerPluginMethod(int accountId, EncryptionMeth
         return false;
     }
 
+    if (auto *object = dynamic_cast<QObject *>(provider)) {
+        const auto *meta = object->metaObject();
+        if (meta->indexOfMethod("setEncryptionDiscoveryManaged(bool)") >= 0
+            && meta->indexOfMethod("encryptionDiscoveryTag(int,QString,QString)") >= 0
+            && meta->indexOfMethod("observeEncryptionDiscovery(int,QString,QString)") >= 0
+            && meta->indexOfMethod("encryptionPeerUnavailable(int,QString)") >= 0) {
+            registration->managedDiscovery = QMetaObject::invokeMethod(
+                object, "setEncryptionDiscoveryManaged", Qt::DirectConnection, Q_ARG(bool, true));
+            if (registration->managedDiscovery)
+                qInfo().noquote() << "Encryption discovery managed:" << provider->id();
+        }
+    }
+
     if (pluginLifetime) {
         pluginMethods_.value(provider)->lifetimeConnection = connect(
             pluginLifetime, &QObject::destroyed, this, [this, provider]() { unregisterPluginMethod(provider); });
@@ -1169,6 +1190,90 @@ void PsiEncryptionController::pluginMethodStateChanged(EncryptionMethodProvider 
     const auto id = adapter->id();
     adapter->updateFeatures();
     emit methodStateChanged(id);
+}
+
+void PsiEncryptionController::appendPlaintextDiscovery(QDomElement &stanza) const
+{
+    if (pluginMethods_.isEmpty() || stanza.tagName() != QLatin1String("message"))
+        return;
+    const auto type = stanza.attribute(QStringLiteral("type"), QStringLiteral("normal"));
+    if (type != QLatin1String("chat") && type != QLatin1String("normal"))
+        return;
+    const XMPP::Jid peer(stanza.attribute(QStringLiteral("to")));
+    if (!peer.isValid() || !selectedMethod(peer).isEmpty())
+        return;
+
+    // This is the wire DOM, not a Message copy (Iris Message is explicitly
+    // shared). Never append discovery to another method's encrypted envelope.
+    if (!stanza.elementsByTagNameNS(QStringLiteral("urn:xmpp:eme:0"), QStringLiteral("encryption")).isEmpty()
+        || client_->encryptionManager()->methodForStanza(stanza))
+        return;
+    QDomElement body;
+    for (auto child = stanza.firstChildElement(); !child.isNull(); child = child.nextSiblingElement()) {
+        const auto ns = child.namespaceURI();
+        if (child.tagName() == QLatin1String("encrypted")
+            || (child.tagName() == QLatin1String("x") && ns == QLatin1String("jabber:x:encrypted")))
+            return;
+        if (body.isNull() && child.tagName() == QLatin1String("body")
+            && (ns.isEmpty() || ns == QLatin1String("jabber:client")))
+            body = child;
+    }
+    if (body.isNull() || !body.firstChildElement().isNull() || body.text().isEmpty())
+        return;
+
+    const auto ids = pluginMethodsById_.keys();
+    for (const auto &id : ids) {
+        auto *provider = pluginProvider(id);
+        auto *registration = pluginMethods_.value(provider);
+        if (!registration || !registration->managedDiscovery)
+            continue;
+        auto *object = dynamic_cast<QObject *>(provider);
+        QString tag;
+        if (object && QMetaObject::invokeMethod(object, "encryptionDiscoveryTag", Qt::DirectConnection,
+                                                Q_RETURN_ARG(QString, tag), Q_ARG(int, registration->accountId),
+                                                Q_ARG(QString, peer.full()), Q_ARG(QString, body.text()))
+            && !tag.isEmpty())
+            body.appendChild(stanza.ownerDocument().createTextNode(tag));
+    }
+}
+
+void PsiEncryptionController::observePlaintextDiscovery(const XMPP::Jid &peer, const QString &body)
+{
+    if (!peer.isValid() || body.isEmpty())
+        return;
+
+    const auto ids = pluginMethodsById_.keys();
+    for (const auto &id : ids) {
+        // A different selected method must not be disturbed by discovery.
+        const auto selected = selectedMethod(peer);
+        if (!selected.isEmpty() && selected != id)
+            continue;
+        auto *provider = pluginProvider(id);
+        auto *registration = pluginMethods_.value(provider);
+        if (!registration || !registration->managedDiscovery)
+            continue;
+        if (auto *object = dynamic_cast<QObject *>(provider))
+            QMetaObject::invokeMethod(object, "observeEncryptionDiscovery", Qt::DirectConnection,
+                                      Q_ARG(int, registration->accountId), Q_ARG(QString, peer.full()),
+                                      Q_ARG(QString, body));
+    }
+}
+
+void PsiEncryptionController::peerUnavailable(const XMPP::Jid &peer)
+{
+    if (!peer.isValid())
+        return;
+
+    const auto ids = pluginMethodsById_.keys();
+    for (const auto &id : ids) {
+        auto *provider = pluginProvider(id);
+        auto *registration = pluginMethods_.value(provider);
+        if (!registration || !registration->managedDiscovery)
+            continue;
+        if (auto *object = dynamic_cast<QObject *>(provider))
+            QMetaObject::invokeMethod(object, "encryptionPeerUnavailable", Qt::DirectConnection,
+                                      Q_ARG(int, registration->accountId), Q_ARG(QString, peer.full()));
+    }
 }
 
 QWidget *PsiEncryptionController::createSettingsWidget(const QString &methodId, QWidget *parent) const
