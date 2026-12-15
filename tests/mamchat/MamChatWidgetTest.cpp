@@ -7212,6 +7212,55 @@ private slots:
         QCOMPARE(chat.messageCount(), 1);
     }
 
+    void lateRoomJoinHistoryPrecedesAlreadyLoadedTail()
+    {
+        MamChatWidget chat;
+        chat.setGroupChat(true);
+        chat.setHistoryLoading(true);
+        chat.resize(500, 600);
+        const auto yesterday = QDateTime(QDate(2026, 10, 18), QTime(12, 0));
+        auto recent = message("recent", "Recent archived message");
+        recent.setDateTime(yesterday.addDays(1));
+        chat.prependArchivePage({ qMakePair(QString("recent-uid"), recent) });
+        auto live = message("live", "New live message");
+        live.setDateTime(recent.dateTime().addSecs(60));
+        chat.appendMessage(live);
+        chat.show();
+        QTRY_VERIFY(chat.itemWidget(0) && chat.itemWidget(1));
+        auto *liveRow = chat.itemWidget(1);
+
+        // Simulate delayed join history, including a legacy stanza with no
+        // room-assigned archive UID and a later EDB acknowledgement.
+        auto older = message("older", "Yesterday");
+        older.setDateTime(yesterday);
+        older.setSpooled(true);
+        quint64 revision = 0;
+        const auto key = chat.appendMessage(older, &revision);
+        QVERIFY(!key.isEmpty());
+        QVERIFY(revision > 0);
+        chat.confirmHistoryId(chat.historyGeneration(), key, revision, 41);
+
+        auto delayed = message("delayed", "Earlier today");
+        delayed.setDateTime(recent.dateTime().addSecs(-60));
+        delayed.setSpooled(true);
+        delayed.setArchiveId("delayed-uid");
+        chat.appendMessage(delayed);
+        QCOMPARE(chat.prependArchivePage({ qMakePair(QString("delayed-uid"), delayed),
+                                           qMakePair(QString("recent-uid"), recent) }), 0);
+        QCOMPARE(chat.messageCount(), 4);
+        QTRY_VERIFY(chat.itemWidget(0) && chat.itemWidget(1) && chat.itemWidget(2) && chat.itemWidget(3));
+        QCOMPARE(chat.itemWidget(0)->findChild<ChatMessageText *>()->toPlainText(), QString("Yesterday"));
+        QCOMPARE(chat.itemWidget(1)->findChild<ChatMessageText *>()->toPlainText(), QString("Earlier today"));
+        QCOMPARE(chat.itemWidget(2)->findChild<ChatMessageText *>()->toPlainText(), QString("Recent archived message"));
+        QCOMPARE(chat.itemWidget(3)->findChild<ChatMessageText *>()->toPlainText(), QString("New live message"));
+        QCOMPARE(chat.itemWidget(3), liveRow);
+        QVERIFY(chat.itemWidget(0)->property("_psiMamDateBoundary").toBool());
+        QVERIFY(chat.itemWidget(1)->property("_psiMamDateBoundary").toBool());
+        QVERIFY(!chat.itemWidget(2)->property("_psiMamDateBoundary").toBool());
+        QVERIFY(!chat.itemWidget(3)->property("_psiMamDateBoundary").toBool());
+        QVERIFY(chat.isAtEnd());
+    }
+
     void liveMessageSurvivesInitialFillAndRemainsAtTail()
     {
         MamChatWidget chat;
