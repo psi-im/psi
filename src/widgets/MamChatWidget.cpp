@@ -2174,11 +2174,22 @@ QString MamChatWidget::appendMessage(const MessageView &view, quint64 *payloadRe
         if (payloadRevision)
             *payloadRevision = row.payloadRevision;
     }
-    const int at = items_.size();
-    items_.append(row);
+    int at = items_.size();
+    // Delayed MUC join/rejoin history can arrive after the local or MAM
+    // tail is already visible. It is historical even without a committed
+    // EDB ID or a room stanza ID; do not append it after newer messages.
+    if (groupChat_ && view.isSpooled() && view.dateTime().isValid()) {
+        while (at > 0 && items_.at(at - 1).message.dateTime() > view.dateTime())
+            --at;
+    }
+    const bool historicalInsertion = at < items_.size();
+    items_.insert(at, row);
     trackResidentPayload(row);
     schedulePayloadTrim();
-    insertHistoryRows(at, 1);
+    if (historicalInsertion)
+        insertHistoryRows(at, 1, InsertViewportPolicy::PreserveVisibleContent);
+    else
+        insertHistoryRows(at, 1);
     if (!historySource_.isVirtual())
         setRangeAvailable(historySource_.logicalIndex(at), historySource_.logicalIndex(at), true);
     resolveDisplayedMarkers();
