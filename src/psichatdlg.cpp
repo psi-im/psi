@@ -1612,11 +1612,13 @@ void PsiChatDlg::buildEncryptionMenu()
 #ifdef HAVE_PGPUTIL
     if (controller->hasMethod(QStringLiteral("openpgp")) && account()->hasPgp() && PGPUtil::instance().pgpAvailable()) {
         auto *pgpMenu = extra->addMenu(tr("OpenPGP"));
+        pgpMenu->setObjectName(QStringLiteral("encryptionExtra-openpgp-management"));
         auto *pgpItem = account()->findFirstRelevant(jid());
         if (pgpItem) {
             auto *assignPgpKeyAction   = pgpMenu->addAction(tr("Assign Open&PGP Key"));
             auto *unassignPgpKeyAction = pgpMenu->addAction(tr("Unassign Open&PGP Key"));
             assignPgpKeyAction->setVisible(pgpItem->publicKeyID().isEmpty());
+            unassignPgpKeyAction->setObjectName(QStringLiteral("unassignOpenPgpKey"));
             unassignPgpKeyAction->setVisible(!pgpItem->publicKeyID().isEmpty());
             connect(assignPgpKeyAction, &QAction::triggered, this, [this]() { account()->actionAssignPgpKey(jid()); });
             connect(unassignPgpKeyAction, &QAction::triggered, this,
