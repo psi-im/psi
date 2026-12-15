@@ -3467,6 +3467,7 @@ void GCMainDlg::updateEncryptionAction()
 
 void GCMainDlg::buildEncryptionMenu()
 {
+    delete encryptionMenu_->findChild<QMenu *>(QStringLiteral("encryptionExtraMenu"), Qt::FindDirectChildrenOnly);
     encryptionMenu_->clear();
     auto *controller = account()->encryptionController();
     using Method = XMPP::EncryptionMethod;
