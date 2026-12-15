@@ -301,6 +301,7 @@ struct PsiEncryptionController::PluginRegistration {
     QList<QPointer<QWidget>>  settingsWidgets;
     QList<QPointer<QObject>>  extraScopes;
     bool                     managedDiscovery = false;
+    bool                     managedIdentityServices = false;
 };
 
 PsiEncryptionController::PsiEncryptionController(PsiAccount *account, XMPP::Client *client,
@@ -1151,6 +1152,17 @@ bool PsiEncryptionController::registerPluginMethod(int accountId, EncryptionMeth
             if (registration->managedDiscovery)
                 qInfo().noquote() << "Encryption discovery managed:" << provider->id();
         }
+
+        if (meta->indexOfMethod("setEncryptionIdentityServicesManaged(bool)") >= 0
+            && meta->indexOfMethod("importEncryptionPublicKey(int,QString,QString)") >= 0
+            && meta->indexOfMethod("signEncryptionPresence(int,QString)") >= 0) {
+            bool managed = false;
+            registration->managedIdentityServices = QMetaObject::invokeMethod(
+                object, "setEncryptionIdentityServicesManaged", Qt::DirectConnection,
+                Q_RETURN_ARG(bool, managed), Q_ARG(bool, true)) && managed;
+            if (registration->managedIdentityServices)
+                qInfo().noquote() << "Encryption identity services managed:" << provider->id();
+        }
     }
 
     if (pluginLifetime) {
@@ -1256,6 +1268,83 @@ void PsiEncryptionController::observePlaintextDiscovery(const XMPP::Jid &peer, c
             QMetaObject::invokeMethod(object, "observeEncryptionDiscovery", Qt::DirectConnection,
                                       Q_ARG(int, registration->accountId), Q_ARG(QString, peer.full()),
                                       Q_ARG(QString, body));
+    }
+}
+
+bool PsiEncryptionController::consumePublicKeyMessage(const XMPP::Jid &peer, const QString &body)
+{
+    if (!peer.isValid() || body.isEmpty())
+        return false;
+
+    const QPointer<PsiEncryptionController> guard(this);
+    const auto ids = pluginMethodsById_.keys();
+    for (const auto &id : ids) {
+        auto *provider = pluginProvider(id);
+        auto *registration = pluginMethods_.value(provider);
+        if (!registration || !registration->managedIdentityServices)
+            continue;
+        auto *object = dynamic_cast<QObject *>(provider);
+        bool consumed = false;
+        if (object)
+            QMetaObject::invokeMethod(object, "importEncryptionPublicKey", Qt::DirectConnection,
+                                      Q_RETURN_ARG(bool, consumed), Q_ARG(int, registration->accountId),
+                                      Q_ARG(QString, peer.full()), Q_ARG(QString, body));
+        if (!guard)
+            return true;
+        if (consumed) {
+            qInfo().noquote() << "Encryption public key message consumed:" << id;
+            return true;
+        }
+    }
+    return false;
+}
+
+void PsiEncryptionController::appendPresenceSignatures(QDomElement &presence)
+{
+    if (pluginMethods_.isEmpty() || presence.tagName() != QLatin1String("presence"))
+        return;
+    const auto type = presence.attribute(QStringLiteral("type"), QStringLiteral("available"));
+    // A status signature describes available/unavailable presence, not a
+    // subscription transaction or a presence error.
+    if (type != QLatin1String("available") && type != QLatin1String("unavailable"))
+        return;
+    QString status;
+    for (auto child = presence.firstChildElement(); !child.isNull(); child = child.nextSiblingElement()) {
+        if (child.tagName() == QLatin1String("status")
+            && (child.namespaceURI().isEmpty() || child.namespaceURI() == QLatin1String("jabber:client"))) {
+            status = child.text();
+            break;
+        }
+    }
+
+    const QPointer<PsiEncryptionController> guard(this);
+    const auto ids = pluginMethodsById_.keys();
+    for (const auto &id : ids) {
+        auto *provider = pluginProvider(id);
+        auto *registration = pluginMethods_.value(provider);
+        if (!registration || !registration->managedIdentityServices)
+            continue;
+        auto *object = dynamic_cast<QObject *>(provider);
+        QDomElement signature;
+        if (object)
+            QMetaObject::invokeMethod(object, "signEncryptionPresence", Qt::DirectConnection,
+                                      Q_RETURN_ARG(QDomElement, signature), Q_ARG(int, registration->accountId),
+                                      Q_ARG(QString, status));
+        if (!guard)
+            return;
+        if (signature.isNull() || signature.namespaceURI().isEmpty())
+            continue;
+        // Never produce two instances of a signature extension. Keep any
+        // existing signature (e.g. supplied by the account or an older plugin).
+        bool present = false;
+        for (auto child = presence.firstChildElement(); !child.isNull(); child = child.nextSiblingElement()) {
+            if (child.namespaceURI() == signature.namespaceURI() && child.localName() == signature.localName()) {
+                present = true;
+                break;
+            }
+        }
+        if (!present)
+            presence.appendChild(presence.ownerDocument().importNode(signature, true));
     }
 }
 
