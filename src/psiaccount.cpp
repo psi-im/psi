@@ -834,6 +834,8 @@ public slots:
 #ifdef PSI_PLUGINS
         PluginManager::instance()->processOutgoingStanza(account, s);
 #endif
+        if (encryptionController)
+            encryptionController->appendPlaintextDiscovery(s);
     }
 
     void pm_proxyRemoved(QString proxykey)
@@ -3341,6 +3343,16 @@ void PsiAccount::client_messageReceived(const Message &m)
         QDateTime ts = _m.forwarded().timeStamp();
         if (ts.isValid())
             dm.setTimeStamp(ts);
+    }
+
+    // Discovery is a live plaintext protocol signal, not a replay or a
+    // decrypted payload. Do not let it alter the selected method or the message.
+    if (d->encryptionController && incoming.isPlaintextDirectMessage()
+        && _m.forwarded().type() == Forwarding::ForwardedNone && dm.xencrypted().isEmpty()
+        && dm.encryptionProtocol().isEmpty() && dm.decryptionFailure() == Message::DecryptionFailure::None
+        && dm.mucInvites().isEmpty() && dm.invite().isEmpty() && !_m.from().isEmpty()
+        && dm.from().bare() != jid().bare()) {
+        d->encryptionController->observePlaintextDiscovery(dm.from(), dm.body());
     }
 
     // Iris keeps encryption metadata scoped to delivery of the decrypted
