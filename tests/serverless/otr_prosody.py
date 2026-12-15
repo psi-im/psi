@@ -111,6 +111,12 @@ def run(args, mode, incoming):
         env.pop("PSI_UI_OTR_INCOMING_TEST", None)
         if incoming:
             env["PSI_UI_OTR_INCOMING_TEST"] = "1"
+        # Legacy peers do not advertise XMPP OTR capabilities. Exercise the
+        # managed plaintext discovery path in this existing live scenario.
+        env.pop("PSI_UI_TEST_OTR_DISCOVERY", None)
+        require_discovery = bool(os.environ.get("PSI_UI_REQUIRE_OTR_DISCOVERY"))
+        if require_discovery and incoming and mode == "libotr":
+            env["PSI_UI_TEST_OTR_DISCOVERY"] = "1"
         peer = psi = None
         try:
             with (logs / "peer.log").open("w") as output:
@@ -140,6 +146,10 @@ def run(args, mode, incoming):
                            "UI-PROBE RTT BODY-ONLY PAUSED", "UI-PROBE PASS"):
                 if marker not in app_log:
                     raise RuntimeError(f"Missing Psi assertion: {marker}")
+            if require_discovery and "Encryption discovery managed: otr" not in app_log:
+                raise RuntimeError("The OTR plugin did not use the controller-managed discovery contract")
+            if env.get("PSI_UI_TEST_OTR_DISCOVERY") and "PEER-OTR-DISCOVERY-OK" not in peer_log:
+                raise RuntimeError("Legacy peer did not receive the expected discovery indication")
             if "PEER-OTR-MESSAGE-OK" not in peer_log or peer.poll() is not None:
                 raise RuntimeError("Peer did not verify the encrypted round trip")
             print(f"OTR_PROSODY_PASS={name}", flush=True)
