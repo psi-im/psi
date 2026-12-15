@@ -3470,13 +3470,14 @@ void GCMainDlg::buildEncryptionMenu()
     encryptionMenu_->clear();
     auto *controller = account()->encryptionController();
     using Method = XMPP::EncryptionMethod;
-    controller->populateMethodMenu(encryptionMenu_, jid(), Method::XmppStanza | Method::Groupchat,
+    auto *extra = controller->populateMethodMenu(encryptionMenu_, jid(), Method::XmppStanza | Method::Groupchat,
                                    [this](const QString &id) { return roomEncryptionError(id); },
                                    [this, controller](const QString &id) {
         if (id.isEmpty() || roomEncryptionError(id).isEmpty())
             controller->setSelectedMethod(jid(), id);
         updateEncryptionAction();
     });
+    extra->setEnabled(!extra->isEmpty());
 }
 
 void GCMainDlg::sendMessage(Message &message)
