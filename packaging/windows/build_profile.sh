@@ -81,7 +81,6 @@ cmake -S . -B "$build_dir" -G Ninja \
     -DUSRSCTP_INCLUDE_DIR=/mingw64/include \
     -DUSRSCTP_LIB_DIR=/mingw64/lib \
     -DHUNSPELL_INCLUDE_DIR=/mingw64/include/hunspell \
-    -DHUNSPELL_LIBRARY=/mingw64/lib/libhunspell.dll.a \
     -DUSE_HUNSPELL=ON \
     -DUSE_KEYCHAIN=ON \
     -DBUILD_TESTING="$build_testing" \
@@ -101,6 +100,7 @@ grep -Eq '^BUNDLED_IRIS:BOOL=ON$' "$build_dir/CMakeCache.txt"
 grep -Eq '^IRIS_BUNDLED_QCA:BOOL=OFF$' "$build_dir/CMakeCache.txt"
 grep -Eq '^IRIS_BUNDLED_USRSCTP:BOOL=OFF$' "$build_dir/CMakeCache.txt"
 grep -Eq '^IRIS_BUNDLED_OMEMO_C:BOOL=OFF$' "$build_dir/CMakeCache.txt"
+grep -Eq '^HUNSPELL_LIBRARY:FILEPATH=.*libhunspell' "$build_dir/CMakeCache.txt"
 grep -Eq '^MINIZIP_LIBRARY:FILEPATH=.*libminizip' "$build_dir/CMakeCache.txt"
 grep -F 'Found ccache at ' "$configure_log"
 
