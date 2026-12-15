@@ -619,15 +619,15 @@ public:
                 if (pgp) {
                     // Only the real signed presence verification can assign
                     // the already imported peer key to this fresh contact.
-                    bool assigned = false;
-                    for (auto *action : menu->actions()) {
-                        if (!action->menu() || action->menu()->title() != "OpenPGP management")
-                            continue;
-                        for (auto *keyAction : action->menu()->actions())
-                            if (keyAction->text() == "Unassign Open&PGP Key" && keyAction->isVisible())
-                                assigned = true;
+                    auto *extra = menu->findChild<QMenu *>("encryptionExtraMenu", Qt::FindDirectChildrenOnly);
+                    auto *pgpMenu = extra ? extra->findChild<QMenu *>("encryptionExtra-openpgp-management",
+                                                                     Qt::FindDirectChildrenOnly) : nullptr;
+                    if (!pgpMenu) {
+                        fail("OpenPGP management missing from the Extra menu");
+                        return;
                     }
-                    if (!assigned)
+                    auto *unassign = pgpMenu->findChild<QAction *>("unassignOpenPgpKey");
+                    if (!unassign || !unassign->isVisible())
                         return;
                     qInfo("UI-PROBE OPENPGP SIGNED PRESENCE");
                 }
