@@ -33,6 +33,9 @@ struct AccountIncomingMessage {
     // True for live direct messages carrying ordinary user text.
     bool isLiveDirectMessage() const;
     bool isPlaintextDirectMessage() const;
+    // Protocol observations must be original live plaintext, not forwarded,
+    // replayed, decrypted, or a message with a decryption error.
+    bool isLivePlaintextProtocolMessage() const;
 
     XMPP::Message                           message;
     std::optional<XMPP::EncryptionMetadata> encryption;
