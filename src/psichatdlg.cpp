@@ -529,6 +529,11 @@ void PsiChatDlg::setJid(const Jid &newJid)
     if (oldJid == jid())
         return;
 
+    if (encryptionMenu_) {
+        if (auto *controller = account()->encryptionController())
+            controller->invalidateExtraActions(encryptionMenu_);
+    }
+
     // Detect MUC PMs on resource changes, never on individual messages.
     roomOccupantChat_ = isRoomOccupantChat();
     if (nativeTimeline_)
@@ -1592,6 +1597,7 @@ void PsiChatDlg::buildEncryptionMenu()
     if (!controller)
         return;
 
+    delete encryptionMenu_->findChild<QMenu *>(QStringLiteral("encryptionExtraMenu"), Qt::FindDirectChildrenOnly);
     encryptionMenu_->clear();
 
     actions_->action("chat_pgp")->setChecked(!controller->selectedMethod(jid()).isEmpty());
