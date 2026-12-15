@@ -173,6 +173,56 @@ public:
         }
         return checked == 1;
     }
+    bool checkOtrExtraMenu(QMenu *menu, bool secure, bool changeSelection = false)
+    {
+        auto *extra = menu->findChild<QMenu *>("encryptionExtraMenu", Qt::FindDirectChildrenOnly);
+        if (!extra)
+            return false;
+        auto *otr = extra->findChild<QMenu *>("encryptionExtra-otr");
+        // Older released plugins do not implement the optional contract.
+        if (!otr)
+            return !qEnvironmentVariableIsSet("PSI_UI_REQUIRE_OTR_EXTRAS");
+
+        QAction *authenticate = nullptr;
+        QAction *sessionId = nullptr;
+        QAction *fingerprint = nullptr;
+        for (auto *action : otr->actions()) {
+            const auto id = action->data().toString();
+            if (id == "authenticate")
+                authenticate = action;
+            else if (id == "session-id")
+                sessionId = action;
+            else if (id == "fingerprint")
+                fingerprint = action;
+            else
+                return false; // In particular, no independent start/end actions.
+        }
+        if (!authenticate || !sessionId || !fingerprint || !fingerprint->isEnabled()
+            || authenticate->isEnabled() != secure || sessionId->isEnabled() != secure)
+            return false;
+        if (!changeSelection)
+            return true;
+
+        authenticate->trigger();
+        QPointer<QWidget> dialog;
+        for (auto *widget : QApplication::topLevelWidgets())
+            if (widget->objectName() == "otrAuthenticationDialog" && widget->isVisible())
+                dialog = widget;
+        if (!dialog)
+            return false;
+        for (auto *action : menu->actions()) {
+            if (action->isCheckable() && action->data().toString().isEmpty()) {
+                action->trigger();
+                break;
+            }
+        }
+        if (!hasEncryptionSelection(menu, {}) || authenticate->isEnabled() || sessionId->isEnabled()
+            || !fingerprint->isEnabled() || (dialog && dialog->isEnabled()))
+            return false;
+        qInfo("UI-PROBE OTR EXTRA: method selection invalidated session actions and the authentication dialog");
+        return true;
+    }
+
     bool checkPausedRtt(QWidget *widget)
     {
         auto *action = widget->findChild<QAction *>(QStringLiteral("chat_rtt"));
@@ -898,6 +948,10 @@ public:
                         fail("New chat is missing its initial encryption menu selection");
                         return;
                     }
+                    if (!checkOtrExtraMenu(menu, false)) {
+                        fail("OTR Extra menu is missing or allows session actions without OTR");
+                        return;
+                    }
                     if (incoming) {
                         // Persist plaintext, just as the incoming plaintext
                         // downgrade does. An authenticated reply must restore
@@ -975,6 +1029,12 @@ public:
                     return;
                 }
                 if (!incoming || rendered.contains("OTR reply accepted")) {
+                    auto *menu = encryptionMenu(chat);
+                    if (!menu || !QMetaObject::invokeMethod(menu, "aboutToShow", Qt::DirectConnection)
+                        || !checkOtrExtraMenu(menu, true, true)) {
+                        fail("OTR Extra menu did not follow the secure session and selection lifetime");
+                        return;
+                    }
                     qInfo("UI-PROBE OTR MESSAGES: encrypted reply rendered as authenticated literal text");
                     if (prosody()) {
                         timer.stop();
