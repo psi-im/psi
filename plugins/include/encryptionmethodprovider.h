@@ -259,6 +259,20 @@ public:
         return nullptr;
     }
 
+    // Optional QObject extension (no change to this interface's ABI):
+    //   Q_INVOKABLE QVariantList encryptionExtraActions(int account, const QString &jid,
+    //                                                  bool selected) const;
+    //   Q_INVOKABLE void triggerEncryptionExtraAction(int account, const QString &jid,
+    //                                               const QString &id, QObject *scope);
+    // Each QVariantMap in the list contains "id", "text", "enabled" (default true)
+    // and "requiresSelected" (default false). Psi owns the menu, revalidates the
+    // descriptor and current selection on activation, and never delegates method
+    // selection to the provider. For selected-only actions, scope is a host-owned
+    // lifetime token destroyed when selection, peer or registration changes.
+    // The provider must stop interactive work when scope is destroyed and call
+    // scope->deleteLater() when the operation finishes; otherwise scope is null.
+    // Older providers need not implement either method.
+
     // Only queried for providers advertising Groupchat.
     virtual GroupchatRequirements groupchatRequirements() const { return {}; }
 };
