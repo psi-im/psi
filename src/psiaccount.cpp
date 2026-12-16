@@ -834,8 +834,12 @@ public slots:
 #ifdef PSI_PLUGINS
         PluginManager::instance()->processOutgoingStanza(account, s);
 #endif
-        if (encryptionController)
-            encryptionController->appendPlaintextDiscovery(s);
+        if (encryptionController) {
+            if (s.tagName() == QLatin1String("presence"))
+                encryptionController->appendPresenceSignatures(s);
+            else
+                encryptionController->appendPlaintextDiscovery(s);
+        }
     }
 
     void pm_proxyRemoved(QString proxykey)
@@ -3347,10 +3351,7 @@ void PsiAccount::client_messageReceived(const Message &m)
 
     // Discovery is a live plaintext protocol signal, not a replay or a
     // decrypted payload. Do not let it alter the selected method or the message.
-    if (d->encryptionController && incoming.isPlaintextDirectMessage()
-        && _m.forwarded().type() == Forwarding::ForwardedNone && dm.xencrypted().isEmpty()
-        && dm.encryptionProtocol().isEmpty() && dm.decryptionFailure() == Message::DecryptionFailure::None
-        && dm.mucInvites().isEmpty() && dm.invite().isEmpty() && !_m.from().isEmpty()
+    if (d->encryptionController && incoming.isLivePlaintextProtocolMessage()
         && dm.from().bare() != jid().bare()) {
         d->encryptionController->observePlaintextDiscovery(dm.from(), dm.body());
     }
@@ -3582,6 +3583,14 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
         }
     }
 
+
+    // Identity services run only on the accepted, live direct plaintext
+    // delivery, after history suppression and non-roster policy. An imported
+    // key message may be consumed before normal chat selection/history handling.
+    if (d->encryptionController && incoming.isLivePlaintextProtocolMessage()
+        && dm.from().bare() != jid().bare()
+        && d->encryptionController->consumePublicKeyMessage(dm.from(), dm.body()))
+        return;
 
     if (ul.isEmpty())
         dj = dj.bare();
