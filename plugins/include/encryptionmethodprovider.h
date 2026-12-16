@@ -285,6 +285,21 @@ public:
     // that preference. Unavailable presence is independent of method selection.
     // Legacy providers/hosts may retain their own discovery path until both sides support this contract.
 
+    // Optional QObject account identity services (no provider vtable change):
+    //   Q_INVOKABLE bool setEncryptionIdentityServicesManaged(bool managed);
+    //   Q_INVOKABLE bool importEncryptionPublicKey(int account, const QString &jid, const QString &body);
+    //   Q_INVOKABLE QDomElement signEncryptionPresence(int account, const QString &status);
+    // The registration handshake returns true only for the single provider
+    // owning shared account identity services (not every wire method). In
+    // managed mode the host, rather than a stanza filter, calls these hooks.
+    // The import hook receives only live direct plaintext after host message
+    // suppression checks. True means the key was successfully imported and
+    // the user opted to consume the key message, so the host does not display it.
+    // The signing hook receives the outgoing presence status text, including
+    // empty text, and returns only a detached protocol signature extension
+    // (or a null element). The host owns the presence and imports the extension.
+    // Neither service depends on the selected per-contact encryption method.
+
     // Only queried for providers advertising Groupchat.
     virtual GroupchatRequirements groupchatRequirements() const { return {}; }
 };
