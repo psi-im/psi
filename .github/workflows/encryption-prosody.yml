@@ -4,7 +4,6 @@ on:
   pull_request:
     paths:
       - 'src/psiencryptioncontroller.*'
-      - 'src/psiaccount.cpp'
       - 'src/accountincomingmessage.*'
       - 'src/pluginmethodadapter.h'
       - 'plugins/include/encryptionmethod*.h'
