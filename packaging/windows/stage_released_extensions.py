@@ -51,8 +51,6 @@ def stage_extensions(
 ) -> None:
     lock = json.loads(dependency_lock.read_text(encoding="utf-8"))
     qt_version = lock["qt"]["windows_msvc_qt6"]
-    if qt_version != "6.12.0":
-        fail(f"Unexpected locked Windows Qt version: {qt_version}")
     # Psi's QCA is whatever its Iris gitlink pins.
     iris_lock = dependency_lock.parent / "iris" / "dependencies.lock.json"
     if not iris_lock.is_file():
