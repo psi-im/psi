@@ -4,8 +4,8 @@
   },
   "psimedia": {
     "repository": "psi-im/psimedia",
-    "commit": "fad80bdc262061c33fa93756a084adfcd18f275f",
-    "release_tag": "v1.2.3"
+    "commit": "d80820d3574f01c78c7e110105186d834e656833",
+    "release_tag": "v1.2.4"
   },
   "qtkeychain": {
     "tag": "0.17.0",
@@ -22,8 +22,8 @@
     }
   },
   "plugins": {
-    "commit": "855d56de5a8d82d986747f24c474501776becf16",
-    "release_tag": "1.6.6"
+    "commit": "89f709b9ae812e3a806a04b8e6d0092ba7b2524e",
+    "release_tag": "1.6.7"
   },
   "qt": {
     "windows_msvc_qt6": "6.12.1"
