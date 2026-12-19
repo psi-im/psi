@@ -42,14 +42,25 @@ Remove-Item $buildDir, $stageDir, $l10nDir -Recurse -Force -ErrorAction Silently
 
 # Psi translations live in psi-l10n. Keep the release package independent of
 # whatever translation checkout happens to exist in the source workspace.
-Invoke-Checked git @('clone', '--depth', '1', '--filter=blob:none', '--sparse',
-    'https://github.com/psi-im/psi-l10n.git', $l10nDir)
-Invoke-Checked git @('-C', $l10nDir, 'sparse-checkout', 'set', 'translations')
 if (-not $env:PSI_L10N_REF -or $env:PSI_L10N_REF -notmatch '^[a-f0-9]{40}$') {
     throw 'Expected an exact Psi translations SHA from dependencies.lock.json'
 }
-Invoke-Checked git @('-C', $l10nDir, 'fetch', '--depth', '1', 'origin', $env:PSI_L10N_REF)
-Invoke-Checked git @('-C', $l10nDir, 'checkout', '--detach', $env:PSI_L10N_REF)
+# Fetch only the locked revision, not the default branch first. Retry
+# transient network failures without changing the pinned source.
+Invoke-Checked git @('init', '--quiet', $l10nDir)
+Invoke-Checked git @('-C', $l10nDir, 'remote', 'add', 'origin', 'https://github.com/psi-im/psi-l10n.git')
+for ($attempt = 1; $attempt -le 3; $attempt++) {
+    try {
+        Invoke-Checked git @('-C', $l10nDir, '-c', 'http.lowSpeedLimit=1024', '-c', 'http.lowSpeedTime=60',
+            'fetch', '--no-tags', '--depth', '1', 'origin', $env:PSI_L10N_REF)
+        break
+    } catch {
+        if ($attempt -eq 3) { throw }
+        Write-Warning "Fetching locked translations failed (attempt $attempt/3); retrying"
+        Start-Sleep -Seconds (5 * $attempt)
+    }
+}
+Invoke-Checked git @('-C', $l10nDir, 'checkout', '--detach', 'FETCH_HEAD')
 $l10nRevision = (git -C $l10nDir rev-parse HEAD).Trim()
 if ($l10nRevision -ne $env:PSI_L10N_REF) { throw 'Psi translations checkout differs from lock' }
 
