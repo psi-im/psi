@@ -21,6 +21,8 @@ packages=(
   "mingw-w64-x86_64-usrsctp-0.9.5.0-3-any.pkg.tar.zst"
   "mingw-w64-x86_64-hunspell-1.7.6-1-any.pkg.tar.zst"
 )
+# An image can restore additional signed packages in the same transaction.
+packages+=("$@")
 
 local_paths=()
 for package in "${packages[@]}"; do

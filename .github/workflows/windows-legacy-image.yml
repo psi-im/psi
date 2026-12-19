@@ -1,0 +1,158 @@
+name: Frozen legacy Windows toolchain
+
+on:
+  pull_request:
+    paths:
+      - 'infra/windows-legacy/**'
+      - '.github/scripts/install-msys2-mingw64-qt5.sh'
+      - '.github/workflows/windows-legacy-image.yml'
+  push:
+    branches: [master]
+    paths:
+      - 'infra/windows-legacy/**'
+      - '.github/workflows/windows-legacy-image.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    env:
+      IMAGE_REPOSITORY: ghcr.io/psi-im/psi-legacy-mingw64
+      IMAGE_TAG: build-${{ github.run_id }}-${{ github.run_attempt }}
+      DOCKER_BUILDKIT: '0'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve installer, base image and external dependency
+        id: versions
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $os = docker info --format '{{.OSType}}'
+          if ($LASTEXITCODE -ne 0 -or $os -ne 'windows') { throw 'Windows Docker engine required' }
+          $base = 'mcr.microsoft.com/windows/servercore:ltsc2022'
+          docker pull $base
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot pull Server Core' }
+          $baseDigest = docker image inspect $base --format '{{index .RepoDigests 0}}'
+          if ($LASTEXITCODE -ne 0 -or $baseDigest -notmatch '@sha256:[a-f0-9]{64}$') { throw 'Missing base image digest' }
+
+          # Pin the upstream bootstrap release as well as verifying its hash.
+          $releaseTag = '2026-12-16'
+          $assetName = 'msys2-base-x86_64-20261216.sfx.exe'
+          $download = "https://github.com/msys2/msys2-installer/releases/download/$releaseTag/$assetName"
+          $release = gh api "repos/msys2/msys2-installer/releases/tags/$releaseTag" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve MSYS2 installer' }
+          $assets = @($release.assets | Where-Object { $_.name -eq $assetName })
+          $sha = ''
+          if ($assets.Count -eq 1 -and $assets[0].digest -match '^sha256:([a-f0-9]{64})$') {
+            $sha = $Matches[1]
+          } else {
+            # Older API responses omit asset digest; MSYS2 also publishes
+            # checksums alongside the release binaries.
+            $release.assets | Select-Object name,digest | Format-Table
+            $checksum = (Invoke-WebRequest -UseBasicParsing -Uri "$download.sha256").Content
+            if ($checksum -notmatch '(?i)^\s*([a-f0-9]{64})(?:\s|$)') { throw 'Invalid upstream checksum' }
+            $sha = $Matches[1].ToLowerInvariant()
+          }
+          $lock = (Get-Content dependencies.lock.json -Raw | ConvertFrom-Json).qtkeychain
+          "base=$baseDigest" >> $env:GITHUB_OUTPUT
+          "installer=$download" >> $env:GITHUB_OUTPUT
+          "installer_sha=$sha" >> $env:GITHUB_OUTPUT
+          "keychain_tag=$($lock.tag)" >> $env:GITHUB_OUTPUT
+          "keychain_commit=$($lock.commit)" >> $env:GITHUB_OUTPUT
+
+      - name: Build frozen environment
+        shell: pwsh
+        env:
+          BASE_IMAGE: ${{ steps.versions.outputs.base }}
+          MSYS2_INSTALLER_URL: ${{ steps.versions.outputs.installer }}
+          MSYS2_INSTALLER_SHA256: ${{ steps.versions.outputs.installer_sha }}
+          QTKEYCHAIN_TAG: ${{ steps.versions.outputs.keychain_tag }}
+          QTKEYCHAIN_COMMIT: ${{ steps.versions.outputs.keychain_commit }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Send only public, required build inputs, not the checkout or its
+          # credentials, into the Docker build context.
+          $context = Join-Path $env:RUNNER_TEMP 'legacy-image-context'
+          New-Item -ItemType Directory -Force $context | Out-Null
+          Copy-Item infra/windows-legacy/Dockerfile,infra/windows-legacy/install.sh,infra/windows-legacy/smoke.sh,infra/windows-legacy/qca-smoke.sh $context
+          Copy-Item .github/scripts/install-msys2-mingw64-qt5.sh $context
+          $image = "${env:IMAGE_REPOSITORY}:${env:IMAGE_TAG}"
+          docker build --isolation=process --tag $image `
+            --label "org.opencontainers.image.source=https://github.com/psi-im/psi" `
+            --label "org.opencontainers.image.revision=$env:GITHUB_SHA" `
+            --build-arg "BASE_IMAGE=$env:BASE_IMAGE" `
+            --build-arg "MSYS2_INSTALLER_URL=$env:MSYS2_INSTALLER_URL" `
+            --build-arg "MSYS2_INSTALLER_SHA256=$env:MSYS2_INSTALLER_SHA256" `
+            --build-arg "QTKEYCHAIN_TAG=$env:QTKEYCHAIN_TAG" `
+            --build-arg "QTKEYCHAIN_COMMIT=$env:QTKEYCHAIN_COMMIT" $context
+          if ($LASTEXITCODE -ne 0) { throw 'Toolchain image build failed' }
+
+      - name: Compile and run a Qt5 consumer without network
+        shell: pwsh
+        run: |
+          $image = "${env:IMAGE_REPOSITORY}:${env:IMAGE_TAG}"
+          docker run --rm --isolation=process --network none $image
+          if ($LASTEXITCODE -ne 0) { throw 'Frozen image smoke test failed' }
+
+      - name: Build the currently locked QCA from source in a disposable container
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          git submodule update --init --depth 1 iris
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot initialize pinned Iris' }
+          $lock = (Get-Content iris/dependencies.lock.json -Raw | ConvertFrom-Json).qca
+          $qca = Join-Path $env:RUNNER_TEMP 'qca-legacy-smoke'
+          git clone --depth 1 --branch $lock.tag https://github.com/psi-im/qca.git $qca
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot clone locked QCA' }
+          $commit = git -C $qca rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $commit -ne $lock.commit) { throw 'QCA commit mismatch' }
+          $image = "${env:IMAGE_REPOSITORY}:${env:IMAGE_TAG}"
+          docker run --rm --isolation=process --network none --env "QCA_VERSION=$($lock.tag)" --mount "type=bind,source=$qca,target=C:\qca-src,readonly" $image C:\msys64\usr\bin\bash.exe -lc 'bash /c/legacy/qca-smoke.sh'
+          if ($LASTEXITCODE -ne 0) { throw 'QCA source build in the frozen toolchain failed' }
+
+      - name: Save complete installed package inventory
+        shell: pwsh
+        run: |
+          $image = "${env:IMAGE_REPOSITORY}:${env:IMAGE_TAG}"
+          $inventory = docker run --rm --isolation=process --network none $image C:\msys64\usr\bin\bash.exe -lc 'cat /c/legacy/manifest.txt'
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot read image inventory' }
+          $inventory | Set-Content -Encoding utf8 legacy-mingw64-manifest.txt
+          "Base image: ${{ steps.versions.outputs.base }}" >> legacy-mingw64-manifest.txt
+          "Psi recipe revision: $env:GITHUB_SHA" >> legacy-mingw64-manifest.txt
+
+      - name: Publish immutable image and report digest
+        if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $image = "${env:IMAGE_REPOSITORY}:${env:IMAGE_TAG}"
+          try {
+            $env:GH_TOKEN | docker login ghcr.io --username $env:GITHUB_ACTOR --password-stdin
+            if ($LASTEXITCODE -ne 0) { throw 'GHCR login failed' }
+            $log = docker push $image
+            $log | Write-Host
+            if ($LASTEXITCODE -ne 0) { throw 'GHCR push failed' }
+            $digest = [regex]::Match(($log -join "`n"), 'digest: (sha256:[a-f0-9]{64})').Groups[1].Value
+            if (-not $digest) { throw 'Image digest missing from push output' }
+            $ref = "$env:IMAGE_REPOSITORY@$digest"
+            "Immutable image: $ref" >> legacy-mingw64-manifest.txt
+            "Frozen toolchain: $ref" >> $env:GITHUB_STEP_SUMMARY
+          } finally {
+            docker logout ghcr.io
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: legacy-mingw64-manifest
+          path: legacy-mingw64-manifest.txt
+          if-no-files-found: error
