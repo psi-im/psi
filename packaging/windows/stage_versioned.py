@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """Wrap the fully deployed runtime in the launcher/update layout."""
 import argparse
+import re
 import shutil
 from pathlib import Path
-from make_update_manifest import release_key
 
 
 def stage_versioned(runtime: Path, destination: Path, version: str) -> None:
-    # The caller validates this against the release version contract.
-    release_key(version)
+    # The caller validates the complete release contract; accept historical
+    # release identities for manual rebuilds, but not arbitrary paths.
+    if not re.fullmatch(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*))?|1\.6_(?:b|rc)[1-9][0-9]*", version):
+        raise ValueError(f"Invalid install identity: {version}")
     if destination.exists():
         raise ValueError("Versioned stage must be new")
     for filename in ("psi.exe", "PsiLauncher.exe", "PsiUpdater.exe", "Qt6Core.dll", "BUILD-INFO.txt"):

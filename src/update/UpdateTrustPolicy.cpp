@@ -6,11 +6,6 @@
 
 namespace PsiUpdater {
 
-QString defaultUpdateChannelName()
-{
-    return QString::fromLatin1(UpdateTrustConfig::defaultChannel);
-}
-
 bool updateChecksCompiled()
 {
     return UpdateTrustConfig::checksCompiled;
@@ -21,13 +16,11 @@ bool updateManifestSignatureRequired()
     return UpdateTrustConfig::checksCompiled && UpdateTrustConfig::signaturesRequired;
 }
 
-QString updateManifestUrl(UpdateChannel channel)
+QString updateManifestUrl()
 {
     if (!UpdateTrustConfig::checksCompiled)
         return {};
-    return QString::fromUtf8(channel == UpdateChannel::Stable
-        ? UpdateTrustConfig::stableManifestUrl
-        : UpdateTrustConfig::previewManifestUrl);
+    return QString::fromUtf8(UpdateTrustConfig::manifestUrl);
 }
 
 bool authenticateUpdateManifest(const QByteArray& manifest,

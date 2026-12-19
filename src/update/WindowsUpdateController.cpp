@@ -77,10 +77,6 @@ bool packagedByStore()
     return result != APPMODEL_ERROR_NO_PACKAGE;
 }
 
-QString activeChannel()
-{
-    return defaultUpdateChannelName();
-}
 } // namespace
 
 WindowsUpdateController::WindowsUpdateController(QObject* parent)
@@ -144,11 +140,6 @@ QString WindowsUpdateController::currentIdentity() const
     return safeIdentity(id) ? id : QString();
 }
 
-QString WindowsUpdateController::checkChannel() const
-{
-    return isBusy() && !_checkChannel.isEmpty() ? _checkChannel : activeChannel();
-}
-
 void WindowsUpdateController::setState(State state, const QString& error)
 {
     _state = state;
@@ -193,15 +184,12 @@ void WindowsUpdateController::check(bool automatic)
         }
     }
     _automatic = automatic;
-    _checkChannel = activeChannel();
     _received = 0;
     _size = 0;
     setState(State::Checking);
     if (!automatic)
         emit manualCheckStarted();
-    const auto channel = _checkChannel == QLatin1String("preview")
-        ? UpdateChannel::Preview : UpdateChannel::Stable;
-    const QUrl original(updateManifestUrl(channel));
+    const QUrl original(updateManifestUrl());
     if (!original.isValid() || original.scheme() != QLatin1String("https")) {
         setState(State::Failed, tr("No safe update URL is configured"));
         return;
@@ -283,9 +271,7 @@ void WindowsUpdateController::manifestReceived(const QByteArray& raw)
         return;
     }
     _rawManifest = raw;
-    const auto channel = _checkChannel == QLatin1String("preview")
-        ? UpdateChannel::Preview : UpdateChannel::Stable;
-    const QUrl signatureUrl(updateManifestUrl(channel) + QStringLiteral(".sig"));
+    const QUrl signatureUrl(updateManifestUrl() + QStringLiteral(".sig"));
     downloadBytes(signatureUrl, 1024, [this](QByteArray signature) {
         if (!authenticateUpdateManifest(_rawManifest, signature)) {
             setState(State::Failed, tr("Update manifest signature verification failed"));
@@ -305,7 +291,6 @@ void WindowsUpdateController::authenticatedManifest(const QByteArray& raw)
         return;
     }
     const QJsonObject doc = json.object();
-    const QString channel = _checkChannel;
     const QString version = doc.value(QStringLiteral("version")).toString();
     const QString tag = doc.value(QStringLiteral("releaseTag")).toString();
     const QString id = tag;
@@ -318,13 +303,12 @@ void WindowsUpdateController::authenticatedManifest(const QByteArray& raw)
     static const QRegularExpression hash(QStringLiteral("^[a-f0-9]{64}$"));
     if (doc.value(QStringLiteral("schema")).toInt(-1) != 1
         || doc.value(QStringLiteral("platform")).toString() != QLatin1String("windows-x64")
-        || doc.value(QStringLiteral("channel")).toString() != channel
+        || doc.value(QStringLiteral("channel")).toString() != QLatin1String("stable")
         || releaseVersion(version).isNull()
         || doc.value(QStringLiteral("minimumLauncherProtocol")).toInt(999) > Protocol
         || doc.value(QStringLiteral("minimumLauncherProtocol")).toInt(0) < 1
         || !safeIdentity(id)
         || tag != version
-        || (channel == QLatin1String("stable") && version.contains(QLatin1Char('_')))
         || format != QLatin1String("portable-zip")
         || !packageUrl.isValid() || packageUrl.scheme() != QLatin1String("https")
         || !packageUrl.userInfo().isEmpty() || packageUrl.hasFragment()
@@ -345,12 +329,12 @@ void WindowsUpdateController::authenticatedManifest(const QByteArray& raw)
         setState(State::Failed, tr("Missing installed version pointer"));
         return;
     }
-    const auto noUpdate = [this, channel, version, id] {
+    const auto noUpdate = [this, version] {
         const QString description = tr(
-            "No updates available on the %1 channel.\n"
-            "Installed version: %2\n"
-            "Latest published version: %3 (%4)")
-            .arg(channel, QCoreApplication::applicationVersion(), version, id);
+            "No updates available.\n"
+            "Installed version: %1\n"
+            "Latest published version: %2")
+            .arg(QCoreApplication::applicationVersion(), version);
         setState(State::Idle);
         if (!_automatic)
             emit noUpdateAvailable(description);
@@ -359,7 +343,7 @@ void WindowsUpdateController::authenticatedManifest(const QByteArray& raw)
     QFile failed(QDir(_root).filePath(QStringLiteral("failed.version")));
     const bool rejected = failed.open(QIODevice::ReadOnly)
         && QString::fromUtf8(failed.read(256)).trimmed() == id;
-    if (!newerRelease(installed, id, channel == QLatin1String("preview")) || rejected) {
+    if (!newerRelease(installed, id) || rejected) {
         noUpdate();
         return;
     }
@@ -518,7 +502,7 @@ void WindowsUpdateController::restorePrepared()
     const QString id = doc.object().value(QStringLiteral("identity")).toString();
     QFile failed(QDir(_root).filePath(QStringLiteral("failed.version")));
     if (failed.open(QIODevice::ReadOnly) && QString::fromUtf8(failed.read(256)).trimmed() == id) return;
-    if (!newerRelease(currentIdentity(), id, activeChannel() == QLatin1String("preview"))
+    if (!newerRelease(currentIdentity(), id)
         || !QRegularExpression(QStringLiteral("^[a-f0-9]{64}$")).match(
             doc.object().value(QStringLiteral("sha256")).toString()).hasMatch()) return;
     if (!QFileInfo::exists(QDir(_root).filePath(
@@ -530,7 +514,7 @@ void WindowsUpdateController::restorePrepared()
 
 void WindowsUpdateController::startUpdateAndRestart()
 {
-    if (!canApply() || !newerRelease(currentIdentity(), _identity, activeChannel() == QLatin1String("preview"))
+    if (!canApply() || !newerRelease(currentIdentity(), _identity)
         || _root.isEmpty()) return;
     const QString exe = QDir(_root).filePath(
         QStringLiteral("versions/%1/Psi/bin/PsiUpdater.exe").arg(_identity));

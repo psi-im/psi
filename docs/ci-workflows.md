@@ -73,5 +73,5 @@ is removed. Branch-aware concurrency handles superseded automatic builds.
 The modern Windows profile also builds and runs the native version-switch
 and ZIP extraction regressions. The unified release and supplemental Windows
 publication jobs share the update-channel promotion lock and publish verified
-immutable update ZIPs before changing the stable/preview pointers. See
+immutable update ZIPs before changing the stable pointer (final releases from 2.0). See
 [Windows auto-update](windows-auto-update.md).
