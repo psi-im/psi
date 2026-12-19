@@ -33,7 +33,7 @@ class ReleasedExtensionsTests(unittest.TestCase):
         (self.media_stage / "gstreamer-1.0" / "gstcore.dll").write_bytes(b"gstreamer")
         (self.media_stage / "gstreamer-runtime.txt").write_text("elements installed\n")
         self.lock = {
-            "qt": {"windows_msvc_qt6": "6.12.0"},
+            "qt": {"windows_msvc_qt6": "6.12.1"},
             "plugins": {"release_tag": "1.6"},
             "psimedia": {"repository": "psi-im/psimedia", "release_tag": "v1.2.1",
                          "commit": "b" * 40},
@@ -51,7 +51,7 @@ class ReleasedExtensionsTests(unittest.TestCase):
             path.write_bytes(f"binary-{i}".encode())
             files[name] = hashlib.sha256(path.read_bytes()).hexdigest()
         self.manifest = {
-            "platform": "windows-x64", "qt": "6.12.0",
+            "platform": "windows-x64", "qt": "6.12.1",
             "plugins_commit": "a" * 40, "psi_api_commit": "d" * 40,
             "qca_tag": "v3.0.12", "qca_commit": "c" * 40,
             "files": files,
@@ -73,7 +73,7 @@ class ReleasedExtensionsTests(unittest.TestCase):
         self.assertTrue((self.psi_stage / "PLUGINS-MANIFEST.json").is_file())
         source = json.loads((self.psi_stage / "PSIMEDIA-SOURCE.json").read_text())
         self.assertEqual(source["commit"], "b" * 40)
-        self.assertEqual(source["qt"], "6.12.0")
+        self.assertEqual(source["qt"], "6.12.1")
         # PsiMedia's original directory structure is retained in provenance,
         # while both independent installation roots are merged into Psi.
         self.assertIn("psi/plugins/mediaplugin.dll", source["files"])

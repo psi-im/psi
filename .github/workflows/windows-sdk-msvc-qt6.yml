@@ -123,6 +123,10 @@ jobs:
           aqtsource: git+https://github.com/miurahr/aqtinstall.git@8c3695d4a4e1ceabf6a74dc6c79681656dc6b74b
           cache: true
 
+      - name: Verify QCA SDK Qt version
+        shell: bash
+        run: test "$(tr -d '\r\n' < qca-release/QT-SDK-VERSION.txt)" = "$QT_SERIES"
+
       - name: Set up MSVC environment
         uses: ilammy/msvc-dev-cmd@v1
         with:

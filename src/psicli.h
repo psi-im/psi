@@ -7,6 +7,9 @@
 #include <QApplication>
 #include <QFileInfo>
 #include <QMessageBox>
+#ifdef Q_OS_MACOS
+#include <QSslSocket>
+#endif
 
 class PsiCli : public SimpleCli {
     Q_OBJECT
@@ -76,8 +79,14 @@ public:
 
     void showVersion()
     {
-        show(QString("%1 %2\nQt %3\n").arg(ApplicationInfo::name()).arg(ApplicationInfo::version(), qVersion())
-             + QString(tr("Compiled with Qt %1", "%1 will contain Qt version number")).arg(QT_VERSION_STR));
+        QString info = QString("%1 %2\nQt %3\n").arg(ApplicationInfo::name()).arg(ApplicationInfo::version(), qVersion())
+            + QString(tr("Compiled with Qt %1", "%1 will contain Qt version number")).arg(QT_VERSION_STR);
+#ifdef Q_OS_MACOS
+        info += QStringLiteral("\nQt TLS backend: %1\nQt TLS runtime: %2\nQt TLS 1.3 supported: %3")
+                    .arg(QSslSocket::activeBackend(), QSslSocket::sslLibraryVersionString(),
+                         QSslSocket::isProtocolSupported(QSsl::TlsV1_3) ? QStringLiteral("yes") : QStringLiteral("no"));
+#endif
+        show(info);
     }
 
     void show(const QString &text)

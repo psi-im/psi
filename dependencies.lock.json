@@ -4,8 +4,8 @@
   },
   "psimedia": {
     "repository": "psi-im/psimedia",
-    "commit": "fad80bdc262061c33fa93756a084adfcd18f275f",
-    "release_tag": "v1.2.3"
+    "commit": "d80820d3574f01c78c7e110105186d834e656833",
+    "release_tag": "v1.2.4"
   },
   "qtkeychain": {
     "tag": "0.17.0",
@@ -13,7 +13,7 @@
   },
   "windows_sdks": {
     "msvc_qt6": {
-      "tag": "windows-sdk-msvc-qt6-v11",
+      "tag": "windows-sdk-msvc-qt6-v12",
       "archive": "psi-windows-sdk-msvc-qt6.zip"
     },
     "msys2_qt5": {
@@ -22,11 +22,11 @@
     }
   },
   "plugins": {
-    "commit": "291321910a7d84cf972d60cf75b424c259503ce8",
-    "release_tag": "1.6.6"
+    "commit": "89f709b9ae812e3a806a04b8e6d0092ba7b2524e",
+    "release_tag": "1.6.7"
   },
   "qt": {
-    "windows_msvc_qt6": "6.12.0"
+    "windows_msvc_qt6": "6.12.1"
   },
   "translations": {
     "commit": "abce689a3ca86aaf7c77313ba7bc71ef558c5cc6"
@@ -56,6 +56,15 @@
       "repository": "https://github.com/cisco/libsrtp.git",
       "commit": "448c27f9d976330f42f000000d6a0719b63dd073",
       "crypto_backend": "openssl"
+    },
+    "openssl": {
+      "version": "3.5.10",
+      "revision": "r2",
+      "deployment_target": "14.4",
+      "sha256": {
+        "arm64": "36185ce3c11565fb12537e5f69123520f3102ef0c273c9aeb8cad25b5810e1dc",
+        "x86_64": "4f6691fae89e7f53120c21ef7136500bf22e2eaf34f4949ba0044dec9e3d8986"
+      }
     }
   }
 }
