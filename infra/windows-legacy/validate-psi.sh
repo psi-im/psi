@@ -5,9 +5,19 @@ set -euo pipefail
 : "${QTKEYCHAIN_TAG:?Locked QtKeychain tag required}"
 : "${QTKEYCHAIN_COMMIT:?Locked QtKeychain commit required}"
 
+# MSYS2 can inherit HOME=/ from the Windows container account. Use a fresh
+# writable home inside the container, rather than writing to the mounted
+# checkout or the system configuration.
+home_dir=$(mktemp -d /tmp/psi-ci-home.XXXXXX)
+export HOME="$home_dir"
+export XDG_CONFIG_HOME="$home_dir/.config"
+mkdir -p "$XDG_CONFIG_HOME"
+
 # The source checkout belongs to the host runner, not the container user.
 git config --global --add safe.directory "$PWD"
 git config --global --add safe.directory "$PWD/iris"
+git rev-parse --verify HEAD
+git -C iris rev-parse --verify HEAD
 
 grep -Fx "QtKeychain tag: $QTKEYCHAIN_TAG" /c/legacy/manifest.txt
 grep -Fx "QtKeychain commit: $QTKEYCHAIN_COMMIT" /c/legacy/manifest.txt
