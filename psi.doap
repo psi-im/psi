@@ -280,6 +280,15 @@
       </xmpp:SupportedXep>
     </implements>
 
+    <!-- XEP-0083: Nested Roster Groups-->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0083.html'/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>The 'roster:delimiter' is ::. Implementation is not completed</xmpp:note>
+      </xmpp:SupportedXep>
+    </implements>
+
     <!-- XEP-0084: User Avatar -->
     <implements>
       <xmpp:SupportedXep>

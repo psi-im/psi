@@ -53,7 +53,7 @@ int main(int argc, char **argv)
         qCritical("PEER stream error %d", error);
         app.exit(2);
     });
-    const auto roster = [&] { client.rosterRequest(false); };
+    const auto roster = [&] { client.rosterRequest(); };
     QObject::connect(&client, &XMPP::Client::rosterRequestFinished, &app, [&](bool success, int, const QString &error) {
         if (!success) {
             qCritical("PEER roster failed: %s", qPrintable(error));
