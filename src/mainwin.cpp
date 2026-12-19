@@ -43,6 +43,11 @@
 #include "psiiconset.h"
 #include "psioptions.h"
 #include "psirosterwidget.h"
+#ifdef PSI_WINDOWS_AUTO_UPDATE
+#include "update/WindowsUpdateController.h"
+#include "update/SidebarUpdateBanner.h"
+#include <memory>
+#endif
 #include "psitoolbar.h"
 #include "psitooltip.h"
 #include "psitrayicon.h"
@@ -411,6 +416,71 @@ MainWin::MainWin(bool _onTop, bool _asTool, PsiCon *psi) :
 
     // add contact view
     d->vb_roster->addWidget(d->rosterWidget_);
+#ifdef PSI_WINDOWS_AUTO_UPDATE
+    if (auto* updater = psi->findChild<PsiUpdater::WindowsUpdateController*>()) {
+        using State = PsiUpdater::WindowsUpdateController::State;
+        using Banner = PsiUpdater::SidebarUpdateBanner;
+        using Phase = Banner::Phase;
+        auto* banner = new Banner(rosterBar);
+        d->vb_roster->addWidget(banner);
+        // The banner presents controller state. Clicking a download queues a
+        // restart only for this offer, and a failed operation cancels it.
+        const auto restartQueued = std::make_shared<bool>(false);
+        const auto offerVisible = std::make_shared<bool>(false);
+        const auto refresh = [updater, banner, restartQueued, offerVisible] {
+            switch (updater->state()) {
+            case State::Downloading: {
+                *offerVisible = true;
+                const auto total = updater->downloadTotalBytes();
+                const int percent = total > 0 ? int(100 * updater->downloadedBytes() / total) : -1;
+                banner->showUpdate(Phase::Downloading, updater->availableVersion(), percent, *restartQueued);
+                break;
+            }
+            case State::Preparing:
+                *offerVisible = true;
+                banner->showUpdate(Phase::Preparing, updater->availableVersion(), -1, *restartQueued);
+                break;
+            case State::Ready:
+                *offerVisible = true;
+                banner->showUpdate(Phase::Ready, updater->availableVersion());
+                if (*restartQueued) {
+                    *restartQueued = false;
+                    QTimer::singleShot(0, updater, &PsiUpdater::WindowsUpdateController::startUpdateAndRestart);
+                }
+                break;
+            case State::Failed:
+                *restartQueued = false;
+                if (*offerVisible)
+                    banner->showUpdate(Phase::Failed, updater->availableVersion(), -1, false, updater->lastError());
+                else
+                    banner->clearUpdate();
+                break;
+            default:
+                *offerVisible = false;
+                *restartQueued = false;
+                banner->clearUpdate();
+                break;
+            }
+        };
+        connect(banner, &Banner::activated, this, [updater, restartQueued, refresh] {
+            if (updater->canApply())
+                updater->startUpdateAndRestart();
+            else if (updater->state() == State::Downloading || updater->state() == State::Preparing) {
+                *restartQueued = true;
+                refresh();
+            } else if (updater->state() == State::Failed)
+                updater->checkNow();
+        });
+        connect(updater, &PsiUpdater::WindowsUpdateController::stateChanged, banner, refresh);
+        connect(updater, &PsiUpdater::WindowsUpdateController::progressChanged, banner, refresh);
+        connect(updater, &PsiUpdater::WindowsUpdateController::errorOccurred, banner,
+                [this](const QString& error) { QMessageBox::warning(this, tr("Update Psi"), error); });
+        connect(updater, &PsiUpdater::WindowsUpdateController::noUpdateAvailable, banner,
+                [this](const QString& info) { QMessageBox::information(this, tr("Update Psi"), info); });
+        refresh();
+    }
+#endif
+
 
     d->statusMenu = new GlobalStatusMenu(qobject_cast<QWidget *>(this), d->psi);
     d->statusMenu->setTitle(tr("Status"));
@@ -947,6 +1017,12 @@ void MainWin::buildOptionsMenu()
             << "help_about_psimedia";
 
     d->updateMenu(actions, helpMenu);
+#ifdef PSI_WINDOWS_AUTO_UPDATE
+    if (auto* updater = d->psi->findChild<PsiUpdater::WindowsUpdateController*>()) {
+        if (updater->state() != PsiUpdater::WindowsUpdateController::State::Unavailable)
+            helpMenu->addAction(tr("Check for updates"), updater, &PsiUpdater::WindowsUpdateController::checkNow);
+    }
+#endif
 
     auto pluginActions = PluginManager::instance()->globalAboutMenuActions();
     for (auto a : std::as_const(pluginActions)) {

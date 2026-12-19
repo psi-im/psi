@@ -29,10 +29,16 @@ try {
         throw "NSIS installer failed with exit code $($install.ExitCode)"
     }
 
-    $exe = Join-Path $installDir 'psi.exe'
+    $launcher = Join-Path $installDir 'PsiLauncher.exe'
+    $identity = (Get-Content (Join-Path $installDir 'current.version') -Raw).Trim()
+    $runtime = Join-Path $installDir "versions/$identity/Psi/bin"
+    $exe = Join-Path $runtime 'psi.exe'
+    foreach ($file in @($launcher, (Join-Path $runtime 'PsiUpdater.exe'))) {
+        if (-not (Test-Path $file -PathType Leaf)) { throw "Missing versioned executable: $file" }
+    }
     $required = @('psi.exe', 'Qt6Core.dll')
     foreach ($name in $required) {
-        $path = Join-Path $installDir $name
+        $path = Join-Path $runtime $name
         if (-not (Test-Path $path -PathType Leaf)) {
             throw "Installed package is missing $name"
         }
@@ -41,12 +47,12 @@ try {
     }
 
     foreach ($obsolete in @('Qt6WebEngineCore.dll', 'Qt6WebEngineWidgets.dll')) {
-        if (Test-Path (Join-Path $installDir $obsolete)) {
+        if (Test-Path (Join-Path $runtime $obsolete)) {
             throw "Windows installer unexpectedly contains $obsolete"
         }
     }
 
-    $buildInfo = Join-Path $installDir 'BUILD-INFO.txt'
+    $buildInfo = Join-Path $runtime 'BUILD-INFO.txt'
     if (-not (Test-Path $buildInfo)) {
         throw 'Installed package is missing BUILD-INFO.txt'
     }
@@ -59,7 +65,11 @@ try {
     try {
         # Avoid accidentally resolving DLLs against the runner's Qt and SDK paths.
         $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
-        $psi = Start-Process -FilePath $exe -WorkingDirectory $installDir -PassThru
+        $launch = Start-Process -FilePath $launcher -WorkingDirectory $installDir -PassThru
+        if (-not $launch.WaitForExit(15000)) { throw "Launcher timed out" }
+        if ($launch.ExitCode -ne 0) { throw "Launcher failed: $($launch.ExitCode)" }
+        $psi = Get-Process psi -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | Select-Object -First 1
+        if (-not $psi) { throw "Launcher did not start the expected runtime: $exe" }
         if ($psi.WaitForExit(12000)) {
             $status = [int64]$psi.ExitCode
             $hex = ([uint32]($status -band 0xffffffffL)).ToString('X8')

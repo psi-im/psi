@@ -52,7 +52,8 @@ jobs:
             'packaging/windows/build_profile_msvc.ps1',
             'packaging/windows/invoke_checked.ps1',
             'tests/dependency_lock/test_windows_native_arguments.ps1',
-            'packaging/windows/smoke_installer.ps1'
+            'packaging/windows/smoke_installer.ps1',
+            'tests/windows-update/smoke.ps1'
           )) {
             $tokens = $null
             $parseErrors = $null
