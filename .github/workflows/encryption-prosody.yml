@@ -95,7 +95,7 @@ jobs:
           repository: psi-im/plugins
           # Integration candidate for the typed extensions and restored GPG filter.
           # Replace the candidate with env.PLUGINS_REF once the companion release is locked.
-          ref: ${{ inputs.plugins_ref || 'c0b5f70fdf14ac4abe0f9b077434afb17004cbd6' }}
+          ref: ${{ inputs.plugins_ref || '86fea64a9c6aa4dc595b3e598206d0219e7b5f7b' }}
           path: encryption-plugins
       - name: Configure compiler cache
         run: |
