@@ -14,16 +14,8 @@ def release_key(version):
     match = re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:\.(0|[1-9][0-9]*))?", version)
     if match:
         major, minor, patch = (int(x or 0) for x in match.groups())
-        if (major, minor) == (1, 6):
-            patch += 200
-        if max(major, minor, patch) <= 65535:
+        if major >= 2 and max(major, minor, patch) <= 65535:
             return major, minor, patch
-    match = re.fullmatch(r"1\.6_(b|rc)([1-9][0-9]*)", version)
-    if match:
-        stage, number = match.groups()
-        serial = int(number)
-        if serial <= (100 if stage == "rc" else 99):
-            return 1, 6, serial + (99 if stage == "rc" else 0)
     raise ValueError(f"Unsupported release version: {version}")
 
 
@@ -44,10 +36,8 @@ def validate_zip(file, version):
             raise ValueError("ZIP lacks release provenance")
 
 
-def make_manifest(channel, version, file):
+def make_manifest(version, file):
     release_key(version)
-    if channel not in ("stable", "preview") or (channel == "stable" and "_" in version):
-        raise ValueError("Incorrect release channel")
     validate_zip(file, version)
     digest = hashlib.sha256()
     with file.open("rb") as stream:
@@ -61,7 +51,7 @@ def make_manifest(channel, version, file):
     # but an update URL must never serve different bytes under the same name.
     name = f"psi-{version}-win10-x64-update-{sha}.zip"
     return {
-        "schema": 1, "channel": channel, "platform": "windows-x64",
+        "schema": 1, "channel": "stable", "platform": "windows-x64",
         "version": version, "releaseTag": version, "minimumLauncherProtocol": 1,
         "package": {
             "format": "portable-zip",
@@ -72,7 +62,7 @@ def make_manifest(channel, version, file):
 
 
 def can_promote(previous, proposed):
-    if (previous.get("schema") != 1 or previous.get("channel") != proposed["channel"]
+    if (previous.get("schema") != 1 or previous.get("channel") != "stable"
             or previous.get("platform") != "windows-x64"
             or previous.get("version") != previous.get("releaseTag")):
         raise ValueError("Invalid existing pointer")
@@ -82,13 +72,12 @@ def can_promote(previous, proposed):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--channel", required=True, choices=("stable", "preview"))
     parser.add_argument("--version", required=True)
     parser.add_argument("--asset", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--previous", type=Path)
     args = parser.parse_args()
-    manifest = make_manifest(args.channel, args.version, args.asset)
+    manifest = make_manifest(args.version, args.asset)
     if args.previous and not can_promote(json.loads(args.previous.read_text()), manifest):
         print("Pointer already selects this version or a newer one")
         return

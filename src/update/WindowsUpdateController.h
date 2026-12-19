@@ -44,7 +44,6 @@ public:
         return _state == State::Checking || _state == State::Downloading
             || _state == State::Preparing;
     }
-    QString checkChannel() const;
     qint64 downloadedBytes() const { return _received; }
     qint64 downloadTotalBytes() const { return _size; }
 
@@ -83,7 +82,6 @@ private:
     QCryptographicHash _digest { QCryptographicHash::Sha256 };
     QByteArray _rawManifest;
     QString _root;
-    QString _checkChannel;
     QString _identity;
     QString _sha256;
     QUrl _packageUrl;

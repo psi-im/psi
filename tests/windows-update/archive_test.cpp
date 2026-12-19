@@ -12,13 +12,16 @@ using namespace PsiUpdater;
 int main(int argc, char** argv)
 {
     QCoreApplication app(argc, argv);
-    if (!newerRelease("1.6_b2", "1.6_rc1", true)
-        || !newerRelease("1.6_rc1", "1.6", true)
-        || newerRelease("1.6", "1.6_rc2", true)
-        || newerRelease("1.5", "1.6_rc1", false)
-        || newerRelease("1.6", "1.6.0", false)
-        || newerRelease("2.0", "2.0", false)
-        || newerRelease("2.0", "../3.0", true))
+    if (!newerRelease("2.0", "2.0.1")
+        || !newerRelease("2.0.1", "2.1")
+        || newerRelease("2.1", "2.0")
+        || newerRelease("1.6", "2.0")
+        || newerRelease("2.0", "2.1_rc1")
+        || newerRelease("2.0", "2.0.0")
+        || newerRelease("2.0", "2.0")
+        || newerRelease("2.0", "../3.0")
+        || !releaseVersion("1.6_b2").isNull()
+        || !releaseVersion("2.0.65536").isNull())
         return 1;
     if (app.arguments().size() != 3) return 2;
     QTemporaryDir root;

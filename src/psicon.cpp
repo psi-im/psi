@@ -19,7 +19,6 @@
 
 #include "psicon.h"
 
-#include "AutoUpdater/AutoUpdater.h"
 #ifdef PSI_WINDOWS_AUTO_UPDATE
 #include "update/WindowsUpdateController.h"
 #endif
@@ -316,7 +315,9 @@ public:
     bool                   quitting             = false;
     bool                   wakeupPending        = false;
     QTimer                *updatedAccountTimer_ = nullptr;
+#ifdef HAVE_SPARKLE
     AutoUpdater           *autoUpdater          = nullptr;
+#endif
     AlertManager           alertManager;
     BossKey               *bossKey         = nullptr;
     PopupManager          *popupManager    = nullptr;
@@ -377,7 +378,9 @@ PsiCon::~PsiCon()
 #endif
     deinit();
 
+#ifdef HAVE_SPARKLE
     delete d->autoUpdater;
+#endif
     delete d->actionList;
     delete d->edb;
     delete d->defaultMenuBar;
@@ -476,10 +479,10 @@ bool PsiCon::init()
 #endif
 #ifdef HAVE_SPARKLE
     d->autoUpdater = new SparkleAutoUpdater(ApplicationInfo::getAppCastURL());
-#endif
-    if (d->autoUpdater && options->getOption("options.auto-update.check-on-startup").toBool()) {
+    if (options->getOption("options.auto-update.check-on-startup").toBool()) {
         d->autoUpdater->checkForUpdates();
     }
+#endif
 
     // calculate the small font size
     const int minimumFontSize = 7;
@@ -817,7 +820,11 @@ bool PsiCon::haveAutoUpdater() const
     if (auto* updater = findChild<PsiUpdater::WindowsUpdateController*>())
         return updater->state() != PsiUpdater::WindowsUpdateController::State::Unavailable;
 #endif
+#ifdef HAVE_SPARKLE
     return d->autoUpdater != nullptr;
+#else
+    return false;
+#endif
 }
 
 void PsiCon::updateStatusPresets() { emit statusPresetsChanged(); }

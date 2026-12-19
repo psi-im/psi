@@ -3,8 +3,8 @@
 The official Windows 10+ x64 MSVC/Qt6 all-in-one installer and ZIP use
 MatterLeast's version-switching updater, ported with the author's permission
 from Ri0n/matterleast (master d9b22df21953f918923d39f748cffac5d027618b).
-The old Windows updater is already absent from Psi; optional macOS Sparkle
-and the Windows 7 Qt5 profile are unaffected. Psi+, portable-suffix and ordinary
+The old Windows updater and its obsolete build integration are removed.
+Optional macOS Sparkle and the Windows 7 Qt5 profile are unaffected. Psi+, portable-suffix and ordinary
 unversioned builds cannot consume the modern update payload.
 
 ## Install and restart
@@ -66,11 +66,11 @@ ordinary filenames and checksum contracts. After verifying the regular
 published assets, the publisher creates an immutable content-addressed
 `psi-<tag>-win10-x64-update-<sha256>.zip` asset, verifies the GitHub digest
 and byte size, and only then replaces `windows-x64.json` in the dedicated
-`updates-stable` or `updates-preview` prerelease. The latter exists because
-Psi has official beta/RC versions rather than a rolling nightly build
-workflow. Preview releases update only the preview pointer; final releases
-may promote both. Final-release clients never install prereleases. Stable
-and preview pointers cannot move backwards or replace a previously
+`updates-stable` metadata release (marked as a GitHub prerelease only so
+it does not become the latest application release). Only final numeric
+versions starting with 2.0 participate in self-update. Historical 1.x
+packages can still be rebuilt manually, but cannot publish or consume
+updates. The stable pointer cannot move backwards or replace a previously
 promoted version, even if a supplemental build replaces the ordinary ZIP.
 The original immutable update asset remains available to prior clients.
 

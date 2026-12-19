@@ -62,7 +62,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then VERSION="$(python3 packaging/source/release_version.py HEAD)"; fi
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            VERSION="$(python3 packaging/source/release_version.py HEAD)"
+            # Exercise the first supported update identity before its release.
+            if [[ "${VERSION%%.*}" -lt 2 ]]; then VERSION=2.0; fi
+          fi
           cmake "-DPSI_RELEASE_VERSION=$VERSION" -P cmake/modules/psi-release-version.cmake
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           if [[ "$REPLACE" == true && "$PUBLISH" != true ]]; then
