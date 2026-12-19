@@ -69,6 +69,10 @@ void VCardFactory::supplementFromLegacy(XMPP::VCard4::VCard &modern, const XMPP:
     if (modern.note().isEmpty()) modern.setNote(legacy.note());
     if (modern.urls().isEmpty()) modern.setUrls(legacy.urls());
     if (QString(modern.bday()).isEmpty()) modern.setBday(legacy.bday());
+    if (modern.gender() == VCard4::Gender::Undefined && legacy.gender() != VCard4::Gender::Undefined)
+        modern.setGender(legacy.gender());
+    if (modern.genderComment().isEmpty() && !legacy.genderComment().isEmpty())
+        modern.setGenderComment(legacy.genderComment());
     if (modern.categories().isEmpty()) modern.setCategories(legacy.categories());
     if (modern.logo().isEmpty()) modern.setLogo(legacy.logo());
     if (modern.impp().isEmpty()) modern.setImpp(legacy.impp());
