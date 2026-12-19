@@ -119,7 +119,6 @@
                 <auto-scroll-to-bottom type="bool">false</auto-scroll-to-bottom>
                 <raise-chat-windows-on-new-messages type="bool">false</raise-chat-windows-on-new-messages>
                 <switch-tab-on-new-messages type="bool">false</switch-tab-on-new-messages>
-                <use-chat-says-style type="bool">false</use-chat-says-style>
                 <use-expanding-line-edit type="bool">true</use-expanding-line-edit>
                 <use-small-chats type="bool">false</use-small-chats>
                 <use-message-icons type="bool">true</use-message-icons>

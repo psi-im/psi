@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# The host verifies the tag and commit before mounting the checkout.
+: "${QCA_VERSION:?Missing locked QCA version}"
 cmake -S /c/qca-src -B /c/work/qca-build -G Ninja \
+  -DQCA_VERSION="$QCA_VERSION" \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=C:/work/qca-sdk \
   -DCMAKE_C_FLAGS="-D_WIN32_WINNT=0x0601 -DWINVER=0x0601" \
   -DCMAKE_CXX_FLAGS="-D_WIN32_WINNT=0x0601 -DWINVER=0x0601" \

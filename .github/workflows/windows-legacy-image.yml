@@ -115,7 +115,7 @@ jobs:
           $commit = git -C $qca rev-parse HEAD
           if ($LASTEXITCODE -ne 0 -or $commit -ne $lock.commit) { throw 'QCA commit mismatch' }
           $image = "${env:IMAGE_REPOSITORY}:${env:IMAGE_TAG}"
-          docker run --rm --isolation=process --network none --mount "type=bind,source=$qca,target=C:\qca-src,readonly" $image C:\msys64\usr\bin\bash.exe -lc 'bash /c/legacy/qca-smoke.sh'
+          docker run --rm --isolation=process --network none --env "QCA_VERSION=$($lock.tag)" --mount "type=bind,source=$qca,target=C:\qca-src,readonly" $image C:\msys64\usr\bin\bash.exe -lc 'bash /c/legacy/qca-smoke.sh'
           if ($LASTEXITCODE -ne 0) { throw 'QCA source build in the frozen toolchain failed' }
 
       - name: Save complete installed package inventory
