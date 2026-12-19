@@ -278,7 +278,9 @@ include(protocol/protocol.cmake)
 include(${PROJECT_SOURCE_DIR}/plugins/plugins.cmake)
 
 #Static libs
-add_subdirectory(AutoUpdater)
+if(APPLE AND USE_SPARKLE)
+    add_subdirectory(AutoUpdater)
+endif()
 add_subdirectory(options)
 add_subdirectory(tabs)
 add_subdirectory(privacy)
@@ -491,8 +493,14 @@ target_link_libraries(${PROJECT_NAME}
     privacy
     tabs
     options
-    AutoUpdater
 )
+if(APPLE AND USE_SPARKLE)
+    target_link_libraries(${PROJECT_NAME} AutoUpdater)
+endif()
+
+if(WIN32)
+    include(psi-windows-update)
+endif()
 
 if(APPLE)
     target_link_libraries(${PROJECT_NAME} CocoaUtilities)

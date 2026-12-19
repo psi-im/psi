@@ -29,7 +29,6 @@
 
 class AccountsComboBox;
 class AlertManager;
-class AutoUpdater;
 class ChatDlg;
 class ContactUpdatesManager;
 class ContactView;

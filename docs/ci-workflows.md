@@ -69,3 +69,9 @@ separate arm64 and x86_64 DMGs using the shared macOS profile.
 
 The former one-off stale-run sweep targeted fixed historical PR numbers and
 is removed. Branch-aware concurrency handles superseded automatic builds.
+
+The modern Windows profile also builds and runs the native version-switch
+and ZIP extraction regressions. The unified release and supplemental Windows
+publication jobs share the update-channel promotion lock and publish verified
+immutable update ZIPs before changing the stable pointer (final releases from 2.0). See
+[Windows auto-update](windows-auto-update.md).

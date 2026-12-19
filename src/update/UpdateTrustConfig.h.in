@@ -1,0 +1,13 @@
+// Ported from MatterLeast Windows auto-update (with author permission).
+#pragma once
+
+#define PSI_COMPILED_UPDATE_CHECKS @PSI_UPDATE_CHECKS_COMPILED@
+
+// Generated at configure time; never embed a private key.
+namespace PsiUpdater::UpdateTrustConfig {
+inline constexpr const char* installIdentity = "@PSI_INSTALL_ID@";
+inline constexpr bool checksCompiled = @PSI_UPDATE_CHECKS_COMPILED@ != 0;
+inline constexpr bool signaturesRequired = @PSI_UPDATE_SIGNATURE_REQUIRED@ != 0;
+inline constexpr const char* manifestUrl = R"ml_update_url(@PSI_UPDATE_MANIFEST_URL@)ml_update_url";
+inline constexpr const char* publicKeyPem = R"ml_update_pem(@PSI_UPDATE_PUBLIC_KEY_PEM@)ml_update_pem";
+}

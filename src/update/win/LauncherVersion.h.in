@@ -1,0 +1,4 @@
+// Ported from MatterLeast Windows auto-update (with author permission).
+#pragma once
+// Initial NSIS/ZIP install. Later builds do not reset current.version.
+#define PSI_INSTALL_VERSION_W L"@PSI_INSTALL_ID@"

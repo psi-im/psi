@@ -8,6 +8,11 @@ trap 'rm -rf "$package_dir"' EXIT
 
 base_url="https://repo.msys2.org/mingw/mingw64"
 packages=(
+  "mingw-w64-x86_64-qt5-base-5.15.19+kde+r96-4-any.pkg.tar.zst"
+  # Keep the archived protobuf pair from the same MSYS2 rebuild.
+  "mingw-w64-x86_64-protobuf-36.2-2-any.pkg.tar.zst"
+  "mingw-w64-x86_64-protobuf-c-1.5.2-11-any.pkg.tar.zst"
+  "mingw-w64-x86_64-libomemo-c-0.5.1-1-any.pkg.tar.zst"
   "mingw-w64-x86_64-qt5-multimedia-5.15.19-1-any.pkg.tar.zst"
   "mingw-w64-x86_64-qt5-tools-5.15.19-2-any.pkg.tar.zst"
   "mingw-w64-x86_64-qt5-winextras-5.15.19-1-any.pkg.tar.zst"
@@ -53,3 +58,15 @@ awk '
   { print }
 ' /etc/pacman.conf > "$package_dir/pacman.conf"
 pacman --config "$package_dir/pacman.conf" --noconfirm -U --needed "${local_paths[@]}"
+
+# With --noconfirm pacman can skip a package whose dependencies cannot be
+# resolved and still report success for the remaining transaction. Fail here
+# rather than much later in the application/SDK configure step.
+for path in "${local_paths[@]}"; do
+  expected="$(pacman -Qp "$path")"
+  name="${expected%% *}"
+  if ! installed="$(pacman -Q "$name")" || [[ "$installed" != "$expected" ]]; then
+    echo "Required archived package not installed: $expected (found: ${installed:-none})" >&2
+    exit 1
+  fi
+done

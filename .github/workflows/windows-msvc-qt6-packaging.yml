@@ -6,6 +6,10 @@ on:
   pull_request:
     paths:
       - 'packaging/windows/**'
+      - 'src/update/**'
+      - 'cmake/modules/psi-windows-update.cmake'
+      - 'tests/windows-update/**'
+      - '.github/scripts/promote-windows-update.sh'
       - '.github/workflows/windows-msvc-qt6-profile.yml'
       - '.github/workflows/windows-msvc-qt6-packaging.yml'
   workflow_dispatch:
@@ -58,7 +62,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then VERSION="$(python3 packaging/source/release_version.py HEAD)"; fi
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            VERSION="$(python3 packaging/source/release_version.py HEAD)"
+            # Exercise the first supported update identity before its release.
+            if [[ "${VERSION%%.*}" -lt 2 ]]; then VERSION=2.0; fi
+          fi
           cmake "-DPSI_RELEASE_VERSION=$VERSION" -P cmake/modules/psi-release-version.cmake
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           if [[ "$REPLACE" == true && "$PUBLISH" != true ]]; then
@@ -88,6 +96,9 @@ jobs:
       contents: read
 
   publish:
+    concurrency:
+      group: psi-windows-update-publication
+      cancel-in-progress: false
     needs: [plan, package]
     if: github.event_name == 'workflow_dispatch' && inputs.publish
     runs-on: ubuntu-24.04
@@ -108,3 +119,10 @@ jobs:
           TAG_REF: ${{ needs.plan.outputs.tag_ref }}
           REPLACE: ${{ inputs.replace }}
         run: bash .github/scripts/publish-windows-assets.sh release-assets
+
+      - name: Promote verified Windows update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          PSI_UPDATE_SIGNING_PRIVATE_KEY_PEM: ${{ secrets.PSI_UPDATE_SIGNING_PRIVATE_KEY_PEM }}
+        run: bash .github/scripts/promote-windows-update.sh "release-assets/psi-$VERSION-win10-x64.zip"
