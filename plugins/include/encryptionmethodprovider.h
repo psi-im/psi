@@ -18,6 +18,8 @@
 #include <QString>
 #include <QStringList>
 #include <QVariantMap>
+#include <QVariantList>
+#include <QtPlugin>
 
 #include <functional>
 #include <utility>
@@ -215,8 +217,11 @@ public:
     }
 
     /**
-     * Create a conversation/transfer session bound to sessionContext. Psi owns
-     * the returned object. Destroying it must cancel its outstanding work.
+     * Create a manager-facing conversation/transfer session bound to the account
+     * and sessionContext. Psi owns the returned object; destroying it cancels
+     * its outstanding operations, not necessarily the protocol's private state.
+     * A method may share or reuse private sessions using its own identity and
+     * lifetime rules. Those sessions need not implement this interface.
      */
     virtual Session *startSession(int account, const Context &sessionContext) = 0;
 
@@ -259,32 +264,6 @@ public:
         return nullptr;
     }
 
-    // Optional QObject extension (no change to this interface's ABI):
-    //   Q_INVOKABLE QVariantList encryptionExtraActions(int account, const QString &jid,
-    //                                                  bool selected) const;
-    //   Q_INVOKABLE void triggerEncryptionExtraAction(int account, const QString &jid,
-    //                                               const QString &id, QObject *scope);
-    // Each QVariantMap in the list contains "id", "text", "enabled" (default true)
-    // and "requiresSelected" (default false). Psi owns the menu, revalidates the
-    // descriptor and current selection on activation, and never delegates method
-    // selection to the provider. For selected-only actions, scope is a host-owned
-    // lifetime token destroyed when selection, peer or registration changes.
-    // The provider must stop interactive work when scope is destroyed and call
-    // scope->deleteLater() when the operation finishes; otherwise scope is null.
-    // Older providers need not implement either method.
-
-    // Optional QObject discovery/lifecycle contract, without changing the vtable:
-    //   Q_INVOKABLE void setEncryptionDiscoveryManaged(bool managed);
-    //   Q_INVOKABLE QString encryptionDiscoveryTag(int account, const QString &jid, const QString &body) const;
-    //   Q_INVOKABLE void observeEncryptionDiscovery(int account, const QString &jid, const QString &body);
-    //   Q_INVOKABLE void encryptionPeerUnavailable(int account, const QString &jid);
-    // All four methods must be present. The host enables managed mode on registration.
-    // The tag is appended only to an outgoing plaintext wire body, never to history.
-    // Incoming discovery observes live, direct plaintext only, not replayed or decrypted content.
-    // The host routes discovery according to the selected method; providers must not change
-    // that preference. Unavailable presence is independent of method selection.
-    // Legacy providers/hosts may retain their own discovery path until both sides support this contract.
-
     // Only queried for providers advertising Groupchat.
     virtual GroupchatRequirements groupchatRequirements() const { return {}; }
 };
@@ -292,5 +271,38 @@ public:
 Q_DECLARE_OPERATORS_FOR_FLAGS(EncryptionMethodProvider::Capabilities)
 Q_DECLARE_OPERATORS_FOR_FLAGS(EncryptionMethodProvider::GroupchatRequirements)
 Q_DECLARE_OPERATORS_FOR_FLAGS(EncryptionMethodProvider::UiCapabilities)
+
+/**
+ * Optional provider extensions. Separate versioned Qt interfaces preserve the
+ * EncryptionMethodProvider ABI and let the host negotiate capabilities once.
+ */
+#define PSI_ENCRYPTION_PROVIDER_EXTENSIONS_V1 1
+
+class EncryptionExtraActionsProvider {
+public:
+    virtual ~EncryptionExtraActionsProvider() = default;
+    // Each entry contains id, text, enabled (default true), requiresSelected
+    // (default false). The host owns the menu and validates the selection.
+    virtual QVariantList encryptionExtraActions(int account, const QString &jid, bool selected) const = 0;
+    // scope is a host-owned lifetime token for selected-only actions. Stop
+    // interactive work when it is destroyed; deleteLater() it when finished.
+    virtual void triggerEncryptionExtraAction(int account, const QString &jid, const QString &id, QObject *scope) = 0;
+};
+
+Q_DECLARE_INTERFACE(EncryptionExtraActionsProvider, "org.psi-im.EncryptionExtraActionsProvider/1.0")
+
+class EncryptionDiscoveryProvider {
+public:
+    virtual ~EncryptionDiscoveryProvider() = default;
+    // Managed discovery is scoped to one account registration. A private
+    // protocol session may outlive the manager-facing session.
+    virtual void setEncryptionDiscoveryManaged(int account, bool managed) = 0;
+    // The host appends the tag to outgoing live plaintext, never to history.
+    virtual QString encryptionDiscoveryTag(int account, const QString &jid, const QString &body) const = 0;
+    virtual void observeEncryptionDiscovery(int account, const QString &jid, const QString &body) = 0;
+    virtual void encryptionPeerUnavailable(int account, const QString &jid) = 0;
+};
+
+Q_DECLARE_INTERFACE(EncryptionDiscoveryProvider, "org.psi-im.EncryptionDiscoveryProvider/1.0")
 
 #endif // ENCRYPTIONMETHODPROVIDER_H

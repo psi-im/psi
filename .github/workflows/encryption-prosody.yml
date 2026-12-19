@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'src/psiencryptioncontroller.*'
+      - 'src/accountincomingmessage.*'
       - 'src/pluginmethodadapter.h'
       - 'plugins/include/encryptionmethod*.h'
       - 'tests/account/messagereceipt.cpp'
@@ -36,6 +37,10 @@ on:
         required: false
         default: ''
         type: string
+      require_provider_extensions:
+        description: 'Require the current typed OTR extensions and OpenPGP filter behavior (disable only for legacy compatibility runs)'
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -52,6 +57,7 @@ jobs:
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       ENCRYPTION_SUITE: ${{ inputs.suite || 'all' }}
+      REQUIRE_PROVIDER_EXTENSIONS: ${{ github.event_name != 'workflow_dispatch' || inputs.require_provider_extensions }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -87,9 +93,9 @@ jobs:
         if: env.ENCRYPTION_SUITE != 'omemo'
         with:
           repository: psi-im/plugins
-          # Integration-only candidate until plugins #183 is released and locked.
-          # Remove this branch override when updating the release lock.
-          ref: ${{ inputs.plugins_ref || (github.event_name == 'pull_request' && github.head_ref == 'ai/encryption-extra-menu' && 'e016b6f9ee4e97d13b0933b445e59b780bd25da5') || env.PLUGINS_REF }}
+          # Integration candidate for the typed extensions and restored GPG filter.
+          # Replace the candidate with env.PLUGINS_REF once the companion release is locked.
+          ref: ${{ inputs.plugins_ref || '86fea64a9c6aa4dc595b3e598206d0219e7b5f7b' }}
           path: encryption-plugins
       - name: Configure compiler cache
         run: |
@@ -162,7 +168,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$(git -C encryption-plugins rev-parse HEAD)" == "e016b6f9ee4e97d13b0933b445e59b780bd25da5" ]]; then
+          if [[ "$REQUIRE_PROVIDER_EXTENSIONS" == "true" ]]; then
             export PSI_UI_REQUIRE_OTR_EXTRAS=1
             export PSI_UI_REQUIRE_OTR_DISCOVERY=1
           fi
@@ -221,6 +227,9 @@ jobs:
           test -x build/psi/psi
           test -f build/tests/serverless/styles/libserverless_ui_probe.so
           failed=0
+          if [[ "$REQUIRE_PROVIDER_EXTENSIONS" == "true" ]]; then
+            export PSI_UI_REQUIRE_OPENPGP_FILTER=1
+          fi
           cases=()
           if [[ "$ENCRYPTION_SUITE" == all || "$ENCRYPTION_SUITE" == omemo ]]; then
             # Independent fresh server/profiles: a failing retention scenario

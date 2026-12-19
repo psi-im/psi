@@ -64,9 +64,11 @@ def signed_presence_ready(client, user, require_signature=True):
                 presence = ET.fromstring(raw)
                 if (presence.get("from", "").encode() == expected
                         and presence.get("type", "available") == "available"):
-                    if require_signature and presence.find("{jabber:x:signed}x") is None:
-                        raise RuntimeError(f"{user}: initial presence was not signed by OpenPGP")
-                    return True
+                    if require_signature:
+                        signatures = presence.findall("{jabber:x:signed}x")
+                        if len(signatures) != 1 or not (signatures[0].text or "").strip():
+                            raise RuntimeError(f"{user}: expected exactly one nonempty OpenPGP presence signature")
+                    return presence
                 continue
             client.socket.settimeout(max(.1, deadline - time.monotonic()))
             data = client.socket.recv(65536)
@@ -137,6 +139,7 @@ def run(args, base):
     keyrings = {}
     ox = args.profile == "openpgp-ox"
     pgp = ox or args.profile == "openpgp"
+    require_key_filter = pgp and os.environ.get("PSI_UI_REQUIRE_OPENPGP_FILTER") == "1"
     otr = args.profile == "otr"
     history = not pgp and not otr and (args.history or args.session_only)
     session_only = history and args.session_only
@@ -166,6 +169,9 @@ def run(args, base):
                 gpg(keyrings[role], "--import", data=keys[other][1])
             keyrings["import"] = base / "import-key"
             import_id, import_key = generate_key(keyrings["import"], "Import probe <import@localhost>")
+            if require_key_filter:
+                keyrings["mixed"] = base / "mixed-key"
+                mixed_id, mixed_key = generate_key(keyrings["mixed"], "Mixed import probe <mixed@localhost>")
         for user in roles.values():
             clients.append(fixture(args.port, user))
         if not all(roster_empty(client) for client in clients):
@@ -258,8 +264,21 @@ def run(args, base):
             return all(text in (logs / (role + ".log")).read_text() for role in roles)
 
         if pgp or otr:
-            for client, user in zip(clients, roles.values()):
-                signed_presence_ready(client, user, require_signature=pgp)
+            for client, (role, user) in zip(clients, roles.items()):
+                presence = signed_presence_ready(client, user, require_signature=pgp)
+                if pgp:
+                    signature = presence.find("{jabber:x:signed}x").text.strip()
+                    status = presence.findtext("status", presence.findtext("{jabber:client}status", ""))
+                    with tempfile.TemporaryDirectory() as tmp:
+                        signed = Path(tmp) / "status.asc"
+                        signed.write_text("-----BEGIN PGP SIGNATURE-----\n\n" + signature
+                                          + "\n-----END PGP SIGNATURE-----\n")
+                        verified = gpg(keyrings[role], "--status-fd", "1", "--verify", str(signed), "-",
+                                       data=status.encode(), check=False)
+                    if (verified.returncode or not any(
+                            line.startswith("[GNUPG:] VALIDSIG ") and line.split()[2].endswith(keys[role][0])
+                            for line in verified.stdout.decode().splitlines())):
+                        raise RuntimeError(f"{role}: invalid signature for actual presence status")
             print("OPENPGP_UI_SIGNED_PRESENCE_READY" if pgp else "OTR_UI_PRESENCE_READY", flush=True)
         else:
             wait_for(lambda: all(devices_ready(client, args.profile) for client in clients),
@@ -283,6 +302,34 @@ def run(args, base):
                             f"<body>{escape(import_key.decode())}</body></message>")
             wait_for(lambda: all(gpg(keyrings[role], "--list-keys", import_id, check=False).returncode == 0
                                  for role in roles), "OpenPGP plugin automatic public key import", processes)
+            if require_key_filter:
+                mixed_prefix = "Please keep this key description."
+                mixed_body = mixed_prefix + "\n" + mixed_key.decode()
+                for client, user in zip(clients, ("user02", "user01")):
+                    client.send(f"<message to='{user}@localhost/psi-runtime' type='chat'>"
+                                f"<body>{escape(mixed_body)}</body></message>")
+                wait_for(lambda: all(gpg(keyrings[role], "--list-keys", mixed_id, check=False).returncode == 0
+                                     for role in roles), "mixed message public key import", processes)
+
+                def preserved_key_message(role):
+                    database = base / role / "profiles/default/history/history.db"
+                    try:
+                        with sqlite3.connect(f"file:{database.resolve()}?mode=ro", uri=True, timeout=.25) as db:
+                            rows = db.execute(
+                                "SELECT m_text FROM events WHERE direction=? "
+                                "AND m_text LIKE '%-----BEGIN PGP PUBLIC KEY BLOCK-----%'",
+                                (EDB_INCOMING,)).fetchall()
+                    except sqlite3.OperationalError:
+                        return False
+                    if not any(row[0].startswith(mixed_prefix) for row in rows):
+                        return False
+                    if len(rows) != 1:
+                        raise RuntimeError(f"{role}: expected only the mixed key message in history")
+                    return True
+
+                for role in roles:
+                    wait_for(lambda: preserved_key_message(role), f"{role} preserved key description", processes)
+                print("OPENPGP_UI_KEY_FILTER_PASS", flush=True)
             print("OPENPGP_UI_IMPORT_PASS", flush=True)
         for client in clients:
             client.close()

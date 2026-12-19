@@ -117,6 +117,16 @@ bool AccountIncomingMessage::isPlaintextDirectMessage() const
     return !encryption && !message.wasEncrypted() && !message.displayMessage().wasEncrypted() && isLiveDirectMessage();
 }
 
+bool AccountIncomingMessage::isLivePlaintextProtocolMessage() const
+{
+    const auto display = message.displayMessage();
+    return isPlaintextDirectMessage() && message.forwarded().type() == XMPP::Forwarding::ForwardedNone
+        && !message.from().isEmpty() && display.from().isValid() && display.xencrypted().isEmpty()
+        && display.encryptionProtocol().isEmpty() && display.decryptionFailure() == XMPP::Message::DecryptionFailure::None
+        && display.replaceId().isEmpty() && display.mucInvites().isEmpty() && display.invite().isEmpty()
+        && display.rosterExchangeItems().isEmpty();
+}
+
 void AccountIncomingMessage::sendReceipt(XMPP::Client *client, ReceiptSent encryptedSent) const
 {
     const auto request = message.displayMessage();
