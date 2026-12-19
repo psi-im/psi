@@ -117,9 +117,7 @@ jobs:
             mingw-w64-x86_64-cmake
             mingw-w64-x86_64-ninja
             mingw-w64-x86_64-pkgconf
-            mingw-w64-x86_64-qt5-base
             mingw-w64-x86_64-openssl
-            mingw-w64-x86_64-libomemo-c
 
       - name: Install archived MINGW64 Qt5 and dependency packages
         shell: msys2 {0}

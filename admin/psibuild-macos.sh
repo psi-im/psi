@@ -16,7 +16,7 @@ fi
 # Install required dependencies using brew
 # $ brew install cmake-app ninja ccache pkgconf openssl@3 aqtinstall
 
-OPENSSL_ROOT_DIR="$(brew --prefix openssl@3)"
+OPENSSL_ROOT_DIR="${OPENSSL_ROOT_DIR:-$(brew --prefix openssl@3)}"
 
 # Qt version used by the current macOS CI.
 QT_VERSION="$(python3 -c 'import json; print(json.load(open("dependencies.lock.json"))["qt"]["windows_msvc_qt6"])')"

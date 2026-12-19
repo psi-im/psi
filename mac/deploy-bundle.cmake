@@ -22,7 +22,20 @@ if(NOT IRIS_BUNDLED_QCA AND TARGET Qca3::Qca)
     install(FILES ${qca_libraries} DESTINATION "${bundle_name}/Contents/Frameworks")
     install(DIRECTORY "${qca_crypto_dir}/" DESTINATION "${bundle_name}/Contents/PlugIns/crypto"
             FILES_MATCHING PATTERN "*.dylib")
-    list(APPEND deploy_options "-libpath=${qca_lib_dir}")
+    # QCA and QtNetwork use the same OpenSSL runtime, also used by libSRTP.
+    # Keep local builds with a system-installed QCA SDK supported.
+    if(EXISTS "${qca_lib_dir}/../QT-SDK-VERSION.txt")
+        foreach(crypto_library libssl.3.dylib libcrypto.3.dylib)
+            if(NOT EXISTS "${qca_lib_dir}/${crypto_library}")
+                message(FATAL_ERROR "Shared OpenSSL missing from QCA SDK: ${crypto_library}")
+            endif()
+            install(FILES "${qca_lib_dir}/${crypto_library}" DESTINATION "${bundle_name}/Contents/Frameworks")
+        endforeach()
+        install(FILES "${qca_lib_dir}/../share/licenses/qca3/openssl/OpenSSL-LICENSE.txt"
+                DESTINATION "${bundle_name}/Contents/Resources/licenses")
+    endif()
+    list(APPEND deploy_options "-libpath=${qca_lib_dir}"
+        "-executable=\${bundle}/Contents/PlugIns/crypto/libqca-ossl.dylib")
 elseif(HOMEBREW AND NOT IRIS_BUNDLED_QCA)
     install(DIRECTORY "${HOMEBREW}/opt/qca/lib/Qt${QT_DEFAULT_MAJOR_VERSION}/plugins/crypto"
             DESTINATION "${bundle_name}/Contents/PlugIns")
@@ -80,7 +93,7 @@ install(CODE "set(bundle \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${bundle_name}
               # macdeployqt does not necessarily sign pre-staged dylibs.
               # Intel SDK binaries may have no signature at all; sign the
               # actual library files after relocation, before the outer app.
-              file(GLOB qca_binaries \"\${bundle}/Contents/Frameworks/libqca3-qt6*.dylib\")
+              file(GLOB qca_binaries \"\${bundle}/Contents/Frameworks/libqca3-qt6*.dylib\"\n                        \"\${bundle}/Contents/Frameworks/libssl.3.dylib\"\n                        \"\${bundle}/Contents/Frameworks/libcrypto.3.dylib\")
               foreach(binary IN LISTS qca_binaries)
                   if(NOT IS_SYMLINK \"\${binary}\")
                       execute_process(COMMAND codesign --force --sign - \"\${binary}\"
