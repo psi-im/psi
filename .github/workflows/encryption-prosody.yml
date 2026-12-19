@@ -37,6 +37,10 @@ on:
         required: false
         default: ''
         type: string
+      require_provider_extensions:
+        description: 'Require the current typed OTR extensions and OpenPGP filter behavior (disable only for legacy compatibility runs)'
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -53,6 +57,7 @@ jobs:
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       ENCRYPTION_SUITE: ${{ inputs.suite || 'all' }}
+      REQUIRE_PROVIDER_EXTENSIONS: ${{ github.event_name != 'workflow_dispatch' || inputs.require_provider_extensions }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -88,9 +93,9 @@ jobs:
         if: env.ENCRYPTION_SUITE != 'omemo'
         with:
           repository: psi-im/plugins
-          # Integration-only candidate from merged plugins #183 until released and locked.
-          # Remove this branch override when updating the release lock.
-          ref: ${{ inputs.plugins_ref || (github.event_name == 'pull_request' && github.head_ref == 'ai/openpgp-identity-services' && '83ddf48fc9f466b4b1c41a5747d1e0e3233a87b8') || env.PLUGINS_REF }}
+          # Integration candidate for the typed extensions and restored GPG filter.
+          # Replace the candidate with env.PLUGINS_REF once the companion release is locked.
+          ref: ${{ inputs.plugins_ref || '13ee67932bfa5614a023b11de0a16bf305c6ad6b' }}
           path: encryption-plugins
       - name: Configure compiler cache
         run: |
@@ -163,7 +168,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$(git -C encryption-plugins rev-parse HEAD)" == "83ddf48fc9f466b4b1c41a5747d1e0e3233a87b8" ]]; then
+          if [[ "$REQUIRE_PROVIDER_EXTENSIONS" == "true" ]]; then
             export PSI_UI_REQUIRE_OTR_EXTRAS=1
             export PSI_UI_REQUIRE_OTR_DISCOVERY=1
           fi
@@ -222,8 +227,8 @@ jobs:
           test -x build/psi/psi
           test -f build/tests/serverless/styles/libserverless_ui_probe.so
           failed=0
-          if [[ -d encryption-plugins ]] && [[ "$(git -C encryption-plugins rev-parse HEAD)" == "83ddf48fc9f466b4b1c41a5747d1e0e3233a87b8" ]]; then
-            export PSI_UI_REQUIRE_OPENPGP_IDENTITY_SERVICES=1
+          if [[ "$REQUIRE_PROVIDER_EXTENSIONS" == "true" ]]; then
+            export PSI_UI_REQUIRE_OPENPGP_FILTER=1
           fi
           cases=()
           if [[ "$ENCRYPTION_SUITE" == all || "$ENCRYPTION_SUITE" == omemo ]]; then

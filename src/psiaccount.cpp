@@ -834,12 +834,8 @@ public slots:
 #ifdef PSI_PLUGINS
         PluginManager::instance()->processOutgoingStanza(account, s);
 #endif
-        if (encryptionController) {
-            if (s.tagName() == QLatin1String("presence"))
-                encryptionController->appendPresenceSignatures(s);
-            else
-                encryptionController->appendPlaintextDiscovery(s);
-        }
+        if (encryptionController)
+            encryptionController->appendPlaintextDiscovery(s);
     }
 
     void pm_proxyRemoved(QString proxykey)
@@ -3583,14 +3579,6 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
         }
     }
 
-
-    // Identity services run only on the accepted, live direct plaintext
-    // delivery, after history suppression and non-roster policy. An imported
-    // key message may be consumed before normal chat selection/history handling.
-    if (d->encryptionController && incoming.isLivePlaintextProtocolMessage()
-        && dm.from().bare() != jid().bare()
-        && d->encryptionController->consumePublicKeyMessage(dm.from(), dm.body()))
-        return;
 
     if (ul.isEmpty())
         dj = dj.bare();

@@ -115,8 +115,6 @@ public:
     void pluginMethodStateChanged(EncryptionMethodProvider *provider);
     void appendPlaintextDiscovery(QDomElement &stanza) const;
     void observePlaintextDiscovery(const XMPP::Jid &peer, const QString &body);
-    bool consumePublicKeyMessage(const XMPP::Jid &peer, const QString &body);
-    void appendPresenceSignatures(QDomElement &presence);
 
     QWidget *createSettingsWidget(const QString &methodId, QWidget *parent = nullptr) const;
     bool rebindSettingsWidget(const QString &methodId, QWidget *widget, PsiEncryptionController *previous);

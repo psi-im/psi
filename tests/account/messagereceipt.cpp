@@ -811,6 +811,9 @@ private slots:
         message.setXEncrypted(QStringLiteral("ciphertext"));
         QVERIFY(!eligible());
         message.setXEncrypted({});
+        message.setReplaceId(QStringLiteral("previous-message"));
+        QVERIFY(!eligible());
+        message.setReplaceId({});
         EncryptionMetadata metadata;
         metadata.methodId = QStringLiteral("omemo");
         QVERIFY(!AccountIncomingMessage(message, &metadata).isLivePlaintextProtocolMessage());

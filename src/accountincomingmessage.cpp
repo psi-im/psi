@@ -123,7 +123,8 @@ bool AccountIncomingMessage::isLivePlaintextProtocolMessage() const
     return isPlaintextDirectMessage() && message.forwarded().type() == XMPP::Forwarding::ForwardedNone
         && !message.from().isEmpty() && display.from().isValid() && display.xencrypted().isEmpty()
         && display.encryptionProtocol().isEmpty() && display.decryptionFailure() == XMPP::Message::DecryptionFailure::None
-        && display.mucInvites().isEmpty() && display.invite().isEmpty() && display.rosterExchangeItems().isEmpty();
+        && display.replaceId().isEmpty() && display.mucInvites().isEmpty() && display.invite().isEmpty()
+        && display.rosterExchangeItems().isEmpty();
 }
 
 void AccountIncomingMessage::sendReceipt(XMPP::Client *client, ReceiptSent encryptedSent) const
