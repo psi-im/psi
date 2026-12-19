@@ -8,6 +8,8 @@ trap 'rm -rf "$package_dir"' EXIT
 
 base_url="https://repo.msys2.org/mingw/mingw64"
 packages=(
+  "mingw-w64-x86_64-qt5-base-5.15.19+kde+r96-4-any.pkg.tar.zst"
+  "mingw-w64-x86_64-libomemo-c-0.5.1-1-any.pkg.tar.zst"
   "mingw-w64-x86_64-qt5-multimedia-5.15.19-1-any.pkg.tar.zst"
   "mingw-w64-x86_64-qt5-tools-5.15.19-2-any.pkg.tar.zst"
   "mingw-w64-x86_64-qt5-winextras-5.15.19-1-any.pkg.tar.zst"

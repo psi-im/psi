@@ -99,10 +99,8 @@ jobs:
             mingw-w64-x86_64-nsis
             mingw-w64-x86_64-pkgconf
             mingw-w64-x86_64-python
-            mingw-w64-x86_64-qt5-base
             mingw-w64-x86_64-minizip
             mingw-w64-x86_64-openssl
-            mingw-w64-x86_64-libomemo-c
 
       # MSYS2 stopped building libsrtp for the deprecated MINGW64 environment
       # (2.8.1 exists only for UCRT64/CLANG64). Its last MINGW64 build is still
