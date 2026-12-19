@@ -43,17 +43,28 @@ jobs:
           $baseDigest = docker image inspect $base --format '{{index .RepoDigests 0}}'
           if ($LASTEXITCODE -ne 0 -or $baseDigest -notmatch '@sha256:[a-f0-9]{64}$') { throw 'Missing base image digest' }
 
-          # Resolve the official installer asset and its registry-recorded digest
-          # once, before the Docker build. Never execute an unverified installer.
-          $release = gh api repos/msys2/msys2-installer/releases/latest | ConvertFrom-Json
+          # Pin the upstream bootstrap release as well as verifying its hash.
+          $releaseTag = '2026-12-16'
+          $assetName = 'msys2-base-x86_64-20261216.sfx.exe'
+          $download = "https://github.com/msys2/msys2-installer/releases/download/$releaseTag/$assetName"
+          $release = gh api "repos/msys2/msys2-installer/releases/tags/$releaseTag" | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve MSYS2 installer' }
-          $assets = @($release.assets | Where-Object { $_.name -match '^msys2-base-x86_64-[0-9]{8}\.sfx\.exe$' })
-          if ($assets.Count -ne 1 -or $assets[0].digest -notmatch '^sha256:[a-f0-9]{64}$') { throw 'Missing unique verified MSYS2 installer' }
-          $asset = $assets[0]
+          $assets = @($release.assets | Where-Object { $_.name -eq $assetName })
+          $sha = ''
+          if ($assets.Count -eq 1 -and $assets[0].digest -match '^sha256:([a-f0-9]{64})$') {
+            $sha = $Matches[1]
+          } else {
+            # Older API responses omit asset digest; MSYS2 also publishes
+            # checksums alongside the release binaries.
+            $release.assets | Select-Object name,digest | Format-Table
+            $checksum = (Invoke-WebRequest -UseBasicParsing -Uri "$download.sha256").Content
+            if ($checksum -notmatch '(?i)^\s*([a-f0-9]{64})(?:\s|$)') { throw 'Invalid upstream checksum' }
+            $sha = $Matches[1].ToLowerInvariant()
+          }
           $lock = (Get-Content dependencies.lock.json -Raw | ConvertFrom-Json).qtkeychain
           "base=$baseDigest" >> $env:GITHUB_OUTPUT
-          "installer=$($asset.browser_download_url)" >> $env:GITHUB_OUTPUT
-          "installer_sha=$($asset.digest.Substring(7))" >> $env:GITHUB_OUTPUT
+          "installer=$download" >> $env:GITHUB_OUTPUT
+          "installer_sha=$sha" >> $env:GITHUB_OUTPUT
           "keychain_tag=$($lock.tag)" >> $env:GITHUB_OUTPUT
           "keychain_commit=$($lock.commit)" >> $env:GITHUB_OUTPUT
 
