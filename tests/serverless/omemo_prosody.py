@@ -170,7 +170,8 @@ def run(args, base):
             keyrings["import"] = base / "import-key"
             import_id, import_key = generate_key(keyrings["import"], "Import probe <import@localhost>")
             if require_key_filter:
-                mixed_id, mixed_key = generate_key(keyrings["import"], "Mixed import probe <mixed@localhost>")
+                keyrings["mixed"] = base / "mixed-key"
+                mixed_id, mixed_key = generate_key(keyrings["mixed"], "Mixed import probe <mixed@localhost>")
         for user in roles.values():
             clients.append(fixture(args.port, user))
         if not all(roster_empty(client) for client in clients):
