@@ -2546,8 +2546,9 @@ void PsiAccount::sessionStarted()
             u->setFlagForDelete(true);
     }
 
-    // ask for roster
-    d->client->rosterRequest();
+    // PsiContact uses the fixed local group delimiter (::), so do not delay
+    // login waiting for an XEP-0083 delimiter that the UI does not consume.
+    d->client->rosterRequest(false);
 }
 
 void PsiAccount::cs_connectionClosed()
