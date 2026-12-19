@@ -171,6 +171,9 @@ jobs:
 
   publish:
     name: Verify release assets and optionally publish
+    concurrency:
+      group: ${{ needs.gate.outputs.publish == 'true' && 'psi-windows-update-publication' || github.run_id }}
+      cancel-in-progress: false
     needs: [gate, windows, linux, macos, source]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
@@ -225,8 +228,14 @@ jobs:
           import zipfile
           version = os.environ["VERSION"]
           with zipfile.ZipFile(f"psi-{version}-win10-x64.zip") as z:
-              names = {name.removeprefix("./"): name for name in z.namelist()}
-              required = ("BUILD-INFO.txt", "psi.exe", "Qt6Core.dll",
+              prefix = f"Psi/versions/{version}/Psi/bin/"
+              all_names = set(z.namelist())
+              if not {"Psi/PsiLauncher.exe", "Psi/current.version"} <= all_names:
+                  raise SystemExit("Missing Windows launcher/pointer")
+              if z.read("Psi/current.version").decode("ascii").strip() != version:
+                  raise SystemExit("Incorrect Windows install identity")
+              names = {name[len(prefix):]: name for name in all_names if name.startswith(prefix)}
+              required = ("BUILD-INFO.txt", "psi.exe", "PsiUpdater.exe", "Qt6Core.dll",
                           "PLUGINS-MANIFEST.json", "PSIMEDIA-SOURCE.json",
                           "gstreamer-runtime.txt")
               if any(n not in names for n in required):
@@ -284,3 +293,15 @@ jobs:
             jq -e --arg name "$(basename "$asset")" --arg digest "$digest" \
               'any(.assets[]; .name == $name and .digest == $digest)' "$RUNNER_TEMP/release.json" >/dev/null
           done
+
+      - name: Check out update publication tools
+        if: needs.gate.outputs.publish == 'true'
+        uses: actions/checkout@v4
+        with:
+          path: update-source
+          persist-credentials: false
+      - name: Promote verified Windows update
+        if: needs.gate.outputs.publish == 'true'
+        env:
+          PSI_UPDATE_SIGNING_PRIVATE_KEY_PEM: ${{ secrets.PSI_UPDATE_SIGNING_PRIVATE_KEY_PEM }}
+        run: bash update-source/.github/scripts/promote-windows-update.sh "release/psi-$VERSION-win10-x64.zip"

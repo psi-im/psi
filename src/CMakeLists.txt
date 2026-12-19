@@ -494,6 +494,10 @@ target_link_libraries(${PROJECT_NAME}
     AutoUpdater
 )
 
+if(WIN32)
+    include(psi-windows-update)
+endif()
+
 if(APPLE)
     target_link_libraries(${PROJECT_NAME} CocoaUtilities)
 endif()

@@ -21,8 +21,14 @@ import zipfile
 
 archive, version, revision = sys.argv[1:]
 with zipfile.ZipFile(archive) as package:
-    names = {name.removeprefix("./"): name for name in package.namelist()}
-    for required in ("BUILD-INFO.txt", "psi.exe", "Qt6Core.dll",
+    prefix = f"Psi/versions/{version}/Psi/bin/"
+    all_names = set(package.namelist())
+    if not {"Psi/PsiLauncher.exe", "Psi/current.version"} <= all_names:
+        raise SystemExit("Missing Windows launcher/pointer")
+    if package.read("Psi/current.version").decode("ascii").strip() != version:
+        raise SystemExit("Incorrect Windows install identity")
+    names = {name[len(prefix):]: name for name in all_names if name.startswith(prefix)}
+    for required in ("BUILD-INFO.txt", "psi.exe", "PsiUpdater.exe", "Qt6Core.dll",
                      "PLUGINS-MANIFEST.json", "PSIMEDIA-SOURCE.json",
                      "gstreamer-runtime.txt"):
         if required not in names:

@@ -20,6 +20,9 @@
 #include "psicon.h"
 
 #include "AutoUpdater/AutoUpdater.h"
+#ifdef PSI_WINDOWS_AUTO_UPDATE
+#include "update/WindowsUpdateController.h"
+#endif
 #include "accountadddlg.h"
 #include "accountmanagedlg.h"
 #include "accountmodifydlg.h"
@@ -369,6 +372,9 @@ PsiCon::PsiCon() : QObject(nullptr)
 
 PsiCon::~PsiCon()
 {
+#ifdef PSI_WINDOWS_AUTO_UPDATE
+    delete findChild<PsiUpdater::WindowsUpdateController*>();
+#endif
     deinit();
 
     delete d->autoUpdater;
@@ -464,6 +470,10 @@ bool PsiCon::init()
 #endif
 
     // Auto updater initialization
+#ifdef PSI_WINDOWS_AUTO_UPDATE
+    auto* updater = new PsiUpdater::WindowsUpdateController(this);
+    connect(updater, &PsiUpdater::WindowsUpdateController::restartRequested, this, &PsiCon::closeProgram);
+#endif
 #ifdef HAVE_SPARKLE
     d->autoUpdater = new SparkleAutoUpdater(ApplicationInfo::getAppCastURL());
 #endif
@@ -801,7 +811,14 @@ bool PsiCon::init()
     return result;
 }
 
-bool PsiCon::haveAutoUpdater() const { return d->autoUpdater != nullptr; }
+bool PsiCon::haveAutoUpdater() const
+{
+#ifdef PSI_WINDOWS_AUTO_UPDATE
+    if (auto* updater = findChild<PsiUpdater::WindowsUpdateController*>())
+        return updater->state() != PsiUpdater::WindowsUpdateController::State::Unavailable;
+#endif
+    return d->autoUpdater != nullptr;
+}
 
 void PsiCon::updateStatusPresets() { emit statusPresetsChanged(); }
 
