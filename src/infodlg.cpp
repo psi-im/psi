@@ -163,6 +163,7 @@ public:
     PsiAccount               *pa        = nullptr;
     bool                      busy      = false;
     bool                      te_edited = false;
+    bool                      genderEdited = false;
     QByteArray                photo;
     QString                   photoMime;
     QDate                     bday;
@@ -227,6 +228,16 @@ InfoWidget::InfoWidget(int type, const Jid &j, const VCard4::VCard &vcard, PsiAc
     d->te_edited = false;
     d->pa->dialogRegister(window(), j);
     d->dateTextFormat = "d MMM yyyy";
+    connect(m_ui.rb_gender_male, &QRadioButton::toggled, this, [this](bool checked) {
+        d->genderEdited = true;
+        if (checked)
+            m_ui.rb_gender_female->setChecked(false);
+    });
+    connect(m_ui.rb_gender_female, &QRadioButton::toggled, this, [this](bool checked) {
+        d->genderEdited = true;
+        if (checked)
+            m_ui.rb_gender_male->setChecked(false);
+    });
 
     setWindowTitle(d->jid.full());
 #ifndef Q_OS_MACOS
@@ -544,6 +555,8 @@ void InfoWidget::setData(const VCard4::VCard &i)
     m_ui.le_nickname->setText(i.nickName().preferred().data.value(0));
     d->bday = i.bday();
     m_ui.le_bday->setText(d->bday.toString(d->dateTextFormat));
+    m_ui.rb_gender_male->setChecked(i.gender() == VCard4::Gender::Male);
+    m_ui.rb_gender_female->setChecked(i.gender() == VCard4::Gender::Female);
 
     const QString fullName = i.fullName().value(0).data;
     if (d->type != MucAdm && fullName.isEmpty()) {
@@ -704,6 +717,8 @@ void InfoWidget::fieldsEnable(bool x)
     d->le_middlename->setEnabled(x);
     d->le_familyname->setEnabled(x);
     m_ui.le_nickname->setEnabled(x);
+    m_ui.rb_gender_male->setEnabled(x);
+    m_ui.rb_gender_female->setEnabled(x);
     m_ui.le_bday->setEnabled(x);
     m_ui.le_email->setEnabled(x);
     m_ui.le_homepage->setEnabled(x);
@@ -734,6 +749,7 @@ void InfoWidget::setEdited(bool x)
     d->le_middlename->setModified(x);
     d->le_familyname->setModified(x);
     m_ui.le_nickname->setModified(x);
+    d->genderEdited = x;
     m_ui.le_bday->setModified(x);
     m_ui.le_email->setModified(x);
     m_ui.le_homepage->setModified(x);
@@ -756,6 +772,7 @@ bool InfoWidget::edited()
 {
     return m_ui.le_fullname->isModified() || d->le_givenname->isModified() || d->le_middlename->isModified()
         || d->le_familyname->isModified() || m_ui.le_nickname->isModified() || m_ui.le_bday->isModified()
+        || d->genderEdited
         || m_ui.le_email->isModified() || m_ui.le_homepage->isModified() || m_ui.le_phone->isModified()
         || m_ui.le_street->isModified() || m_ui.le_ext->isModified() || m_ui.le_city->isModified()
         || m_ui.le_state->isModified() || m_ui.le_pcode->isModified() || m_ui.le_orgName->isModified()
@@ -769,6 +786,8 @@ void InfoWidget::setReadOnly(bool x)
     d->le_middlename->setReadOnly(x);
     d->le_familyname->setReadOnly(x);
     m_ui.le_nickname->setReadOnly(x);
+    m_ui.rb_gender_male->setEnabled(!x);
+    m_ui.rb_gender_female->setEnabled(!x);
     // ui_.le_bday->setReadOnly(x); //always read only. use calendar
     m_ui.le_email->setReadOnly(x);
     m_ui.le_homepage->setReadOnly(x);
@@ -970,6 +989,19 @@ VCard4::VCard InfoWidget::makeVCard()
     QString nickName = m_ui.le_nickname->text();
     if (!nickName.isEmpty()) {
         v.setNickName({ nickName });
+    }
+
+    if (d->genderEdited) {
+        if (m_ui.rb_gender_male->isChecked()) {
+            v.setGender(Gender::Male);
+        } else if (m_ui.rb_gender_female->isChecked()) {
+            v.setGender(Gender::Female);
+        }
+    } else if (d->vcard.gender() != Gender::Undefined) {
+        v.setGender(d->vcard.gender());
+    }
+    if (!d->vcard.genderComment().isEmpty()) {
+        v.setGenderComment(d->vcard.genderComment());
     }
 
     // Birthday
