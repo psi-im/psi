@@ -3347,10 +3347,7 @@ void PsiAccount::client_messageReceived(const Message &m)
 
     // Discovery is a live plaintext protocol signal, not a replay or a
     // decrypted payload. Do not let it alter the selected method or the message.
-    if (d->encryptionController && incoming.isPlaintextDirectMessage()
-        && _m.forwarded().type() == Forwarding::ForwardedNone && dm.xencrypted().isEmpty()
-        && dm.encryptionProtocol().isEmpty() && dm.decryptionFailure() == Message::DecryptionFailure::None
-        && dm.mucInvites().isEmpty() && dm.invite().isEmpty() && !_m.from().isEmpty()
+    if (d->encryptionController && incoming.isLivePlaintextProtocolMessage()
         && dm.from().bare() != jid().bare()) {
         d->encryptionController->observePlaintextDiscovery(dm.from(), dm.body());
     }

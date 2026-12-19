@@ -15,6 +15,7 @@
 #include <iris/xmpp.h>
 #include <iris/xmpp_client.h>
 #include <iris/xmpp_clientstream.h>
+#include <iris/xmpp_forwarding.h>
 #include <iris/xmpp_task.h>
 #include <iris/xmpp_reference.h>
 #include <iris/xmpp_status.h>
@@ -784,6 +785,54 @@ private slots:
         QVERIFY(!AccountIncomingMessage(message).isPlaintextDirectMessage());
         message.setType(Message::Type::Error);
         QVERIFY(!AccountIncomingMessage(message).isPlaintextDirectMessage());
+    }
+
+    void protocolObservationRequiresLivePlaintext()
+    {
+        Fixture f;
+        auto message = f.request();
+        message.setType(Message::Type::Chat);
+        auto eligible = [&] { return AccountIncomingMessage(message).isLivePlaintextProtocolMessage(); };
+        QVERIFY(eligible());
+        message.setType(Message::Type::Normal);
+        QVERIFY(eligible());
+        message.setSpooled(true);
+        QVERIFY(!eligible());
+        message.setSpooled(false);
+        message.setWasEncrypted(true);
+        QVERIFY(!eligible());
+        message.setWasEncrypted(false);
+        message.setEncryptionProtocol(QStringLiteral("OMEMO"));
+        QVERIFY(!eligible());
+        message.setEncryptionProtocol({});
+        message.setDecryptionFailure(Message::DecryptionFailure::Failed);
+        QVERIFY(!eligible());
+        message.setDecryptionFailure(Message::DecryptionFailure::None);
+        message.setXEncrypted(QStringLiteral("ciphertext"));
+        QVERIFY(!eligible());
+        message.setXEncrypted({});
+        message.setReplaceId(QStringLiteral("previous-message"));
+        QVERIFY(!eligible());
+        message.setReplaceId({});
+        EncryptionMetadata metadata;
+        metadata.methodId = QStringLiteral("omemo");
+        QVERIFY(!AccountIncomingMessage(message, &metadata).isLivePlaintextProtocolMessage());
+        message.setType(Message::Type::Groupchat);
+        QVERIFY(!eligible());
+        message.setType(Message::Type::Chat);
+        QVERIFY(eligible());
+
+        // A received carbon is a normal chat delivery, but not a fresh
+        // protocol observation on this resource.
+        Message outer(f.client.jid());
+        outer.setFrom(Jid(f.client.jid().bare()));
+        Forwarding forwarded;
+        forwarded.setType(Forwarding::ForwardedCarbonsReceived);
+        forwarded.setMessage(message);
+        outer.setForwarded(forwarded);
+        const AccountIncomingMessage carbon(outer);
+        QVERIFY(carbon.isPlaintextDirectMessage());
+        QVERIFY(!carbon.isLivePlaintextProtocolMessage());
     }
 
     void encryptedAndSpooledMessagesDoNotDowngrade()

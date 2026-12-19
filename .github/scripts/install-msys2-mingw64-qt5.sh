@@ -8,6 +8,12 @@ trap 'rm -rf "$package_dir"' EXIT
 
 base_url="https://repo.msys2.org/mingw/mingw64"
 packages=(
+  "mingw-w64-x86_64-qt5-base-5.15.19+kde+r96-4-any.pkg.tar.zst"
+  "mingw-w64-x86_64-libomemo-c-0.5.1-1-any.pkg.tar.zst"
+  # The last MINGW64 protobuf-c build and its matching protobuf/Abseil ABI.
+  "mingw-w64-x86_64-protobuf-c-1.5.2-11-any.pkg.tar.zst"
+  "mingw-w64-x86_64-protobuf-36.2-2-any.pkg.tar.zst"
+  "mingw-w64-x86_64-abseil-cpp-20260817.0-1-any.pkg.tar.zst"
   "mingw-w64-x86_64-qt5-multimedia-5.15.19-1-any.pkg.tar.zst"
   "mingw-w64-x86_64-qt5-tools-5.15.19-2-any.pkg.tar.zst"
   "mingw-w64-x86_64-qt5-winextras-5.15.19-1-any.pkg.tar.zst"
@@ -53,3 +59,10 @@ awk '
   { print }
 ' /etc/pacman.conf > "$package_dir/pacman.conf"
 pacman --config "$package_dir/pacman.conf" --noconfirm -U --needed "${local_paths[@]}"
+
+# pacman --noconfirm can skip packages whose dependencies are missing.
+# Require all requested archives to be installed with their exact versions.
+for archive in "${local_paths[@]}"; do
+  read -r name version < <(pacman -Qp "$archive")
+  test "$(pacman -Q "$name")" = "$name $version"
+done
