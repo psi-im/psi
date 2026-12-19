@@ -30,7 +30,7 @@ bool authenticateUpdateManifest(const QByteArray& manifest,
     if (!UpdateTrustConfig::signaturesRequired)
         return false;
     QCA::ConvertResult result = QCA::ConvertGood;
-    const auto key = QCA::PublicKey::fromPEM(QString::fromUtf8(UpdateTrustConfig::publicKeyPem), &result);
+    auto key = QCA::PublicKey::fromPEM(QString::fromUtf8(UpdateTrustConfig::publicKeyPem), &result);
     if (result != QCA::ConvertGood || key.isNull() || !key.isRSA() || !key.canVerify()
         || key.bitSize() < 2048 || key.bitSize() > 8192
         || detachedSignature.size() != (key.bitSize() + 7) / 8)
