@@ -19,7 +19,9 @@
 
 #include "psicon.h"
 
-#include "AutoUpdater/AutoUpdater.h"
+#ifdef PSI_WINDOWS_AUTO_UPDATE
+#include "update/WindowsUpdateController.h"
+#endif
 #include "accountadddlg.h"
 #include "accountmanagedlg.h"
 #include "accountmodifydlg.h"
@@ -313,7 +315,9 @@ public:
     bool                   quitting             = false;
     bool                   wakeupPending        = false;
     QTimer                *updatedAccountTimer_ = nullptr;
+#ifdef HAVE_SPARKLE
     AutoUpdater           *autoUpdater          = nullptr;
+#endif
     AlertManager           alertManager;
     BossKey               *bossKey         = nullptr;
     PopupManager          *popupManager    = nullptr;
@@ -369,9 +373,14 @@ PsiCon::PsiCon() : QObject(nullptr)
 
 PsiCon::~PsiCon()
 {
+#ifdef PSI_WINDOWS_AUTO_UPDATE
+    delete findChild<PsiUpdater::WindowsUpdateController*>();
+#endif
     deinit();
 
+#ifdef HAVE_SPARKLE
     delete d->autoUpdater;
+#endif
     delete d->actionList;
     delete d->edb;
     delete d->defaultMenuBar;
@@ -464,12 +473,19 @@ bool PsiCon::init()
 #endif
 
     // Auto updater initialization
+#ifdef PSI_WINDOWS_AUTO_UPDATE
+    auto* updater = new PsiUpdater::WindowsUpdateController(
+        [] { return PsiOptions::instance()->getOption(
+                    QStringLiteral("options.auto-update.check-on-startup")).toBool(); },
+        [] { return activeProfile; }, this);
+    connect(updater, &PsiUpdater::WindowsUpdateController::restartRequested, this, &PsiCon::closeProgram);
+#endif
 #ifdef HAVE_SPARKLE
     d->autoUpdater = new SparkleAutoUpdater(ApplicationInfo::getAppCastURL());
-#endif
-    if (d->autoUpdater && options->getOption("options.auto-update.check-on-startup").toBool()) {
+    if (options->getOption("options.auto-update.check-on-startup").toBool()) {
         d->autoUpdater->checkForUpdates();
     }
+#endif
 
     // calculate the small font size
     const int minimumFontSize = 7;
@@ -801,7 +817,18 @@ bool PsiCon::init()
     return result;
 }
 
-bool PsiCon::haveAutoUpdater() const { return d->autoUpdater != nullptr; }
+bool PsiCon::haveAutoUpdater() const
+{
+#ifdef PSI_WINDOWS_AUTO_UPDATE
+    if (auto* updater = findChild<PsiUpdater::WindowsUpdateController*>())
+        return updater->state() != PsiUpdater::WindowsUpdateController::State::Unavailable;
+#endif
+#ifdef HAVE_SPARKLE
+    return d->autoUpdater != nullptr;
+#else
+    return false;
+#endif
+}
 
 void PsiCon::updateStatusPresets() { emit statusPresetsChanged(); }
 

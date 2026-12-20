@@ -53,6 +53,12 @@
 #include <QtCrypto>
 #include <stdlib.h>
 #ifdef Q_OS_WIN
+#ifdef PSI_WINDOWS_AUTO_UPDATE
+#include "update/win/WinShellIdentity.h"
+#include <QSaveFile>
+#include <QEvent>
+#include <QWidget>
+#endif
 #include <qt_windows.h> // for RegDeleteKey
 #endif
 #include <time.h>
@@ -74,6 +80,36 @@ extern "C" int XInitThreads(void);
 #endif
 
 using namespace XMPP;
+
+#ifdef PSI_WINDOWS_AUTO_UPDATE
+namespace {
+// Native handle recreation (theme/window flags) must retain Shell identity.
+// No forced winId(), polling, or changes to transient tool/pop-up windows.
+class WindowsShellWindowIdentity final : public QObject
+{
+public:
+    explicit WindowsShellWindowIdentity(std::wstring launcher)
+        : launcher_(std::move(launcher)) {}
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        if (event->type() == QEvent::WinIdChange || event->type() == QEvent::Show) {
+            auto* widget = qobject_cast<QWidget*>(watched);
+            if (widget && widget->isWindow() && widget->internalWinId()
+                && (widget->windowType() == Qt::Window || widget->windowType() == Qt::Dialog)) {
+                const auto result = PsiUpdate::setWindowShellIdentity(
+                    reinterpret_cast<HWND>(widget->internalWinId()), launcher_);
+                if (FAILED(result))
+                    qWarning() << "Cannot set Windows Shell window identity:" << Qt::hex << result;
+            }
+        }
+        return false;
+    }
+private:
+    std::wstring launcher_;
+};
+} // namespace
+#endif
 
 /** \mainpage Psi API Documentation
  *
@@ -462,6 +498,15 @@ PSI_EXPORT_FUNC int main(int argc, char *argv[])
     const QString appPath = QFileInfo(QString::fromLocal8Bit(argv[0])).absoluteDir().absolutePath();
 #endif
 
+#ifdef PSI_WINDOWS_AUTO_UPDATE
+    const auto install = PsiUpdate::versionedInstall();
+    if (const int redirected = PsiUpdate::redirectStaleVersion(install); redirected >= 0)
+        return redirected;
+    if (!install.root.empty())
+        SetCurrentProcessExplicitAppUserModelID(PsiUpdate::AppUserModelId);
+    const QString probe = qEnvironmentVariable("PSI_UPDATE_PROBE_FILE");
+    qunsetenv("PSI_UPDATE_PROBE_FILE");
+#endif
     PsiCli cli;
 
     QHash<QByteArray, QByteArray> cmdline = cli.parse(argc, argv, QList<QByteArray>() << "uri", &argc);
@@ -523,6 +568,11 @@ PSI_EXPORT_FUNC int main(int argc, char *argv[])
     XInitThreads();
 #endif
     PsiApplication app(argc, argv);
+#ifdef PSI_WINDOWS_AUTO_UPDATE
+    WindowsShellWindowIdentity shellIdentity(PsiUpdate::join(install.root, L"PsiLauncher.exe"));
+    if (!install.root.empty())
+        app.installEventFilter(&shellIdentity);
+#endif
     QApplication::setApplicationName(ApplicationInfo::name());
     QApplication::setApplicationVersion(ApplicationInfo::version());
     QApplication::addLibraryPath(ApplicationInfo::resourcesDir());
@@ -615,6 +665,23 @@ PSI_EXPORT_FUNC int main(int argc, char *argv[])
 
     QObject::connect(psi, &PsiMain::quit, &app, &PsiApplication::quit, Qt::QueuedConnection);
     psi->useLocalInstance();
+#ifdef PSI_WINDOWS_AUTO_UPDATE
+    if (!install.root.empty() && !probe.isEmpty()) {
+        const QDir staging(QString::fromStdWString(PsiUpdate::join(install.root, L"staging")));
+        const QFileInfo marker(probe);
+        if (QDir(marker.absolutePath()) == staging
+            && marker.fileName().startsWith(QStringLiteral("startup-"))
+            && marker.fileName().endsWith(QStringLiteral(".ok"))) {
+            QTimer::singleShot(60000, &app, [probe] {
+                QSaveFile file(probe);
+                if (file.open(QIODevice::WriteOnly)) {
+                    file.write("healthy\n");
+                    file.commit();
+                }
+            });
+        }
+    }
+#endif
     int returnValue = QCoreApplication::exec();
     delete psi;
 

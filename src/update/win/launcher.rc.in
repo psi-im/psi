@@ -1,0 +1,2 @@
+#include <windows.h>
+IDI_ICON1 ICON "@PSI_LAUNCHER_ICON@"

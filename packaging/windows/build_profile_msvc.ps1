@@ -94,6 +94,7 @@ $configureArgs = @(
     '-DCMAKE_CXX_FLAGS=/D_WIN32_WINNT=0x0A00 /DWINVER=0x0A00',
     '-DQT_DEFAULT_MAJOR_VERSION=6',
     '-DUSE_QT6=ON',
+    '-DPSI_WINDOWS_AUTO_UPDATE=ON',
     '-DUSE_MXE=OFF',
     '-DUSE_CCACHE=OFF',
     '-DCMAKE_C_COMPILER_LAUNCHER=ccache',
@@ -123,7 +124,7 @@ $configureArgs = @(
 # This profile builds directly from Git, not a source export. A requested
 # release may not be tagged yet, so pass its validated explicit version.
 if ($ReleaseVersion) {
-    $configureArgs += "-DPSI_VERSION=$ReleaseVersion"
+    $configureArgs += @("-DPSI_VERSION=$ReleaseVersion", "-DPSI_INSTALL_ID=$ReleaseVersion")
 }
 
 & cmake @configureArgs 2>&1 | Tee-Object -FilePath $configureLog
@@ -153,6 +154,36 @@ foreach ($required in @(
 }
 
 Invoke-Checked cmake @('--build', $buildDir, '--parallel', '4')
+Invoke-Checked cmake @('--build', $buildDir, '--target', 'PsiUpdateProbe', 'PsiUpdateArchiveTest', 'PsiSignedUpdateProbe', 'PsiUpdateBannerTest', '--parallel', '4')
+$launcher = Get-ChildItem $buildDir -Recurse -Filter 'PsiLauncher.exe' -File | Select-Object -First 1
+$updater = Get-ChildItem $buildDir -Recurse -Filter 'PsiUpdater.exe' -File | Select-Object -First 1
+$probe = Get-ChildItem $buildDir -Recurse -Filter 'PsiUpdateProbe.exe' -File | Select-Object -First 1
+$archiveTest = Get-ChildItem $buildDir -Recurse -Filter 'PsiUpdateArchiveTest.exe' -File | Select-Object -First 1
+$signedProbe = Get-ChildItem $buildDir -Recurse -Filter 'PsiSignedUpdateProbe.exe' -File | Select-Object -First 1
+$bannerTest = Get-ChildItem $buildDir -Recurse -Filter 'PsiUpdateBannerTest.exe' -File | Select-Object -First 1
+if (-not $launcher -or -not $updater -or -not $probe -or -not $archiveTest -or -not $signedProbe -or -not $bannerTest) {
+    throw 'Windows updater smoke binaries are missing'
+}
+& tests/windows-update/smoke.ps1 -Launcher $launcher.FullName -Updater $updater.FullName -Probe $probe.FullName
+$fixtures = Join-Path $buildDir 'update-fixtures'
+Invoke-Checked python @('tests/windows-update/make-fixtures.py', $fixtures)
+$testOldPath = $env:PATH
+$oldQcaPluginPath = $env:QCA_PLUGIN_PATH
+$oldQpa = $env:QT_QPA_PLATFORM
+try {
+    $env:PATH = "$(Join-Path $env:QT_ROOT_DIR 'bin');$(Join-Path $sdkDir 'bin');$env:PATH"
+    $env:QCA_PLUGIN_PATH = $qcaPluginPath
+    $env:QT_QPA_PLATFORM = 'offscreen'
+    Invoke-Checked $archiveTest.FullName @($fixtures)
+    Invoke-Checked $bannerTest.FullName @('-v1')
+    Invoke-Checked python @('tests/windows-update/signed_https_smoke.py', '--probe', $signedProbe.FullName,
+        '--launcher', $launcher.FullName, '--updater', $updater.FullName, '--stub', $probe.FullName)
+} finally {
+    $env:PATH = $testOldPath
+    $env:QCA_PLUGIN_PATH = $oldQcaPluginPath
+    $env:QT_QPA_PLATFORM = $oldQpa
+}
+
 if ($RunTests) {
     $testingArg = [Array]::IndexOf($configureArgs, '-DBUILD_TESTING=OFF')
     if ($testingArg -lt 0) {
@@ -281,14 +312,20 @@ $packageBase = "psi-$appVersion-win10-x64"
 $zipFile = Join-Path $outputDir "$packageBase.zip"
 $setupFile = Join-Path $outputDir "$packageBase-setup.exe"
 $manifest = Join-Path $outputDir 'uninstall-modern.nsh'
+$versionedStage = Join-Path $sourceDir 'package-msvc-versioned'
+Remove-Item $versionedStage -Recurse -Force -ErrorAction SilentlyContinue
+Invoke-Checked python @('packaging/windows/stage_versioned.py',
+    '--runtime', $stageDir, '--destination', (Join-Path $versionedStage 'Psi'),
+    '--version', $appVersion)
+$stageDir = Join-Path $versionedStage 'Psi'
 
 Invoke-Checked python @('packaging/windows/generate_nsis_manifest.py',
     '--root', $stageDir, '--output', $manifest)
 
 Remove-Item $zipFile, $setupFile -Force -ErrorAction SilentlyContinue
-Push-Location $stageDir
+Push-Location $versionedStage
 try {
-    Invoke-Checked cmake @('-E', 'tar', 'cf', $zipFile, '--format=zip', '.')
+    Invoke-Checked cmake @('-E', 'tar', 'cf', $zipFile, '--format=zip', 'Psi')
 } finally {
     Pop-Location
 }
@@ -303,7 +340,7 @@ $nsisArgs = @(
     "-DOUTPUT_FILE=$setupFile",
     "-DAPP_ICON=$(Join-Path $sourceDir 'win32\app.ico')",
     "-DLICENSE_FILE=$(Join-Path $sourceDir 'COPYING')",
-    (Join-Path $sourceDir 'packaging\windows\psi.nsi')
+    (Join-Path $sourceDir 'packaging\windows\psi-versioned.nsi')
 )
 
 Invoke-Checked $makensis $nsisArgs
