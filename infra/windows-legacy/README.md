@@ -45,9 +45,12 @@ refresh, run the publishing workflow, inspect the complete manifest and test
 the new image before moving any locks. The recipe is not a promise that
 the same old packages can be downloaded again after upstream deletion.
 
-The first PR only introduces and validates the publisher. Existing CI uses
-the previous SDK until the first image has an actual published digest and
-the compatibility build/test workflow has been exercised against it. Grant
+The published immutable image reference is pinned in dependencies.lock.json.
+The frozen container consumer workflow builds Psi and runs the existing avcall
+regressions with networking disabled. It uses the exact locked dependency SDK;
+the existing native CI remains the release gate until container compatibility
+has been verified. The host prefetches the JDNS source at the exact commit in
+Iris's lock; the container verifies that revision before building it offline. Grant
 the other psi-im repositories read access to the GHCR package, or make it
 public if desired; do not pass personal tokens into builds.
 

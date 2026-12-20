@@ -18,7 +18,8 @@
     },
     "msys2_qt5": {
       "tag": "windows-sdk-msys2-qt5-v10",
-      "archive": "psi-windows-sdk-msys2-qt5.zip"
+      "archive": "psi-windows-sdk-msys2-qt5.zip",
+      "image": "ghcr.io/psi-im/psi-legacy-mingw64@sha256:fc43f8d5b10b5f069a2fdc4eb68c5fbf90f7540483dde6b9c5507d5faaf0f57d"
     }
   },
   "plugins": {
