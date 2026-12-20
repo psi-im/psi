@@ -1304,7 +1304,9 @@ auto hasCachedCaps(const Registry *registry, const XMPP::CapsSpec &spec, int)
 template<typename Registry>
 bool hasCachedCaps(const Registry *registry, const XMPP::CapsSpec &spec, long)
 {
-    return registry->isRegistered(spec.flatten());
+    const auto node = spec.flatten();
+    return spec.hashAlgorithm() && registry->isRegistered(node)
+        && registry->disco(node).capsHash(*spec.hashAlgorithm()) == spec.version();
 }
 } // namespace
 
