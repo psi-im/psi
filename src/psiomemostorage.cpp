@@ -116,7 +116,7 @@ public:
             QStringLiteral("CREATE TABLE IF NOT EXISTS simple_store (key TEXT NOT NULL PRIMARY KEY, value BLOB NOT "
                            "NULL)"),
             QStringLiteral("CREATE TABLE IF NOT EXISTS omemo_signed_pre_key_store (id INTEGER NOT NULL PRIMARY KEY, "
-                           "created_at TEXT, data BLOB NOT NULL)"),
+                           "created_at TEXT, data BLOB NOT NULL, retired_at TEXT)"),
             QStringLiteral("CREATE TABLE IF NOT EXISTS omemo_device_meta (jid TEXT NOT NULL, device_id INTEGER NOT "
                            "NULL, label TEXT, label_signature BLOB, label_verified INTEGER NOT NULL DEFAULT 0, PRIMARY "
                            "KEY(jid, device_id))"),
@@ -158,6 +158,9 @@ public:
             }
             return exec(QStringLiteral("ALTER TABLE %1 ADD COLUMN %2 %3").arg(table, column, definition));
         };
+        if (!ensureColumn(QStringLiteral("omemo_signed_pre_key_store"), QStringLiteral("retired_at"),
+                          QStringLiteral("TEXT")))
+            return false;
         // Protocol-specific device metadata used to live in omemo_device_meta
         // under (jid, device_id). Keep that table as a migration fallback, but
         // store all new metadata with the protocol state so equal numeric ids
@@ -247,11 +250,14 @@ XMPP::OmemoStorage::OmemoData PsiOmemoStorage::allData() const
 
     {
         QSqlQuery q(d->database());
-        if (q.exec(QStringLiteral("SELECT id, created_at, data FROM omemo_signed_pre_key_store"))) {
+        if (q.exec(QStringLiteral("SELECT id, created_at, data, retired_at FROM omemo_signed_pre_key_store"))) {
             while (q.next()) {
                 SignedPreKeyPair pair;
                 pair.creationDate = dateTimeFromDb(q.value(1));
                 pair.data         = q.value(2).toByteArray();
+#ifdef IRIS_OMEMO_SIGNED_PREKEY_RETIREMENT
+                pair.retiredAt    = dateTimeFromDb(q.value(3));
+#endif
                 data.signedPreKeyPairs.insert(q.value(0).toUInt(), pair);
             }
         }
@@ -436,11 +442,22 @@ bool PsiOmemoStorage::setOwnDevice(const std::optional<OwnDevice> &device)
 bool PsiOmemoStorage::addSignedPreKeyPair(uint32_t keyId, const SignedPreKeyPair &keyPair)
 {
     QSqlQuery q(d->database());
-    q.prepare(
-        QStringLiteral("INSERT OR REPLACE INTO omemo_signed_pre_key_store (id, created_at, data) VALUES (?, ?, ?)"));
+#ifdef IRIS_OMEMO_SIGNED_PREKEY_RETIREMENT
+    q.prepare(QStringLiteral("INSERT OR REPLACE INTO omemo_signed_pre_key_store (id, created_at, data, retired_at) "
+                             "VALUES (?, ?, ?, ?)"));
+#else
+    // A system Iris predating rotation must not discard existing retirement metadata.
+    q.prepare(QStringLiteral("INSERT OR REPLACE INTO omemo_signed_pre_key_store (id, created_at, data, retired_at) "
+                             "VALUES (?, ?, ?, (SELECT retired_at FROM omemo_signed_pre_key_store WHERE id = ?))"));
+#endif
     q.addBindValue(keyId);
     q.addBindValue(dateTimeToDb(keyPair.creationDate));
     q.addBindValue(keyPair.data);
+#ifdef IRIS_OMEMO_SIGNED_PREKEY_RETIREMENT
+    q.addBindValue(dateTimeToDb(keyPair.retiredAt));
+#else
+    q.addBindValue(keyId);
+#endif
     if (!q.exec())
         return false;
     if (d->simpleValue(QStringLiteral("signed_pre_key_id")).toUInt() == keyId)

@@ -49,6 +49,53 @@ void checkDeviceTrust(PsiOmemoStorage &storage, EncryptionTrustLevel expected)
 class OmemoStorageTest : public QObject {
     Q_OBJECT
 private slots:
+#ifdef IRIS_OMEMO_SIGNED_PREKEY_RETIREMENT
+    void signedPreKeyRetirementSurvivesMigrationAndRestart()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto created = QDateTime::currentDateTimeUtc().addDays(-30);
+        const auto retired = created.addDays(20);
+        const auto connection = QStringLiteral("signed-prekey-retirement-migration");
+        {
+            auto db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection);
+            db.setDatabaseName(dir.filePath(QStringLiteral("omemo-%1.sqlite").arg(Account)));
+            QVERIFY(db.open());
+            QSqlQuery query(db);
+            QVERIFY(query.exec(QStringLiteral("CREATE TABLE omemo_signed_pre_key_store "
+                                              "(id INTEGER NOT NULL PRIMARY KEY, created_at TEXT, data BLOB NOT NULL)")));
+            query.prepare(QStringLiteral("INSERT INTO omemo_signed_pre_key_store VALUES (1, ?, ?)"));
+            query.addBindValue(created.toString(Qt::ISODateWithMs));
+            query.addBindValue(QByteArray("old-key"));
+            QVERIFY(query.exec());
+        }
+        QSqlDatabase::removeDatabase(connection);
+        {
+            PsiOmemoStorage storage(dir.path(), Account);
+            QVERIFY(storage.isOpen());
+            auto pair = storage.allData().signedPreKeyPairs.value(1);
+            QCOMPARE(pair.creationDate, created);
+            QCOMPARE(pair.data, QByteArray("old-key"));
+            QVERIFY(!pair.retiredAt.isValid());
+            pair.retiredAt = retired;
+            QVERIFY(storage.addSignedPreKeyPair(1, pair));
+            QVERIFY(storage.addSignedPreKeyPair(2, { retired, QByteArray("active-key"), {} }));
+        }
+        {
+            PsiOmemoStorage storage(dir.path(), Account);
+            QVERIFY(storage.isOpen());
+            const auto data = storage.allData();
+            QCOMPARE(data.signedPreKeyPairs.value(1).retiredAt, retired);
+            QCOMPARE(data.signedPreKeyPairs.value(1).creationDate, created);
+            QCOMPARE(data.signedPreKeyPairs.value(1).data, QByteArray("old-key"));
+            QVERIFY(!data.signedPreKeyPairs.value(2).retiredAt.isValid());
+            QVERIFY(storage.removeSignedPreKeyPair(1));
+        }
+        PsiOmemoStorage storage(dir.path(), Account);
+        QVERIFY(!storage.allData().signedPreKeyPairs.contains(1));
+        QVERIFY(storage.allData().signedPreKeyPairs.contains(2));
+    }
+#endif
     void historicalIdentityRequiresOwnershipCheck()
     {
         QTemporaryDir dir;
