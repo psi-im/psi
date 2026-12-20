@@ -273,7 +273,7 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0068.html'/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>Standardized FORM_TYPE and field names for discovery, room configuration and PEP. Malformed or duplicate FORM_TYPE fields are not strictly validated.</xmpp:note>
+        <xmpp:note xml:lang='en'>Standardized FORM_TYPE and field names for discovery, room configuration and PEP; duplicate fields and conflicting hidden values are detected. Incoming submit forms with an untyped FORM_TYPE do not recognize it as a context indicator.</xmpp:note>
         <xmpp:version>1.3.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
@@ -636,7 +636,7 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0198.html'/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>Stream-management acknowledgements and resumption; not all failure acknowledgement and recovery cases are implemented.</xmpp:note>
+        <xmpp:note xml:lang='en'>Stream-management acknowledgements and resumption, including range validation, rejected enable and failed-resume acknowledgements. Resumed session ID validation and server-advertised maximum resumption time handling are incomplete.</xmpp:note>
         <xmpp:version>1.6.3</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
@@ -715,7 +715,7 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0231.html'/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>Bits of Binary for embedded media and forms; validation of all content identifiers and digests is incomplete.</xmpp:note>
+        <xmpp:note xml:lang='en'>Bits of Binary for embedded media and forms; known-hash data is verified before use/caching and historical SHA-1 CIDs are supported. Other CID forms and sender-scoped handling of unsupported hash algorithms are not implemented.</xmpp:note>
         <xmpp:version>1.1</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
