@@ -93,9 +93,8 @@ jobs:
         if: env.ENCRYPTION_SUITE != 'omemo'
         with:
           repository: psi-im/plugins
-          # Integration candidate for the typed extensions and restored GPG filter.
-          # Replace the candidate with env.PLUGINS_REF once the companion release is locked.
-          ref: ${{ inputs.plugins_ref || '86fea64a9c6aa4dc595b3e598206d0219e7b5f7b' }}
+          # Use the released plugin revision from the dependency lock by default.
+          ref: ${{ inputs.plugins_ref || env.PLUGINS_REF }}
           path: encryption-plugins
       - name: Configure compiler cache
         run: |
