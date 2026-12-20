@@ -1,0 +1,97 @@
+name: Frozen Windows Qt5 consumer validation
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/windows-legacy-container.yml'
+      - 'infra/windows-legacy/validate-psi.sh'
+      - 'packaging/windows/build_profile.sh'
+      - 'dependencies.lock.json'
+      - 'iris'
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: read
+concurrency:
+  group: legacy-container-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  validate:
+    name: Build and test Psi in the frozen MINGW64 image
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - name: Check out the source and version history
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Initialize pinned dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          git submodule sync --recursive
+          git submodule update --init --recursive --depth=1
+          bash .github/scripts/ensure-iris-version-history.sh
+      - name: Resolve dependency SDK
+        id: deps
+        uses: ./.github/actions/load-dependencies
+      - name: Prefetch the locked JDNS source for the offline build
+        shell: bash
+        run: |
+          set -euo pipefail
+          jdns_commit=$(python3 -c 'import json, re; v = json.load(open("iris/dependencies.lock.json"))["jdns"]["commit"]; assert re.fullmatch("[0-9a-f]{40}", v); print(v)')
+          jdns_dir=iris/3rdparty/jdns
+          git init "$jdns_dir"
+          git -C "$jdns_dir" fetch --depth=1 https://github.com/psi-im/jdns.git "$jdns_commit"
+          git -C "$jdns_dir" checkout --detach FETCH_HEAD
+          test "$(git -C "$jdns_dir" rev-parse HEAD)" = "$jdns_commit"
+          test -f "$jdns_dir/CMakeLists.txt"
+      - name: Pull immutable toolchain and fetch locked SDK
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SDK_TAG: ${{ steps.deps.outputs.msys2_sdk_tag }}
+          SDK_ARCHIVE: ${{ steps.deps.outputs.msys2_sdk_archive }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $image = (Get-Content dependencies.lock.json -Raw | ConvertFrom-Json).windows_sdks.msys2_qt5.image
+          if ($image -notmatch '^ghcr\.io/psi-im/psi-legacy-mingw64@sha256:[a-f0-9]{64}$') { throw 'Invalid frozen Windows image reference' }
+          $env:GH_TOKEN | docker login ghcr.io --username $env:GITHUB_ACTOR --password-stdin
+          if ($LASTEXITCODE -ne 0) { throw 'GHCR login failed' }
+          try {
+            docker pull $image
+            if ($LASTEXITCODE -ne 0) { throw 'Immutable image pull failed' }
+          } finally {
+            docker logout ghcr.io
+          }
+          "LEGACY_IMAGE=$image" >> $env:GITHUB_ENV
+          New-Item -ItemType Directory -Force sdk-artifact | Out-Null
+          gh release download $env:SDK_TAG --repo $env:GITHUB_REPOSITORY --pattern $env:SDK_ARCHIVE --dir sdk-artifact
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path "sdk-artifact/$env:SDK_ARCHIVE")) { throw 'Locked SDK download failed' }
+      - name: Restore compiler cache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: windows-frozen-qt5-ccache-${{ hashFiles('dependencies.lock.json') }}-${{ github.sha }}
+          restore-keys: |
+            windows-frozen-qt5-ccache-${{ hashFiles('dependencies.lock.json') }}-
+      - name: Build and run regression tests with networking disabled
+        shell: pwsh
+        env:
+          SDK_ARCHIVE: ${{ steps.deps.outputs.msys2_sdk_archive }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          docker run --rm --isolation=process --network none `
+            --mount "type=bind,source=$env:GITHUB_WORKSPACE,target=C:\work" `
+            --env "SDK_ARCHIVE=$env:SDK_ARCHIVE" `
+            --env "QTKEYCHAIN_TAG=$env:QTKEYCHAIN_TAG" `
+            --env "QTKEYCHAIN_COMMIT=$env:QTKEYCHAIN_COMMIT" `
+            $env:LEGACY_IMAGE C:\msys64\usr\bin\bash.exe -lc 'bash infra/windows-legacy/validate-psi.sh'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frozen-windows-qt5-consumer-diagnostics
+          path: artifacts/
+          if-no-files-found: warn
