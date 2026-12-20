@@ -202,6 +202,8 @@ public:
 
     // ContactCapabilitiesAccessingHost
     bool contactCapabilities(int account, const QString &jid, QStringList &features) const override;
+    QMetaObject::Connection requestContactCapabilities(int account, const QString &jid, QObject *context,
+                                                       Completion completion) override;
 
     // ContactStateAccessor
     bool setActivity(int account, const QString &Jid, QDomElement xml) override;

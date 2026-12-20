@@ -6,6 +6,7 @@
 #ifndef PLUGINMANAGER_H
 #define PLUGINMANAGER_H
 
+#include "contactcapabilitiesaccessor.h"
 #include "psiplugin.h"
 
 #include <QDomElement>
@@ -196,6 +197,8 @@ private:
     QStringList mucNicks(int account, const QString &mucJid) const;
     bool        hasCaps(int account, const QString &jid, const QStringList &caps);
     bool        contactCapabilities(int account, const QString &jid, QStringList &features) const;
+    QMetaObject::Connection requestContactCapabilities(int account, const QString &jid, QObject *context,
+                                                       ContactCapabilitiesAccessingHost::Completion completion);
 
     bool setActivity(int account, const QString &Jid, QDomElement xml);
     bool setMood(int account, const QString &Jid, QDomElement xml);

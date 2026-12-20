@@ -1325,6 +1325,39 @@ bool PluginManager::contactCapabilities(int account, const QString &jid, QString
     return true;
 }
 
+QMetaObject::Connection PluginManager::requestContactCapabilities(
+    int account, const QString &jid, QObject *context, ContactCapabilitiesAccessingHost::Completion completion)
+{
+    auto *pa = accountIds_.account(account);
+    const XMPP::Jid address(jid);
+    if (!context || !completion || !pa || !pa->isAvailable() || !address.isValid() || address.isEmpty())
+        return {};
+
+    auto *caps = pa->client()->capsManager();
+    const auto spec = caps->capsSpec(address);
+    if (!caps->isEnabled() || !spec.isValid() || hasCachedCaps(XMPP::CapsRegistry::instance(), spec, 0))
+        return {};
+
+    // False also means that a discovery for this verification tuple is already
+    // in flight. In that case the same capsChanged signal will notify us.
+    caps->requestCaps(address);
+    if (caps->capsSpec(address) != spec || hasCachedCaps(XMPP::CapsRegistry::instance(), spec, 0))
+        return {};
+
+    return connect(caps, &XMPP::CapsManager::capsChanged, context,
+                   [caps, address, spec, completion = std::move(completion)](const XMPP::Jid &changed) {
+                       if (changed.full() != address.full())
+                           return;
+                       // Do not silently substitute the capabilities of a new
+                       // announcement (e.g. a reused MUC nickname).
+                       if (caps->capsSpec(address) != spec) {
+                           completion(false, {});
+                       } else if (hasCachedCaps(XMPP::CapsRegistry::instance(), spec, 0)) {
+                           completion(true, caps->features(address).list());
+                       }
+                   });
+}
+
 int AccountIds::appendAccount(PsiAccount *acc)
 {
     int id = -1;

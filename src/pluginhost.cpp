@@ -1350,6 +1350,12 @@ bool PluginHost::contactCapabilities(int account, const QString &jid, QStringLis
     return manager_->contactCapabilities(account, jid, features);
 }
 
+QMetaObject::Connection PluginHost::requestContactCapabilities(int account, const QString &jid, QObject *context,
+                                                                Completion completion)
+{
+    return manager_->requestContactCapabilities(account, jid, context, std::move(completion));
+}
+
 bool PluginHost::hasInfoProvider() { return hasInfo_; }
 
 QString PluginHost::pluginInfo() { return infoString_; }
