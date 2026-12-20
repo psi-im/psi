@@ -53,6 +53,7 @@ jobs:
           sparse-checkout: |
             packaging/source
             cmake/modules/psi-release-version.cmake
+            .github/scripts
           persist-credentials: false
       - name: Install Qt6 and native dependencies
         run: |
@@ -247,16 +248,12 @@ jobs:
           if [[ ! -f "$PSI_SOURCE_DIR/.archive-version" ]]; then
             legacy_version_args=(-DPSI_VERSION="$VERSION")
           fi
-          cmake -S "$PSI_SOURCE_DIR" -B build-appimage -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
+          bash .source-packaging-tools/.github/scripts/build-linux-qt6.sh \
+            "$PSI_SOURCE_DIR" build-appimage "$QCA_APPIMAGE_PREFIX;$IRIS_PREFIX;$RUNNER_TEMP/keychain" \
+            -DCMAKE_INSTALL_PREFIX=/usr \
             -DCMAKE_INSTALL_LIBDIR=lib/x86_64-linux-gnu \
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
-            -DCMAKE_PREFIX_PATH="$QCA_APPIMAGE_PREFIX;$IRIS_PREFIX;$RUNNER_TEMP/keychain" \
             -DPSI_APPIMAGE_QCA_PREFIX="$QCA_APPIMAGE_PREFIX" \
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DUSE_QT6=ON -DQT_DEFAULT_MAJOR_VERSION=6 \
-            -DBUNDLED_IRIS="$IRIS_BUNDLED" -DIRIS_BUNDLED_QCA=OFF -DIRIS_SYSTEM_QCA=3 \
-            -DIRIS_BUNDLED_USRSCTP=OFF -DIRIS_BUNDLED_OMEMO_C=OFF \
             -DENABLE_PLUGINS=ON -DBUILD_PSIMEDIA=ON -DBUILD_PLUGINS=ALL -DENABLE_AVCALL=ON \
             -DPLUGINS_ROOT_DIR="$PSI_SOURCE_DIR/plugins" -DUSE_KEYCHAIN=ON -DBUNDLED_KEYCHAIN=OFF \
             -DTRANSLATIONS_DIR="$PSI_SOURCE_DIR/translations" -DPSI_FETCH_MISSING_SOURCES=OFF \
@@ -267,7 +264,6 @@ jobs:
             -DPSIMEDIA_SRTP_LIBRARY="$GSTREAMER_EXTRA_SDK/srtp/lib/libsrtp2.so" \
             -DCPACK_APPIMAGE_TOOL_EXECUTABLE="$tools/appimagetool-x86_64.AppImage" \
             -DCPACK_APPIMAGE_RUNTIME_FILE="$tools/runtime-x86_64"
-          cmake --build build-appimage --parallel 4
           mkdir -p "$PWD/packages"
           ARCH=x86_64 cpack --config build-appimage/CPackConfig.cmake -G AppImage \
             -D CPACK_APPIMAGE_RUNTIME_FILE="$tools/runtime-x86_64" \
