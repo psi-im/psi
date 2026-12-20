@@ -1,0 +1,101 @@
+name: Windows locked SDK preflight
+
+on:
+  workflow_call:
+    inputs:
+      profile:
+        description: Locked Windows SDK profile (msvc-qt6 or msys2-qt5)
+        required: true
+        type: string
+    outputs:
+      exists:
+        value: ${{ jobs.check.outputs.exists }}
+      run_ci:
+        value: ${{ jobs.check.outputs.run_ci }}
+      sdk_tag:
+        value: ${{ jobs.check.outputs.sdk_tag }}
+      sdk_archive:
+        value: ${{ jobs.check.outputs.sdk_archive }}
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check locked dependency SDK
+    runs-on: ubuntu-24.04
+    outputs:
+      exists: ${{ steps.check.outputs.exists }}
+      run_ci: ${{ steps.policy.outputs.run_ci }}
+      sdk_tag: ${{ steps.check.outputs.sdk_tag }}
+      sdk_archive: ${{ steps.check.outputs.sdk_archive }}
+
+    steps:
+      - name: Resolve ai branch CI policy
+        id: policy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          PROFILE: ${{ inputs.profile }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PUSH_COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$PROFILE" == msvc-qt6 || "$PROFILE" == msys2-qt5 ]]
+          run_ci=true
+          message=""
+
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            message="$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA" --jq '.commit.message')"
+          elif [[ "$EVENT_NAME" == "push" ]]; then
+            message="$PUSH_COMMIT_MESSAGE"
+          fi
+
+          if [[ "$EVENT_NAME" != "workflow_dispatch" && "$message" == *"[skip ci]"* ]]; then
+            run_ci=false
+          fi
+
+          echo "run_ci=$run_ci" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        if: steps.policy.outputs.run_ci == 'true'
+        with:
+          fetch-depth: ${{ inputs.profile == 'msvc-qt6' && 1 || 0 }}
+          persist-credentials: false
+
+      - name: Resolve locked Windows SDK
+        id: deps
+        if: steps.policy.outputs.run_ci == 'true'
+        uses: ./.github/actions/load-dependencies
+
+      - name: Check release asset
+        if: steps.policy.outputs.run_ci == 'true'
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SDK_TAG: ${{ inputs.profile == 'msvc-qt6' && steps.deps.outputs.msvc_sdk_tag || steps.deps.outputs.msys2_sdk_tag }}
+          SDK_ARCHIVE: ${{ inputs.profile == 'msvc-qt6' && steps.deps.outputs.msvc_sdk_archive || steps.deps.outputs.msys2_sdk_archive }}
+        run: |
+          set -euo pipefail
+          test -n "$SDK_TAG"
+          test -n "$SDK_ARCHIVE"
+          echo "sdk_tag=$SDK_TAG" >> "$GITHUB_OUTPUT"
+          echo "sdk_archive=$SDK_ARCHIVE" >> "$GITHUB_OUTPUT"
+          # An API failure must not be interpreted as permission to publish a new SDK.
+          releases="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100")"
+          exists="$(jq -rs --arg tag "$SDK_TAG" --arg asset "$SDK_ARCHIVE" '
+            any(.[][]; .tag_name == $tag and .draft == false and
+              any(.assets[]; .name == $asset and .state == "uploaded" and .size > 0))
+          ' <<< "$releases")"
+          if [[ "$exists" == true ]]; then
+            echo "SDK found: $SDK_TAG/$SDK_ARCHIVE"
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+              echo "::error::Missing locked SDK $SDK_TAG/$SDK_ARCHIVE; publish it in a trusted SDK workflow before running PR CI."
+              exit 1
+            fi
+            echo "SDK missing: $SDK_TAG/$SDK_ARCHIVE"
+          fi
