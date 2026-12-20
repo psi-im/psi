@@ -18,8 +18,9 @@ class ReleaseMetadataTest(unittest.TestCase):
             url = entry.find(XMPP + "xep").attrib[RDF + "resource"]
             self.assertRegex(url, r"^https://xmpp\.org/extensions/xep-\d{4}\.html$")
             urls.append(url)
+            # XEP-0453 §4.2 defines all six support statuses.
             self.assertIn(entry.findtext(XMPP + "status"),
-                          {"complete", "partial", "planned"})
+                          {"complete", "partial", "planned", "deprecated", "removed", "wontfix"})
         self.assertEqual(len(urls), len(set(urls)))
         for number in (301, 358, 373, 374, 384, 420, 428, 447, 448, 454, 461, 490):
             self.assertIn(f"https://xmpp.org/extensions/xep-{number:04d}.html", urls)
