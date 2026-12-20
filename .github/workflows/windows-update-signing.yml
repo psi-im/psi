@@ -1,0 +1,24 @@
+name: Windows update signing key validation
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'packaging/windows/keys/update-public.pem'
+      - '.github/scripts/check-windows-update-signing.sh'
+      - '.github/workflows/windows-update-signing.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    if: github.repository == 'psi-im/psi' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate the stable update signing identity
+        env:
+          VERSION: '2.0'
+          PSI_UPDATE_SIGNING_PRIVATE_KEY_PEM: ${{ secrets.PSI_UPDATE_SIGNING_PRIVATE_KEY_PEM }}
+        run: bash .github/scripts/check-windows-update-signing.sh

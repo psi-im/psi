@@ -79,6 +79,13 @@ jobs:
           fi
           printf 'version=%s\npublish=%s\n' "$version" "$publish" >> "$GITHUB_OUTPUT"
 
+      - name: Verify stable update signing identity
+        if: steps.verify.outputs.publish == 'true'
+        env:
+          VERSION: ${{ steps.verify.outputs.version }}
+          PSI_UPDATE_SIGNING_PRIVATE_KEY_PEM: ${{ secrets.PSI_UPDATE_SIGNING_PRIVATE_KEY_PEM }}
+        run: bash .github/scripts/check-windows-update-signing.sh
+
       - name: Require successful master CI and published dependencies
         if: steps.verify.outputs.publish == 'true'
         env:
@@ -266,6 +273,18 @@ jobs:
         with:
           path: release-notes-source
           persist-credentials: false
+      - name: Check out update publication tools
+        if: needs.gate.outputs.publish == 'true'
+        uses: actions/checkout@v4
+        with:
+          path: update-source
+          persist-credentials: false
+      - name: Recheck update signing before release publication
+        if: needs.gate.outputs.publish == 'true'
+        env:
+          PSI_UPDATE_SIGNING_PRIVATE_KEY_PEM: ${{ secrets.PSI_UPDATE_SIGNING_PRIVATE_KEY_PEM }}
+        run: bash update-source/.github/scripts/check-windows-update-signing.sh
+
       - name: Publish all verified assets
         if: needs.gate.outputs.publish == 'true'
         run: |
@@ -294,12 +313,6 @@ jobs:
               'any(.assets[]; .name == $name and .digest == $digest)' "$RUNNER_TEMP/release.json" >/dev/null
           done
 
-      - name: Check out update publication tools
-        if: needs.gate.outputs.publish == 'true'
-        uses: actions/checkout@v4
-        with:
-          path: update-source
-          persist-credentials: false
       - name: Promote verified Windows update
         if: needs.gate.outputs.publish == 'true'
         env:

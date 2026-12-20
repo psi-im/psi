@@ -1,4 +1,7 @@
 from pathlib import Path
+import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -18,6 +21,43 @@ class WindowsUpdateTest(unittest.TestCase):
         for tag in ("../2.0", "1.6", "1.6_rc1", "1.6_b2", "2.0_rc1", "2.0_b1", "2.0.65536", "2.01", "2.0.0.1"):
             with self.assertRaises(ValueError):
                 release_key(tag)
+
+    def test_update_signing_preflight(self):
+        script = ROOT / ".github/scripts/check-windows-update-signing.sh"
+        public = ROOT / "packaging/windows/keys/update-public.pem"
+        subprocess.run(["openssl", "rsa", "-pubin", "-in", str(public), "-noout"], check=True)
+        subprocess.run(["openssl", "pkey", "-pubin", "-in", str(public), "-pubcheck", "-noout"], check=True)
+        # Exercise the actual release helper in an isolated repository layout.
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            helper = root / ".github/scripts/check-windows-update-signing.sh"
+            pin = root / "packaging/windows/keys/update-public.pem"
+            helper.parent.mkdir(parents=True)
+            pin.parent.mkdir(parents=True)
+            shutil.copyfile(script, helper)
+            shutil.copyfile(public, pin)
+            private = root / "test-private.pem"
+            subprocess.run(["openssl", "genpkey", "-algorithm", "RSA",
+                            "-pkeyopt", "rsa_keygen_bits:2048", "-out", str(private)],
+                           check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            env = os.environ.copy()
+            env.pop("PSI_UPDATE_SIGNING_PRIVATE_KEY_PEM", None)
+            def run(version, secret=None):
+                config = dict(env, VERSION=version)
+                if secret is not None:
+                    config["PSI_UPDATE_SIGNING_PRIVATE_KEY_PEM"] = secret
+                return subprocess.run(["bash", str(helper)], env=config, capture_output=True, text=True)
+            self.assertEqual(run("1.6_rc3").returncode, 0)
+            self.assertEqual(run("2.0_rc1").returncode, 0)
+            self.assertNotEqual(run("2.0").returncode, 0)
+            secret = private.read_text()
+            self.assertNotEqual(run("2.0", secret).returncode, 0)
+            subprocess.run(["openssl", "pkey", "-in", str(private), "-pubout", "-out", str(pin)],
+                           check=True)
+            valid = run("2.0", secret)
+            self.assertEqual(valid.returncode, 0, valid.stderr)
+            self.assertIn("Stable update signing key matches", valid.stdout)
+            self.assertNotEqual(run("2.0", "invalid key").returncode, 0)
 
     def test_staging_and_manifest(self):
         with tempfile.TemporaryDirectory() as temp:

@@ -57,9 +57,11 @@ The Windows package must contain precisely the selected install identity.
 The controller checks release/channel, HTTPS, size, SHA-256, launcher
 protocol and downgrade policy; central ZIP validation plus bounded minizip
 extraction refuses traversal, duplicate paths, symlinks and invalid CRCs.
-The official public build trusts GitHub HTTPS; the optional
-`PSI_UPDATE_VERIFY_KEY_FILE` pins an RSA/SHA-256 public key for detached
-manifest signatures. A custom manifest URL requires a pinned key.
+The official build requires a detached RSA/SHA-256 manifest signature in
+addition to GitHub HTTPS. Its permanent public key is committed at
+`packaging/windows/keys/update-public.pem` and embedded in the Windows package.
+A custom manifest URL requires an explicitly configured
+`PSI_UPDATE_VERIFY_KEY_FILE`. Missing or invalid signatures fail closed.
 
 Release packages remain in the existing version-tagged releases, with the
 ordinary filenames and checksum contracts. After verifying the regular
@@ -74,9 +76,14 @@ updates. The stable pointer cannot move backwards or replace a previously
 promoted version, even if a supplemental build replaces the ordinary ZIP.
 The original immutable update asset remains available to prior clients.
 
-Optional repository secret `PSI_UPDATE_SIGNING_PRIVATE_KEY_PEM` signs
-pointer bytes before publication; a signed channel cannot silently become
-unsigned. Public packages do not embed a signing key unless configured.
+The repository secret `PSI_UPDATE_SIGNING_PRIVATE_KEY_PEM` is required for
+stable update publication. The release gate compares the derived public key
+to the committed key and signs a verification probe before packaging; the
+publication jobs recheck it before modifying releases. The publisher verifies
+the detached signature against the committed key and downloads both published
+metadata files to verify them again. Private key material is never embedded
+in packages or printed. Keep a protected backup of the private key: changing
+the pinned public key requires a deliberate client trust migration.
 No release is published from a pull request or build-only run.
 
 ## Verification and limitations

@@ -11,6 +11,8 @@ if [[ ! "$VERSION" =~ ^[1-9][0-9]*\.(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*))?$ ]] \
 fi
 source_zip=$(realpath "$1")
 script_root=$(cd "$(dirname "$0")/../.." && pwd)
+public_key="$script_root/packaging/windows/keys/update-public.pem"
+bash "$script_root/.github/scripts/check-windows-update-signing.sh"
 [[ "$(basename "$source_zip")" == "psi-$VERSION-win10-x64.zip" ]]
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -53,30 +55,22 @@ gh api "repos/$GITHUB_REPOSITORY/releases/tags/$VERSION" |
     'any(.assets[]; .name == $name and .digest == $digest and .size == $size)' >/dev/null
 rm "$asset"
 
-# Public builds rely on GitHub HTTPS. A pinned-key deployment may opt
-# into detached signatures; once signed, do not silently downgrade.
-if [[ -n "${PSI_UPDATE_SIGNING_PRIVATE_KEY_PEM:-}" ]]; then
-    printf '%s\n' "$PSI_UPDATE_SIGNING_PRIVATE_KEY_PEM" > private.pem
-    chmod 600 private.pem
-    openssl dgst -sha256 -sign private.pem -out windows-x64.json.sig windows-x64.json
-    openssl pkey -in private.pem -pubout -out public.pem
-    openssl dgst -sha256 -verify public.pem -signature windows-x64.json.sig windows-x64.json
-    rm private.pem public.pem
-elif [[ -n "$existing" ]] && jq -e 'any(.assets[]; .name == "windows-x64.json.sig")' <<< "$existing" >/dev/null; then
-    echo "Refusing to replace signed update channel without signing key" >&2
-    exit 1
-fi
+# The official stable channel is always signed with the pinned key.
+printf '%s\n' "$PSI_UPDATE_SIGNING_PRIVATE_KEY_PEM" | \
+    openssl dgst -sha256 -sign /dev/stdin -out windows-x64.json.sig windows-x64.json
+unset PSI_UPDATE_SIGNING_PRIVATE_KEY_PEM
+openssl dgst -sha256 -verify "$public_key" -signature windows-x64.json.sig windows-x64.json
 if [[ -z "$existing" ]]; then
     gh release create "$pointer" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
         --prerelease --title "Psi Windows stable update manifest" \
         --notes "Mutable Windows update manifest; packages are in versioned releases."
 fi
-if [[ -f windows-x64.json.sig ]]; then
-    gh release upload "$pointer" windows-x64.json.sig --repo "$GITHUB_REPOSITORY" --clobber
-fi
+gh release upload "$pointer" windows-x64.json.sig --repo "$GITHUB_REPOSITORY" --clobber
 gh release upload "$pointer" windows-x64.json --repo "$GITHUB_REPOSITORY" --clobber
 mkdir -p published
-gh release download "$pointer" --repo "$GITHUB_REPOSITORY" --pattern windows-x64.json --dir published
+gh release download "$pointer" --repo "$GITHUB_REPOSITORY" --pattern windows-x64.json --pattern windows-x64.json.sig --dir published
 cmp windows-x64.json published/windows-x64.json
+cmp windows-x64.json.sig published/windows-x64.json.sig
+openssl dgst -sha256 -verify "$public_key" -signature published/windows-x64.json.sig published/windows-x64.json
 rm -rf published
 rm -f previous.json

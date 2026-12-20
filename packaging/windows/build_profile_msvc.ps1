@@ -78,6 +78,8 @@ $qcaPluginPath = Join-Path $sdkDir 'lib\qca3-qt6'
 Invoke-Checked python @((Join-Path $PSScriptRoot 'qca_providers.py'),
     '--sdk', $sdkDir, '--require', 'wincrypto', 'cyrus-sasl', 'wingss')
 
+$updatePublicKey = Join-Path $sourceDir 'packaging/windows/keys/update-public.pem'
+if (-not (Test-Path -LiteralPath $updatePublicKey -PathType Leaf)) { throw 'Pinned Windows update public key is missing' }
 $configureLog = Join-Path $outputDir 'configure-modern.log'
 $configureArgs = @(
     '-S', '.',
@@ -95,6 +97,7 @@ $configureArgs = @(
     '-DQT_DEFAULT_MAJOR_VERSION=6',
     '-DUSE_QT6=ON',
     '-DPSI_WINDOWS_AUTO_UPDATE=ON',
+    "-DPSI_UPDATE_VERIFY_KEY_FILE=$updatePublicKey",
     '-DUSE_MXE=OFF',
     '-DUSE_CCACHE=OFF',
     '-DCMAKE_C_COMPILER_LAUNCHER=ccache',
@@ -132,6 +135,12 @@ if ($LASTEXITCODE -ne 0) {
     throw "CMake configure failed with exit code $LASTEXITCODE"
 }
 
+$trustHeader = Join-Path $buildDir 'src/UpdateTrustConfig.h'
+$trustText = (Get-Content -LiteralPath $trustHeader -Raw).Replace("`r`n", "`n")
+$keyText = (Get-Content -LiteralPath $updatePublicKey -Raw).Replace("`r`n", "`n").Trim()
+if (-not $trustText.Contains('signaturesRequired = 1 != 0;') -or -not $trustText.Contains($keyText)) {
+    throw 'Official Windows build does not require the pinned update signature'
+}
 $configureText = Get-Content $configureLog -Raw
 foreach ($required in @(
     'QCA: selected system QCA 3',
