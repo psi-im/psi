@@ -258,7 +258,7 @@ class DependencyLockTests(unittest.TestCase):
                           "'iris'", "'tests/serverless/**'"):
             self.assertNotIn(unrelated, triggers)
         self.assertEqual(content.count("cmake --build build --target"), 1)
-        self.assertIn("env.PLUGINS_REF", content)
+        self.assertIn("ref: ${{ inputs.plugins_ref || env.PLUGINS_REF }}", content)
         self.assertNotIn("OPENPGP_PROVIDER_TEST_REF", content)
         for old in ("otr-prosody.yml", "omemo-first-contact.yml"):
             self.assertFalse((root / old).exists())

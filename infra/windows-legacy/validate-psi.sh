@@ -16,8 +16,15 @@ mkdir -p "$XDG_CONFIG_HOME"
 # The source checkout belongs to the host runner, not the container user.
 git config --global --add safe.directory "$PWD"
 git config --global --add safe.directory "$PWD/iris"
+git config --global --add safe.directory "$PWD/iris/3rdparty/jdns"
 git rev-parse --verify HEAD
 git -C iris rev-parse --verify HEAD
+
+# Iris uses its existing local-source discovery for bundled JDNS. Verify the
+# pre-fetched revision again inside the network-isolated container.
+jdns_commit=$(python -c 'import json, re; v = json.load(open("iris/dependencies.lock.json"))["jdns"]["commit"]; assert re.fullmatch("[0-9a-f]{40}", v); print(v)')
+test -f iris/3rdparty/jdns/CMakeLists.txt
+test "$(git -C iris/3rdparty/jdns rev-parse HEAD)" = "$jdns_commit"
 
 grep -Fx "QtKeychain tag: $QTKEYCHAIN_TAG" /c/legacy/manifest.txt
 grep -Fx "QtKeychain commit: $QTKEYCHAIN_COMMIT" /c/legacy/manifest.txt
