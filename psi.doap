@@ -676,7 +676,7 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0215.html'/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>Discovers STUN/TURN services for Jingle; not all push acknowledgement and optional service-port behavior is implemented.</xmpp:note>
+        <xmpp:note xml:lang='en'>Discovers STUN/TURN services for Jingle, acknowledges trusted server pushes and accepts credentials replies without a port. Ordinary service announcements still require an explicit port.</xmpp:note>
         <xmpp:version>1.0.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
