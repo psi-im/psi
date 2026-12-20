@@ -3,14 +3,23 @@
 
 #include "iris/xmpp_caps.h"
 
+#include <QString>
+#include <QTimer>
+
 class PsiCapsRegistry : public XMPP::CapsRegistry {
     Q_OBJECT
 
 public:
-    PsiCapsRegistry(QObject *parent = nullptr);
+    explicit PsiCapsRegistry(const QString &cacheFile, QObject *parent = nullptr);
+    ~PsiCapsRegistry() override;
 
-    void       saveData(const QByteArray &data);
-    QByteArray loadData();
+protected:
+    void       saveData(const QByteArray &data) override;
+    QByteArray loadData() override;
+
+private:
+    QString cacheFile_;
+    QTimer  saveTimer_;
 };
 
 #endif // PSICAPSREGSITRY_H
