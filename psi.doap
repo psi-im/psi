@@ -332,8 +332,8 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0082.html'/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>Modern XMPP timestamps; not all supported precision and lexical forms are retained losslessly.</xmpp:note>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:note xml:lang='en'>Qt-based XMPP timestamp handling with UTC, explicit offsets and millisecond fractions; XEP-0082 permits implementations to ignore fractional seconds.</xmpp:note>
         <xmpp:version>1.1.1</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
