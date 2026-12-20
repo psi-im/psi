@@ -10,6 +10,7 @@ on:
       - 'cmake/modules/psi-windows-update.cmake'
       - 'tests/windows-update/**'
       - '.github/scripts/promote-windows-update.sh'
+      - '.github/scripts/check-windows-update-signing.sh'
       - '.github/workflows/windows-msvc-qt6-profile.yml'
       - '.github/workflows/windows-msvc-qt6-packaging.yml'
   workflow_dispatch:
@@ -85,6 +86,13 @@ jobs:
             echo "tag_ref=$tag_ref" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Verify stable update signing identity
+        if: github.event_name == 'workflow_dispatch' && inputs.publish
+        env:
+          VERSION: ${{ steps.check.outputs.version }}
+          PSI_UPDATE_SIGNING_PRIVATE_KEY_PEM: ${{ secrets.PSI_UPDATE_SIGNING_PRIVATE_KEY_PEM }}
+        run: bash .github/scripts/check-windows-update-signing.sh
+
   package:
     needs: plan
     name: All-in-one Windows ZIP/NSIS and smoke test
@@ -112,6 +120,12 @@ jobs:
         with:
           name: psi-windows-msvc-qt612-x64
           path: release-assets
+      - name: Recheck update signing before asset publication
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          PSI_UPDATE_SIGNING_PRIVATE_KEY_PEM: ${{ secrets.PSI_UPDATE_SIGNING_PRIVATE_KEY_PEM }}
+        run: bash .github/scripts/check-windows-update-signing.sh
+
       - name: Publish verified Windows packages
         env:
           GH_TOKEN: ${{ github.token }}
