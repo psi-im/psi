@@ -364,10 +364,10 @@ PsiCon::PsiCon() : QObject(nullptr)
 
     d->defaultMenuBar = new QMenuBar(nullptr);
 
-    XMPP::CapsRegistry::setInstance(new PsiCapsRegistry(this));
-    XMPP::CapsRegistry *pcr = XMPP::CapsRegistry::instance();
-    connect(pcr, SIGNAL(destroyed(QObject *)), pcr, SLOT(save()));
-    connect(pcr, SIGNAL(registered(const XMPP::CapsSpec &)), pcr, SLOT(save()));
+    auto *pcr = new PsiCapsRegistry(ApplicationInfo::homeDir(ApplicationInfo::CacheLocation)
+                                       + QStringLiteral("/caps.xml"),
+                                   this);
+    XMPP::CapsRegistry::setInstance(pcr);
     pcr->load();
 }
 
