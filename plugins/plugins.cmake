@@ -11,6 +11,7 @@ list(APPEND PLUGINS_INCLUDES
     ${CMAKE_CURRENT_LIST_DIR}/include/applicationinfoaccessor.h
     ${CMAKE_CURRENT_LIST_DIR}/include/chattabaccessor.h
     ${CMAKE_CURRENT_LIST_DIR}/include/commandexecutor.h
+    ${CMAKE_CURRENT_LIST_DIR}/include/contactcapabilitiesaccessor.h
     ${CMAKE_CURRENT_LIST_DIR}/include/contactinfoaccessinghost.h
     ${CMAKE_CURRENT_LIST_DIR}/include/contactinfoaccessor.h
     ${CMAKE_CURRENT_LIST_DIR}/include/contactstateaccessinghost.h

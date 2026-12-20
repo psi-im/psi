@@ -814,6 +814,13 @@ void PluginManager::addContactMenu(QMenu *menu, PsiAccount *account, QString jid
     }
 }
 
+void PluginManager::addMucOccupantMenu(QMenu *menu, PsiAccount *account, const QString &jid)
+{
+    const int id = accountIds_.id(account);
+    for (auto *host : std::as_const(pluginsByPriority_))
+        host->addMucOccupantMenu(menu, id, jid);
+}
+
 void PluginManager::setupChatTab(QWidget *tab, PsiAccount *account, const QString &contact)
 {
     int i = accountIds_.id(account);
@@ -1282,6 +1289,38 @@ bool PluginManager::hasCaps(int account, const QString &jid, const QStringList &
         return pa->client()->capsManager()->features(jid).test(caps);
     }
     return false;
+}
+
+namespace {
+// Prefer the complete verification tuple on current Iris. Keep compatibility
+// with the string-keyed CapsRegistry API in older system Iris installations.
+template<typename Registry>
+auto hasCachedCaps(const Registry *registry, const XMPP::CapsSpec &spec, int)
+    -> decltype(registry->isRegistered(spec))
+{
+    return registry->isRegistered(spec);
+}
+
+template<typename Registry>
+bool hasCachedCaps(const Registry *registry, const XMPP::CapsSpec &spec, long)
+{
+    return registry->isRegistered(spec.flatten());
+}
+} // namespace
+
+bool PluginManager::contactCapabilities(int account, const QString &jid, QStringList &features) const
+{
+    features.clear();
+    auto *pa = accountIds_.account(account);
+    const XMPP::Jid address(jid);
+    if (!pa || !address.isValid() || address.isEmpty())
+        return false;
+    auto *caps = pa->client()->capsManager();
+    const auto spec = caps->capsSpec(address);
+    if (!spec.isValid() || !hasCachedCaps(XMPP::CapsRegistry::instance(), spec, 0))
+        return false;
+    features = caps->features(address).list();
+    return true;
 }
 
 int AccountIds::appendAccount(PsiAccount *acc)

@@ -951,6 +951,13 @@ void GCMainDlg::showContactContextMenu(const QString &nick, const QPoint &global
     pm->addAction(act);
     act->setData(3);
 
+#ifdef PSI_PLUGINS
+    auto *pluginMenu = new QMenu(tr("Plugins"), pm);
+    PluginManager::instance()->addMucOccupantMenu(pluginMenu, account(), jid().withResource(itm->name).full());
+    if (!pluginMenu->isEmpty())
+        pm->addMenu(pluginMenu);
+#endif
+
     const QString css = PsiOptions::instance()->getOption("options.ui.chat.css").toString();
     if (!css.isEmpty()) {
         pm->setStyleSheet(css);
@@ -959,7 +966,11 @@ void GCMainDlg::showContactContextMenu(const QString &nick, const QPoint &global
     bool enabled = false;
     const QString actionNick = itm->name;
     act          = pm->exec(globalPosition);
-    if (act) {
+    if (act
+#ifdef PSI_PLUGINS
+        && !pluginMenu->actions().contains(act)
+#endif
+    ) {
         x       = act->data().toInt();
         enabled = act->isEnabled();
     }
