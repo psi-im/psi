@@ -31,7 +31,9 @@ public:
     enum class State { Unavailable, Idle, Checking, Downloading, Preparing, Ready, Failed };
     Q_ENUM(State)
 
-    explicit WindowsUpdateController(QObject* parent = nullptr);
+    explicit WindowsUpdateController(std::function<bool()> autoCheckEnabled,
+                                     std::function<QString()> activeProfile,
+                                     QObject* parent = nullptr);
     ~WindowsUpdateController() override;
 
     State state() const { return _state; }
@@ -73,6 +75,8 @@ private:
     QString currentIdentity() const;
     bool installedLayout() const;
 
+    std::function<bool()> _autoCheckEnabled;
+    std::function<QString()> _activeProfile;
     std::unique_ptr<QLockFile> _installLock;
     QThread* _prepareThread = nullptr;
     QNetworkAccessManager _network;

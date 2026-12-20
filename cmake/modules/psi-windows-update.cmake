@@ -75,3 +75,21 @@ add_executable(PsiUpdateArchiveTest EXCLUDE_FROM_ALL
     "${PROJECT_SOURCE_DIR}/tests/windows-update/archive_test.cpp" update/WindowsZipInstaller.cpp)
 target_include_directories(PsiUpdateArchiveTest PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" ${ZLIB_INCLUDE_DIRS})
 target_link_libraries(PsiUpdateArchiveTest Qt6::Core zip ZLIB::ZLIB)
+
+# Compile the same production controller, trust verifier and archive installer
+# against test-only trust configuration (never installed or linked into Psi).
+add_executable(PsiSignedUpdateProbe EXCLUDE_FROM_ALL
+    "${PROJECT_SOURCE_DIR}/tests/windows-update/signed_probe.cpp"
+    update/WindowsUpdateController.cpp update/WindowsUpdateController.h
+    update/WindowsZipInstaller.cpp update/UpdateTrustPolicy.cpp)
+target_include_directories(PsiSignedUpdateProbe BEFORE PRIVATE
+    "${PROJECT_SOURCE_DIR}/tests/windows-update/signed-config")
+target_include_directories(PsiSignedUpdateProbe PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" ${ZLIB_INCLUDE_DIRS})
+target_link_libraries(PsiSignedUpdateProbe Qt6::Core Qt6::Network zip ZLIB::ZLIB shell32 ole32 propsys uuid user32)
+psi_link_qca(PsiSignedUpdateProbe)
+
+find_package(Qt6 REQUIRED COMPONENTS Test)
+add_executable(PsiUpdateBannerTest EXCLUDE_FROM_ALL
+    "${PROJECT_SOURCE_DIR}/tests/windows-update/banner_test.cpp"
+    update/SidebarUpdateBanner.cpp update/SidebarUpdateBanner.h)
+target_link_libraries(PsiUpdateBannerTest Qt6::Widgets Qt6::Test)

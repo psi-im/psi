@@ -154,23 +154,34 @@ foreach ($required in @(
 }
 
 Invoke-Checked cmake @('--build', $buildDir, '--parallel', '4')
-Invoke-Checked cmake @('--build', $buildDir, '--target', 'PsiUpdateProbe', 'PsiUpdateArchiveTest', '--parallel', '4')
+Invoke-Checked cmake @('--build', $buildDir, '--target', 'PsiUpdateProbe', 'PsiUpdateArchiveTest', 'PsiSignedUpdateProbe', 'PsiUpdateBannerTest', '--parallel', '4')
 $launcher = Get-ChildItem $buildDir -Recurse -Filter 'PsiLauncher.exe' -File | Select-Object -First 1
 $updater = Get-ChildItem $buildDir -Recurse -Filter 'PsiUpdater.exe' -File | Select-Object -First 1
 $probe = Get-ChildItem $buildDir -Recurse -Filter 'PsiUpdateProbe.exe' -File | Select-Object -First 1
 $archiveTest = Get-ChildItem $buildDir -Recurse -Filter 'PsiUpdateArchiveTest.exe' -File | Select-Object -First 1
-if (-not $launcher -or -not $updater -or -not $probe -or -not $archiveTest) {
+$signedProbe = Get-ChildItem $buildDir -Recurse -Filter 'PsiSignedUpdateProbe.exe' -File | Select-Object -First 1
+$bannerTest = Get-ChildItem $buildDir -Recurse -Filter 'PsiUpdateBannerTest.exe' -File | Select-Object -First 1
+if (-not $launcher -or -not $updater -or -not $probe -or -not $archiveTest -or -not $signedProbe -or -not $bannerTest) {
     throw 'Windows updater smoke binaries are missing'
 }
 & tests/windows-update/smoke.ps1 -Launcher $launcher.FullName -Updater $updater.FullName -Probe $probe.FullName
 $fixtures = Join-Path $buildDir 'update-fixtures'
 Invoke-Checked python @('tests/windows-update/make-fixtures.py', $fixtures)
 $testOldPath = $env:PATH
+$oldQcaPluginPath = $env:QCA_PLUGIN_PATH
+$oldQpa = $env:QT_QPA_PLATFORM
 try {
     $env:PATH = "$(Join-Path $env:QT_ROOT_DIR 'bin');$(Join-Path $sdkDir 'bin');$env:PATH"
-    Invoke-Checked $archiveTest.FullName @((Join-Path $fixtures '8.1.zip'), (Join-Path $fixtures '8.2.zip'))
+    $env:QCA_PLUGIN_PATH = $qcaPluginPath
+    $env:QT_QPA_PLATFORM = 'offscreen'
+    Invoke-Checked $archiveTest.FullName @($fixtures)
+    Invoke-Checked $bannerTest.FullName @('-v1')
+    Invoke-Checked python @('tests/windows-update/signed_https_smoke.py', '--probe', $signedProbe.FullName,
+        '--launcher', $launcher.FullName, '--updater', $updater.FullName, '--stub', $probe.FullName)
 } finally {
     $env:PATH = $testOldPath
+    $env:QCA_PLUGIN_PATH = $oldQcaPluginPath
+    $env:QT_QPA_PLATFORM = $oldQpa
 }
 
 if ($RunTests) {

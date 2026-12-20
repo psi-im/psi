@@ -39,7 +39,7 @@ The controller belongs to the current PsiCon, with one installer lock across
 profiles. The restart goes through PsiCon's normal graceful shutdown and
 preserves the selected profile. The native switcher waits for the old
 process, records previous/pending pointers, atomically selects the prepared
-runtime, waits for a 60-second event-loop health marker and rolls back on
+runtime, waits for a 120-second startup health marker and rolls back on
 failure or interrupted transaction. The initial launcher and the previous
 runtime stay on disk. A failed version is not automatically retried. Profiles
 already running in separate processes are not forcibly terminated.
@@ -88,7 +88,15 @@ shortcut starts the next runtime; tests verify HWND identity/relaunch
 properties, stale runtime redirection, rollback and recovery after an
 interrupted pointer transaction. The full packaging smoke launches the
 actual installed Psi. Python dependency-lock tests cover staging, version
-ordering and content-addressed manifest creation.
+ordering and content-addressed manifest creation. The ZIP audit fixtures also
+cover Windows reserved names, case-insensitive collisions, links, encrypted
+entries, oversized and truncated directories, CRC failures, and incorrect
+version identities. A separate smoke target links the production controller,
+RSA verifier and ZIP installer with disposable loopback HTTPS credentials.
+It runs the native switch and unchanged ShellLink after a signed download,
+and verifies that modified, bad or missing signatures, wrong channels and
+same-version offers never download a ZIP. A bad ZIP hash cannot stage a
+version. The update banner and manual-check feedback also have regressions.
 
 The native tests do not simulate actual Explorer pin/unpin UI. Interactive
 Windows 10/11 verification remains necessary, as does testing an actual

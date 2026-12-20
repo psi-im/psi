@@ -5,8 +5,6 @@
 #include "WindowsZipInstaller.h"
 #include "UpdateTrustPolicy.h"
 #include "WindowsUpdateVersionPolicy.h"
-#include "psioptions.h"
-#include "profiles.h"
 #include "UpdateTrustConfig.h"
 #include "win/WinUpdateHelpers.h"
 #include <QLockFile>
@@ -26,6 +24,7 @@
 #include <QThread>
 #include <QUrlQuery>
 #include <QVersionNumber>
+#include <utility>
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -79,8 +78,11 @@ bool packagedByStore()
 
 } // namespace
 
-WindowsUpdateController::WindowsUpdateController(QObject* parent)
-    : QObject(parent)
+WindowsUpdateController::WindowsUpdateController(std::function<bool()> autoCheckEnabled,
+                                                 std::function<QString()> activeProfile,
+                                                 QObject* parent)
+    : QObject(parent), _autoCheckEnabled(std::move(autoCheckEnabled)),
+      _activeProfile(std::move(activeProfile))
 {
     // .../versions/<id>/Psi/bin/psi.exe
     QDir path(QCoreApplication::applicationDirPath());
@@ -156,8 +158,7 @@ void WindowsUpdateController::checkNow()
 
 void WindowsUpdateController::check(bool automatic)
 {
-    if (_prepareThread || _restarting || (automatic && !PsiOptions::instance()->getOption(
-            QStringLiteral("options.auto-update.check-on-startup")).toBool())) return;
+    if (_prepareThread || _restarting || (automatic && !_autoCheckEnabled())) return;
 
     if (!updateChecksCompiled() || !installedLayout() || _state == State::Unavailable) {
         if (!automatic) {
@@ -525,7 +526,7 @@ void WindowsUpdateController::startUpdateAndRestart()
     const QStringList args = {
         QStringLiteral("--root"), _root,
         QStringLiteral("--target"), _identity,
-        QStringLiteral("--profile"), activeProfile,
+        QStringLiteral("--profile"), _activeProfile(),
         QStringLiteral("--wait-pid"),
         QString::number(QCoreApplication::applicationPid())
     };
