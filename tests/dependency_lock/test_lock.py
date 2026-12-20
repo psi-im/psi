@@ -353,11 +353,29 @@ class DependencyLockTests(unittest.TestCase):
             "psimedia-integration.yml": "./.github/actions/load-dependencies",
             "windows-sdk-msvc-qt6.yml": "./.github/actions/load-dependencies",
             "windows-sdk-msys2-qt5.yml": "./.github/actions/load-dependencies",
-            "windows-msvc-qt6.yml": "./.github/actions/load-dependencies",
-            "windows-msys2-qt5.yml": "./.github/actions/load-dependencies",
+            "windows-sdk-preflight.yml": "./.github/actions/load-dependencies",
         }
         for path, needle in workflows.items():
             self.assertIn(needle, (ROOT / ".github/workflows" / path).read_text(), path)
+
+        workflow_dir = ROOT / ".github/workflows"
+        preflight = (workflow_dir / "windows-sdk-preflight.yml").read_text()
+        for output in ("sdk_tag", "sdk_archive"):
+            self.assertIn(f"value: ${{{{ jobs.check.outputs.{output} }}}}", preflight)
+            self.assertIn(f"{output}: ${{{{ steps.check.outputs.{output} }}}}", preflight)
+        self.assertIn("steps.deps.outputs.msvc_sdk_tag", preflight)
+        self.assertIn("steps.deps.outputs.msvc_sdk_archive", preflight)
+        self.assertIn("steps.deps.outputs.msys2_sdk_tag", preflight)
+        self.assertIn("steps.deps.outputs.msys2_sdk_archive", preflight)
+        for path, profile in (("windows-msvc-qt6.yml", "msvc-qt6"),
+                              ("windows-msys2-qt5.yml", "msys2-qt5")):
+            caller = (workflow_dir / path).read_text()
+            self.assertIn("uses: ./.github/workflows/windows-sdk-preflight.yml", caller, path)
+            self.assertIn(f"profile: {profile}", caller, path)
+            for output in ("sdk_tag", "sdk_archive"):
+                self.assertIn(f"{output}: ${{{{ needs.check-sdk.outputs.{output} }}}}", caller, path)
+            self.assertIn("github.event_name != 'pull_request'", caller, path)
+            self.assertNotIn("./.github/actions/load-dependencies", caller, path)
 
 
     def test_native_only_chat_and_windows_packaging(self):
