@@ -49,11 +49,17 @@
     <implements rdf:resource='https://datatracker.ietf.org/doc/html/rfc6122'/>
     <implements rdf:resource='https://datatracker.ietf.org/doc/html/rfc7590'/>
 
+    <!-- Client-side support in Psi, including features provided by bundled Iris, optional official plugins
+         and PsiMedia. Complete refers to applicable client-side behavior; partial notes document limitations.
+         Versions identify the implemented specification revisions; partial entries describe the implemented subset. -->
+
     <!-- XEP-0004: Data Forms -->
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0004.html'/>
-        <xmpp:status>complete</xmpp:status>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Data forms are used for registration, discovery, room configuration and commands. Multi-valued reported cells are not fully preserved.</xmpp:note>
+        <xmpp:version>2.13.2</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -62,6 +68,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0012.html'/>
         <xmpp:status>complete</xmpp:status>
+        <xmpp:note xml:lang='en'>Answers last-activity queries using the idle monitor and queries contacts' last activity.</xmpp:note>
+        <xmpp:version>2.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -69,7 +77,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0016.html'/>
-        <xmpp:status>complete</xmpp:status>
+        <xmpp:status>deprecated</xmpp:status>
+        <xmpp:note xml:lang='en'>Legacy privacy lists remain available; native blocking is preferred where supported.</xmpp:note>
+        <xmpp:version>1.7</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -77,8 +87,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0018.html'/>
-        <xmpp:status>complete</xmpp:status>
-        <xmpp:note xml:lang='en'>Will be dropped.</xmpp:note>
+        <xmpp:status>deprecated</xmpp:status>
+        <xmpp:note xml:lang='en'>Legacy invisible presence is retained for compatibility.</xmpp:note>
+        <xmpp:version>0.2</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -86,8 +97,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0020.html'/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>Only legacy FT.</xmpp:note>
+        <xmpp:status>deprecated</xmpp:status>
+        <xmpp:note xml:lang='en'>Legacy stream feature negotiation for SI file transfer.</xmpp:note>
+        <xmpp:version>1.6</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -95,7 +107,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0022.html'/>
-        <xmpp:status>complete</xmpp:status>
+        <xmpp:status>deprecated</xmpp:status>
+        <xmpp:note xml:lang='en'>Legacy message events; modern chat states and receipts are preferred.</xmpp:note>
+        <xmpp:version>1.4</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -103,7 +117,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0025.html'/>
-        <xmpp:status>complete</xmpp:status>
+        <xmpp:status>deprecated</xmpp:status>
+        <xmpp:note xml:lang='en'>Legacy HTTP polling transport.</xmpp:note>
+        <xmpp:version>1.2</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -111,8 +127,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0027.html'/>
-        <xmpp:status>complete</xmpp:status>
-        <xmpp:note xml:lang='en'>Via plugin.</xmpp:note>
+        <xmpp:status>deprecated</xmpp:status>
+        <xmpp:note xml:lang='en'>Legacy OpenPGP message and presence format through the GnuPG plugin.</xmpp:note>
+        <xmpp:version>1.4</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -120,7 +137,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0030.html'/>
-        <xmpp:status>complete</xmpp:status>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Entity and node discovery, including ad-hoc command nodes. Not a general-purpose responder for arbitrary discovery nodes.</xmpp:note>
+        <xmpp:version>2.5.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -128,7 +147,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0033.html'/>
-        <xmpp:status>complete</xmpp:status>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Extended addressing and multi-recipient history handling; not all reply-to routing is implemented.</xmpp:note>
+        <xmpp:version>1.2.1</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -136,7 +157,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0038.html'/>
-        <xmpp:status>complete</xmpp:status>
+        <xmpp:status>deprecated</xmpp:status>
+        <xmpp:note xml:lang='en'>Legacy iconset format for local icon and emoticon packs.</xmpp:note>
+        <xmpp:version>0.5.1</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -145,6 +168,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0045.html'/>
         <xmpp:status>complete</xmpp:status>
+        <xmpp:note xml:lang='en'>Client-side MUC joining, invitations, occupant and room administration, configuration and destruction.</xmpp:note>
+        <xmpp:version>1.35.6</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -153,6 +178,7 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0047.html'/>
         <xmpp:status>complete</xmpp:status>
+        <xmpp:version>2.0.1</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -160,7 +186,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0048.html'/>
-        <xmpp:status>complete</xmpp:status>
+        <xmpp:status>deprecated</xmpp:status>
+        <xmpp:note xml:lang='en'>Legacy bookmark storage and migration to native PEP bookmarks.</xmpp:note>
+        <xmpp:version>1.2</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -169,7 +197,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0049.html'/>
         <xmpp:status>complete</xmpp:status>
-        <xmpp:note xml:lang='en'>Via plugin.</xmpp:note>
+        <xmpp:note xml:lang='en'>Private XML storage used by legacy bookmarks; also available to the optional Storage Notes plugin.</xmpp:note>
+        <xmpp:version>1.2</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -178,6 +207,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0050.html'/>
         <xmpp:status>complete</xmpp:status>
+        <xmpp:note xml:lang='en'>Ad-hoc command client and server, including remote-control commands.</xmpp:note>
+        <xmpp:version>1.3.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -186,6 +217,7 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0054.html'/>
         <xmpp:status>complete</xmpp:status>
+        <xmpp:version>1.3.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -194,6 +226,7 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0055.html'/>
         <xmpp:status>complete</xmpp:status>
+        <xmpp:version>1.3</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -210,7 +243,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0060.html'/>
-        <xmpp:status>complete</xmpp:status>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>PubSub and PEP discovery, publication, retrieval, configuration and event processing for client features; not a full generic PubSub administration or subscription client.</xmpp:note>
+        <xmpp:version>1.30.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -219,6 +254,7 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0065.html'/>
         <xmpp:status>complete</xmpp:status>
+        <xmpp:version>1.8.2</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -227,7 +263,18 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0066.html'/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>jabber:x:oob only.</xmpp:note>
+        <xmpp:note xml:lang='en'>jabber:x:oob message URLs; not the generic IQ-based out-of-band transfer protocol.</xmpp:note>
+        <xmpp:version>1.6</xmpp:version>
+      </xmpp:SupportedXep>
+    </implements>
+
+    <!-- XEP-0068: Field Standardization for Data Forms -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0068.html'/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Standardized FORM_TYPE and field names for discovery, room configuration and PEP; duplicate fields and conflicting hidden values are detected. Incoming submit forms with an untyped FORM_TYPE do not recognize it as a context indicator.</xmpp:note>
+        <xmpp:version>1.3.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -236,6 +283,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0070.html'/>
         <xmpp:status>complete</xmpp:status>
+        <xmpp:note xml:lang='en'>Client confirmation and denial of HTTP authentication via IQ and message requests.</xmpp:note>
+        <xmpp:version>1.0.3</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -243,7 +292,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0071.html'/>
-        <xmpp:status>complete</xmpp:status>
+        <xmpp:status>deprecated</xmpp:status>
+        <xmpp:note xml:lang='en'>Legacy XHTML-IM rendering; plaintext and supported native message extensions are preferred.</xmpp:note>
+        <xmpp:version>1.5.4</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -251,7 +302,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0077.html'/>
-        <xmpp:status>complete</xmpp:status>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Registration forms and account registration; not all stream-feature registration and redirect flows are implemented.</xmpp:note>
+        <xmpp:version>2.4</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -259,8 +312,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0078.html'/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>Will be dropped.</xmpp:note>
+        <xmpp:status>deprecated</xmpp:status>
+        <xmpp:note xml:lang='en'>Legacy non-SASL authentication.</xmpp:note>
+        <xmpp:version>2.5</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -269,6 +323,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0080.html'/>
         <xmpp:status>complete</xmpp:status>
+        <xmpp:note xml:lang='en'>Personal geolocation via PEP.</xmpp:note>
+        <xmpp:version>1.10.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -277,6 +333,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0082.html'/>
         <xmpp:status>complete</xmpp:status>
+        <xmpp:note xml:lang='en'>Qt-based XMPP timestamp handling with UTC, explicit offsets and millisecond fractions; XEP-0082 permits implementations to ignore fractional seconds.</xmpp:note>
+        <xmpp:version>1.1.1</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -286,6 +344,7 @@
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0083.html'/>
         <xmpp:status>partial</xmpp:status>
         <xmpp:note xml:lang='en'>Nested groups use the fixed :: delimiter; server-stored delimiter preferences are not used.</xmpp:note>
+        <xmpp:version>1.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -294,8 +353,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0084.html'/>
         <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>PEP avatar data and metadata are supported; loading avatars from URLs is not implemented.</xmpp:note>
         <xmpp:version>1.1.4</xmpp:version>
-        <xmpp:note xml:lang='en'>Loading avatars from URLs is not supported at the moment.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
 
@@ -304,6 +363,7 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0085.html'/>
         <xmpp:status>complete</xmpp:status>
+        <xmpp:version>2.1</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -311,7 +371,19 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0086.html'/>
-        <xmpp:status>complete</xmpp:status>
+        <xmpp:status>deprecated</xmpp:status>
+        <xmpp:note xml:lang='en'>Legacy numerical error codes.</xmpp:note>
+        <xmpp:version>1.0</xmpp:version>
+      </xmpp:SupportedXep>
+    </implements>
+
+    <!-- XEP-0091: Delayed Delivery -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0091.html'/>
+        <xmpp:status>deprecated</xmpp:status>
+        <xmpp:note xml:lang='en'>Legacy delayed-delivery timestamp compatibility.</xmpp:note>
+        <xmpp:version>1.4</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -320,6 +392,7 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0092.html'/>
         <xmpp:status>complete</xmpp:status>
+        <xmpp:version>1.1</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -327,7 +400,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0095.html'/>
-        <xmpp:status>complete</xmpp:status>
+        <xmpp:status>deprecated</xmpp:status>
+        <xmpp:note xml:lang='en'>Legacy SI stream initialization for file transfers.</xmpp:note>
+        <xmpp:version>1.2</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -335,7 +410,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0096.html'/>
-        <xmpp:status>complete</xmpp:status>
+        <xmpp:status>deprecated</xmpp:status>
+        <xmpp:note xml:lang='en'>Legacy SI file-transfer profile alongside Jingle.</xmpp:note>
+        <xmpp:version>1.3.1</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -344,6 +421,17 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0100.html'/>
         <xmpp:status>complete</xmpp:status>
+        <xmpp:version>1.0</xmpp:version>
+      </xmpp:SupportedXep>
+    </implements>
+
+    <!-- XEP-0104: HTTP Scheme for URL Data -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0104.html'/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>URL-data sources are used in file sharing; embedded HTTP authentication, cookies and headers are not applied to requests.</xmpp:note>
+        <xmpp:version>0.3.1</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -352,6 +440,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0107.html'/>
         <xmpp:status>complete</xmpp:status>
+        <xmpp:note xml:lang='en'>Personal mood via PEP.</xmpp:note>
+        <xmpp:version>1.2.2</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -360,14 +450,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0108.html'/>
         <xmpp:status>complete</xmpp:status>
-      </xmpp:SupportedXep>
-    </implements>
-
-    <!-- XEP-0113: Simple Whiteboarding -->
-    <implements>
-      <xmpp:SupportedXep>
-        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0113.html'/>
-        <xmpp:status>complete</xmpp:status>
+        <xmpp:note xml:lang='en'>Personal activity via PEP.</xmpp:note>
+        <xmpp:version>1.3</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -375,7 +459,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0115.html'/>
-        <xmpp:status>complete</xmpp:status>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Capabilities advertisement, discovery, hash verification and shared caching are implemented, including identity xml:lang. Canonical sorting can differ from the required UTF-8 octet order for supplementary Unicode characters.</xmpp:note>
+        <xmpp:version>1.6.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -384,6 +470,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0118.html'/>
         <xmpp:status>complete</xmpp:status>
+        <xmpp:note xml:lang='en'>User tune via PEP.</xmpp:note>
+        <xmpp:version>1.3.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -392,6 +480,7 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0128.html'/>
         <xmpp:status>complete</xmpp:status>
+        <xmpp:version>1.0.1</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -399,7 +488,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0138.html'/>
-        <xmpp:status>complete</xmpp:status>
+        <xmpp:status>deprecated</xmpp:status>
+        <xmpp:note xml:lang='en'>Legacy XMPP stream compression.</xmpp:note>
+        <xmpp:version>2.1</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -407,7 +498,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0144.html'/>
-        <xmpp:status>complete</xmpp:status>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Roster item exchange requests and messages are handled; not all mixed-action or malformed item validation is implemented.</xmpp:note>
+        <xmpp:version>1.1.1</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -415,7 +508,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0146.html'/>
-        <xmpp:status>complete</xmpp:status>
+        <xmpp:status>deprecated</xmpp:status>
+        <xmpp:note xml:lang='en'>Legacy remote-control commands restricted to the user's own account; only the implemented command set is available.</xmpp:note>
+        <xmpp:version>1.1</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -423,7 +518,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0147.html'/>
-        <xmpp:status>complete</xmpp:status>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Handles message, join, invite, roster and vCard query actions; other registered actions are not implemented.</xmpp:note>
+        <xmpp:version>1.2</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -431,7 +528,8 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0153.html'/>
-        <xmpp:status>complete</xmpp:status>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Legacy vCard avatar updates; absent and empty update fields are not fully distinguished.</xmpp:note>
         <xmpp:version>1.1.1</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
@@ -441,6 +539,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0157.html'/>
         <xmpp:status>complete</xmpp:status>
+        <xmpp:note xml:lang='en'>Displays server contact addresses from server information data forms.</xmpp:note>
+        <xmpp:version>1.1.1</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -449,6 +549,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0158.html'/>
         <xmpp:status>complete</xmpp:status>
+        <xmpp:note xml:lang='en'>Receives CAPTCHA challenges and submits answers as a client; does not act as a challenge issuer.</xmpp:note>
+        <xmpp:version>1.0.1</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -457,6 +559,7 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0163.html'/>
         <xmpp:status>complete</xmpp:status>
+        <xmpp:version>1.2.2</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -464,7 +567,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0166.html'/>
-        <xmpp:status>complete</xmpp:status>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Native Jingle session lifecycle and registered application/transport profiles; not all generic security-info and session renegotiation behavior is implemented.</xmpp:note>
+        <xmpp:version>1.1.2</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -472,8 +577,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0167.html'/>
-        <xmpp:status>complete</xmpp:status>
-        <xmpp:note xml:lang='en'>Via psimedia library.</xmpp:note>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Native audio/video through PsiMedia; negotiated codecs and dynamic content support depend on the media provider, and full renegotiation is not implemented.</xmpp:note>
+        <xmpp:version>1.2.3</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -482,6 +588,17 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0172.html'/>
         <xmpp:status>complete</xmpp:status>
+        <xmpp:version>1.1</xmpp:version>
+      </xmpp:SupportedXep>
+    </implements>
+
+    <!-- XEP-0174: Serverless Messaging -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0174.html'/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Optional serverless accounts with DNS-SD discovery and direct TCP XML streams; unauthenticated plaintext only.</xmpp:note>
+        <xmpp:version>2.0.1</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -490,7 +607,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0176.html'/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>Used for Jingle RTP sessions and supported file-transfer transports; newer ICE transport is also available.</xmpp:note>
+        <xmpp:note xml:lang='en'>Used for native Jingle RTP and file transfer; active ICE restart is not fully implemented.</xmpp:note>
+        <xmpp:version>1.1.1</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -499,6 +617,17 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0184.html'/>
         <xmpp:status>complete</xmpp:status>
+        <xmpp:version>1.4.0</xmpp:version>
+      </xmpp:SupportedXep>
+    </implements>
+
+    <!-- XEP-0191: Blocking Command -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0191.html'/>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:note xml:lang='en'>Native blocking list, blocking and unblocking, server pushes and corresponding privacy UI.</xmpp:note>
+        <xmpp:version>1.3</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -506,7 +635,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0198.html'/>
-        <xmpp:status>complete</xmpp:status>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Stream-management acknowledgements and resumption, including range validation, rejected enable and failed-resume acknowledgements. Resumed session ID validation and server-advertised maximum resumption time handling are incomplete.</xmpp:note>
+        <xmpp:version>1.6.3</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -515,6 +646,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0199.html'/>
         <xmpp:status>complete</xmpp:status>
+        <xmpp:note xml:lang='en'>Responds to XMPP pings and sends MUC self-pings; transport keepalive is also handled separately.</xmpp:note>
+        <xmpp:version>2.0.1</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -524,6 +657,7 @@
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0202.html'/>
         <xmpp:status>complete</xmpp:status>
         <xmpp:note xml:lang='en'>Via plugin.</xmpp:note>
+        <xmpp:version>2.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -531,7 +665,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0203.html'/>
-        <xmpp:status>complete</xmpp:status>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Modern delayed message timestamps; sender and reason metadata are not retained losslessly.</xmpp:note>
+        <xmpp:version>2.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -539,9 +675,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0215.html'/>
-        <xmpp:status>complete</xmpp:status>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Discovers STUN/TURN services for Jingle, acknowledges trusted server pushes and accepts credentials replies without a port. Ordinary service announcements still require an explicit port.</xmpp:note>
         <xmpp:version>1.0.0</xmpp:version>
-        <xmpp:note xml:lang='en'>Used to discover STUN and TURN services for Jingle transports.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
 
@@ -550,6 +686,17 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0221.html'/>
         <xmpp:status>complete</xmpp:status>
+        <xmpp:version>1.0</xmpp:version>
+      </xmpp:SupportedXep>
+    </implements>
+
+    <!-- XEP-0223: Persistent Storage of Private Data via PubSub -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0223.html'/>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:note xml:lang='en'>Persistent private PEP storage with whitelist access and publish options, used by bookmarks and displayed synchronization.</xmpp:note>
+        <xmpp:version>1.1.1</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -558,7 +705,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0224.html'/>
         <xmpp:status>complete</xmpp:status>
-        <xmpp:note xml:lang='en'>Via plugin.</xmpp:note>
+        <xmpp:note xml:lang='en'>Attention requests through the optional Attention plugin.</xmpp:note>
+        <xmpp:version>1.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -566,7 +714,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0231.html'/>
-        <xmpp:status>complete</xmpp:status>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Bits of Binary for embedded media and forms; known-hash data is verified before use/caching and historical SHA-1 CIDs are supported. Other CID forms and sender-scoped handling of unsupported hash algorithms are not implemented.</xmpp:note>
+        <xmpp:version>1.1</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -575,6 +725,7 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0232.html'/>
         <xmpp:status>complete</xmpp:status>
+        <xmpp:version>0.3</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -592,6 +743,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0245.html'/>
         <xmpp:status>complete</xmpp:status>
+        <xmpp:note xml:lang='en'>/me commands in direct and group chats.</xmpp:note>
+        <xmpp:version>1.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -599,7 +752,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0249.html'/>
-        <xmpp:status>complete</xmpp:status>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Direct MUC invitations; not all password, reason, continuation and thread fields are handled.</xmpp:note>
+        <xmpp:version>1.2</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -608,6 +763,17 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0260.html'/>
         <xmpp:status>complete</xmpp:status>
+        <xmpp:version>1.0.3</xmpp:version>
+      </xmpp:SupportedXep>
+    </implements>
+
+    <!-- XEP-0261: Jingle In-Band Bytestreams Transport Method -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0261.html'/>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:note xml:lang='en'>Native Jingle in-band bytestream transport for file transfer.</xmpp:note>
+        <xmpp:version>1.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -616,6 +782,7 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0264.html'/>
         <xmpp:status>complete</xmpp:status>
+        <xmpp:version>0.4.2</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -624,6 +791,7 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0280.html'/>
         <xmpp:status>complete</xmpp:status>
+        <xmpp:version>1.0.1</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -631,7 +799,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0284.html'/>
-        <xmpp:status>complete</xmpp:status>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Native whiteboard sessions; multiparty shared editing is not implemented.</xmpp:note>
+        <xmpp:version>0.1.4</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -644,11 +814,42 @@
       </xmpp:SupportedXep>
     </implements>
 
+    <!-- XEP-0293: Jingle RTP Feedback Negotiation -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0293.html'/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>PsiMedia supports selected video RTCP feedback (NACK/PLI for VP8); trr-int and other feedback profiles are not generally supported.</xmpp:note>
+        <xmpp:version>1.0.2</xmpp:version>
+      </xmpp:SupportedXep>
+    </implements>
+
+    <!-- XEP-0294: Jingle RTP Header Extensions Negotiation -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0294.html'/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>PsiMedia supports the negotiated MID RTP header extension; generic extension processing and extmap-allow-mixed are not implemented.</xmpp:note>
+        <xmpp:version>1.1.2</xmpp:version>
+      </xmpp:SupportedXep>
+    </implements>
+
+    <!-- XEP-0297: Stanza Forwarding -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0297.html'/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Forwarded messages are processed, including carbons and MAM; generic IQ and presence forwarding is not implemented.</xmpp:note>
+        <xmpp:version>1.0</xmpp:version>
+      </xmpp:SupportedXep>
+    </implements>
+
     <!-- XEP-0300: Use of Cryptographic Hash Functions in XMPP -->
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0300.html'/>
         <xmpp:status>complete</xmpp:status>
+        <xmpp:version>1.0.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -657,7 +858,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0301.html'/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>Live text in direct chats, with encrypted transport where supported by the active encryption method; body-only OpenPGP pauses live text.</xmpp:note>
+        <xmpp:note xml:lang='en'>Live text in direct chats, including encrypted transport where supported; body-only encryption pauses live text.</xmpp:note>
+        <xmpp:version>1.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -675,7 +877,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0313.html'/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>Client-side MAM 2 queries, pagination, direct and MUC archive synchronization, history search and encrypted archive replay.</xmpp:note>
+        <xmpp:note xml:lang='en'>Client-side MAM 2 pagination, direct and MUC archive synchronization, history search and encrypted archive replay; feature coverage depends on the server.</xmpp:note>
+        <xmpp:version>1.1.3</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -683,9 +886,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0320.html'/>
-        <xmpp:status>partial</xmpp:status>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:note xml:lang='en'>DTLS-SRTP for native audio/video calls when the required PsiMedia, QCA and libSRTP support is available.</xmpp:note>
         <xmpp:version>1.0.0</xmpp:version>
-        <xmpp:note xml:lang='en'>DTLS-SRTP protection of audio and video requires the native call implementation and a PsiMedia provider with libSRTP support.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
 
@@ -694,7 +897,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0333.html'/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>Displayed markers are sent and received for supported conversations.</xmpp:note>
+        <xmpp:note xml:lang='en'>Displayed markers are sent and received in supported conversations; not all conversation types support sending markers.</xmpp:note>
+        <xmpp:version>1.0.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -703,6 +907,27 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0334.html'/>
         <xmpp:status>complete</xmpp:status>
+        <xmpp:version>1.0.0</xmpp:version>
+      </xmpp:SupportedXep>
+    </implements>
+
+    <!-- XEP-0338: Jingle Grouping Framework -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0338.html'/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Jingle BUNDLE for native calls, including initial grouping and negotiated content addition; no arbitrary regrouping or coordinated active-call association restart.</xmpp:note>
+        <xmpp:version>1.1.1</xmpp:version>
+      </xmpp:SupportedXep>
+    </implements>
+
+    <!-- XEP-0339: Source-Specific Media Attributes for Jingle -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0339.html'/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Native call providers use negotiated SSRCs for routing; not all source-specific metadata and grouping semantics are handled by the media backend.</xmpp:note>
+        <xmpp:version>1.0.1</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -710,7 +935,8 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0343.html'/>
-        <xmpp:status>complete</xmpp:status>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>SCTP transport for native Jingle applications; explicit DataChannel negotiation is incomplete.</xmpp:note>
         <xmpp:version>0.3.1</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
@@ -720,7 +946,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0353.html'/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>Used for native calls and whiteboard session initiation.</xmpp:note>
+        <xmpp:note xml:lang='en'>Native call and whiteboard session proposals, including multiple resources; not all tie-break and migration behavior is implemented.</xmpp:note>
+        <xmpp:version>0.8.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -730,6 +957,7 @@
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0358.html'/>
         <xmpp:status>partial</xmpp:status>
         <xmpp:note xml:lang='en'>Native Jingle publication discovery and file-sharing sources; not a general-purpose publication browser.</xmpp:note>
+        <xmpp:version>0.4</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -747,8 +975,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0363.html'/>
         <xmpp:status>complete</xmpp:status>
-        <xmpp:version>1.1.0</xmpp:version>
         <xmpp:note xml:lang='en'>Both :0 and legacy namespace.</xmpp:note>
+        <xmpp:version>1.1.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -757,7 +985,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0364.html'/>
         <xmpp:status>complete</xmpp:status>
-        <xmpp:note xml:lang='en'>Via plugin.</xmpp:note>
+        <xmpp:note xml:lang='en'>OTRv3 through the optional OTR plugin and a suitable QCA provider.</xmpp:note>
+        <xmpp:version>0.3.2</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -766,6 +995,7 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0368.html'/>
         <xmpp:status>complete</xmpp:status>
+        <xmpp:note xml:lang='en'>Direct TLS connections with xmpps-client SRV discovery and fallback.</xmpp:note>
         <xmpp:version>1.1.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
@@ -774,8 +1004,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0371.html'/>
-        <xmpp:status>complete</xmpp:status>
-        <xmpp:note xml:lang='en'>Used by native Jingle transports, including calls and file transfer.</xmpp:note>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Native Jingle ICE transport for calls and file transfer; ICE-TCP and full active transport restart are not implemented.</xmpp:note>
+        <xmpp:version>0.3.1</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -783,7 +1014,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0372.html'/>
-        <xmpp:status>complete</xmpp:status>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Message references for supported features such as file sharing; not a general-purpose reference editor.</xmpp:note>
+        <xmpp:version>0.5.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -792,7 +1025,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0373.html'/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>OpenPGP stanza provider via the GnuPG plugin; not a claim of full key discovery and lifecycle conformance.</xmpp:note>
+        <xmpp:note xml:lang='en'>OpenPGP stanza provider through the optional GnuPG plugin; keys are assigned manually, without full automatic discovery and lifecycle handling.</xmpp:note>
+        <xmpp:version>0.7.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -801,7 +1035,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0374.html'/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>Authenticated encrypted chat content and live text through the OpenPGP plugin; peer keys must be available and assigned.</xmpp:note>
+        <xmpp:note xml:lang='en'>Authenticated encrypted chat content and live text through the optional GnuPG plugin; peer keys must be available and assigned.</xmpp:note>
+        <xmpp:version>0.2.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -811,6 +1046,7 @@
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0380.html'/>
         <xmpp:status>partial</xmpp:status>
         <xmpp:note xml:lang='en'>Encryption namespace metadata is produced and consumed by native encryption and supported encryption plugins; not every unsupported encryption method has dedicated UI handling.</xmpp:note>
+        <xmpp:version>0.4.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -819,7 +1055,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0384.html'/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>Native Iris implementation of urn:xmpp:omemo:2 with SCE and legacy eu.siacs.conversations.axolotl interoperability. Encrypted file sharing is supported; encrypted MUCs require OMEMO 2 and suitable room configuration.</xmpp:note>
+        <xmpp:note xml:lang='en'>Native OMEMO 2 (urn:xmpp:omemo:2) with SCE, and legacy eu.siacs.conversations.axolotl interoperability. Encrypted file sharing and members-only OMEMO 2 MUCs are supported; OMEMO 1 and full key lifecycle handling are not implemented.</xmpp:note>
+        <xmpp:version>0.9.1</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -828,6 +1065,7 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0385.html'/>
         <xmpp:status>complete</xmpp:status>
+        <xmpp:version>0.2.1</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -836,7 +1074,18 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0391.html'/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>Encrypted Jingle file transfer using the implemented OMEMO key transport profiles.</xmpp:note>
+        <xmpp:note xml:lang='en'>Known-length encrypted Jingle file transfers with supported OMEMO key transport profiles; indefinite-length streaming is not supported.</xmpp:note>
+        <xmpp:version>0.1.2</xmpp:version>
+      </xmpp:SupportedXep>
+    </implements>
+
+    <!-- XEP-0393: Message Styling -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0393.html'/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Plaintext message styling and preformatted spans/blocks are rendered; the unstyled opt-out is parsed by Iris but not applied by the chat renderer.</xmpp:note>
+        <xmpp:version>1.1.1</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -845,7 +1094,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0396.html'/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>Supports legacy OMEMO key transport and an OMEMO 2/SCE extension proposed by Iris; the latter is not part of the published XEP.</xmpp:note>
+        <xmpp:note xml:lang='en'>Legacy OMEMO key transport and an experimental OMEMO 2/SCE extension; the latter is not part of the published XEP.</xmpp:note>
+        <xmpp:version>0.2.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -854,6 +1104,7 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0398.html'/>
         <xmpp:status>complete</xmpp:status>
+        <xmpp:note xml:lang='en'>Client-side vCard/PEP avatar conversion interoperability, including detection of server-side conversion.</xmpp:note>
         <xmpp:version>1.0.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
@@ -864,6 +1115,17 @@
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0402.html'/>
         <xmpp:status>partial</xmpp:status>
         <xmpp:note xml:lang='en'>Native bookmark synchronization via PEP, with legacy storage fallback depending on server capabilities.</xmpp:note>
+        <xmpp:version>1.2.0</xmpp:version>
+      </xmpp:SupportedXep>
+    </implements>
+
+    <!-- XEP-0410: MUC Self-Ping (Schrödinger's Chat) -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0410.html'/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Automatic and manual MUC self-pings, retry after timeout and rejoin after loss of occupancy; self-pings are not explicitly suspended while a nickname change is pending.</xmpp:note>
+        <xmpp:version>1.1.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -871,8 +1133,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0414.html'/>
-        <xmpp:status>complete</xmpp:status>
-        <xmpp:note xml:lang='en'>All of them.</xmpp:note>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Hash functions are available for supported features; the application has no general security-preferred hash selection policy.</xmpp:note>
+        <xmpp:version>0.4.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -881,7 +1144,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0420.html'/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>Native OMEMO 2 stanza content envelopes, including supported message extensions; OpenPGP full-content encryption is available through its plugin.</xmpp:note>
+        <xmpp:note xml:lang='en'>OMEMO 2 and the optional GnuPG plugin use stanza content envelopes for supported message extensions; not every application payload is covered.</xmpp:note>
+        <xmpp:version>0.5.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -890,7 +1154,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0421.html'/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>Parses and preserves occupant identifiers in presence and messages, including archived messages.</xmpp:note>
+        <xmpp:note xml:lang='en'>Occupant identifiers are parsed and preserved in presence and messages, including archived messages.</xmpp:note>
+        <xmpp:version>1.0.1</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -899,7 +1164,7 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0424.html'/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>Sending and receiving retractions in direct chats and group chats, including archive replay; full conformance remains to be verified.</xmpp:note>
+        <xmpp:note xml:lang='en'>Sending and receiving retractions in direct and group chats, including archive replay; not all tombstone and reason handling is implemented.</xmpp:note>
         <xmpp:version>0.4.1</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
@@ -909,7 +1174,18 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0425.html'/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>Moderator requests and received moderation events and tombstones in MUCs advertising support.</xmpp:note>
+        <xmpp:note xml:lang='en'>Moderator requests and received moderation events and tombstones in MUCs advertising support; no reason entry in the moderation UI.</xmpp:note>
+        <xmpp:version>0.3.2</xmpp:version>
+      </xmpp:SupportedXep>
+    </implements>
+
+    <!-- XEP-0426: Character counting in XMPP -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0426.html'/>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:note xml:lang='en'>Unicode code-point fallback offsets are converted to and from Qt UTF-16 offsets for supported message extensions.</xmpp:note>
+        <xmpp:version>0.3.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -918,7 +1194,28 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0428.html'/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>Parses and produces fallback ranges for supported message extensions, including replies and media sharing.</xmpp:note>
+        <xmpp:note xml:lang='en'>Parses and produces body fallback ranges for supported extensions, including replies and file sharing; no general fallback processing for all extensions and subjects.</xmpp:note>
+        <xmpp:version>0.2.1</xmpp:version>
+      </xmpp:SupportedXep>
+    </implements>
+
+    <!-- XEP-0431: Full Text Search in MAM -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0431.html'/>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:note xml:lang='en'>Capability-gated full-text MAM history search; search semantics and indexing depend on the server.</xmpp:note>
+        <xmpp:version>0.2.0</xmpp:version>
+      </xmpp:SupportedXep>
+    </implements>
+
+    <!-- XEP-0440: SASL Channel-Binding Type Capability -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0440.html'/>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:note xml:lang='en'>Negotiates SASL channel-binding types with the TLS provider; requires suitable QCA and TLS backend support.</xmpp:note>
+        <xmpp:version>1.0.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -927,8 +1224,18 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0444.html'/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>Sending and receiving message reactions; allowed-reaction constraints are not implemented.</xmpp:note>
+        <xmpp:note xml:lang='en'>Sending and receiving reaction sets, including removal; allowed-reaction constraints are not implemented.</xmpp:note>
         <xmpp:version>0.2.1</xmpp:version>
+      </xmpp:SupportedXep>
+    </implements>
+
+    <!-- XEP-0446: File Metadata Element -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0446.html'/>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:note xml:lang='en'>File metadata used by native file sharing and Jingle, including MIME types, hashes, filenames, sizes and media metadata.</xmpp:note>
+        <xmpp:version>0.2.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -937,7 +1244,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0447.html'/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>File metadata, URL and Jingle sources, compatibility with SIMS and authenticated encrypted file sources.</xmpp:note>
+        <xmpp:note xml:lang='en'>File metadata, URL and Jingle sources, compatibility with SIMS and authenticated encrypted file sources; not all source-management workflows are implemented.</xmpp:note>
+        <xmpp:version>0.3.1</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -946,7 +1254,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0448.html'/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>Encrypted SFS sources with authenticated AES-GCM HTTP media transfer; supported cipher and transport subset.</xmpp:note>
+        <xmpp:note xml:lang='en'>Authenticated AES-256-GCM encrypted SFS over HTTPS; other cipher and transport profiles are not implemented.</xmpp:note>
+        <xmpp:version>0.2.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -955,7 +1264,7 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0453.html'/>
         <xmpp:status>complete</xmpp:status>
-        <xmpp:version>0.1.2</xmpp:version>
+        <xmpp:version>0.1.3</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -964,7 +1273,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0454.html'/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>Encrypted HTTP media and file sharing with aesgcm URLs; authentication before exposing decrypted data.</xmpp:note>
+        <xmpp:note xml:lang='en'>Encrypted HTTP media and file sharing with aesgcm URLs; authenticated before exposing decrypted data, limited to the implemented media-sharing profile.</xmpp:note>
+        <xmpp:version>0.1.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -974,6 +1284,7 @@
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0461.html'/>
         <xmpp:status>partial</xmpp:status>
         <xmpp:note xml:lang='en'>Reply references, quoted previews and fallback handling in supported conversations.</xmpp:note>
+        <xmpp:version>0.2.1</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -981,10 +1292,29 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0486.html'/>
-        <xmpp:status>complete</xmpp:status>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Reads MUC avatar hashes and room vCards, and publishes room avatars; a missing hash after a configuration change does not clear the cached avatar.</xmpp:note>
         <xmpp:version>0.1.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
+
+    <!-- XEP-0490: Message Displayed Synchronization -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0490.html'/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Publishes and consumes own displayed positions for direct and group chats through PEP; requires server-side publish-options support.</xmpp:note>
+        <xmpp:version>1.1.0</xmpp:version>
+      </xmpp:SupportedXep>
+    </implements>
+
+    <release>
+      <Version>
+        <revision>2.0</revision>
+        <created>2026-12-20</created>
+        <file-release rdf:resource='https://github.com/psi-im/psi/releases/download/2.0/psi-2.0-all-in-one.tar.xz'/>
+      </Version>
+    </release>
 
     <release>
       <Version>
@@ -993,14 +1323,6 @@
         <file-release rdf:resource='https://github.com/psi-im/psi/releases/download/1.5/psi-1.5.tar.xz'/>
       </Version>
     </release>
-    <!-- XEP-0490: Message Displayed Synchronization -->
-    <implements>
-      <xmpp:SupportedXep>
-        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0490.html'/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>Publishes and consumes own displayed positions for direct and group chats through PEP; end-to-end interoperability remains under release validation.</xmpp:note>
-      </xmpp:SupportedXep>
-    </implements>
 
   </Project>
 </rdf:RDF>
