@@ -27,7 +27,7 @@ on:
         type: boolean
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: windows-sdk-msvc-qt6-${{ inputs.sdk_tag }}
@@ -382,7 +382,9 @@ jobs:
     needs:
       - check
       - build
-    if: needs.check.outputs.need_build == 'true' && needs.build.result == 'success'
+    if: github.event_name != 'pull_request' && needs.check.outputs.need_build == 'true' && needs.build.result == 'success'
+    permissions:
+      contents: write
     runs-on: ubuntu-24.04
     env:
       SDK_ARCHIVE: ${{ needs.check.outputs.sdk_archive }}

@@ -58,7 +58,8 @@ lock unless a manual revision override is supplied.
 | `windows-msvc-qt6-packaging.yml` | Windows packaging/profile PRs (build-only), dispatch or reusable release call; artifact `psi-windows-msvc-qt612-x64` |
 | `appimage-packaging.yml` | Reusable call only |
 | `macos-profile.yml`, `windows-msvc-qt6-profile.yml`, `windows-msys2-qt5-profile.yml` | Reusable calls only |
-| `windows-sdk-msvc-qt6.yml`, `windows-sdk-msys2-qt5.yml` | Manual SDK rebuild or reusable call when SDK is missing |
+| `windows-sdk-preflight.yml` | Read-only reusable preflight shared by the two Windows CI workflows; PRs require the locked SDK asset to exist |
+| `windows-sdk-msvc-qt6.yml`, `windows-sdk-msys2-qt5.yml` | Manual SDK rebuild or reusable call from master/manual CI when SDK is missing; only the separate publish job has write permissions |
 | `psi-1.6-beta1-release.yml`, `psi-1.6-beta2-release.yml` | Historical beta release branches and dispatch; retained for historical release entry points |
 
 GitHub's create event cannot be filtered by branch in the event declaration;
