@@ -324,6 +324,81 @@ public:
         return true;
     }
 
+    bool checkChatEscapeModes(QWidget *widget)
+    {
+        QPointer<QWidget> dialog = widget;
+        QPointer<QTextEdit> edit = composer(widget);
+        QPointer<QWidget> selection = widget->findChild<QWidget *>("mamSelectionToolbar");
+        QPointer<QWidget> findBar;
+        for (auto *child : widget->findChildren<QWidget *>())
+            if (child->inherits("TypeAheadFindBar")) {
+                findBar = child;
+                break;
+            }
+        if (!edit || !selection || !findBar)
+            return false;
+
+        QApplication::setActiveWindow(edit->window());
+        edit->setFocus();
+
+        // The real Ctrl+F action opens search inside the chat; Escape
+        // while the search input has focus must not close the chat.
+        QTest::keyClick(edit, Qt::Key_F, Qt::ControlModifier);
+        auto *findEdit = findBar->findChild<QLineEdit *>();
+        if (!findBar->isVisible() || !findEdit)
+            return false;
+        QTest::keyClicks(findEdit, "serverless-ui-test");
+        QTest::keyClick(findEdit, Qt::Key_Escape);
+        if (!dialog || !dialog->isVisible() || !findBar || findBar->isVisible())
+            return false;
+
+        // Reopen search, then choose Select message via the actual context
+        // menu. Focus the composer, where the original report reproduced.
+        edit->setFocus();
+        QTest::keyClick(edit, Qt::Key_F, Qt::ControlModifier);
+        if (!findBar->isVisible())
+            return false;
+
+        QWidget *row = nullptr;
+        for (auto *text : dialog->findChildren<QTextEdit *>()) {
+            if (!text->isReadOnly() || !text->inherits("ChatMessageText")
+                || !text->toPlainText().contains("serverless-ui-test"))
+                continue;
+            row = text;
+            while (row && !row->property("_psiMamRowKey").isValid())
+                row = row->parentWidget();
+            if (row)
+                break;
+        }
+        if (!row)
+            return false;
+
+        QContextMenuEvent event(QContextMenuEvent::Mouse, QPoint(3, 3), row->mapToGlobal(QPoint(3, 3)));
+        QApplication::sendEvent(row, &event);
+        QPointer<QMenu> menu = dialog->findChild<QMenu *>("mamMessageContextMenu");
+        auto *select = menu ? menu->findChild<QAction *>("mamSelectMessage") : nullptr;
+        if (!select)
+            return false;
+        select->trigger();
+        if (menu)
+            menu->close();
+        if (!selection->isVisible())
+            return false;
+
+        QApplication::setActiveWindow(edit->window());
+        edit->setFocus();
+        QTest::keyClick(edit, Qt::Key_Escape);
+        if (!dialog || !dialog->isVisible() || !selection || selection->isVisible()
+            || !findBar || !findBar->isVisible())
+            return false;
+        QTest::keyClick(edit, Qt::Key_Escape);
+        if (!dialog || !dialog->isVisible() || !findBar || findBar->isVisible())
+            return false;
+
+        qInfo("UI-PROBE ESCAPE: selection and find cancel before closing the chat");
+        return true;
+    }
+
     void disable()
     {
         auto *enabled = options->findChild<QCheckBox *>("serverlessEnabled");
@@ -1232,6 +1307,10 @@ public:
             } else {
                 if (!checkComposerHistoryShortcuts(chat)) {
                     fail("Composer correction/history shortcut behavior is incorrect");
+                    return;
+                }
+                if (!checkChatEscapeModes(chat)) {
+                    fail("Escape did not cancel message selection or chat search");
                     return;
                 }
                 disable();

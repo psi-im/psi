@@ -136,10 +136,14 @@ void TypeAheadFindBar::init()
     d->le_find->setToolTip(tr("Search"));
     connect(d->le_find, SIGNAL(textEdited(const QString &)), SLOT(textChanged(const QString &)));
     addWidget(d->le_find);
-    if (d->native)
+    if (d->native) {
         connect(d->native, &MamChatWidget::textSearchCompleted, this, [this](bool found) {
             d->le_find->setStyleSheet(found ? QString() : QStringLiteral("QLineEdit { background: #ff6666; color: #ffffff }"));
         });
+        connect(this, &TypeAheadFindBar::visibilityChanged, d->native, &MamChatWidget::setFindBarOpen);
+        connect(d->native, &MamChatWidget::closeFindBarRequested, this, &TypeAheadFindBar::close);
+        connect(this, &QObject::destroyed, d->native, [timeline = d->native] { timeline->setFindBarOpen(false); });
+    }
 
     d->act_prev = new IconAction(tr("Find previous"), "psi/arrowUp", "", 0, this);
     d->act_prev->setEnabled(false);

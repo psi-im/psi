@@ -286,6 +286,61 @@ private:
 
 } // namespace
 
+// A selection or find bar is a mode of the whole visible chat, not just the
+// focused message list. Accept ShortcutOverride before the enclosing close
+// action can fire, then consume the corresponding KeyPress. A separate
+// filter avoids forwarding unrelated application events to the row filters.
+class MamChatWidget::EscapeFilter final : public QObject {
+public:
+    explicit EscapeFilter(MamChatWidget &owner) : owner_(owner) { }
+    ~EscapeFilter() override { setActive(false); }
+
+    void setActive(bool active)
+    {
+        if (active_ == active)
+            return;
+        active_ = active;
+        if (qApp) {
+            if (active)
+                qApp->installEventFilter(this);
+            else
+                qApp->removeEventFilter(this);
+        }
+    }
+
+protected:
+    bool eventFilter(QObject *target, QEvent *event) override
+    {
+        if (event->type() != QEvent::ShortcutOverride && event->type() != QEvent::KeyPress)
+            return false;
+
+        const auto *widget = qobject_cast<QWidget *>(target);
+        if (!widget || !owner_.isVisible() || widget->window() != owner_.window()
+            || QApplication::activePopupWidget())
+            return false;
+
+        auto *key = static_cast<QKeyEvent *>(event);
+        if (key->key() != Qt::Key_Escape || key->modifiers() != Qt::NoModifier
+            || (owner_.selectedKeys_.isEmpty() && !owner_.findBarOpen_))
+            return false;
+
+        key->accept();
+        if (event->type() == QEvent::KeyPress) {
+            if (!owner_.selectedKeys_.isEmpty())
+                owner_.cancelMessageSelection();
+            else
+                emit owner_.closeFindBarRequested();
+        }
+        return true;
+    }
+
+private:
+    MamChatWidget &owner_;
+    bool active_ = false;
+};
+
+MamChatWidget::~MamChatWidget() = default;
+
 MamChatWidget::MamChatWidget(QWidget *parent) : Mattermost::LongListWidget(parent)
 {
     // Native chat logs should meet the splitter edge without the default
@@ -4569,6 +4624,21 @@ void MamChatWidget::cancelMessageSelection()
     refreshSelection();
 }
 
+void MamChatWidget::setFindBarOpen(bool open)
+{
+    findBarOpen_ = open;
+    updateEscapeFilter();
+}
+
+void MamChatWidget::updateEscapeFilter()
+{
+    const bool active = isVisible() && (!selectedKeys_.isEmpty() || findBarOpen_);
+    if (active && !escapeFilter_)
+        escapeFilter_ = std::make_unique<EscapeFilter>(*this);
+    if (escapeFilter_)
+        escapeFilter_->setActive(active);
+}
+
 void MamChatWidget::refreshVisibleUnreadState()
 {
     refreshUnreadEdgeBadge();
@@ -5446,6 +5516,7 @@ void MamChatWidget::updateRowPalette(QFrame *row, bool selected)
 void MamChatWidget::refreshSelection()
 {
     ++selectionRevision_;
+    updateEscapeFilter();
     // Only paint materialized rows. Selection itself is stored independently
     // and automatically applied by createItemWidget after virtualization.
     const auto range = materializedRange();
@@ -5517,6 +5588,7 @@ void MamChatWidget::resizeEvent(QResizeEvent *event)
 void MamChatWidget::showEvent(QShowEvent *event)
 {
     Mattermost::LongListWidget::showEvent(event);
+    updateEscapeFilter();
     if (archiveRangeActive_ && archiveRangePaused_) {
         archiveRangePaused_ = false;
         emit archiveRangeRequested(activeArchiveRange_);
@@ -5534,6 +5606,8 @@ void MamChatWidget::showEvent(QShowEvent *event)
 
 void MamChatWidget::hideEvent(QHideEvent *event)
 {
+    if (escapeFilter_)
+        escapeFilter_->setActive(false);
     setHoveredRow(nullptr);
     setHoveredNoticeTimestamp(nullptr);
     timestampTimer_->stop();
@@ -5543,18 +5617,6 @@ void MamChatWidget::hideEvent(QHideEvent *event)
 
 bool MamChatWidget::event(QEvent *event)
 {
-    // Claim Escape only while cancelling a whole-message selection. A second
-    // shortcut would be ambiguous with the enclosing chat\'s close action.
-    if (!selectedKeys_.isEmpty()
-        && (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)) {
-        auto *key = static_cast<QKeyEvent *>(event);
-        if (key->key() == Qt::Key_Escape && key->modifiers() == Qt::NoModifier) {
-            key->accept();
-            if (event->type() == QEvent::KeyPress)
-                cancelMessageSelection();
-            return true;
-        }
-    }
     if (event->type() == QEvent::WindowDeactivate) {
         // Windows can still report an active window during this transition.
         setHoveredRow(nullptr);
