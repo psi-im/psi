@@ -31,7 +31,7 @@
 #include "pluginaccessor.h"
 #include "plugininfoprovider.h"
 #include "pluginmanager.h"
-#include "iris/jid.h"
+#include "iris/xmpp_jid.h"
 #include "popupaccessor.h"
 #include "psiaccount.h"
 #include "psiaccountcontroller.h"

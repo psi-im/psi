@@ -18,9 +18,8 @@
 #include "iris/xmpp_caps.h"
 #include "iris/xmpp_client.h"
 #include "iris/xmpp_message.h"
-#include "iris/xmpp_forwarding.h"
-#include "messagefileshares.h"
 #include "iris/xmpp_task.h"
+#include "messagefileshares.h"
 #include "messageview.h"
 #include "optionaccessor.h"
 #include "optionsdlg.h"
@@ -432,29 +431,13 @@ void PluginManager::notifyDirectMessage(PsiAccount *account, const AccountIncomi
             break;
         }
     }
-    if (!observed || !incoming.isLiveDirectMessage())
+    if (!observed || !incoming.isRelayableText())
         return;
 
-    const auto &message = incoming.message;
-    const auto  dm = message.displayMessage();
-    const auto  from = dm.from();
-    using XMPP::Message;
-    if (message.forwarded().type() != XMPP::Forwarding::ForwardedNone || message.mamResult().isValid()
-        || !from.isValid() || from.node().isEmpty() || from.compare(account->jid(), false)
-        || dm.hasMUCUser() || account->findGCContact(from) || account->groupchats().contains(from.bare())
-        || message.decryptionFailure() != Message::DecryptionFailure::None
-        || dm.decryptionFailure() != Message::DecryptionFailure::None
-        || !dm.replaceId().isEmpty() || !dm.retraction().isEmpty() || !dm.reactions().targetId.isEmpty()
-        || !dm.invite().isEmpty() || !dm.mucInvites().isEmpty() || !dm.rosterExchangeItems().isEmpty()
-        || !dm.getForm().fields().empty() || dm.messageReceipt() == XMPP::ReceiptReceived
-        || !dm.displayedMarkerId().isEmpty() || MessageFileShares::hasFileShares(dm)
-        || MessageFileShares::requiresEncryption(dm)
-        || (dm.processingHints() & (Message::NoCopy | Message::NoStore | Message::NoPermanentStore)))
-        return;
-    const auto *metadata = incoming.liveEncryption();
-    if ((metadata && metadata->protocolOnly)
-        || (!metadata && (incoming.encryption || message.wasEncrypted() || dm.wasEncrypted()
-                         || !dm.xencrypted().isEmpty() || !dm.encryptionProtocol().isEmpty())))
+    const auto dm = incoming.message.displayMessage();
+    const auto from = dm.from();
+    if (from.compare(account->jid(), false) || account->findGCContact(from)
+        || account->groupchats().contains(from.bare()) || MessageFileShares::requiresEncryption(dm))
         return;
 
     PluginDirectMessage data;
@@ -470,7 +453,7 @@ void PluginManager::notifyDirectMessage(PsiAccount *account, const AccountIncomi
         data.replyId = dm.reply().id;
         data.replyToBare = dm.reply().to.bare();
     }
-    data.encrypted = metadata != nullptr;
+    data.encrypted = incoming.liveEncryption() != nullptr;
     const int id = accountIds_.id(account);
     for (auto *host : std::as_const(pluginsByPriority_)) {
         if (auto *accessor = host->directMessageAccessor())

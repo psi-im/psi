@@ -835,6 +835,51 @@ private slots:
         QVERIFY(!carbon.isLivePlaintextProtocolMessage());
     }
 
+    void relayObservesOnlyLiveText()
+    {
+        Fixture f;
+        auto message = f.request();
+        message.setType(Message::Type::Chat);
+        auto eligible = [&] { return AccountIncomingMessage(message).isRelayableText(); };
+        QVERIFY(eligible());
+        message.setSpooled(true);
+        QVERIFY(!eligible());
+        message.setSpooled(false);
+        message.setProcessingHints(Message::NoCopy);
+        QVERIFY(!eligible());
+        message.setProcessingHints(Message::NoStore);
+        QVERIFY(!eligible());
+        message.setProcessingHints({});
+        message.setReplaceId(QStringLiteral("older"));
+        QVERIFY(!eligible());
+        message.setReplaceId({});
+        message.setWasEncrypted(true);
+        QVERIFY(!eligible());
+        EncryptionMetadata metadata;
+        metadata.methodId = QStringLiteral("omemo");
+        QVERIFY(AccountIncomingMessage(message, &metadata).isRelayableText());
+        metadata.protocolOnly = true;
+        QVERIFY(!AccountIncomingMessage(message, &metadata).isRelayableText());
+        metadata.protocolOnly = false;
+        metadata.details.insert(QStringLiteral("archiveReplay"), true);
+        QVERIFY(!AccountIncomingMessage(message, &metadata).isRelayableText());
+        message.setWasEncrypted(false);
+        message.setDecryptionFailure(Message::DecryptionFailure::Failed);
+        QVERIFY(!eligible());
+        message.setDecryptionFailure(Message::DecryptionFailure::None);
+        message.setType(Message::Type::Groupchat);
+        QVERIFY(!eligible());
+        message.setType(Message::Type::Chat);
+        QVERIFY(eligible());
+
+        Message outer(f.client.jid());
+        Forwarding forwarded;
+        forwarded.setType(Forwarding::ForwardedCarbonsReceived);
+        forwarded.setMessage(message);
+        outer.setForwarded(forwarded);
+        QVERIFY(!AccountIncomingMessage(outer).isRelayableText());
+    }
+
     void encryptedAndSpooledMessagesDoNotDowngrade()
     {
         Fixture f;
