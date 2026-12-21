@@ -63,8 +63,15 @@ jobs:
           set -euo pipefail
           test "$(getconf GNU_LIBC_VERSION)" = 'glibc 2.35'
           sudo apt-get update
+          # Jammy runners ship LLVM's versioned libunwind packages, which
+          # conflict with the libunwind-dev needed by GStreamer development.
+          # https://github.com/actions/runner-images/issues/9546
+          mapfile -t llvm_unwind < <(dpkg-query -W -f='${db:Status-Status} ${binary:Package}\n' 'libunwind-[0-9]*' 2>/dev/null | awk '$1 == "installed" {print $2}')
+          if (( ${#llvm_unwind[@]} )); then
+            sudo apt-get remove -y "${llvm_unwind[@]}"
+          fi
           sudo apt-get install -y --no-install-recommends \
-            ccache ninja-build g++ pkg-config dbus curl unzip patchelf file binutils xvfb xauth \
+            libunwind-dev ccache ninja-build g++ pkg-config dbus curl unzip patchelf file binutils xvfb xauth \
             libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb-cursor0 \
             libxcb-icccm4 libxcb-keysyms1 libxcb-image0 libxcb-render-util0 libxcb-xinerama0 \
             libgtk-3-0 libdbus-1-dev libasound2-dev libpulse-dev \
