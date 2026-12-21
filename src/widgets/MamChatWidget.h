@@ -456,6 +456,7 @@ private:
     bool archiveRangeActive_ = false, archiveRangePaused_ = false;
     MamHistorySource::Request               activeArchiveRange_;
     quint64                                 archiveIntentSerial_ = 0, activeArchiveIntent_ = 0;
+    quint64                                 edgeScrollIntent_ = 0;
     QSet<QString>                           archiveNavigationKeys_;
     qint64                                  archiveNavigationPixels_ = 0, archiveNavigationGoal_ = 0;
     QVector<QPair<int, int>>                archiveRangeWaiters_;

@@ -540,13 +540,18 @@ MamChatWidget::MamChatWidget(QWidget *parent) : Mattermost::LongListWidget(paren
     connect(this, &Mattermost::LongListWidget::userScrollStep, this, [this](int direction) {
         const auto visible = visibleRange();
         auto *bar = verticalScrollBar();
+        if (edgeScrollIntent_ == archiveIntentSerial_)
+            return;
         if (direction < 0 && (bar->value() == bar->minimum()
-                              || (visible.isValid() && visible.first <= 1)))
+                              || (visible.isValid() && visible.first <= 1))) {
+            edgeScrollIntent_ = archiveIntentSerial_;
             requestOlderMessages("scroll-step");
-        else if (direction > 0 && historyBrowserMode_
-                 && (bar->value() == bar->maximum()
-                     || (visible.isValid() && visible.last >= itemCount() - 2)))
+        } else if (direction > 0 && historyBrowserMode_
+                   && (bar->value() == bar->maximum()
+                       || (visible.isValid() && visible.last >= itemCount() - 2))) {
+            edgeScrollIntent_ = archiveIntentSerial_;
             requestNewerMessages();
+        }
     });
     // actionTriggered is a user-directed scrollbar action, including an
     // outward PageUp/StepUp at value == minimum (which cannot decrease).

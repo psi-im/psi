@@ -95,11 +95,11 @@ LongListWidget::LongListWidget(QWidget* parent)
         userScrollApplying = true;
         bar->setValue(bar->value() + step);
         userScrollApplying = false;
+        // A clamped fling has ended. Geometry from a subsequent history
+        // reply must use its normal anchor, not an expired reading direction.
+        if (bar->value() == (step > 0 ? bar->maximum() : bar->minimum()))
+            stopScrollAnimation();
         emit userScrollStep(step > 0 ? 1 : -1);
-        if (bar->value() == (step > 0 ? bar->maximum() : bar->minimum())) {
-            momentumAnimation.stop();
-            momentum.stop();
-        }
     });
 
     scrollAnimation.setStartValue(0.0);
@@ -1273,7 +1273,9 @@ void LongListWidget::animateScrollStep(int delta)
         momentumStart = ScrollMomentum::nowMs();
         momentumAnimation.start(qMax(1, qRound(1000.0 / (hz > 1 ? hz : 60.0))));
     } else if (delta) {
-        noteScrollDirection(delta);
+        // Outward input at an unmoving boundary is a demand, not a change
+        // of the geometric anchor or an active fling.
+        stopScrollAnimation();
         emit userScrollStep(delta > 0 ? 1 : -1);
     }
 }
@@ -1834,8 +1836,8 @@ void LongListWidget::onScrollValueChanged()
     if (internalScrollChange || committingGeometry || synchronizing) {
         return;
     }
-    if (!scrollAnimationApplying)
-        cancelResizeRetention();
+    if (!userScroll && !scrollAnimationApplying)
+        stopScrollAnimation();
     if (verticalScrollBar()->isSliderDown()) {
         return;
     }
