@@ -128,7 +128,9 @@ elseif(WIN32)
         tunecontroller/winamptunecontroller.h
         tunecontroller/plugins/winamp/winampplugin.h
     )
-    if(MSVC)
+    # SMTC controller needs WinRT via WindowsSDK
+    # or msys2/clang-winrt package
+    if(MSVC OR CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
         list(APPEND EXTRA_LDFLAGS windowsapp)
         add_definitions(-DTC_SMTC)
         include_directories(
