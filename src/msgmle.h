@@ -44,6 +44,9 @@ class SpellHighlighter;
 
 class ChatEdit : public QTextEdit {
     void updateBackground();
+    void editLastMessage();
+    void cancelCorrection();
+    void updateCorrectionActions();
 
     Q_OBJECT
 
@@ -65,12 +68,13 @@ public:
     QString           getTextToSend();
     XMPP::HTMLElement toHTMLElement();
     bool              isCorrection() { return !_correctionId.isEmpty(); }
-    void              setLastMessageId(const QString &id) { lastId = id; }
+    void              setLastMessageId(const QString &id);
     const QString    &correctionId() const { return _correctionId; }
     const QString    &lastMessageId() { return lastId; }
     void              resetCorrection()
     {
         _correctionId.clear();
+        correctionDraft_.clear();
         updateBackground();
     }
     CapitalLettersController *capitalizer();
@@ -133,6 +137,8 @@ private:
     int                       previous_position_ = 0;
     QStringList               typedMsgsHistory;
     int                       typedMsgsIndex       = 0;
+    QAction                  *act_editLastMessage  = nullptr;
+    QAction                  *act_cancelCorrection = nullptr;
     QAction                  *act_showMessagePrev  = nullptr;
     QAction                  *act_showMessageNext  = nullptr;
     QAction                  *act_showMessageFirst = nullptr;
@@ -140,6 +146,7 @@ private:
     QAction                  *act_changeCase       = nullptr;
     QAction                  *actPasteAsQuote_     = nullptr;
     QString                   currentText;
+    QString                   correctionDraft_;
     EmojiSupport::ClassicSmileyConversion classicSmileyConversion_;
     HTMLTextController       *controller_  = nullptr;
     CapitalLettersController *capitalizer_ = nullptr;

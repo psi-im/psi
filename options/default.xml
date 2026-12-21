@@ -707,6 +707,8 @@ QLineEdit#le_status_text {
                 <quick-command type="QKeySequence" comment="Change to quick command mode">Ctrl+Space</quick-command>
                 <show-messageLast type="QKeySequence" comment="Show last message" >Alt+Home</show-messageLast>
                 <show-messageFirst type="QKeySequence" comment="Show first message" >Alt+End</show-messageFirst>
+                <edit-last-message type="QKeySequence" comment="Edit last sent message">Up</edit-last-message>
+                <cancel-correction type="QKeySequence" comment="Cancel message correction">Down</cancel-correction>
                 <show-messageNext type="QKeySequence" comment="Show next message" >Ctrl+Down</show-messageNext>
                 <show-messagePrev type="QKeySequence" comment="Show prev message" >Ctrl+Up</show-messagePrev>
                 <change-case type="QKeySequence" comment="Change case of letters in the chat edit" >Ctrl+Alt+x</change-case>

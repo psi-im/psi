@@ -273,6 +273,57 @@ public:
         }
         return false;
     }
+    bool checkComposerHistoryShortcuts(QWidget *widget)
+    {
+        auto *edit = composer(widget);
+        if (!edit || !edit->document()->isEmpty())
+            return false;
+        QApplication::setActiveWindow(edit->window());
+        edit->setFocus();
+
+        const auto sent = QStringLiteral("serverless-ui-test");
+        auto isCorrection = [edit] { return edit->property("correction").toBool(); };
+
+        QTest::keyClick(edit, Qt::Key_Up);
+        if (edit->toPlainText() != sent || !isCorrection())
+            return false;
+        QTest::keyClick(edit, Qt::Key_Down);
+        if (!edit->document()->isEmpty() || isCorrection())
+            return false;
+
+        QTest::keyClick(edit, Qt::Key_Up);
+        QTest::keyClick(edit, Qt::Key_Up, Qt::ControlModifier);
+        if (edit->toPlainText() != sent || isCorrection())
+            return false;
+        QTest::keyClick(edit, Qt::Key_Down, Qt::ControlModifier);
+        if (!edit->document()->isEmpty() || isCorrection())
+            return false;
+
+        // Ordinary arrows navigate a multiline draft, and Ctrl+Up/Down recall
+        // sent text without turning it into a correction or losing the draft.
+        const auto draft = QStringLiteral("Unsent first line\nUnsent second line");
+        edit->setPlainText(draft);
+        edit->moveCursor(QTextCursor::End);
+        const int end = edit->textCursor().position();
+        QTest::keyClick(edit, Qt::Key_Up);
+        const int upper = edit->textCursor().position();
+        if (upper >= end || edit->toPlainText() != draft || isCorrection())
+            return false;
+        QTest::keyClick(edit, Qt::Key_Down);
+        if (edit->textCursor().position() <= upper || edit->toPlainText() != draft || isCorrection())
+            return false;
+
+        QTest::keyClick(edit, Qt::Key_Up, Qt::ControlModifier);
+        if (edit->toPlainText() != sent || isCorrection())
+            return false;
+        QTest::keyClick(edit, Qt::Key_Down, Qt::ControlModifier);
+        if (edit->toPlainText() != draft || isCorrection())
+            return false;
+        edit->clear();
+        qInfo("UI-PROBE COMPOSER: arrow correction and Ctrl+arrow history shortcuts are distinct");
+        return true;
+    }
+
     void disable()
     {
         auto *enabled = options->findChild<QCheckBox *>("serverlessEnabled");
@@ -1179,6 +1230,10 @@ public:
                 deletionStarted = elapsed.elapsed();
                 stage           = 8;
             } else {
+                if (!checkComposerHistoryShortcuts(chat)) {
+                    fail("Composer correction/history shortcut behavior is incorrect");
+                    return;
+                }
                 disable();
             }
         } else if (stage == 8) {

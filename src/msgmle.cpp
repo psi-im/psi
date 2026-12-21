@@ -245,6 +245,21 @@ CapitalLettersController *ChatEdit::capitalizer() { return capitalizer_; }
 
 void ChatEdit::initActions()
 {
+    act_editLastMessage = new QAction(this);
+    act_editLastMessage->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+    addAction(act_editLastMessage);
+    connect(act_editLastMessage, &QAction::triggered, this, &ChatEdit::editLastMessage);
+
+    act_cancelCorrection = new QAction(this);
+    act_cancelCorrection->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+    addAction(act_cancelCorrection);
+    connect(act_cancelCorrection, &QAction::triggered, this, &ChatEdit::cancelCorrection);
+
+    connect(this, &QTextEdit::textChanged, this, &ChatEdit::updateCorrectionActions);
+    connect(this, &QTextEdit::cursorPositionChanged, this, &ChatEdit::updateCorrectionActions);
+    connect(this, &QTextEdit::selectionChanged, this, &ChatEdit::updateCorrectionActions);
+    updateCorrectionActions();
+
     act_showMessagePrev = new QAction(this);
     addAction(act_showMessagePrev);
     connect(act_showMessagePrev, &QAction::triggered, this, &ChatEdit::showHistoryMessagePrev);
@@ -276,6 +291,8 @@ void ChatEdit::initActions()
 
 void ChatEdit::setShortcuts()
 {
+    act_editLastMessage->setShortcuts(ShortcutManager::instance()->shortcuts("chat.edit-last-message"));
+    act_cancelCorrection->setShortcuts(ShortcutManager::instance()->shortcuts("chat.cancel-correction"));
     act_showMessagePrev->setShortcuts(ShortcutManager::instance()->shortcuts("chat.show-messagePrev"));
     act_showMessageNext->setShortcuts(ShortcutManager::instance()->shortcuts("chat.show-messageNext"));
     act_showMessageFirst->setShortcuts(ShortcutManager::instance()->shortcuts("chat.show-messageFirst"));
@@ -545,6 +562,8 @@ void ChatEdit::addToDictionary()
 
 void ChatEdit::optionsChanged(const QString &option)
 {
+    if (act_editLastMessage && option.startsWith(QLatin1String("options.shortcuts.chat.")))
+        setShortcuts();
     if (option == spellOption)
         setCheckSpelling(checkSpellingGloballyEnabled());
     if (option == capOption)
@@ -561,7 +580,7 @@ void ChatEdit::optionsChanged(const QString &option)
 
 void ChatEdit::showHistoryMessageNext()
 {
-    _correctionId.clear();
+    cancelCorrection();
     if (!typedMsgsHistory.isEmpty()) {
         if (typedMsgsIndex + 1 < typedMsgsHistory.size()) {
             ++typedMsgsIndex;
@@ -592,16 +611,11 @@ void ChatEdit::pasteAsQuote()
 
 void ChatEdit::showHistoryMessagePrev()
 {
-    if (!typedMsgsHistory.isEmpty() && (typedMsgsIndex > 0 || !_correctionId.isEmpty())) {
-        // Save current typed text
-        if (typedMsgsIndex == typedMsgsHistory.size()) {
-            currentText   = getTextToSend();
-            _correctionId = lastId;
-        }
-        if (typedMsgsIndex == typedMsgsHistory.size() - 1 && !_correctionId.isEmpty()) {
-            _correctionId.clear();
-            ++typedMsgsIndex;
-        }
+    cancelCorrection();
+    if (!typedMsgsHistory.isEmpty() && typedMsgsIndex > 0) {
+        // Save the draft before entering sent-message history.
+        if (typedMsgsIndex == typedMsgsHistory.size())
+            currentText = toPlainText();
         --typedMsgsIndex;
         showMessageHistory();
     }
@@ -609,7 +623,7 @@ void ChatEdit::showHistoryMessagePrev()
 
 void ChatEdit::showHistoryMessageFirst()
 {
-    _correctionId.clear();
+    cancelCorrection();
     if (!typedMsgsHistory.isEmpty()) {
         if (currentText.isEmpty()) {
             typedMsgsIndex = typedMsgsHistory.size() - 1;
@@ -625,7 +639,7 @@ void ChatEdit::showHistoryMessageFirst()
 
 void ChatEdit::showHistoryMessageLast()
 {
-    _correctionId.clear();
+    cancelCorrection();
     if (!typedMsgsHistory.isEmpty()) {
         typedMsgsIndex = 0;
         showMessageHistory();
@@ -691,6 +705,7 @@ bool ChatEdit::canInsertFromMimeData(const QMimeData *source) const
 
 void ChatEdit::updateBackground()
 {
+    updateCorrectionActions();
     setProperty("correction", !_correctionId.isEmpty());
     style()->unpolish(this);
     style()->polish(this);
@@ -718,6 +733,7 @@ void ChatEdit::appendMessageHistory(const QString &text)
         }
         typedMsgsHistory += text;
         typedMsgsIndex = typedMsgsHistory.size();
+        updateCorrectionActions();
     }
 }
 
@@ -725,6 +741,7 @@ void ChatEdit::clearMessageHistory()
 {
     typedMsgsHistory.clear();
     typedMsgsIndex = 0;
+    updateCorrectionActions();
 }
 
 QString ChatEdit::getTextToSend()
@@ -790,10 +807,45 @@ void ChatEdit::insertAsQuote(const QString &text)
     setFocus(Qt::OtherFocusReason);
 }
 
+void ChatEdit::setLastMessageId(const QString &id)
+{
+    lastId = id;
+    updateCorrectionActions();
+}
+
+void ChatEdit::updateCorrectionActions()
+{
+    // Unmodified arrows must retain their normal cursor-navigation behavior
+    // while typing or selecting text. Only an empty editor starts an edit;
+    // Down cancels an edit at the end of the message.
+    act_editLastMessage->setEnabled(!isCorrection() && document()->isEmpty()
+                                    && !lastId.isEmpty() && !typedMsgsHistory.isEmpty());
+    const auto cursor = textCursor();
+    act_cancelCorrection->setEnabled(isCorrection() && cursor.atEnd() && !cursor.hasSelection());
+}
+
+void ChatEdit::editLastMessage()
+{
+    if (!isCorrection() && document()->isEmpty() && !lastId.isEmpty() && !typedMsgsHistory.isEmpty())
+        startCorrection(lastId, typedMsgsHistory.constLast());
+}
+
+void ChatEdit::cancelCorrection()
+{
+    if (!isCorrection())
+        return;
+    const QString draft = correctionDraft_;
+    resetCorrection();
+    setEditText(draft);
+}
+
 void ChatEdit::startCorrection(const QString messageId, const QString &text)
 {
+    if (!isCorrection())
+        correctionDraft_ = toPlainText();
     _correctionId = messageId;
     setEditText(text);
+    updateBackground();
 }
 
 void ChatEdit::addSoundRecButton()
