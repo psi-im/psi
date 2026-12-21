@@ -13,14 +13,16 @@
 
 namespace Mattermost {
 
-void LongListWidget::reconcileItemLayout(int first, int last)
+void LongListWidget::reconcileItemLayout(int first, int last, int count)
 {
-    if (logicalCount <= 0) {
+    const int nextCount = count < 0 ? core.size() : count;
+    const int extent = std::max(core.size(), nextCount);
+    if (extent <= 0) {
         return;
     }
 
     first = std::max(0, first);
-    last = std::min(logicalCount - 1, last);
+    last = std::min(extent - 1, last);
     if (last < first) {
         return;
     }
@@ -32,7 +34,7 @@ void LongListWidget::reconcileItemLayout(int first, int last)
     // presentation-specific path re-measures that widget independently. Besides
     // avoiding needless scrollbar restoration, this makes such notifications
     // harmless during wheel scrolling.
-    if (first == last) {
+    if (first == last && nextCount == core.size()) {
         if (QWidget* widget = materialized.value(first, nullptr)) {
             const QString identity = itemIdentity(widget);
             if (!identity.isEmpty()
@@ -54,6 +56,7 @@ void LongListWidget::reconcileItemLayout(int first, int last)
         bool keep = false;
     };
 
+    cancelResizeRetention();
     const ViewAnchor oldAnchor = captureAnchor();
     ViewAnchor anchor = oldAnchor;
     const qint64 oldOffset = contentOffset();
@@ -66,9 +69,9 @@ void LongListWidget::reconcileItemLayout(int first, int last)
     const QString anchorIdentity = oldAnchor.kind == ViewAnchor::Item
         ? identityAtIndex(oldAnchor.index) : QString();
     const QString lockIdentity = hasViewportLock()
-        ? identityAtIndex(viewportLock.index) : QString();
-    const QString seekIdentity = seekActive && seekTarget >= 0
-        ? identityAtIndex(seekTarget) : QString();
+        ? identityAtIndex(core.lockedIndex()) : QString();
+    const QString seekIdentity = core.hasSeek()
+        ? identityAtIndex(core.seekTarget()) : QString();
 
     QVector<WidgetState> states;
     states.reserve(materialized.size());
@@ -82,8 +85,8 @@ void LongListWidget::reconcileItemLayout(int first, int last)
         state.widget = it.value();
         state.oldIndex = it.key();
         state.identity = itemIdentity(state.widget);
-        state.height = heights.value(state.oldIndex);
-        state.measured = measured.testBit(state.oldIndex);
+        state.height = core.value(state.oldIndex);
+        state.measured = core.isMeasured(state.oldIndex);
         state.dirty = dirtyGeometry.contains(state.oldIndex);
 
         // Lists that never perform arbitrary remaps may leave semantic identity
@@ -92,25 +95,33 @@ void LongListWidget::reconcileItemLayout(int first, int last)
         // provide stable identity for every concrete widget.
         state.newIndex = state.identity.isEmpty()
             ? state.oldIndex : indexOfItemIdentity(state.identity);
-        state.keep = state.newIndex >= 0 && state.newIndex < logicalCount
+        state.keep = state.newIndex >= 0 && state.newIndex < nextCount
             && isModelItemAvailable(state.newIndex);
 
         touched.insert(state.oldIndex);
-        if (state.newIndex >= 0 && state.newIndex < logicalCount) {
+        if (state.newIndex >= 0 && state.newIndex < nextCount) {
             touched.insert(state.newIndex);
         }
         states.push_back(std::move(state));
+    }
+
+    // Snapshot every widget's old geometry before shrinking: a surviving item
+    // can move out of the old tail into the new, shorter projection.
+    if (nextCount != core.size()) {
+        core.resize(nextCount, defaultHeight);
+        core.clearPendingRequests();
     }
 
     // Height measurements belong to semantic items, not logical slots. Reset
     // every touched slot first, then restore the exact measurements alongside
     // widgets that survive the identity remap.
     for (int index : std::as_const(touched)) {
-        available.setBit(index, isModelItemAvailable(index));
-        pendingRequest.clearBit(index);
-        if (measured.testBit(index)) {
-            measured.clearBit(index);
-            heights.setValue(index, estimatedItemHeight(index));
+        if (index < 0 || index >= core.size()) {
+            continue;
+        }
+        core.setAvailable(index, isModelItemAvailable(index), false);
+        if (core.forgetMeasurement(index)) {
+            core.setValue(index, estimatedItemHeight(index));
         }
     }
 
@@ -132,10 +143,9 @@ void LongListWidget::reconcileItemLayout(int first, int last)
 
         materialized.insert(state.newIndex, state.widget);
         widgetIndexes.insert(state.widget, state.newIndex);
-        available.setBit(state.newIndex, true);
+        core.setAvailable(state.newIndex, true, false);
         if (state.measured) {
-            heights.setValue(state.newIndex, state.height);
-            measured.setBit(state.newIndex, true);
+            core.measureHeight(state.newIndex, state.height);
         }
         if (state.dirty) {
             dirtyGeometry.insert(state.newIndex);
@@ -144,15 +154,15 @@ void LongListWidget::reconcileItemLayout(int first, int last)
 
     if (!anchorIdentity.isEmpty()) {
         const int newAnchorIndex = indexOfItemIdentity(anchorIdentity);
-        if (newAnchorIndex >= 0 && newAnchorIndex < logicalCount) {
+        if (newAnchorIndex >= 0 && newAnchorIndex < core.size()) {
             anchor.index = newAnchorIndex;
         }
     }
 
     if (!lockIdentity.isEmpty()) {
         const int newLockIndex = indexOfItemIdentity(lockIdentity);
-        if (newLockIndex >= 0 && newLockIndex < logicalCount) {
-            viewportLock.index = newLockIndex;
+        if (newLockIndex >= 0 && newLockIndex < core.size()) {
+            core.remapViewportLock(newLockIndex, false);
         } else {
             // A structural remap is not a user gesture. Drop only the physical
             // lock and let a semantic owner decide whether to reacquire it.
@@ -162,9 +172,17 @@ void LongListWidget::reconcileItemLayout(int first, int last)
 
     if (!seekIdentity.isEmpty()) {
         const int newSeekIndex = indexOfItemIdentity(seekIdentity);
-        if (newSeekIndex >= 0 && newSeekIndex < logicalCount) {
-            seekTarget = newSeekIndex;
+        if (newSeekIndex >= 0 && newSeekIndex < core.size()) {
+            core.remapSeek(newSeekIndex);
+        } else {
+            clearSeek();
         }
+    }
+    if (core.lockedIndex() >= core.size()) {
+        releaseViewportLock(false);
+    }
+    if (core.seekTarget() >= core.size()) {
+        clearSeek();
     }
 
     // Treat a remap as one geometry transaction. New mappings, carried height
@@ -175,11 +193,7 @@ void LongListWidget::reconcileItemLayout(int first, int last)
     viewport()->setUpdatesEnabled(false);
     committingGeometry = true;
     updateScrollBarRange(oldOffset);
-    if (hasViewportLock()) {
-        restoreViewportLock();
-    } else {
-        restoreAnchor(anchor);
-    }
+    restoreViewport(anchor);
     layoutMaterialized();
     committingGeometry = false;
     viewport()->setUpdatesEnabled(true);
@@ -187,7 +201,7 @@ void LongListWidget::reconcileItemLayout(int first, int last)
 
     lastVisibleRange = {};
     lastMaterializedRange = {};
-    scheduleSync(seekActive ? RequestReason::Seek : RequestReason::Scroll);
+    scheduleSync(core.hasSeek() ? RequestReason::Seek : RequestReason::Scroll);
     emitRangeChanges();
 }
 

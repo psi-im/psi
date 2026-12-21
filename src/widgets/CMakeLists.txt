@@ -6,6 +6,7 @@ unset(EXTRA_LDFLAGS)
 
 set(SOURCES
     LongListWidget.cpp
+    ../long-list/LongListCore.cpp
     OverlayScrollBarManager.cpp
     ThinSplitter.cpp
     NativeChatThemeRegistry.cpp
@@ -52,6 +53,8 @@ set(SOURCES
 
 set(HEADERS
     LongListWidget.h
+    ../long-list/LongListCore.h
+    ../long-list/ScrollMomentum.h
     OverlayScrollBarManager.h
     ThinSplitter.h
     NativeChatThemeRegistry.h
@@ -125,7 +128,7 @@ if(WIN32)
     target_link_libraries(widgets shlwapi)
 endif()
 target_link_libraries(widgets ${QT_LIBRARIES} ${iris_LIB} tools qsourcehighlite)
-target_include_directories(widgets PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_CURRENT_LIST_DIR})
+target_include_directories(widgets PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_CURRENT_LIST_DIR} ${CMAKE_CURRENT_LIST_DIR}/..)
 if(LINUX AND USE_X11)
     target_compile_definitions(widgets PRIVATE HAVE_X11)
 endif()

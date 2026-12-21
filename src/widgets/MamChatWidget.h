@@ -239,13 +239,13 @@ protected:
     int      estimatedItemHeight(int index) const override;
     bool     event(QEvent *event) override;
     bool     eventFilter(QObject *target, QEvent *event) override;
-    void     wheelEvent(QWheelEvent *event) override;
     void     resizeEvent(QResizeEvent *event) override;
     void     showEvent(QShowEvent *event) override;
     void     hideEvent(QHideEvent *event) override;
     void     changeEvent(QEvent *event) override;
     void     paintEvent(QPaintEvent *event) override;
-    QColor   hoverHighlightColor() const override;
+    QColor   hoverHighlightOverlayColor() const override;
+    int      wheelStepMultiplier() const override { return 3; }
 
 private:
     bool localDeletionEnabled_ = false;

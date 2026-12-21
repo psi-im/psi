@@ -18,7 +18,17 @@ add_test(NAME mam_image_grid_layout COMMAND mam_image_grid_layout_test)
 if(NOT TARGET qsourcehighlite)
     include(${CMAKE_CURRENT_LIST_DIR}/../../3rdparty/qsourcehighlite.cmake)
 endif()
-add_executable(mam_long_list_test LongListWidgetTest.cpp
+set(LONG_LIST_CORE_SOURCES
+    ${PSI_WIDGETS}/../long-list/LongListCore.cpp
+    ${PSI_WIDGETS}/../long-list/LongListCore.h
+    ${PSI_WIDGETS}/../long-list/ScrollMomentum.h)
+add_executable(mam_long_list_core_test LongListCoreTest.cpp ${LONG_LIST_CORE_SOURCES})
+target_include_directories(mam_long_list_core_test PRIVATE ${PSI_WIDGETS}/..)
+target_link_libraries(mam_long_list_core_test PRIVATE
+    Qt${QT_DEFAULT_MAJOR_VERSION}::Core Qt${QT_DEFAULT_MAJOR_VERSION}::Test)
+add_test(NAME mam_long_list_core COMMAND mam_long_list_core_test)
+
+add_executable(mam_long_list_test LongListWidgetTest.cpp ${LONG_LIST_CORE_SOURCES}
     ${PSI_WIDGETS}/LongListWidget.cpp ${PSI_WIDGETS}/LongListWidgetLayout.cpp ${PSI_WIDGETS}/LongListWidget.h)
 target_include_directories(mam_long_list_test PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../../src)
 target_link_libraries(mam_long_list_test PRIVATE
@@ -108,7 +118,7 @@ set(NATIVE_CHAT_THEME_SOURCES
     ${PSI_WIDGETS}/nativechat/themes/Classic.cpp
     ${PSI_WIDGETS}/nativechat/themes/Bubble.cpp
     ${PSI_WIDGETS}/nativechat/themes/ThemeLayoutHelpers.h)
-add_executable(mam_chat_widget_test MamChatWidgetTest.cpp ../../psi.qrc
+add_executable(mam_chat_widget_test MamChatWidgetTest.cpp ../../psi.qrc ${LONG_LIST_CORE_SOURCES}
     ${PSI_WIDGETS}/emojiregistry.cpp ${PSI_WIDGETS}/emojiregistry.h
     ${PSI_WIDGETS}/EmojiSupport.cpp ${PSI_WIDGETS}/EmojiSupport.h
     ${PSI_WIDGETS}/MamChatWidget.cpp ${PSI_WIDGETS}/MamChatWidget.h
