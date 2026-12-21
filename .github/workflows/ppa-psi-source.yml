@@ -61,7 +61,7 @@ jobs:
       - name: Prepare unsigned source package
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event_name == 'pull_request' && '1.6_rc2' || inputs.tag }}
+          TAG: ${{ github.event_name == 'pull_request' && '2.0' || inputs.tag }}
           RELEASE_BRANCH: ${{ github.event.workflow_run.head_branch }}
           COMMIT: ${{ github.event.workflow_run.head_sha || inputs.commit }}
           REVISION: ${{ inputs.revision || '1' }}
@@ -108,9 +108,19 @@ jobs:
           test -f "$deb"
           sudo apt-get install -y "./$deb"
           test -x /usr/bin/psi
-          test -s /usr/lib/psi/plugins/libmediaplugin.so
-          test -s /usr/lib/psi/plugins/libotrplugin.so
-          test -s /usr/lib/psi/plugins/libopenpgpplugin.so
+          plugin_dir="/usr/lib/$(dpkg-architecture -qDEB_HOST_MULTIARCH)/psi/plugins"
+          test -s "$plugin_dir/libmediaplugin.so"
+          test -s "$plugin_dir/libotrplugin.so"
+          test -s "$plugin_dir/libopenpgpplugin.so"
+          # Verify that the host was built to search the installed directory
+          # and that no package-owned files remain at the old flat path.
+          grep -Fx "#define PSI_LIBDIR \"${plugin_dir%/plugins}\"" \
+            "$(find deb-build/source -name psi_config.h -print -quit)"
+          dpkg-query -L psi > installed-files.txt
+          if grep -E '^/usr/lib/psi/plugins(/|$)' installed-files.txt; then
+            echo "Unexpected non-multiarch Psi plugin installation" >&2
+            exit 1
+          fi
           test -n "$(find /usr/share/psi/translations -name '*.qm' -print -quit)"
           home="$(mktemp -d)"
           env HOME="$home" XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" \
