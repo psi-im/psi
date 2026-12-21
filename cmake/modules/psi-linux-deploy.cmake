@@ -19,7 +19,7 @@ set(DEPLOY_QT_PLUGIN_PATTERNS
     "multimedia/libffmpegmediaplugin.so"
     "networkinformation/libqnetworkmanager.so"
     "platforminputcontexts/libcomposeplatforminputcontextplugin.so"
-    "platforms/libqwayland-generic.so"
+    "platforms/libqwayland*.so"
     "platforms/libqxcb.so"
     "platformthemes/libqxdgdesktopportal.so"
     "platformthemes/libqgtk3.so"
@@ -68,6 +68,9 @@ set(DEPLOY_GSTREAMER_PLUGIN_PATTERNS
     "gstreamer-1.0/libgsttypefindfunctions.so"
     "gstreamer-1.0/libgstvideo4linux2.so"
     "gstreamer-1.0/libgstvideoconvertscale.so"
+    # GStreamer < 1.22 distributes these as separate plugins.
+    "gstreamer-1.0/libgstvideoconvert.so"
+    "gstreamer-1.0/libgstvideoscale.so"
     "gstreamer-1.0/libgstvideoparsersbad.so"
     "gstreamer-1.0/libgstvideotestsrc.so"
     "gstreamer-1.0/libgstvideorate.so"
@@ -109,6 +112,8 @@ endfunction()
 
 set(PSI_APPIMAGE_GSTREAMER_SDK "" CACHE PATH "Optional staged GStreamer extra runtime SDK for AppImage")
 set(PSI_APPIMAGE_QCA_PREFIX "" CACHE PATH "Optional relocatable QCA prefix for AppImage")
+set(PSI_APPIMAGE_SRTP_LIBRARY "" CACHE FILEPATH "OpenSSL-backed SRTP library with its SONAME filename")
+set(PSI_APPIMAGE_SRTP_SOURCES "" CACHE FILEPATH "Corresponding SRTP source archive")
 
 function(install_appimage_runtime_deps)
     set(_output_dir "${CMAKE_CURRENT_BINARY_DIR}/psi")
@@ -165,6 +170,8 @@ set(_build_psimedia @BUILD_PSIMEDIA@)
 set(_gst_sdk "@PSI_APPIMAGE_GSTREAMER_SDK@")
 set(_qca_prefix "@PSI_APPIMAGE_QCA_PREFIX@")
 set(_qca_plugins)
+set(_srtp_library "@PSI_APPIMAGE_SRTP_LIBRARY@")
+set(_srtp_sources "@PSI_APPIMAGE_SRTP_SOURCES@")
 
 set(_plugins_to_scan)
 
@@ -334,6 +341,20 @@ if(_build_psimedia AND _gst_sdk)
         TYPE DIRECTORY FILES "${_gst_sdk}/licenses")
     file(INSTALL DESTINATION "${CMAKE_INSTALL_PREFIX}/@CMAKE_INSTALL_DATAROOTDIR@/@PROJECT_NAME@/gstreamer-extra-sdk"
         TYPE FILE FILES "${_gst_sdk}/manifest.json" "${_gst_sdk}/build-packages.txt")
+endif()
+
+# A source-built SRTP library must win even if a distro plugin resolves
+# another libSRTP with the same SONAME during dependency discovery.
+if(_build_psimedia AND _srtp_library)
+    if(NOT EXISTS "${_srtp_library}" OR NOT EXISTS "${_srtp_sources}")
+        message(FATAL_ERROR "Missing locked SRTP runtime or corresponding sources")
+    endif()
+    get_filename_component(_srtp_soname "${_srtp_library}" NAME)
+    file(REAL_PATH "${_srtp_library}" _srtp_real)
+    file(REMOVE "${_lib_dest}/${_srtp_soname}")
+    file(INSTALL DESTINATION "${_lib_dest}" TYPE FILE FILES "${_srtp_real}" RENAME "${_srtp_soname}")
+    file(INSTALL DESTINATION "${CMAKE_INSTALL_PREFIX}/@CMAKE_INSTALL_DATAROOTDIR@/@PROJECT_NAME@/srtp"
+        TYPE FILE FILES "${_srtp_sources}")
 endif()
 
 # Install qt plugins and gstreamer plugins if BUILD_PSIMEDIA enabled

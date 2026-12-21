@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.19)
+project(psi_appimage_qca_probe LANGUAGES CXX)
+find_package(Qt6 REQUIRED COMPONENTS Core)
+find_package(Qca3-qt6 CONFIG REQUIRED)
+add_executable(qca-probe qca-probe.cpp)
+target_compile_features(qca-probe PRIVATE cxx_std_17)
+target_link_libraries(qca-probe PRIVATE Qt6::Core Qca3::Qca)
+target_compile_options(qca-probe PRIVATE -Wall -Wextra -Werror)
