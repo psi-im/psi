@@ -1,10 +1,18 @@
 # Linux AppImage releases
 
 The AppImage workflow builds the current Qt6 application and the locked
-dependencies on Ubuntu 24.04 x86_64 using the existing CPack AppImage generator
+dependencies on Ubuntu 22.04 x86_64 (glibc 2.35) using the existing CPack AppImage generator
 (CMake 4.2 or newer). It uses a fixed CMake, appimagetool and type-2 runtime
 version, checks the extracted image and runs the packaged application with
-an isolated profile.
+an isolated profile. The final artifact is also extracted and started on an
+independent, clean Ubuntu 22.04 container without installed Qt, QCA, Psi or
+GStreamer. The clean-container smoke test requires the packaged process to
+create a visible X11 window and remain alive, then reaps it under a hard
+outer timeout; it intentionally does not test graceful application shutdown.
+The audit scans the ELF version requirements of every executable
+and shared library in the image, rejects any GLIBC version above 2.35 (or
+unknown GLIBC ABI requirement), and records the highest required version in
+build-info. The release workflow requires both checks to pass.
 
 The build and smoke tests live in `appimage-packaging.yml` (reusable workflow).
 Call it with `release_version` and an exact `source_sha`; it does not need a
@@ -35,7 +43,10 @@ rejects changes outside a narrow packaging/CI/documentation allowlist,
 checks that the dependency lock differs only by the Linux SDK entry,
 and verifies that the pinned source is an ancestor of current master.
 Later application changes therefore do not enter a beta rebuild.
-Later releases build the exact tagged source. Never move a release tag.
+Later releases build the exact tagged application and dependency sources. The
+current AppImage deployment CMake module is copied into the extracted source
+archive to allow packaging-only corrections without modifying the release tag.
+The build-info records the packaging commit separately. Never move a release tag.
 
 For rebuilds and updates use the existing workflow's manual dispatch on master.
 No new release branch is required. The inputs are `tag`, `publish` and
@@ -56,28 +67,34 @@ GitHub asset replacement is not atomic; if publication fails, rerun only
 the failed publish job using the already verified artifact.
 Check the workflow and all published asset names before reporting completion.
 
-## GStreamer echo cancellation
+## Qt and media build baseline
 
-The Ubuntu 24.04 AppImage uses the independent PsiMedia GStreamer extra SDK
-locked in `dependencies.lock.json`. Both binary and corresponding-source archives
-are verified by pinned SHA-256 before extraction. No SDK files are installed on
-the host. Set `PSI_APPIMAGE_GSTREAMER_SDK` to the staged directory when configuring
-CPack. The SDK's plugin, private libraries, source archive, licensing and
-provenance are installed into the AppImage; its tag and runtime archive digest
-are recorded in build-info. The extracted image must resolve the private
-libraries from its own library directory and pass the AEC pipeline test.
+Ubuntu 22.04's distro Qt 6.2 is below Psi's supported minimum; install the
+locked Qt release with the Qt installer action instead. The Qt SDK itself
+must pass the glibc audit on the build host before compiling Psi. Build the
+pinned Iris submodule, QCA, QtKeychain, OMEMO and SCTP dependencies locally;
+do not reuse Ubuntu 24.04 binaries.
+
+Use Ubuntu 22.04's GStreamer runtime and its native WebRTC DSP plugin,
+including the separate video conversion and scaling plugins in GStreamer
+1.20. The newer Noble AEC SDK must not be copied into a Jammy image. The
+existing AEC pipeline, audio/video RTP round trips, and PipeWire context
+tests remain required. Audio echo cancellation quality may differ from the
+previous WebRTC Audio Processing 1.3 build.
 
 ## Secure RTP runtime
 
-The same locked SDK supplies an OpenSSL-backed libSRTP and its development
-headers. AppImage builds explicitly select those files through SRTP_ROOT
-and the existing PsiMedia CMake cache variables. The runtime dependency
-scanner collects the shared library alongside the media plugin. The
-extracted-image test verifies that the plugin resolves the SDK SONAME
-inside the image, that libSRTP uses the bundled shared libcrypto.so.3
-rather than NSS, and that actual SRTP context creation succeeds through
-AppRun. The source archive includes libSRTP and its license. Distro builds
-continue to use their normal libSRTP.
+Rebuild the exact OpenSSL-backed libSRTP source from the existing SDK's
+corresponding-source archive locked in `dependencies.lock.json`. Verify the
+archive SHA-256, build and run the upstream SRTP tests on Jammy, and stage
+the private runtime and headers. The binary SDK built for Noble is not used.
+The AppImage contains the corresponding libSRTP source archive, including its
+license. Pass the staged files to PsiMedia via SRTP_ROOT and the existing
+CMake cache variables, and explicitly deploy the private SONAME. The runtime
+test verifies that the media plugin resolves this library in the image, that
+it uses the bundled libcrypto.so.3 rather than NSS, and that SRTP context
+creation succeeds through AppRun. Distro builds continue to use their normal
+libSRTP.
 
 ## PipeWire client runtime
 
@@ -97,9 +114,8 @@ For AppImage only, build the same locked QCA source with
 prefix. CPack deploys that library and its providers together, with the
 providers under the bundled Qt plugin directory. AppRun replaces inherited
 Qt and QCA plugin lookup environment variables. The extracted-image smoke
-test exercises the real QCA provider discovery through AppRun while the
-runner's fixed-prefix QCA is still installed, with deliberately injected host
-paths. It requires the bundled providers and rejects paths outside the image.
+test exercises the real QCA provider discovery through AppRun with deliberately
+injected host paths. It requires the bundled providers and rejects paths outside the image.
 Normal distro packages continue to use fixed-prefix QCA.
 Wayland client graphics integration modules are included and the EGL module
 is required by the extracted-image check. A real compositor/hardware rendering

@@ -23,7 +23,7 @@ permissions:
 
 jobs:
   package:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     timeout-minutes: 100
     env:
       GH_TOKEN: ${{ github.token }}
@@ -31,6 +31,7 @@ jobs:
       SOURCE_SHA: ${{ inputs.source_sha }}
       TAG_SHA: ${{ inputs.tag_sha || inputs.source_sha }}
       CMAKE_VERSION: '4.3.5'
+      CMAKE_POLICY_VERSION_MINIMUM: '3.5'
       APPIMAGETOOL_VERSION: '1.9.1'
       APPIMAGE_RUNTIME_VERSION: '20251108'
       APPIMAGE_EXTRACT_AND_RUN: '1'
@@ -53,19 +54,30 @@ jobs:
           sparse-checkout: |
             packaging/source
             cmake/modules/psi-release-version.cmake
+            cmake/modules/psi-linux-deploy.cmake
+            tests/appimage
+            packaging/appimage
             .github/scripts
           persist-credentials: false
-      - name: Install Qt6 and native dependencies
+      - name: Install Jammy native dependencies
         run: |
           set -euo pipefail
+          test "$(getconf GNU_LIBC_VERSION)" = 'glibc 2.35'
           sudo apt-get update
+          # Jammy runners ship LLVM's versioned libunwind packages, which
+          # conflict with the libunwind-dev needed by GStreamer development.
+          # https://github.com/actions/runner-images/issues/9546
+          mapfile -t llvm_unwind < <(dpkg-query -W -f='${db:Status-Status} ${binary:Package}\n' 'libunwind-[0-9]*' 2>/dev/null | awk '$1 == "installed" {print $2}')
+          if (( ${#llvm_unwind[@]} )); then
+            sudo apt-get remove -y "${llvm_unwind[@]}"
+          fi
           sudo apt-get install -y --no-install-recommends \
-            ccache ninja-build g++ pkg-config dbus curl unzip patchelf file xvfb xauth libxcb-cursor0 \
-            qt6-base-dev qt6-base-dev-tools qt6-multimedia-dev qt6-svg-dev \
-            qt6-tools-dev qt6-l10n-tools qt6-wayland libqt6sql6-sqlite \
-            qt6-xdgdesktopportal-platformtheme qt6-gtk-platformtheme \
-            libhttp-parser-dev libhunspell-dev libminizip-dev libomemo-c-dev \
-            libprotobuf-c-dev libsm-dev libssl-dev \
+            libunwind-dev ccache ninja-build g++ pkg-config dbus curl unzip patchelf file binutils xvfb xauth \
+            libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb-cursor0 \
+            libxcb-icccm4 libxcb-keysyms1 libxcb-image0 libxcb-render-util0 libxcb-xinerama0 \
+            libgtk-3-0 libdbus-1-dev libasound2-dev libpulse-dev \
+            libhttp-parser-dev libhunspell-dev libminizip-dev \
+            libprotobuf-c-dev protobuf-c-compiler libsm-dev libssl-dev \
             libtidy-dev libusrsctp-dev libxss-dev libx11-dev libxcb1-dev zlib1g-dev \
             libsecret-1-dev libsasl2-dev libsasl2-modules \
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
@@ -73,52 +85,11 @@ jobs:
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
             gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-pipewire gstreamer1.0-alsa \
             libpipewire-0.3-dev pipewire-bin
-      - name: Stage locked PsiMedia GStreamer AEC and SRTP SDK
-        shell: bash
-        run: |
-          set -euo pipefail
-          lock=.linux_sdks.gstreamer_extra_ubuntu_2404_x86_64
-          read_lock() { jq -er "$lock.$1" dependencies.lock.json; }
-          sdk_repo=$(read_lock repository)
-          sdk_tag=$(read_lock tag)
-          archive=$(read_lock archive)
-          digest=$(read_lock sha256)
-          sources=$(read_lock sources_archive)
-          sources_digest=$(read_lock sources_sha256)
-          test "$sdk_repo" = psi-im/psimedia
-          [[ "$sdk_tag" =~ ^gstreamer-sdk-linux-v[0-9]+$ ]]
-          [[ "$archive" == gstreamer-extra-ubuntu-24.04-x86_64.tar.xz ]]
-          [[ "$sources" == gstreamer-extra-ubuntu-24.04-x86_64-sources.tar.xz ]]
-          [[ "$digest" =~ ^[0-9a-f]{64}$ && "$sources_digest" =~ ^[0-9a-f]{64}$ ]]
-          version=$(read_lock gstreamer_version)
-          for module in gstreamer-1.0 gstreamer-base-1.0 gstreamer-audio-1.0 gstreamer-bad-audio-1.0; do
-            test "$(pkg-config --modversion "$module")" = "$version"
-          done
-          sdk="$RUNNER_TEMP/gstreamer-extra-sdk"
-          mkdir -p "$sdk"
-          gh release download "$sdk_tag" -R "$sdk_repo" -p "$archive" -p "$sources" -D "$RUNNER_TEMP"
-          cd "$RUNNER_TEMP"
-          printf '%s  %s\n' "$digest" "$archive" "$sources_digest" "$sources" | sha256sum --check -
-          tar -xJf "$archive" -C "$sdk"
-          cd "$sdk"
-          sha256sum --check SHA256SUMS
-          jq -e --arg tag "$sdk_tag" --arg version "$version" \
-            '.sdk_tag == $tag and .platform == "ubuntu-24.04" and
-             .architecture == "x86_64" and .gstreamer.version == $version and
-             .libsrtp.crypto_backend == "openssl"' manifest.json
-          test -s lib/gstreamer-1.0/libgstwebrtcdsp.so
-          test -s srtp/include/srtp2/srtp.h
-          test -s srtp/lib/libsrtp2.so
-          cp "$RUNNER_TEMP/$sources" "$sdk/licenses/"
-          printf 'GSTREAMER_EXTRA_SDK=%s\nGSTREAMER_EXTRA_TAG=%s\nGSTREAMER_EXTRA_SHA256=%s\n' \
-            "$sdk" "$sdk_tag" "$digest" >> "$GITHUB_ENV"
+          python3 -m unittest discover -s .source-packaging-tools/packaging/appimage -p 'test_*.py'
       - name: Verify GStreamer build-host prerequisites
         shell: bash
         run: |
           set -euo pipefail
-          export LD_LIBRARY_PATH="$GSTREAMER_EXTRA_SDK/lib"
-          export GST_PLUGIN_PATH_1_0="$GSTREAMER_EXTRA_SDK/lib/gstreamer-1.0"
-          export GST_PLUGIN_PATH="$GST_PLUGIN_PATH_1_0"
           export GST_REGISTRY="$RUNNER_TEMP/gstreamer-host-registry.bin"
           missing=0
           for element in opusenc opusdec vorbisenc vorbisdec vp8enc vp8dec \
@@ -162,12 +133,25 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
           git submodule update --init --recursive
-      - name: Install locked QCA3 Qt6
+      - name: Resolve locked dependency versions
+        id: deps
         uses: ./.github/actions/load-dependencies
         with:
           require-iris: 'true'
-          qca-asset: qca3-deb-ubuntu-24.04.zip
-          qca-install-mode: apt
+          qca-install-mode: none
+      - name: Install Qt6 for the Jammy build
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ steps.deps.outputs.qt6_version }}
+          arch: linux_gcc_64
+          modules: qtmultimedia qtimageformats
+          cache: true
+      - name: Verify Qt SDK and build locked OpenSSL-backed SRTP
+        run: |
+          set -euo pipefail
+          "$QT_ROOT_DIR/bin/qmake" -query QT_VERSION
+          python3 .source-packaging-tools/packaging/appimage/check_glibc.py "$QT_ROOT_DIR/lib" --max-glibc 2.35
+          bash .source-packaging-tools/packaging/appimage/build-srtp.sh "$PWD/dependencies.lock.json" "$RUNNER_TEMP/srtp-appimage"
       - name: Build relocatable QCA from the locked release
         shell: bash
         run: |
@@ -181,6 +165,7 @@ jobs:
           test "$(git -C "$src" describe --exact-match --tags --match 'v[0-9]*' HEAD)" = "$QCA_TAG"
           cmake -S "$src" -B "$RUNNER_TEMP/qca-appimage-build" -G Ninja \
             -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$prefix" \
+            -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" \
             -DQCA_LIBRARY_INSTALL_DIR="$prefix/lib" \
             -DQCA_PLUGINS_INSTALL_DIR="$prefix/lib/qca3-qt6" \
             -DUSE_RELATIVE_PATHS=ON -DBUILD_WITH_QT6=ON \
@@ -192,13 +177,6 @@ jobs:
           test -s "$prefix/lib/qca3-qt6/crypto/libqca-ossl.so"
           test -s "$prefix/lib/qca3-qt6/crypto/libqca-cyrus-sasl.so"
           echo "QCA_APPIMAGE_PREFIX=$prefix" >> "$GITHUB_ENV"
-      - name: Select Iris release SDK or pinned submodule
-        env:
-          IRIS_INSTALL_PREFIX: ${{ runner.temp }}/iris-sdk
-          IRIS_C_COMPILER: gcc
-          IRIS_CXX_COMPILER: g++
-          IRIS_QT_MAJOR: '6'
-        run: bash .github/scripts/select-linux-iris.sh
       - name: Create and extract the all-in-one source archive
         shell: bash
         run: |
@@ -219,6 +197,9 @@ jobs:
           test "$(jq -r '.revisions["plugins/generic/psimedia"]' "$manifest")" = "$PSIMEDIA_SRTP_REF"
           test "$(jq -r '.revisions.translations' "$manifest")" = "$PSI_L10N_REF"
           test "$(jq -r .qca.commit "$source_dir/plugins/dependencies.lock.json")" = "$QCA_COMMIT"
+          # Use the reviewed current deployment recipe; application and all
+          # dependency sources remain from SOURCE_SHA (including old tags).
+          cp .source-packaging-tools/cmake/modules/psi-linux-deploy.cmake "$source_dir/cmake/modules/"
           printf 'PLUGINS_SHA=%s\nPSI_SOURCE_DIR=%s\n' \
             "$(jq -er '.revisions.plugins' "$manifest")" "$source_dir" >> "$GITHUB_ENV"
       - name: Build pinned QtKeychain
@@ -231,12 +212,13 @@ jobs:
           test "$(git -C "$RUNNER_TEMP/qtkeychain" rev-parse HEAD)" = "$QTKEYCHAIN_COMMIT"
           cmake -S "$RUNNER_TEMP/qtkeychain" -B "$RUNNER_TEMP/keychain-build" -G Ninja \
             -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/keychain" \
+            -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" \
             -DBUILD_WITH_QT6=ON -DBUILD_SHARED_LIBS=ON -DBUILD_TEST_APPLICATION=OFF
           cmake --build "$RUNNER_TEMP/keychain-build" --parallel 4
           cmake --install "$RUNNER_TEMP/keychain-build"
       - uses: hendrikmuhs/ccache-action@v1
         with:
-          key: psi-appimage-ubuntu2404-qt6
+          key: psi-appimage-ubuntu2204-qt6
           max-size: 1G
       - name: Build and package AppImage using CPack
         shell: bash
@@ -248,20 +230,23 @@ jobs:
           if [[ ! -f "$PSI_SOURCE_DIR/.archive-version" ]]; then
             legacy_version_args=(-DPSI_VERSION="$VERSION")
           fi
-          bash .source-packaging-tools/.github/scripts/build-linux-qt6.sh \
-            "$PSI_SOURCE_DIR" build-appimage "$QCA_APPIMAGE_PREFIX;$IRIS_PREFIX;$RUNNER_TEMP/keychain" \
+          IRIS_BUNDLED=ON bash .source-packaging-tools/.github/scripts/build-linux-qt6.sh \
+            "$PSI_SOURCE_DIR" build-appimage "$QCA_APPIMAGE_PREFIX;$QT_ROOT_DIR;$RUNNER_TEMP/keychain" \
             -DCMAKE_INSTALL_PREFIX=/usr \
             -DCMAKE_INSTALL_LIBDIR=lib/x86_64-linux-gnu \
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            -D_qmake_executable="$QT_ROOT_DIR/bin/qmake" \
             -DPSI_APPIMAGE_QCA_PREFIX="$QCA_APPIMAGE_PREFIX" \
+            -DIRIS_BUNDLED_USRSCTP=ON -DIRIS_BUNDLED_OMEMO_C=ON \
             -DENABLE_PLUGINS=ON -DBUILD_PSIMEDIA=ON -DBUILD_PLUGINS=ALL -DENABLE_AVCALL=ON \
             -DPLUGINS_ROOT_DIR="$PSI_SOURCE_DIR/plugins" -DUSE_KEYCHAIN=ON -DBUNDLED_KEYCHAIN=OFF \
             -DTRANSLATIONS_DIR="$PSI_SOURCE_DIR/translations" -DPSI_FETCH_MISSING_SOURCES=OFF \
             "${legacy_version_args[@]}" -DBUILD_TESTING=OFF -DUSE_CPACK=ON \
-            -DPSI_APPIMAGE_GSTREAMER_SDK="$GSTREAMER_EXTRA_SDK" \
-            -DPSIMEDIA_ENABLE_SRTP=ON -DSRTP_ROOT="$GSTREAMER_EXTRA_SDK/srtp" \
-            -DPSIMEDIA_SRTP_INCLUDE_DIR="$GSTREAMER_EXTRA_SDK/srtp/include" \
-            -DPSIMEDIA_SRTP_LIBRARY="$GSTREAMER_EXTRA_SDK/srtp/lib/libsrtp2.so" \
+            -DPSI_APPIMAGE_SRTP_LIBRARY="$SRTP_APPIMAGE_PREFIX/lib/$SRTP_APPIMAGE_SONAME" \
+            -DPSI_APPIMAGE_SRTP_SOURCES="$SRTP_APPIMAGE_SOURCES" \
+            -DPSIMEDIA_ENABLE_SRTP=ON -DSRTP_ROOT="$SRTP_APPIMAGE_PREFIX" \
+            -DPSIMEDIA_SRTP_INCLUDE_DIR="$SRTP_APPIMAGE_PREFIX/include" \
+            -DPSIMEDIA_SRTP_LIBRARY="$SRTP_APPIMAGE_PREFIX/lib/libsrtp2.so" \
             -DCPACK_APPIMAGE_TOOL_EXECUTABLE="$tools/appimagetool-x86_64.AppImage" \
             -DCPACK_APPIMAGE_RUNTIME_FILE="$tools/runtime-x86_64"
           mkdir -p "$PWD/packages"
@@ -281,6 +266,7 @@ jobs:
           mkdir "$RUNNER_TEMP/smoke"
           cd "$RUNNER_TEMP/smoke"
           "$image" --appimage-extract >/dev/null
+          python3 "$GITHUB_WORKSPACE/.source-packaging-tools/packaging/appimage/check_glibc.py" squashfs-root --max-glibc 2.35 | tee glibc-report.txt
           test -x squashfs-root/AppRun
           test -x squashfs-root/usr/bin/psi
           test -s squashfs-root/usr/lib/psi/plugins/libmediaplugin.so
@@ -291,9 +277,7 @@ jobs:
           test -s "$qtplugins/crypto/libqca-ossl.so"
           test -s "$qtplugins/crypto/libqca-cyrus-sasl.so"
           test -n "$(find "$qtplugins/wayland-graphics-integration-client" -maxdepth 1 -name '*wayland*egl*.so' -print -quit)"
-          # A regular runner has the fixed-prefix QCA package installed too.
-          # Ensure the extracted image never searches that host crypto path.
-          test -d /usr/lib/qca3-qt6/crypto
+          # Ensure the packaged QCA is the private source-built one.
           qca_library=$(find "$QCA_APPIMAGE_PREFIX/lib" -maxdepth 1 -name 'libqca3-qt6.so.3' -print -quit)
           test -n "$qca_library"
           test -s "$PWD/squashfs-root/usr/lib/x86_64-linux-gnu/libqca3-qt6.so.3"
@@ -345,21 +329,9 @@ jobs:
             done
             test "$missing" -eq 0
             timeout 30s gst-inspect-1.0 typefindfunctions >/dev/null
-            # The SDK's private runtime must resolve from this image, not the host.
-            deps=$(ldd "$lib/gstreamer-1.0/libgstwebrtcdsp.so")
-            printf '%s\n' "$deps"
-            if grep -q 'not found' <<< "$deps"; then exit 1; fi
-            while IFS= read -r -d '' dependency; do
-              soname=$(basename "$dependency")
-              test -s "$lib/$soname"
-              resolved=$(awk -v name="$soname" '$1 == name && $2 == "=>" {print $3}' <<< "$deps")
-              test "$resolved" = "$lib/$soname"
-            done < <(find "$GSTREAMER_EXTRA_SDK/lib" -maxdepth 1 -type f -print0)
-            test -s "$root/usr/share/psi/gstreamer-extra-sdk/licenses/gstreamer-extra-ubuntu-24.04-x86_64-sources.tar.xz"
-            test -s "$root/usr/share/psi/gstreamer-extra-sdk/licenses/libsrtp-LICENSE"
-            # PsiMedia must use the SDK library, not the distro NSS variant.
-            srtp_soname=$(readelf -d "$GSTREAMER_EXTRA_SDK/srtp/lib/libsrtp2.so" |
-              sed -n 's/.*(SONAME).*\[\(.*\)\].*/\1/p')
+            # The media plugin must use the exact source-built OpenSSL SRTP.
+            test -s "$root/usr/share/psi/srtp/libsrtp.tar.xz"
+            srtp_soname="$SRTP_APPIMAGE_SONAME"
             test -n "$srtp_soname"
             test -s "$lib/$srtp_soname"
             media_deps=$(ldd "$root/usr/lib/psi/plugins/libmediaplugin.so")
@@ -400,13 +372,11 @@ jobs:
           mv squashfs-root/usr/bin/psi squashfs-root/usr/bin/psi-real
           # Compile against the same private QCA and run through AppRun. Inject
           # host lookup paths to ensure the launcher discards them.
-          PKG_CONFIG_PATH="$QCA_APPIMAGE_PREFIX/lib/pkgconfig" \
-            pkg-config --exists qca3-qt6
-          c++ -std=c++17 -fPIC -Wall -Wextra -Werror \
-            "$GITHUB_WORKSPACE/tests/appimage/qca-probe.cpp" \
-            $(PKG_CONFIG_PATH="$QCA_APPIMAGE_PREFIX/lib/pkgconfig" pkg-config --cflags --libs qca3-qt6 Qt6Core) \
-            -o qca-probe
-          install -m 755 qca-probe squashfs-root/usr/bin/psi
+          cmake -S "$GITHUB_WORKSPACE/.source-packaging-tools/tests/appimage" \
+            -B "$PWD/qca-probe-build" -G Ninja \
+            -DCMAKE_PREFIX_PATH="$QCA_APPIMAGE_PREFIX;$QT_ROOT_DIR"
+          cmake --build "$PWD/qca-probe-build"
+          install -m 755 qca-probe-build/qca-probe squashfs-root/usr/bin/psi
           env QCA_PLUGIN_PATH=/usr/lib/qca3-qt6 QT_PLUGIN_PATH=/usr/lib/x86_64-linux-gnu/qt6/plugins \
             timeout 30s ./squashfs-root/AppRun
           install -m 755 pipewire-probe squashfs-root/usr/bin/psi
@@ -419,21 +389,24 @@ jobs:
             PIPEWIRE_CONFIG_DIR=/nonexistent GST_REGISTRY="$PWD/pipewire-registry.bin" \
             timeout 30s ./squashfs-root/AppRun
           # Exercise the actual bundled libSRTP through the production launcher.
-          cc -Wall -Wextra -Werror -I"$GSTREAMER_EXTRA_SDK/srtp/include" \
+          cc -Wall -Wextra -Werror -I"$SRTP_APPIMAGE_PREFIX/include" \
             "$GITHUB_WORKSPACE/tests/appimage/srtp-probe.c" \
-            "$GSTREAMER_EXTRA_SDK/srtp/lib/libsrtp2.so" -o srtp-probe
+            "$SRTP_APPIMAGE_PREFIX/lib/libsrtp2.so" -o srtp-probe
           install -m 755 srtp-probe squashfs-root/usr/bin/psi
           timeout 30s ./squashfs-root/AppRun
           mv -f squashfs-root/usr/bin/psi-real squashfs-root/usr/bin/psi
           cd "$GITHUB_WORKSPACE/release-assets"
           sha256sum "psi-$VERSION-linux-x86_64.AppImage" > "psi-$VERSION-linux-x86_64.AppImage.sha256"
-          printf 'Psi: %s\nRelease tag commit: %s\nIris: %s\nQCA: %s\nPlugins: %s\nPsiMedia: %s\nQtKeychain: %s\nTranslations: %s\nBuild platform: Ubuntu 24.04 x86_64\n' \
+          printf 'Psi: %s\nRelease tag commit: %s\nIris: %s\nQCA: %s\nPlugins: %s\nPsiMedia: %s\nQtKeychain: %s\nTranslations: %s\nBuild platform: Ubuntu 22.04 x86_64\n' \
             "$SOURCE_SHA" "$TAG_SHA" "$(git -C "$GITHUB_WORKSPACE/iris" rev-parse HEAD)" "$QCA_COMMIT" \
             "$PLUGINS_SHA" "$PSIMEDIA_SRTP_REF" "$QTKEYCHAIN_COMMIT" "$PSI_L10N_REF" \
             > "psi-$VERSION-linux-x86_64-build-info.txt"
           printf 'QCA runtime: relocatable build from locked source\n' >> "psi-$VERSION-linux-x86_64-build-info.txt"
-          printf 'GStreamer extra SDK: %s\nGStreamer extra SDK SHA-256: %s\n' \
-            "$GSTREAMER_EXTRA_TAG" "$GSTREAMER_EXTRA_SHA256" >> "psi-$VERSION-linux-x86_64-build-info.txt"
+          printf 'Packaging commit: %s\nQt: %s\nGStreamer: %s (Jammy AEC)\nSRTP source commit: %s\nSRTP SDK sources SHA-256: %s\n' \
+            "$(git -C "$GITHUB_WORKSPACE/.source-packaging-tools" rev-parse HEAD)" \
+            "$("$QT_ROOT_DIR/bin/qmake" -query QT_VERSION)" "$(pkg-config --modversion gstreamer-1.0)" \
+            "$SRTP_SOURCE_COMMIT" "$SRTP_SOURCE_SHA256" >> "psi-$VERSION-linux-x86_64-build-info.txt"
+          cat "$RUNNER_TEMP/smoke/glibc-report.txt" >> "psi-$VERSION-linux-x86_64-build-info.txt"
       - uses: actions/upload-artifact@v4
         with:
           name: psi-linux-x86_64-appimage
@@ -441,3 +414,74 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+
+  compatibility:
+    needs: package
+    runs-on: ubuntu-24.04
+    container: ubuntu:22.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: psi-linux-x86_64-appimage
+          path: release-assets
+      - name: Smoke-test on a clean Ubuntu 22.04 runtime
+        env:
+          VERSION: ${{ inputs.release_version }}
+        run: |
+          set -euo pipefail
+          test "$(getconf GNU_LIBC_VERSION)" = 'glibc 2.35'
+          apt-get update
+          # No distro Qt, QCA, Psi or GStreamer dependencies.
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            xvfb xauth xdotool dbus fonts-dejavu-core libgl1 libegl1 libglx0 libopengl0 libfontconfig1 \
+            libx11-xcb1 libxcb1 libxcb-cursor0 libxkbcommon-x11-0 libdbus-1-3
+          cd release-assets
+          image="psi-$VERSION-linux-x86_64.AppImage"
+          sha256sum --check "$image.sha256"
+          chmod +x "$image"
+          "./$image" --appimage-extract >/dev/null
+          home="$(mktemp -d)"
+          env HOME="$home" XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" \
+            XDG_CACHE_HOME="$home/cache" QT_QPA_PLATFORM=xcb \
+            timeout --kill-after=5s 30s xvfb-run -a ./squashfs-root/AppRun --version 2>&1 | tee version.txt
+          grep -F "$VERSION" version.txt
+          # Exercise the first launch, not just the version command. Require an
+          # actual mapped window owned by Psi. Explicitly reap the application;
+          # a TERM-only inner timeout can hang indefinitely during GUI shutdown.
+          home="$(mktemp -d)"
+          status=0
+          env HOME="$home" XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" \
+            XDG_CACHE_HOME="$home/cache" QT_QPA_PLATFORM=xcb \
+            timeout --kill-after=5s 45s dbus-run-session -- xvfb-run -a bash -c '
+              set -euo pipefail
+              ./squashfs-root/AppRun > startup.txt 2>&1 &
+              pid=$!
+              cleanup() {
+                kill -KILL "$pid" 2>/dev/null || true
+                wait "$pid" 2>/dev/null || true
+              }
+              trap cleanup EXIT
+              for attempt in {1..30}; do
+                if ! kill -0 "$pid" 2>/dev/null; then
+                  echo "Psi exited before creating a window" >&2
+                  exit 1
+                fi
+                if xdotool search --onlyvisible --pid "$pid" >/dev/null 2>&1; then
+                  sleep 2
+                  if kill -0 "$pid" 2>/dev/null &&
+                      xdotool search --onlyvisible --pid "$pid" >/dev/null 2>&1; then
+                    echo "Psi created a visible window on glibc 2.35"
+                    exit 0
+                  fi
+                fi
+                sleep 1
+              done
+              echo "Psi did not create a visible window" >&2
+              exit 1
+            ' || status=$?
+          if test -f startup.txt; then cat startup.txt; fi
+          test "$status" -eq 0
