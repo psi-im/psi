@@ -228,7 +228,9 @@ span.emojis {
                           document()->addResource(QTextDocument::ImageResource, url, image);
                           auto        prevCur = textCursor();
                           QTextCursor cur(document());
-                          cur.setPosition(insertAfter);
+                          // Native image galleries may have compacted earlier
+                          // image objects since this parser recorded its hint.
+                          cur.setPosition(qBound(0, insertAfter, document()->characterCount() - 1));
     
                           cur = PsiRichText::findMarker(cur, anchorName + "/start");
                           if (cur.isNull()) {
@@ -241,7 +243,10 @@ span.emojis {
                               return;
     
                           bool doScroll = atBottom();
-                          cur.setPosition(curEnd.position() + 1, QTextCursor::KeepAnchor);
+                          const int start = cur.selectionStart();
+                          const int end = curEnd.selectionEnd();
+                          cur.setPosition(start);
+                          cur.setPosition(end, QTextCursor::KeepAnchor);
                           // qDebug() << "DEBUG SELECTED:" << cur.selectedText();
                           cur.removeSelectedText();
                           cur.insertHtml(QString("<img src=\"%1\"/>").arg(anchorName));

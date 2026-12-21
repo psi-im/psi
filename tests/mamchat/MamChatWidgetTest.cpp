@@ -8,6 +8,7 @@
 #include "qitevideo.h"
 #include "widgets/ChatMessageBody.h"
 #include "widgets/ChatMessageText.h"
+#include "widgets/ImageGridLayout.h"
 #include "widgets/EmojiSupport.h"
 #include "widgets/CodeBlockWidget.h"
 #include "widgets/LinkButton.h"
@@ -4413,7 +4414,7 @@ private slots:
         QVERIFY(body.heightForWidth(500) >= 140 + 2 * body.fontMetrics().height());
     }
 
-    void multipleLargeMediaObjectsGetIndependentParagraphs()
+    void adjacentLargeImagesUseResponsiveGrid()
     {
         FileSharingDeviceOpener opener;
         opener.accounts.insert(QStringLiteral("account-a"), &opener);
@@ -4429,19 +4430,183 @@ private slots:
         ChatMessageText body;
         body.setMediaOpener(&opener);
         body.setRichText(QStringLiteral("Before <share id=\"first\" account=\"account-a\"/>"
-                                        "<share id=\"second\" account=\"account-a\"/> after"));
+                                        "<br/><share id=\"second\" account=\"account-a\"/> after"));
         const QTextDocument *doc = body.document();
-        QCOMPARE(doc->blockCount(), 4);
+        QCOMPARE(doc->blockCount(), 3);
         QCOMPARE(doc->begin().text(), QStringLiteral("Before "));
-        const auto firstBlock = doc->begin().next();
-        const auto secondBlock = firstBlock.next();
-        QCOMPARE(firstBlock.text(), QString(QChar::ObjectReplacementCharacter));
-        QCOMPARE(secondBlock.text(), QString(QChar::ObjectReplacementCharacter));
-        QCOMPARE(firstBlock.begin().fragment().charFormat().toImageFormat().name(),
-                 QStringLiteral("share:first"));
-        QCOMPARE(secondBlock.begin().fragment().charFormat().toImageFormat().name(),
-                 QStringLiteral("share:second"));
-        QCOMPARE(secondBlock.next().text(), QStringLiteral(" after"));
+        const auto gallery = doc->begin().next();
+        QCOMPARE(gallery.text(), QString(QChar::ObjectReplacementCharacter));
+        QCOMPARE(gallery.next().text(), QStringLiteral(" after"));
+        const int wideHeight = body.heightForWidth(520);
+        const int narrowHeight = body.heightForWidth(220);
+        QVERIFY(narrowHeight > wideHeight);
+
+        body.resize(520, wideHeight + 4);
+        body.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&body));
+        for (int width : { 520, 220, 520 }) {
+            const int measured = body.heightForWidth(width);
+            body.resize(width, measured + 4);
+            QTRY_VERIFY(qAbs(doc->textWidth() - body.viewport()->width()) <= 1);
+            QVERIFY(qAbs(int(std::ceil(doc->size().height())) - measured) <= 1);
+
+            Psi::ImageGridLayout::Options options;
+            options.maxWidth = qMin(options.maxWidth, int(doc->textWidth()));
+            const auto grid = Psi::ImageGridLayout::calculate({first.preview_.size(), second.preview_.size()}, options);
+            QCOMPARE(int(grid.items.size()), 2);
+            QTextCursor cursor(body.document());
+            cursor.setPosition(gallery.position());
+            const QPoint origin = body.cursorRect(cursor).topLeft();
+            QTRY_VERIFY(body.imageAt(origin + grid.items.at(0).center()));
+            QTRY_VERIFY(body.imageAt(origin + grid.items.at(1).center()));
+            QCOMPARE(body.imageAt(origin + grid.items.at(0).center())->name(), QStringLiteral("share:first"));
+            QCOMPARE(body.imageAt(origin + grid.items.at(1).center())->name(), QStringLiteral("share:second"));
+
+            // Check actual painting (not just geometry/hit calculation).
+            const QImage shot = body.viewport()->grab().toImage();
+            const qreal dpr = shot.devicePixelRatio();
+            for (int i = 0; i < grid.items.size(); ++i) {
+                const QPoint at = origin + grid.items.at(i).center();
+                const QPoint pixel(qRound(at.x() * dpr), qRound(at.y() * dpr));
+                QVERIFY(shot.rect().contains(pixel));
+                QCOMPARE(shot.pixelColor(pixel), QColor(i == 0 ? Qt::green : Qt::blue));
+            }
+            const QRect firstTile = grid.items.at(0);
+            const QPoint gap = width == 520
+                ? QPoint(firstTile.right() + 2, firstTile.center().y())
+                : QPoint(firstTile.center().x(), firstTile.bottom() + 2);
+            QVERIFY(!body.imageAt(origin + gap));
+            if (width == 520)
+                QCOMPARE(firstTile.y(), grid.items.at(1).y());
+            else
+                QVERIFY(firstTile.bottom() < grid.items.at(1).top());
+        }
+
+        body.selectAll();
+        body.copy();
+        const QString copied = QApplication::clipboard()->text();
+        QVERIFY(copied.contains(QStringLiteral("Before")));
+        QVERIFY(copied.contains(QStringLiteral("after")));
+        QVERIFY(!copied.contains(QChar::ObjectReplacementCharacter));
+
+        // Reply previews still cap image row height and can expand the grid.
+        body.setMaximumImageHeight(40);
+        QVERIFY(body.heightForWidth(220) < narrowHeight);
+        QVERIFY(body.hasImagesTallerThan(40, 220));
+        body.setMaximumImageHeight(0);
+        QCOMPARE(body.heightForWidth(220), narrowHeight);
+
+        // A caption is a boundary, not part of a gallery. The two images
+        // remain independent native image objects in their own paragraphs.
+        body.setRichText(QStringLiteral("<share id=\"first\" account=\"account-a\"/> caption "
+                                        "<share id=\"second\" account=\"account-a\"/>"));
+        QCOMPARE(body.document()->blockCount(), 3);
+        auto block = body.document()->begin();
+        QVERIFY(block.begin().fragment().charFormat().isImageFormat());
+        QCOMPARE(block.next().text(), QStringLiteral(" caption "));
+        QVERIFY(block.next().next().begin().fragment().charFormat().isImageFormat());
+    }
+
+    void galleryIncludesImagesDecodedLater()
+    {
+        FileSharingDeviceOpener opener;
+        FileSharingItem first(QStringLiteral("image/png"));
+        FileSharingItem second(QStringLiteral("image/png"));
+        FileSharingItem third(QStringLiteral("image/png"));
+        first.preview_ = QImage(240, 160, QImage::Format_RGB32);
+        second.preview_ = QImage(200, 160, QImage::Format_RGB32);
+        third.preview_ = QImage(160, 160, QImage::Format_RGB32);
+        first.preview_.fill(Qt::red);
+        second.preview_.fill(Qt::green);
+        third.preview_.fill(Qt::blue);
+        third.cached_ = false;
+        third.downloadsItself_ = true;
+        opener.items.insert(QStringLiteral("first"), &first);
+        opener.items.insert(QStringLiteral("second"), &second);
+        opener.items.insert(QStringLiteral("third"), &third);
+
+        ChatMessageText body;
+        body.setMediaOpener(&opener);
+        body.setRichText(QStringLiteral("<share id=\"first\"/><share id=\"second\"/>"
+                                        "<share id=\"third\" auto=\"1048576\"/> trailing caption"));
+        QCOMPARE(third.autoLimits_.size(), 1);
+        QVERIFY(body.toPlainText().contains(QStringLiteral("test.7z")));
+        body.resize(600, 500);
+        body.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&body));
+
+        third.cached_ = true;
+        emit third.downloadFinished();
+        QTRY_COMPARE(body.document()->blockCount(), 2);
+        QTRY_COMPARE(body.document()->begin().text(), QString(QChar::ObjectReplacementCharacter));
+        QTRY_COMPARE(body.document()->begin().next().text(), QStringLiteral(" trailing caption"));
+        QCOMPARE(third.autoLimits_.size(), 1); // regrouping never restarts a download
+        Psi::ImageGridLayout::Options options;
+        options.maxWidth = qMin(options.maxWidth, int(body.document()->textWidth()));
+        const auto grid = Psi::ImageGridLayout::calculate(
+            {first.preview_.size(), second.preview_.size(), third.preview_.size()}, options);
+        QCOMPARE(int(grid.items.size()), 3);
+        QTextCursor cursor(body.document());
+        const QPoint origin = body.cursorRect(cursor).topLeft();
+        const QStringList names { QStringLiteral("share:first"), QStringLiteral("share:second"),
+                                  QStringLiteral("share:third") };
+        for (int i = 0; i < grid.items.size(); ++i) {
+            QTRY_VERIFY(body.imageAt(origin + grid.items.at(i).center()));
+            QCOMPARE(body.imageAt(origin + grid.items.at(i).center())->name(), names.at(i));
+        }
+    }
+
+    void galleryImageActionsTargetTheClickedTile()
+    {
+        FileSharingDeviceOpener opener;
+        FileSharingItem first(QStringLiteral("image/png"));
+        FileSharingItem second(QStringLiteral("image/png"));
+        first.preview_ = QImage(240, 140, QImage::Format_RGB32);
+        second.preview_ = QImage(180, 120, QImage::Format_RGB32);
+        first.preview_.fill(Qt::green);
+        second.preview_.fill(Qt::blue);
+        first.source_ = QUrl(QStringLiteral("https://example.org/first"));
+        second.source_ = QUrl(QStringLiteral("https://example.org/second"));
+        opener.items.insert(QStringLiteral("first"), &first);
+        opener.items.insert(QStringLiteral("second"), &second);
+
+        MamChatWidget chat;
+        chat.resize(780, 600);
+        chat.setMediaOpener(&opener);
+        chat.setHistoryLoading(true);
+        chat.setTheme(NativeChatThemes::instance()->theme(QStringLiteral("bubble")));
+        chat.appendMessage(message(QStringLiteral("gallery"), QStringLiteral("<share id=\"first\"/><share id=\"second\"/>")));
+        chat.show();
+        QTRY_VERIFY(chat.itemWidget(0));
+        auto *body = chat.itemWidget(0)->findChild<ChatMessageText *>(QStringLiteral("mamBody"));
+        QVERIFY(body);
+        QTRY_VERIFY(body->viewport()->width() > 100);
+        QTRY_VERIFY(body->document()->textWidth() > 100);
+        QCOMPARE(body->toPlainText(), QString(QChar::ObjectReplacementCharacter));
+
+        Psi::ImageGridLayout::Options options;
+        options.maxWidth = qMin(options.maxWidth, int(body->document()->textWidth()));
+        const auto grid = Psi::ImageGridLayout::calculate({first.preview_.size(), second.preview_.size()}, options);
+        QCOMPARE(int(grid.items.size()), 2);
+        QTextCursor cursor(body->document());
+        const QPoint click = body->cursorRect(cursor).topLeft() + grid.items.at(1).center();
+        QTRY_VERIFY(body->viewport()->rect().contains(click));
+        QTRY_VERIFY(body->imageAt(click));
+        QCOMPARE(body->imageAt(click)->name(), QStringLiteral("share:second"));
+
+        QContextMenuEvent context(QContextMenuEvent::Mouse, click, body->viewport()->mapToGlobal(click));
+        QApplication::sendEvent(body->viewport(), &context);
+        auto *menu = chat.findChild<QMenu *>(QStringLiteral("mamMessageContextMenu"));
+        QVERIFY(menu);
+        auto *copyImage = menu->findChild<QAction *>(QStringLiteral("mamCopyImage"));
+        auto *copyLink = menu->findChild<QAction *>(QStringLiteral("mamCopyImageLink"));
+        QVERIFY(copyImage && copyLink);
+        copyImage->trigger();
+        QCOMPARE(QApplication::clipboard()->image().size(), second.preview_.size());
+        QCOMPARE(QApplication::clipboard()->image().pixelColor(0, 0), QColor(Qt::blue));
+        copyLink->trigger();
+        QCOMPARE(QApplication::clipboard()->text(), second.source_.toString());
+        menu->close();
     }
 
     void smallInlineMediaStaysWithTextAtDoubleFontThreshold()
