@@ -225,7 +225,6 @@ span.emojis {
                           const QImage image = item->preview(QSize(640, 480));
                           if (image.isNull())
                               return; // Preserve the visible filename/link on decode failure.
-                          document()->addResource(QTextDocument::ImageResource, url, image);
                           auto        prevCur = textCursor();
                           QTextCursor cur(document());
                           // Native image galleries may have compacted earlier
@@ -247,9 +246,16 @@ span.emojis {
                           const int end = curEnd.selectionEnd();
                           cur.setPosition(start);
                           cur.setPosition(end, QTextCursor::KeepAnchor);
-                          // qDebug() << "DEBUG SELECTED:" << cur.selectedText();
                           cur.removeSelectedText();
-                          cur.insertHtml(QString("<img src=\"%1\"/>").arg(anchorName));
+                          // Use exactly the same native image format as a cached
+                          // share. Parsing an HTML fragment here can lose the
+                          // resource's dimensions or inherit a placeholder link.
+                          document()->addResource(QTextDocument::ImageResource, url, image);
+                          QTextImageFormat format;
+                          format.setName(url.toString());
+                          format.setWidth(image.width());
+                          format.setHeight(image.height());
+                          cur.insertImage(format);
                           if (doScroll)
                               QTimer::singleShot(0, this, &PsiTextView::scrollToBottom);
                           setTextCursor(prevCur);

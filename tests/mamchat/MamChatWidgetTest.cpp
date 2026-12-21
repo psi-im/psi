@@ -4539,7 +4539,25 @@ private slots:
         emit third.downloadFinished();
         QTRY_COMPARE(body.document()->blockCount(), 2);
         QTRY_COMPARE(body.document()->begin().text(), QString(QChar::ObjectReplacementCharacter));
-        QTRY_COMPARE(body.document()->begin().next().text(), QStringLiteral(" trailing caption"));
+        const auto state = [&body] {
+            QStringList blocks;
+            for (auto block = body.document()->begin(); block.isValid(); block = block.next()) {
+                QStringList objects;
+                for (auto it = block.begin(); !it.atEnd(); ++it) {
+                    const auto format = it.fragment().charFormat();
+                    if (format.isImageFormat()) {
+                        const auto image = format.toImageFormat();
+                        objects << QStringLiteral("%1 %2x%3").arg(image.name()).arg(image.width()).arg(image.height());
+                    } else if (format.objectType() != QTextFormat::NoObject) {
+                        objects << QString::number(format.objectType());
+                    }
+                }
+                blocks << QStringLiteral("%1 [%2]").arg(block.text(), objects.join(QLatin1Char(',')));
+            }
+            return blocks.join(QLatin1Char('|'));
+        };
+        QTRY_VERIFY2(body.document()->begin().next().text() == QLatin1String(" trailing caption"),
+                     qPrintable(state()));
         QCOMPARE(third.autoLimits_.size(), 1); // regrouping never restarts a download
         Psi::ImageGridLayout::Options options;
         options.maxWidth = qMin(options.maxWidth, int(body.document()->textWidth()));
