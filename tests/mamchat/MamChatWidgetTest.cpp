@@ -6090,6 +6090,44 @@ private slots:
         QCOMPARE(closed.count(), 2);
         QTest::keyClick(list, Qt::Key_Escape);
         QCOMPARE(closed.count(), 3);
+
+        // Regression: selecting messages from the context menu does not
+        // guarantee that the list owns keyboard focus.
+        list->selectMessageRange(0, 1);
+        composer->setFocus();
+        QTRY_VERIFY(composer->hasFocus());
+        QTest::keyClick(composer, Qt::Key_Escape);
+        QCOMPARE(list->selectedMessageCount(), 0);
+        QCOMPARE(closed.count(), 3);
+
+        // The most specific mode wins: selection, then find, then close.
+        QSignalSpy findClosed(list, &MamChatWidget::closeFindBarRequested);
+        connect(list, &MamChatWidget::closeFindBarRequested, list, [list] { list->setFindBarOpen(false); });
+        list->setFindBarOpen(true);
+        list->selectMessageRange(0, 1);
+        QTest::keyClick(composer, Qt::Key_Escape);
+        QCOMPARE(list->selectedMessageCount(), 0);
+        QCOMPARE(findClosed.count(), 0);
+        QCOMPARE(closed.count(), 3);
+        QTest::keyClick(composer, Qt::Key_Escape);
+        QCOMPARE(findClosed.count(), 1);
+        QCOMPARE(closed.count(), 3);
+        QTest::keyClick(composer, Qt::Key_Escape);
+        QCOMPARE(closed.count(), 4);
+
+        // A selected but hidden timeline (another tab) must not consume
+        // Escape from the currently visible chat.
+        list->selectMessageRange(0, 1);
+        list->hide();
+        composer->setFocus();
+        QTest::keyClick(composer, Qt::Key_Escape);
+        QCOMPARE(list->selectedMessageCount(), 2);
+        QCOMPARE(closed.count(), 5);
+        list->show();
+        composer->setFocus();
+        QTest::keyClick(composer, Qt::Key_Escape);
+        QCOMPARE(list->selectedMessageCount(), 0);
+        QCOMPARE(closed.count(), 5);
     }
 
     void messageSelectionChecks_data()

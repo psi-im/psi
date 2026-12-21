@@ -49,6 +49,7 @@ class MamChatWidget final : public Mattermost::LongListWidget {
     Q_PROPERTY(QString backgroundImageMode READ backgroundImageMode WRITE setStyleBackgroundImageMode)
 public:
     explicit MamChatWidget(QWidget *parent = nullptr);
+    ~MamChatWidget() override;
 
     // This is the presentation/model seam. No network requests or SQL in the widget.
     // Returns the stable row key. A nonzero revision token identifies only
@@ -172,6 +173,7 @@ public:
     void setAutoCopySelectedText(bool enabled) { autoCopySelectedText_ = enabled; }
     bool autoCopyTextSelection() const { return autoCopySelectedText_ && selectedKeys_.isEmpty(); }
     void cancelMessageSelection();
+    void setFindBarOpen(bool open);
     void setLocalDeletionEnabled(bool enabled) { localDeletionEnabled_ = enabled; }
     void removeLocallyDeleted(const QList<qint64> &events, const QStringList &incomingIds,
                               const QStringList &outgoingIds);
@@ -189,6 +191,7 @@ public:
 signals:
     void groupChatChanged();
     void textSearchCompleted(bool found);
+    void closeFindBarRequested();
     void historyPayloadUnavailable();
     void historyContextRequested(const MessageView &message);
     void unreadIncomingCountChanged(int count);
@@ -509,4 +512,9 @@ private:
     QFrame       *selectionToolbar_    = nullptr;
     QLabel       *selectionCountLabel_ = nullptr;
     QTimer       *timestampTimer_      = nullptr;
+
+    class EscapeFilter;
+    bool findBarOpen_ = false;
+    std::unique_ptr<EscapeFilter> escapeFilter_;
+    void updateEscapeFilter();
 };
