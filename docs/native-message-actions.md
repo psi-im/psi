@@ -15,7 +15,7 @@ address or a message body.
 Replies use XEP-0461 and Iris's typed reply/fallback API. Native MUC replies need
 the room-assigned stanza ID, while direct chats use origin-id or message@id.
 `ChatEditProxy` owns reply context and its read-only composer preview independently
-of the replaceable editor. Sending consumes that context; cancellation preserves
+of the editor, whose identity is stable across auto-resize changes. Sending consumes that context; cancellation preserves
 the draft text. Compatibility fallbacks count Unicode code points. They are
 omitted for messages with other reference/fallback ranges to leave those ranges
 intact. Recent outgoing corrections retain their original reply reference.

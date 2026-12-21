@@ -1,5 +1,5 @@
 /*
- * chateditproxy.cpp - abstraction to change ChatEdit type in runtime
+ * chateditproxy.cpp - chat editor and reply context
  * Copyright (C) 2007  Michail Pishchagin
  *
  * This program is free software; you can redistribute it and/or
@@ -32,18 +32,17 @@
 
 static const QLatin1String expandingLineEdit("options.ui.chat.use-expanding-line-edit");
 
-ChatEditProxy::ChatEditProxy(QWidget *parent) :
-    QWidget(parent), lineEditEnabled_(false), textEdit_(nullptr), layout_(nullptr)
+ChatEditProxy::ChatEditProxy(QWidget *parent) : QWidget(parent)
 {
-    layout_ = new QVBoxLayout(this);
-    layout_->setContentsMargins(0, 0, 0, 0);
-    layout_->setSpacing(0);
+    auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
     const auto quoteColor = ColorOpt::instance()->color(QStringLiteral("options.ui.look.colors.messages.quote"));
     replyPreview_ = new MessagePreview(quoteColor, quoteColor, this);
     replyPreview_->setLinkColor(ColorOpt::instance()->color(QStringLiteral("options.ui.look.colors.messages.link")));
     replyPreview_->setObjectName(QStringLiteral("composerReplyPreview"));
     replyPreview_->setClosable(true);
-    layout_->addWidget(replyPreview_);
+    layout->addWidget(replyPreview_);
     replyPreview_->hide();
     connect(replyPreview_, &MessagePreview::dismissed, this, &ChatEditProxy::clearReply);
     connect(ColorOpt::instance(), &ColorOpt::changed, this, [this](const QString &option) {
@@ -59,18 +58,11 @@ ChatEditProxy::ChatEditProxy(QWidget *parent) :
     replyTimestampTimer_->setSingleShot(true);
     replyTimestampTimer_->setTimerType(Qt::CoarseTimer);
     connect(replyTimestampTimer_, &QTimer::timeout, this, &ChatEditProxy::refreshReplyTimestamp);
+    // Resizing changes layout policy, not the editor or its document.
+    textEdit_ = new ChatEdit(this);
+    layout->addWidget(textEdit_);
     connect(PsiOptions::instance(), &PsiOptions::optionChanged, this, &ChatEditProxy::optionsChanged);
     optionsChanged(expandingLineEdit);
-}
-
-/**
- * Creates new QTextEdit basing on ChatEditProxy's properties.
- */
-ChatEdit *ChatEditProxy::createTextEdit()
-{
-    if (lineEditEnabled())
-        return new LineEdit(this);
-    return new ChatEdit(this);
 }
 
 void ChatEditProxy::setReply(const ChatReply &reply)
@@ -128,57 +120,8 @@ void ChatEditProxy::applyReply(XMPP::Message &message)
     }
 }
 
-/**
- * Moves the QTextDocument and QTextCursor data from \a oldTextEdit
- * to \a newTextEdit.
- *
- * NB: Make sure that all QSyntaxHighlighters are detached prior to calling
- * this function.
- */
-void ChatEditProxy::moveData(QTextEdit *newTextEdit, QTextEdit *oldTextEdit) const
-{
-    QTextDocument *doc    = oldTextEdit->document();
-    QTextCursor    cursor = oldTextEdit->textCursor();
-
-    doc->setParent(newTextEdit);
-    oldTextEdit->setDocument(nullptr);
-
-    newTextEdit->setDocument(doc);
-    newTextEdit->setTextCursor(cursor);
-}
-
-/**
- * Creates new QTextEdit and moves data to it from the old one.
- * Text, selection and cursor position are left intact.
- */
-void ChatEditProxy::updateLayout()
-{
-    ChatEdit *newEdit = createTextEdit();
-    newEdit->setFileSharingEnabled(fileSharingEnabled_);
-
-    if (textEdit_) {
-        // all syntaxhighlighters should be removed while we move
-        // the documents around, and should be reattached afterwards
-        textEdit_->setCheckSpelling(false);
-        newEdit->setCheckSpelling(false);
-
-        moveData(newEdit, textEdit_);
-
-        newEdit->setCheckSpelling(ChatEdit::checkSpellingGloballyEnabled());
-    }
-
-    delete textEdit_;
-    textEdit_ = newEdit;
-    layout_->addWidget(textEdit_);
-    emit textEditCreated();
-}
-
-/**
- * Update ChatEdit widget according to current options.
- */
 void ChatEditProxy::setFileSharingEnabled(bool enabled)
 {
-    fileSharingEnabled_ = enabled;
     textEdit_->setFileSharingEnabled(enabled);
 }
 
@@ -186,8 +129,6 @@ void ChatEditProxy::optionsChanged(const QString &option)
 {
     if (option == QLatin1String(ChatTimestamp::OptionKey))
         refreshReplyTimestamp();
-    if (option == expandingLineEdit) {
-        lineEditEnabled_ = PsiOptions::instance()->getOption(expandingLineEdit).toBool();
-        updateLayout();
-    }
+    if (option == expandingLineEdit)
+        textEdit_->setAutoResizeEnabled(PsiOptions::instance()->getOption(expandingLineEdit).toBool());
 }

@@ -54,7 +54,9 @@ public:
     void setDialog(QWidget *dialog);
 
     // reimplemented
-    QSize  sizeHint() const;
+    QSize  minimumSizeHint() const override;
+    QSize  sizeHint() const override;
+    void   setAutoResizeEnabled(bool enabled);
     void   setFont(const QFont &);
     QMenu *createStandardContextMenu(const QPoint &position);
 
@@ -107,6 +109,7 @@ protected:
     void keyPressEvent(QKeyEvent *);
     bool event(QEvent *event);
     void contextMenuEvent(QContextMenuEvent *e);
+    void resizeEvent(QResizeEvent *e) override;
     void showMessageHistory();
     void initActions();
     void setShortcuts();
@@ -117,8 +120,11 @@ protected:
 private:
     void setOverlayText(int value);
     void setRecButtonIcon();
+    void scheduleAutoResize();
 
 private:
+    bool                      autoResizeEnabled_ = false;
+    bool                      autoResizePending_ = false;
     bool                      fileSharingEnabled_ = true;
     QWidget                  *dialog_           = nullptr;
     bool                      check_spelling_   = false;
@@ -146,25 +152,6 @@ private:
     QPointer<QTimer>               timer_;
     std::unique_ptr<AudioRecorder> recorder_;
     int                            timeout_;
-};
-
-class LineEdit : public ChatEdit {
-    Q_OBJECT
-public:
-    LineEdit(QWidget *parent);
-    ~LineEdit();
-
-    // reimplemented
-    QSize minimumSizeHint() const;
-    QSize sizeHint() const;
-
-protected:
-    // reimplemented
-    void resizeEvent(QResizeEvent *);
-
-private slots:
-    void recalculateSize();
-    void updateScrollBar();
 };
 
 #endif // MSGMLE_H
