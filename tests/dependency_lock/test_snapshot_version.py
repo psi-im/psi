@@ -98,6 +98,23 @@ class SnapshotVersionTests(unittest.TestCase):
         (self.upstream / ".version").write_text("2.0 custom release\n")
         self.check(self.upstream, "2.0", EXPECTED_DISPLAY="2.0 custom release")
 
+    def test_utf8_bom_at_file_start(self):
+        display = "1.6_rc1.7 (2026-12-12, 53894c2c)"
+        (self.snapshot / ".version").write_bytes(("\ufeff" + display + "\r\n").encode("utf-8"))
+        self.check(self.snapshot, "1.6_rc1.7", PSI_PLUS="ON", EXPECTED_DISPLAY=display,
+                   EXPECTED_REVISION="53894c2c")
+        display = "2.0 custom\ufeffsuffix"
+        (self.upstream / ".version").write_bytes(("\ufeff" + display + "\r\n").encode("utf-8"))
+        self.check(self.upstream, "2.0", EXPECTED_DISPLAY=display)
+
+    def test_embedded_or_repeated_bom_is_not_removed(self):
+        for value in ("2.\ufeff0", "\ufeff\ufeff2.0", " \ufeff2.0"):
+            with self.subTest(value=value):
+                (self.snapshot / ".version").write_bytes((value + "\n").encode("utf-8"))
+                result = self.cmake(self.harness, PROJECT_SOURCE_DIR=self.snapshot, PSI_PLUS="ON")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Invalid Psi version in .version", result.stderr)
+
     def test_legacy_rolling_metadata(self):
         for version in ("1.6_b2.17", "1.6_rc1.42", "1.6.1.42"):
             (self.snapshot / ".version").write_text(version + "\n")

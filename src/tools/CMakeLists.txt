@@ -128,7 +128,45 @@ elseif(WIN32)
         tunecontroller/winamptunecontroller.h
         tunecontroller/plugins/winamp/winampplugin.h
     )
-    if(MSVC)
+    # SMTC needs the C++/WinRT headers, coroutine support and WindowsApp
+    # import library. A compiler brand alone does not establish availability.
+    include(CheckCXXSourceCompiles)
+    include(CMakePushCheckState)
+    function(check_smtc)
+        cmake_push_check_state(RESET)
+        set(CMAKE_CXX_STANDARD 20)
+        set(CMAKE_CXX_STANDARD_REQUIRED ON)
+        set(CMAKE_TRY_COMPILE_TARGET_TYPE EXECUTABLE)
+        set(CMAKE_REQUIRED_LIBRARIES windowsapp)
+        check_cxx_source_compiles([=[
+            #include <winrt/windows.foundation.h>
+            #include <winrt/windows.media.control.h>
+            #include <combaseapi.h>
+            #include <winrt/base.h>
+            using namespace winrt::Windows::Media::Control;
+            winrt::Windows::Foundation::IAsyncAction probe()
+            {
+                const auto manager = co_await GlobalSystemMediaTransportControlsSessionManager::RequestAsync();
+                if (const auto session = manager.GetCurrentSession()) {
+                    const auto properties = co_await session.TryGetMediaPropertiesAsync();
+                    (void)properties.Title();
+                }
+                co_return;
+            }
+            int main()
+            {
+                APTTYPE apartment;
+                APTTYPEQUALIFIER qualifier;
+                if (FAILED(CoGetApartmentType(&apartment, &qualifier)))
+                    winrt::init_apartment();
+                probe().get();
+                return 0;
+            }
+        ]=] PSI_HAVE_SMTC)
+        cmake_pop_check_state()
+    endfunction()
+    check_smtc()
+    if(PSI_HAVE_SMTC)
         list(APPEND EXTRA_LDFLAGS windowsapp)
         add_definitions(-DTC_SMTC)
         include_directories(
@@ -141,6 +179,8 @@ elseif(WIN32)
         list(APPEND HEADERS
             tunecontroller/smtctunecontroller.h
         )
+    else()
+        message(STATUS "SMTC tune controller disabled: C++/WinRT compile/link check failed")
     endif()
 elseif(LINUX)
     if(USE_DBUS)
