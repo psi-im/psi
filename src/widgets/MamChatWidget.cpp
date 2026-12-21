@@ -363,6 +363,8 @@ MamChatWidget::MamChatWidget(QWidget *parent) : Mattermost::LongListWidget(paren
     qCDebug(PsiMam::historyLog).noquote() << "timeline-created build=history-demand-v4 widget=" << this;
     setDefaultItemHeight(72);
     setMaterializationLimit(160);
+    setViewportResidencyEnabled(true);
+    setResizeAnchor(ResizeAnchor::Center);
     setRequestBlockSize(40);
     // Keep one semantic hover owner across row gaps and the viewport-owned
     // action bar, as MatterLeast does. Opaque row/text surfaces need the same
@@ -532,6 +534,24 @@ MamChatWidget::MamChatWidget(QWidget *parent) : Mattermost::LongListWidget(paren
         rangeDemandAllowed_      = true;
         historyFillTargetPixels_ = -1; // A gesture cancels the previous fill demand.
         hideMessageActions();
+    });
+    // Momentum advances asynchronously. Check an edge after each actual
+    // user step, including an outward attempt when a scrollbar cannot move.
+    connect(this, &Mattermost::LongListWidget::userScrollStep, this, [this](int direction) {
+        const auto visible = visibleRange();
+        auto *bar = verticalScrollBar();
+        if (edgeScrollIntent_ == archiveIntentSerial_)
+            return;
+        if (direction < 0 && (bar->value() == bar->minimum()
+                              || (visible.isValid() && visible.first <= 1))) {
+            edgeScrollIntent_ = archiveIntentSerial_;
+            requestOlderMessages("scroll-step");
+        } else if (direction > 0 && historyBrowserMode_
+                   && (bar->value() == bar->maximum()
+                       || (visible.isValid() && visible.last >= itemCount() - 2))) {
+            edgeScrollIntent_ = archiveIntentSerial_;
+            requestNewerMessages();
+        }
     });
     // actionTriggered is a user-directed scrollbar action, including an
     // outward PageUp/StepUp at value == minimum (which cannot decrease).
@@ -801,7 +821,7 @@ void MamChatWidget::syncSourceLayout(bool enableVirtual)
             setRangeAvailable(logical, logical, false);
     for (int i = 0; i < items_.size(); ++i) {
         const int logical = historySource_.logicalIndex(i);
-        setRangeAvailable(logical, logical, historySource_.isAvailable(logical), true);
+        setRangeAvailable(logical, logical, historySource_.isAvailable(logical), Measurement::Preserve);
     }
     if (!liveDrafts_.isEmpty())
         setRangeAvailable(historySource_.itemCount(), count - 1, true);
@@ -2535,7 +2555,7 @@ void MamChatWidget::trimHistoryPayloads()
             searchPlainTextCache_.remove(row.key);
             const int logical = historySource_.logicalIndex(at);
             if (logical >= 0)
-                setRangeAvailable(logical, logical, false, true);
+                setRangeAvailable(logical, logical, false, Measurement::Preserve);
         }
         it = trimmablePayloads_.erase(it);
     }
@@ -2676,7 +2696,7 @@ void MamChatWidget::restorePayloadBatch(const QStringList &keys, std::function<v
             guard->trackResidentPayload(row);
             const int logical = guard->historySource_.logicalIndex(at);
             if (logical >= 0)
-                guard->setRangeAvailable(logical, logical, true, true);
+                guard->setRangeAvailable(logical, logical, true);
         }
         guard->refreshReplyPreviews(true);
         if (guard && guard->historyGeneration_ == generation)
@@ -4439,7 +4459,7 @@ void MamChatWidget::refreshBackgroundImage()
     viewport()->update();
 }
 
-QColor MamChatWidget::hoverHighlightColor() const
+QColor MamChatWidget::hoverHighlightOverlayColor() const
 {
     // The text colour, nearly transparent: a light shade on any background,
     // also over a background image.
@@ -5556,23 +5576,6 @@ void MamChatWidget::positionSelectionToolbar()
     selectionToolbar_->move(qMax(8, (viewport()->width() - selectionToolbar_->width()) / 2), 8);
 }
 
-void MamChatWidget::wheelEvent(QWheelEvent *event)
-{
-    // Delegate actual scroll geometry/anchors to the shared MatterLeast list.
-    // Unlike visibleRangeChanged, an upward wheel is an explicit demand. Test
-    // AFTER scrolling so a gesture reaching the oldest visible row counts too.
-    const int delta = event->pixelDelta().y() != 0 ? event->pixelDelta().y()
-                                                    : event->angleDelta().y();
-    Mattermost::LongListWidget::wheelEvent(event);
-    const auto visible = visibleRange();
-    if (delta > 0 && (verticalScrollBar()->value() == verticalScrollBar()->minimum()
-        || (visible.isValid() && visible.first <= 1)))
-        requestOlderMessages("wheel");
-    else if (delta < 0 && historyBrowserMode_ && (verticalScrollBar()->value() == verticalScrollBar()->maximum()
-             || (visible.isValid() && visible.last >= itemCount() - 2)))
-        requestNewerMessages();
-}
-
 void MamChatWidget::resizeEvent(QResizeEvent *event)
 {
     rangeDemandAllowed_ = false;
@@ -5620,7 +5623,7 @@ bool MamChatWidget::event(QEvent *event)
     if (event->type() == QEvent::WindowDeactivate) {
         // Windows can still report an active window during this transition.
         setHoveredRow(nullptr);
-        clearHoveredItem();
+        clearItemHover();
     }
     return Mattermost::LongListWidget::event(event);
 }

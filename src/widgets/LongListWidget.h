@@ -26,7 +26,6 @@
 #pragma once
 
 #include <QAbstractScrollArea>
-#include <QBitArray>
 #include <QColor>
 #include <QHash>
 #include <QPointer>
@@ -35,6 +34,8 @@
 #include <QTimer>
 #include <QVariantAnimation>
 #include <QVector>
+#include "long-list/LongListCore.h"
+#include "long-list/ScrollMomentum.h"
 
 class QPaintEvent;
 
@@ -43,7 +44,8 @@ namespace Mattermost {
 /**
  * A virtualized widget list for very long, partially available sequences.
  *
- * LongListWidget owns all scroll geometry, materialization and viewport anchoring.
+ * LongListWidget applies the shared LongListCore geometry and navigation policy
+ * to the actual viewport and owns concrete widget materialization.
  * There are no placeholder/gap widgets: unavailable or unmaterialized items are
  * represented only by their estimated heights in the internal height index.
  *
@@ -101,22 +103,12 @@ public:
     };
     Q_ENUM(VisibilityChangeReason)
 
-    struct Range {
-        int first = -1;
-        int last = -1;
-
-        bool isValid() const { return first >= 0 && last >= first; }
-        int count() const { return isValid() ? last - first + 1 : 0; }
-        bool contains(int index) const
-        {
-            return isValid() && index >= first && index <= last;
-        }
-    };
+    using Range = LongListCore::Range;
 
     explicit LongListWidget(QWidget* parent = nullptr);
     ~LongListWidget() override;
 
-    int itemCount() const { return logicalCount; }
+    int itemCount() const { return core.size(); }
     void setItemCount(int count);
 
     /**
@@ -142,6 +134,12 @@ public:
 
     int materializationLimit() const { return maxMaterializedItems; }
     void setMaterializationLimit(int count);
+    // Optional viewport-relative residency for clients with expensive rows.
+    void setViewportResidencyEnabled(bool enabled);
+    enum class ResizeAnchor { Top, Center, Bottom };
+    Q_ENUM(ResizeAnchor)
+    ResizeAnchor resizeAnchor() const { return resizePolicy; }
+    void setResizeAnchor(ResizeAnchor anchor);
 
     int requestBlockSize() const { return blockSize; }
     void setRequestBlockSize(int count);
@@ -156,20 +154,12 @@ public:
     /** Generic row hover feedback is enabled by default and can be disabled by subclasses/users. */
     bool isHoverHighlightEnabled() const { return hoverHighlightEnabled; }
     void setHoverHighlightEnabled(bool enabled);
-
-    /**
-     * Opaque surface color visually equivalent to the row hover overlay painted
-     * by this list over its viewport background. Floating row UI should use this
-     * instead of duplicating hover alpha/palette rules.
-     */
     QColor hoverHighlightSurfaceColor() const;
-    /**
-     * The translucent color painted over the hovered row. Highlight at a low
-     * alpha by default.
-     */
-    virtual QColor hoverHighlightColor() const;
 
-    void setRangeAvailable(int first, int last, bool available = true, bool preserveMeasurement = false);
+    // A measured height belongs to one logical identity, even while unavailable.
+    enum class Measurement { Invalidate, Preserve };
+    void setRangeAvailable(int first, int last, bool available = true,
+                           Measurement measurement = Measurement::Invalidate);
     bool isItemAvailable(int index) const;
 
     /**
@@ -198,9 +188,10 @@ public:
      * widgets. Subclasses that support arbitrary remaps provide stable semantic
      * identity through itemIdentity()/indexOfItemIdentity(). A widget is kept
      * whenever the same identity still exists and remains available; only its
-     * logical index and geometry change.
+     * logical index and geometry change. If filtering changes cardinality during
+     * a genuine remap, pass the new count to commit it in the same transaction.
      */
-    void reconcileItemLayout(int first, int last);
+    void reconcileItemLayout(int first, int last, int count = -1);
 
     QWidget* itemWidget(int index) const;
     QVector<int> materializedIndices() const;
@@ -224,6 +215,7 @@ public:
     }
 
     void scrollToIndex(int index, Alignment alignment = Alignment::EnsureVisible);
+    void setSmoothScrollingEnabled(bool enabled);
     void scrollToEnd();
     void scrollToEndAnimated(int durationMs = 180);
 
@@ -253,7 +245,8 @@ public:
     bool remapViewportLockedItem(int index);
 
     void clearViewportLock();
-    bool hasViewportLock() const { return viewportLock.index >= 0; }
+    bool hasViewportLock() const { return core.hasViewportLock(); }
+    bool hasPendingRequests() const { return core.hasPendingRequests(); }
 
 signals:
     /**
@@ -266,6 +259,7 @@ signals:
                         quint64 generation);
     /** Emitted once for every rangeRequested() after the source completes it. */
     void rangeRequestFinished(int first, int last);
+    void pendingRequestsChanged();
     void visibleRangeChanged(int first, int last);
     void materializedRangeChanged(int first, int last);
 
@@ -279,6 +273,10 @@ signals:
 
     /** Direct user scrolling took ownership of the viewport. */
     void userScrollStarted();
+    /** Upward user input, never a programmatic scroll or geometry correction. */
+    void userScrolledUp();
+    // A wheel/page step was applied (or attempted at a scroll boundary).
+    void userScrollStep(int direction);
 
     /** Emitted when a viewport lock is released by timeout, user input or caller. */
     void viewportLockReleased();
@@ -314,6 +312,10 @@ protected:
     /** Default destruction policy for an evicted materialized widget. */
     virtual void destroyItemWidget(int index, QWidget* widget);
 
+    // Terminal teardown, not a logical model reset. Derived destructors may
+    // call this while their row retirement hooks are still available.
+    void destroyMaterializedWidgets();
+
     /** Override when some unmeasured items have a better per-index estimate. */
     virtual int estimatedItemHeight(int index) const;
 
@@ -324,7 +326,9 @@ protected:
      * enter/leave events.
      */
     void setHoverHighlightOverride(QWidget* widget);
-    void clearHoveredItem();
+    // Reset physical hover as well as the painted override after a lost Leave.
+    void clearItemHover();
+    virtual QColor hoverHighlightOverlayColor() const;
     QWidget* hoverHighlightOverrideWidget() const
     {
         return hoverHighlightOverride.data();
@@ -334,59 +338,28 @@ protected:
     void paintEvent(QPaintEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
+    ScrollMomentum::Plan scrollPlan() const;
+    virtual int wheelStepMultiplier() const { return 1; }
+    // Some platforms supply both a small pixel delta and a full wheel notch.
+    virtual bool normalizeWheelNotches() const { return false; }
 
 private:
-    class HeightIndex
-    {
-    public:
-        void reset(int count, int height);
-        void resize(int count, int height);
-        void insert(int first, int count, int height);
-        void remove(int first, int count);
-        int size() const { return static_cast<int>(values.size()); }
-        int value(int index) const;
-        void setValue(int index, int value);
-        qint64 prefixHeight(int count) const;
-        qint64 totalHeight() const { return prefixHeight(static_cast<int>(values.size())); }
-        int indexAtPixel(qint64 pixel) const;
-
-    private:
-        void add(int index, qint64 delta);
-        void rebuildFenwick();
-
-        QVector<int> values;
-        QVector<qint64> fenwick;
-    };
-
-    struct ViewAnchor {
-        enum Kind {
-            Invalid,
-            Item,
-            Bottom,
-        } kind = Invalid;
-        int index = -1;
-        qint64 offsetInsideItem = 0;
-    };
-
-    // A transient resize anchor, distinct from ViewAnchor's normal top-row
-    // preservation. During width reflow the user either follows the live tail
-    // or keeps the central message's centre at the same screen Y.
-    struct ResizeAnchor {
+    using ViewAnchor = LongListCore::ViewAnchor;
+    struct ResizeState {
         bool atEnd = false;
         int index = -1;
-        long double centerFraction = 0.0L; // row-centre offset / viewport height
+        qreal fraction = 0;
+        qint64 bottomOffset = 0;
     };
-
-    struct ViewportLock {
-        int index = -1;
-        long double itemTopFraction = 0.0L;
-        int itemHeight = 0;
-        Alignment alignment = Alignment::EnsureVisible;
-        bool explicitSemanticAnchor = false;
-        SemanticAnchorPoint semanticPoint = SemanticAnchorPoint::ItemCenter;
-        long double semanticFraction = 0.0L;
-        int quietPeriodMs = 0;
-    };
+    ResizeState captureResizeAnchor(int oldViewportHeight) const;
+    ViewAnchor resizeViewAnchor(const ViewAnchor& fallback) const;
+    void cancelResizeRetention();
+    void settleVisibleWidthGeometry(const ViewAnchor& fallback, qint64 oldOffset);
+    QTimer resizeQuietTimer;
+    ResizeState resizeState;
+    bool viewportResidencyEnabled = false;
+    ResizeAnchor resizePolicy = ResizeAnchor::Top;
 
     void scheduleSync(RequestReason reason);
     void scheduleViewportSyncIfNeeded(RequestReason reason, int scrollValue = -1);
@@ -398,13 +371,10 @@ private:
 
     Range desiredRangeForViewport(int scrollValue = -1) const;
     Range desiredRangeForSeek() const;
-    Range boundedAround(int center, int count) const;
-    Range clampToBudget(const Range& range, int preferredCenter) const;
 
     void materializeAvailable(const Range& range);
     void evictOutside(const Range& keepRange, int preferredCenter);
     void layoutMaterialized();
-    void settleVisibleWidthGeometry(const ResizeAnchor& anchor, qint64 oldOffset);
     /** Measure one widget at viewport width without mutating the logical HeightIndex. */
     int naturalWidgetHeight(QWidget* widget);
     /** Measure one materialized row; returns true only if its logical height changed. */
@@ -424,21 +394,21 @@ private:
     void requestMissing(const Range& desired,
                         RequestReason reason,
                         quint64 generation);
-    void clearPendingRequest(int first, int last);
-    bool hasMissingItems(const Range& range) const;
-    bool hasMissingVisibleItems() const;
 
     ViewAnchor captureAnchor() const;
-    ResizeAnchor captureResizeAnchor(int viewportHeight = -1) const;
-    void restoreResizeAnchor(const ResizeAnchor& anchor);
-    void restoreAnchor(const ViewAnchor& anchor);
+    ViewAnchor measurementAnchor() const;
+    void noteScrollDirection(int delta);
+    bool readingUpwards = false;
+    QTimer scrollIdle;
+    void restoreViewport(const ViewAnchor& anchor, bool centerSeek = false);
     void restoreSeekTarget();
     qint64 alignedContentOffset(int index, Alignment alignment) const;
     void captureViewportLockFraction();
     void restoreViewportLock();
     void touchViewportLock();
     void releaseViewportLock(bool notify);
-    void noteUserScrollStarted();
+    void animateScrollStep(int delta);
+    void noteUserScrollStarted(bool preserveMomentum = false);
     void stopScrollAnimation();
 
     qint64 maximumContentOffset() const;
@@ -456,24 +426,19 @@ private:
     void emitRangeChanges(VisibilityChangeReason reason = VisibilityChangeReason::LayoutChange);
     void updateItemVisibilities(VisibilityChangeReason reason);
 
-    int logicalCount = 0;
     int defaultHeight = 96;
     int maxMaterializedItems = 200;
     int blockSize = 10;
     int bufferScreens = 0;
     int seekDebounceInterval = 100;
 
-    HeightIndex heights;
-    QBitArray measured;
-    QBitArray available;
-    QBitArray pendingRequest;
+    LongListCore core;
+    bool reportedPendingRequests = false;
+    void reportPendingRequests();
 
     QHash<int, QWidget*> materialized;
     QHash<QObject*, int> widgetIndexes;
     QSet<int> dirtyGeometry;
-    // Cached off-screen widgets may retain their old layout width until they
-    // approach the viewport. Never resize them during every splitter move.
-    QSet<QWidget*> pendingWidthWidgets_;
     QPointer<QWidget> hoveredWidget;
     QPointer<QWidget> hoverHighlightOverride;
 
@@ -481,33 +446,31 @@ private:
     QTimer geometryTimer;
     QTimer seekTimer;
     QTimer viewportLockTimer;
-    QTimer resizeEvictionTimer_;
-    ResizeAnchor resizeAnchor_;
     QVariantAnimation scrollAnimation;
+    bool smoothScrolling = true;
+    qreal wheelRemainder = 0;
+    QTimer momentumAnimation;
+    ScrollMomentum::Time momentumStart = 0;
+    ScrollMomentum momentum;
+    ScrollMomentum::Time lastPixelTime = 0;
+    ScrollMomentum::Time requestStarted = 0;
+    Range timedRange;
     RequestReason pendingSyncReason = RequestReason::Initial;
 
     bool synchronizing = false;
     bool committingGeometry = false;
     bool internalScrollChange = false;
-    bool wheelInProgress = false;
-    qreal wheelRemainder = 0.0; // Sub-pixel wheel travel carried between events.
+    bool userScrollApplying = false;
     bool userScrollActionPending = false;
     bool scrollAnimationApplying = false;
     bool hoverHighlightEnabled = true;
 
-    quint64 seekGeneration = 0;
-    int seekTarget = -1;
-    bool seekActive = false;
     int scrollAnimationStartValue = 0;
 
-    quint64 availabilityRevision = 0;
-    quint64 observedAvailabilityRevision = 0;
 
-    ViewportLock viewportLock;
 
     Range lastVisibleRange;
     Range lastMaterializedRange;
-    Range lastSynchronizedViewportRange;
     QHash<int, ItemVisibilities> lastItemVisibilities;
 };
 

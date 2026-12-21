@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <functional>
+#include <utility>
+#include <QKeyEvent>
 
 #include <QEvent>
-#include <QFontMetricsF>
 #include <QWheelEvent>
 #include <QScrollBar>
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
@@ -80,6 +82,14 @@ public:
         updateGeometry();
     }
 
+    std::function<void()> onNextResize;
+protected:
+    void resizeEvent(QResizeEvent* event) override
+    {
+        QWidget::resizeEvent(event);
+        if (auto callback = std::exchange(onNextResize, {}))
+            callback();
+    }
 private:
     int hintHeight = 1;
     bool responsive_ = false;
@@ -88,8 +98,13 @@ private:
 class TestLongListWidget : public Mattermost::LongListWidget
 {
 public:
-    using Mattermost::LongListWidget::LongListWidget;
+    explicit TestLongListWidget(QWidget* parent = nullptr) : LongListWidget(parent)
+    {
+        setViewportResidencyEnabled(true);
+        setResizeAnchor(ResizeAnchor::Center);
+    }
 
+    using Mattermost::LongListWidget::hoverHighlightOverlayColor;
     void setSyntheticHeight(int index, int height)
     {
         syntheticHeights[index] = height;
@@ -162,6 +177,455 @@ class LongListWidgetTest : public QObject
     Q_OBJECT
 
 private slots:
+    void resizeKeepsClippedReadingEdge()
+    {
+        using Anchor = TestLongListWidget::ResizeAnchor;
+        for (const auto edge : { Anchor::Top, Anchor::Bottom }) {
+            TestLongListWidget list;
+            list.setResizeAnchor(edge);
+            list.setResponsiveRows(true);
+            list.resize(510, 300);
+            list.setDefaultItemHeight(85);
+            list.setItemCount(100);
+            list.setRangeAvailable(0, 99);
+            list.show();
+            list.scrollToIndex(50, TestLongListWidget::Alignment::Top);
+            settleEvents();
+            auto* bar = list.verticalScrollBar();
+            bar->setValue(bar->value() + 13);
+            settleEvents();
+            const bool top = edge == Anchor::Top;
+            const int index = top ? list.visibleRange().first : list.visibleRange().last;
+            const auto position = [&] {
+                const auto* row = list.itemWidget(index);
+                return top ? row->y() : row->y() + row->height() - list.viewport()->height();
+            };
+            QVERIFY(list.itemWidget(index));
+            const int before = position();
+            for (const QSize size : { QSize(360, 370), QSize(570, 250), QSize(510, 300) }) {
+                list.resize(size);
+                settleEvents();
+                QVERIFY(list.itemWidget(index));
+                QCOMPARE(position(), before);
+                QVERIFY(!list.isAtEnd());
+            }
+        }
+    }
+
+    void payloadEvictionPreservesMeasuredHeight()
+    {
+        TestLongListWidget list;
+        list.resize(400, 300);
+        list.setDefaultItemHeight(60);
+        list.setFactoryHeight(10, 150);
+        list.setItemCount(30);
+        list.setRangeAvailable(0, 29);
+        list.show();
+        list.scrollToIndex(10, Mattermost::LongListWidget::Alignment::Top);
+        settleEvents();
+        QVERIFY(list.itemWidget(10));
+        QCOMPARE(list.itemWidget(10)->height(), 150);
+        const auto before = list.contentHeight();
+        list.setRangeAvailable(10, 10, false, TestLongListWidget::Measurement::Preserve);
+        settleEvents();
+        QVERIFY(!list.itemWidget(10));
+        QCOMPARE(list.contentHeight(), before);
+        list.setRangeAvailable(10, 10, true);
+        settleEvents();
+        QVERIFY(list.itemWidget(10));
+        QCOMPARE(list.itemWidget(10)->height(), 150);
+        QCOMPARE(list.contentHeight(), before);
+    }
+
+    void acceleratedWheelAccumulatesAndStopsOnNavigation()
+    {
+        struct AcceleratedList : TestLongListWidget {
+            int wheelStepMultiplier() const override { return 3; }
+        } list;
+        list.resize(460, 320);
+        list.setDefaultItemHeight(80);
+        list.setItemCount(100);
+        list.setRangeAvailable(0, 99);
+        list.show();
+        list.scrollToEnd();
+        settleEvents();
+        auto* bar = list.verticalScrollBar();
+        const int bottom = bar->value();
+        QVERIFY(bottom > 240);
+        const auto up = [&] {
+            QWheelEvent pulse(QPointF(10, 10), QPointF(10, 10), QPoint(), QPoint(0, 120),
+                              Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+            QApplication::sendEvent(list.viewport(), &pulse);
+        };
+        up();
+        up();
+        QCOMPARE(bar->value(), bottom);
+        QTRY_COMPARE(bar->value(), bottom - 240);
+        up();
+        list.scrollToEnd();
+        QTest::qWait(250);
+        QCOMPARE(bar->value(), bar->maximum());
+    }
+
+    void pageKeysShareWheelMomentum()
+    {
+        struct AcceleratedList : TestLongListWidget {
+            int wheelStepMultiplier() const override { return 3; }
+        } list;
+        list.resize(460, 320);
+        list.setDefaultItemHeight(80);
+        list.setItemCount(100);
+        list.setRangeAvailable(0, 99);
+        list.show();
+        list.scrollToEnd();
+        settleEvents();
+        auto* bar = list.verticalScrollBar();
+        const int bottom = bar->value();
+        const int page = bar->pageStep();
+        QVERIFY(page > 0 && bottom > 4 * page);
+
+        const auto press = [&list](int key, bool repeat = false) {
+            QKeyEvent event(QEvent::KeyPress, key, Qt::NoModifier, QString(), repeat);
+            QApplication::sendEvent(&list, &event);
+        };
+
+        press(Qt::Key_PageUp);
+        QCOMPARE(bar->value(), bottom);
+        QTRY_COMPARE(bar->value(), bottom - page);
+
+        press(Qt::Key_PageUp);
+        press(Qt::Key_PageUp, true);
+        QWheelEvent wheel(QPointF(10, 10), QPointF(10, 10), QPoint(), QPoint(0, 120),
+                          Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(list.viewport(), &wheel);
+        QCOMPARE(bar->value(), bottom - page);
+        QTRY_COMPARE(bar->value(), bottom - 3 * page - 120);
+
+        // Reverse while an upward page is still in flight.
+        press(Qt::Key_PageUp);
+        const int reversal = bar->value();
+        press(Qt::Key_PageDown);
+        QTRY_COMPARE(bar->value(), reversal + page);
+        QTest::qWait(250);
+        QCOMPARE(bar->value(), reversal + page);
+
+        list.setSmoothScrollingEnabled(false);
+        press(Qt::Key_PageUp);
+        QCOMPARE(bar->value(), reversal);
+        list.scrollToEndAnimated();
+        QCOMPARE(bar->value(), bar->maximum());
+        list.setSmoothScrollingEnabled(true);
+
+        // Explicit navigation supersedes all pending keyboard movement.
+        press(Qt::Key_PageUp);
+        list.scrollToEnd();
+        QTest::qWait(250);
+        QCOMPARE(bar->value(), bar->maximum());
+        press(Qt::Key_PageDown);
+        QTest::qWait(250);
+        QCOMPARE(bar->value(), bar->maximum());
+    }
+
+    void pendingRequestsTrackSynchronousCompletionAndReset()
+    {
+        TestLongListWidget list;
+        list.resize(480, 180);
+        list.setDefaultItemHeight(60);
+        list.setPrefetchScreens(0);
+        QSignalSpy changes(&list, &Mattermost::LongListWidget::pendingRequestsChanged);
+        const auto synchronous = connect(&list, &Mattermost::LongListWidget::rangeRequested, &list,
+            [&](int first, int last, Mattermost::LongListWidget::RequestReason, quint64) {
+                QVERIFY(list.hasPendingRequests());
+                list.finishRangeRequest(first, last);
+            });
+        list.setItemCount(20);
+        list.show();
+        list.scrollToEnd();
+        settleEvents(12);
+        QVERIFY(!changes.isEmpty());
+        QVERIFY(!list.hasPendingRequests());
+        disconnect(synchronous);
+        list.setItemCount(0);
+        list.setItemCount(30);
+        list.scrollToEnd();
+        settleEvents(12);
+        QVERIFY(list.hasPendingRequests());
+        list.setItemCount(0);
+        QVERIFY(!list.hasPendingRequests());
+    }
+
+    void hoverOverlayUsesPaletteHighlight()
+    {
+        TestLongListWidget list;
+        QPalette colors = list.palette();
+        colors.setColor(QPalette::Highlight, QColor(200, 100, 50));
+        list.setPalette(colors);
+        QCOMPARE(list.hoverHighlightOverlayColor(), QColor(200, 100, 50, 24));
+    }
+
+    void measuredHeightChangesPrefetchDemand()
+    {
+        // The full height/viewport matrix is in LongListCoreTest. Exercise the
+        // Widgets-specific path from initial estimates through real size hints
+        // to the emitted request once, with a non-default measured height.
+        constexpr int rowHeight = 60;
+        constexpr int screenHeight = 300;
+        constexpr int margin = 3;
+        TestLongListWidget list;
+        list.setFrameShape(QFrame::NoFrame);
+        list.resize(480, screenHeight);
+        list.setDefaultItemHeight(100); // deliberately differs from measured rows
+        list.setItemCount(200);
+        for (int i = 50; i < 200; ++i) list.setSyntheticHeight(i, rowHeight);
+        list.setRangeAvailable(50, 199);
+        list.show();
+        list.scrollToIndex(50 + margin, Mattermost::LongListWidget::Alignment::Top);
+        settleEvents(20);
+        // Discard requests from initial measurement while the default height
+        // still stood in for actual row heights.
+        list.finishRangeRequest(0, 199);
+        settleEvents();
+        QSignalSpy requests(&list, &Mattermost::LongListWidget::rangeRequested);
+        list.scrollToIndex(50 + margin, Mattermost::LongListWidget::Alignment::Top);
+        settleEvents(12);
+        QCOMPARE(requests.count(), 0);
+        list.scrollToIndex(49 + margin, Mattermost::LongListWidget::Alignment::Top);
+        settleEvents(12);
+        bool requestedGap = false;
+        for (const auto& request : requests) {
+            if (request.at(0).toInt() <= 49 && request.at(1).toInt() >= 49) requestedGap = true;
+        }
+        QVERIFY2(requestedGap, "Half a screen of measured rows must be kept ahead of the viewport");
+    }
+
+    void visitedRowsStayMaterializedUntilBudgetIsReached()
+    {
+        TestLongListWidget list;
+        list.setViewportResidencyEnabled(false);
+        list.resize(480, 180);
+        list.setDefaultItemHeight(60);
+        list.setMaterializationLimit(200);
+        list.setItemCount(21);
+        list.setRangeAvailable(0, 20);
+        list.show();
+        settleEvents();
+
+        for (int index = 0; index < 21; ++index) {
+            list.scrollToIndex(index, Mattermost::LongListWidget::Alignment::Center);
+            settleEvents(4);
+        }
+
+        QCOMPARE(list.materializedCount(), 21);
+    }
+
+    void openingShortEstimatedListKeepsNewestVisibleAfterMaterialization()
+    {
+        // Recreate the presentation on each visit, as opening a cold/inactive
+        // chat does. Its estimates fit, but the penultimate post does not.
+        for (int visit = 0; visit < 2; ++visit) {
+            TestLongListWidget list;
+            list.resize(480, 320);
+            list.setDefaultItemHeight(40);
+            list.setItemCount(5);
+            list.setDeferredFactoryHeight(3, 90, 5000);
+            list.setRangeAvailable(0, 4);
+            list.scrollToEnd();
+            list.show();
+            settleEvents(12);
+
+            QVERIFY(list.isAtEnd());
+            QVERIFY(list.itemWidget(4));
+            QVERIFY(list.itemWidget(4)->geometry().top() >= 0);
+            QVERIFY(list.itemWidget(4)->geometry().bottom() < list.viewport()->height());
+        }
+    }
+
+    void endIntentSurvivesInitiallyUnscrollableGeometry()
+    {
+        TestLongListWidget list;
+        list.resize(480, 320);
+        list.setDefaultItemHeight(40);
+        list.setItemCount(5);
+        list.setRangeAvailable(0, 4);
+        list.show();
+        settleEvents();
+        QCOMPARE(list.verticalScrollBar()->maximum(), 0);
+        list.scrollToEnd();
+        list.setSyntheticHeight(3, 5000);
+        settleEvents(12);
+
+        QVERIFY(list.verticalScrollBar()->maximum() > 0);
+        QVERIFY(list.isAtEnd());
+        QVERIFY(list.itemWidget(4));
+        QVERIFY(list.itemWidget(4)->geometry().bottom() < list.viewport()->height());
+
+        // Explicit navigation to the start supersedes the earlier end intent,
+        // including while every row fits again.
+        list.setSyntheticHeight(3, 40);
+        settleEvents();
+        QCOMPARE(list.verticalScrollBar()->maximum(), 0);
+        list.scrollToIndex(0, Mattermost::LongListWidget::Alignment::Top);
+        list.setSyntheticHeight(3, 5000);
+        settleEvents(12);
+        QCOMPARE(list.verticalScrollBar()->value(), 0);
+        QVERIFY(!list.isAtEnd());
+    }
+
+    void stickyBottomSurvivesMeasurementAndTailGrowth()
+    {
+        TestLongListWidget list;
+        list.resize(480, 320);
+        list.setDefaultItemHeight(60);
+        list.setItemCount(200);
+        list.setRangeAvailable(0, 199);
+        list.show();
+        settleEvents();
+        list.scrollToEnd();
+        settleEvents();
+
+        QCOMPARE(list.verticalScrollBar()->value(), list.verticalScrollBar()->maximum());
+        QVERIFY(list.visibleRange().contains(199));
+
+        const int growIndex = std::max(0, list.visibleRange().first);
+        list.setSyntheticHeight(growIndex, 260);
+        settleEvents(12);
+
+        QCOMPARE(list.verticalScrollBar()->value(), list.verticalScrollBar()->maximum());
+        QVERIFY2(list.visibleRange().contains(199),
+                 "Late sizeHint changes must not detach a sticky-bottom viewport from the end");
+
+        list.setItemCount(201);
+        list.setRangeAvailable(200, 200);
+        settleEvents(12);
+
+        QCOMPARE(list.verticalScrollBar()->value(), list.verticalScrollBar()->maximum());
+        QVERIFY2(list.visibleRange().contains(200),
+                 "Appending a logical item must keep an already sticky viewport at the new end");
+
+        list.setSyntheticHeight(201, 720);
+        list.setItemCount(202);
+        list.setRangeAvailable(201, 201);
+        settleEvents(16);
+
+        QWidget* tail = list.itemWidget(201);
+        QVERIFY(tail != nullptr);
+        QVERIFY(tail->height() > list.viewport()->height());
+        QCOMPARE(list.verticalScrollBar()->value(), list.verticalScrollBar()->maximum());
+        QVERIFY2(qAbs(tail->y() + tail->height() - list.viewport()->height()) <= 2,
+                 "An oversized appended tail must keep its lower edge inside a sticky-bottom viewport");
+    }
+
+    void constrainedTailHeightKeepsStickyBottom()
+    {
+        TestLongListWidget list;
+        list.resize(480, 320);
+        list.setDefaultItemHeight(60);
+        list.setItemCount(12);
+        list.setRangeAvailable(0, 11);
+        list.show();
+        settleEvents();
+        list.scrollToEnd();
+        settleEvents();
+
+        QVERIFY(list.verticalScrollBar()->maximum() > 0);
+        QVERIFY(list.isAtEnd());
+        auto* tail = list.itemWidget(11);
+        QVERIFY(tail);
+        QCOMPARE(tail->height(), 60);
+
+        // A size hint can be smaller than the actual QWidget constraint.
+        tail->setMinimumHeight(64);
+        QCOMPARE(tail->sizeHint().height(), 60);
+        list.itemsChanged(11, 11);
+        list.setSyntheticHeight(10, 92);
+        list.commitItemGeometryNow(10);
+        settleEvents(12);
+
+        QVERIFY(list.isAtEnd());
+        QCOMPARE(tail->height(), 64);
+        QCOMPARE(tail->y() + tail->height(), list.viewport()->height());
+        auto* previous = list.itemWidget(10);
+        QVERIFY(previous);
+        QCOMPARE(previous->y() + previous->height(), tail->y());
+    }
+
+    void reentrantGeometryNotificationSurvivesMeasurement()
+    {
+        TestLongListWidget list;
+        list.resize(480, 320);
+        list.setDefaultItemHeight(60);
+        list.setItemCount(12);
+        list.setRangeAvailable(0, 11);
+        list.show();
+        settleEvents();
+        list.scrollToEnd();
+        settleEvents();
+
+        auto* previous = static_cast<VariableRow*>(list.itemWidget(10));
+        auto* tail = list.itemWidget(11);
+        QVERIFY(previous && tail);
+        QVERIFY(list.isAtEnd());
+
+        // Reflow of one row may synchronously notify the list about another.
+        previous->onNextResize = [&] {
+            list.setSyntheticHeight(11, 96);
+            list.commitItemGeometryNow(11);
+        };
+        list.setSyntheticHeight(10, 92);
+        settleEvents(12);
+
+        QVERIFY(list.isAtEnd());
+        QCOMPARE(previous->height(), 92);
+        QCOMPARE(tail->height(), 96);
+        QCOMPARE(previous->y() + previous->height(), tail->y());
+        QCOMPARE(tail->y() + tail->height(), list.viewport()->height());
+    }
+
+    void viewportLockPreservesAndRealignsPhysicalGeometry()
+    {
+        TestLongListWidget list;
+        list.resize(480, 400);
+        list.setDefaultItemHeight(60);
+        list.setItemCount(300);
+        list.setRangeAvailable(0, 299);
+        list.show();
+        settleEvents();
+
+        QVERIFY(list.lockViewportToItem(150,
+                                        Mattermost::LongListWidget::Alignment::Center,
+                                        0));
+        settleEvents(12);
+        QWidget* locked = list.itemWidget(150);
+        QVERIFY(locked != nullptr);
+        const int yBefore = locked->y();
+
+        QVERIFY2(list.materializedRange().contains(149),
+                 "The row immediately above a centered lock should be materialized for this test");
+        list.setSyntheticHeight(149, 260);
+        settleEvents(16);
+
+        locked = list.itemWidget(150);
+        QVERIFY(locked != nullptr);
+        QVERIFY2(qAbs(locked->y() - yBefore) <= 2,
+                 "Reflow above a locked item must keep its viewport Y stable");
+
+        list.setSyntheticHeight(150, 260);
+        settleEvents(16);
+
+        locked = list.itemWidget(150);
+        QVERIFY(locked != nullptr);
+        const int expectedY = (list.viewport()->height() - locked->height()) / 2;
+        QVERIFY2(qAbs(locked->y() - expectedY) <= 2,
+                 "A navigation target that grows but still fits must be re-centred using its real height");
+
+        list.setSyntheticHeight(150, 520);
+        settleEvents(16);
+        locked = list.itemWidget(150);
+        QVERIFY(locked != nullptr);
+        QVERIFY2(qAbs(locked->y()) <= 2,
+                 "A navigation target taller than the viewport must be aligned to the viewport top");
+    }
+
     void resizeEvictionWaitsForQuietPeriod()
     {
         TestLongListWidget list;
@@ -1591,9 +2055,13 @@ private slots:
         QVERIFY(visible.contains(9999));
     }
 
-    void wheelNotchScrollsThreeTextLines()
+    void wheelNotchNormalizesMouseAndTouchpad()
     {
-        TestLongListWidget list;
+        struct AcceleratedList : TestLongListWidget {
+            int wheelStepMultiplier() const override { return 3; }
+            bool normalizeWheelNotches() const override { return true; }
+        } list;
+        list.setSmoothScrollingEnabled(false);
         QFont font = list.font();
         font.setPixelSize(17);
         list.setFont(font);
@@ -1606,7 +2074,7 @@ private slots:
         settleEvents(16);
 
         QScrollBar* bar = list.verticalScrollBar();
-        const int expected = static_cast<int>(3.0 * QFontMetricsF(list.font()).lineSpacing());
+        const int expected = 3 * std::max(24, list.defaultItemHeight() / 2);
         QVERIFY(expected > 0);
         const auto wheel = [&list](QPoint pixelDelta, QPoint angleDelta, Qt::ScrollPhase phase) {
             QWheelEvent event(QPointF(5, 5), QPointF(list.viewport()->mapToGlobal(QPoint(5, 5))),
@@ -1627,7 +2095,7 @@ private slots:
         QVERIFY(std::abs(bar->value() - before - expected) <= 1);
 
         // A notched wheel reporting a small pixelDelta (as on Wayland) still
-        // travels three text lines rather than the tiny pixel amount.
+        // travels a full notch rather than the tiny pixel amount.
         before = bar->value();
         wheel(QPoint(0, -15), QPoint(0, -120), Qt::NoScrollPhase);
         QVERIFY(std::abs(bar->value() - before - expected) <= 1);

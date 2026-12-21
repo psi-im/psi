@@ -5,6 +5,8 @@ on:
     branches: [master]
     paths:
       - 'src/widgets/LongListWidget.*'
+      - 'src/widgets/LongListWidgetLayout.cpp'
+      - 'src/long-list/**'
       - 'src/widgets/OverlayScrollBarManager.*'
       - 'src/widgets/ThinSplitter.*'
       - 'src/widgets/MamChatWidget.*'
@@ -37,6 +39,8 @@ on:
   pull_request:
     paths:
       - 'src/widgets/LongListWidget.*'
+      - 'src/widgets/LongListWidgetLayout.cpp'
+      - 'src/long-list/**'
       - 'src/widgets/OverlayScrollBarManager.*'
       - 'src/widgets/ThinSplitter.*'
       - 'src/widgets/MamChatWidget.*'

@@ -7929,9 +7929,9 @@ private slots:
         list.setHistoryLoading(false);
         QSignalSpy requests(&list, &MamChatWidget::olderMessagesRequested);
 
-        // Start just below the oldest boundary. One wheel both moves the
-        // scrollbar and requests a page. The deferred scrollbar check must not
-        // reuse that same gesture after a cached HistorySync reply completes.
+        // One wheel starts an asynchronous fling that reaches the oldest
+        // boundary. A cached reply must not allow later frames of this same
+        // gesture to request a second page.
         QCoreApplication::processEvents(); // Drain initial show/tail restoration.
         list.verticalScrollBar()->setValue(20);
         QCOMPARE(list.verticalScrollBar()->value(), 20);
@@ -7939,10 +7939,10 @@ private slots:
                           QPoint(), QPoint(0, 120), Qt::NoButton, Qt::NoModifier,
                           Qt::NoScrollPhase, false);
         QApplication::sendEvent(list.viewport(), &event);
-        QCOMPARE(requests.count(), 1);
+        QTRY_COMPARE(requests.count(), 1);
         list.setHistoryLoading(true);
         list.setHistoryLoading(false);
-        QCoreApplication::processEvents();
+        QTest::qWait(Mattermost::ScrollMomentum::DurationMs + 60);
         QCOMPARE(requests.count(), 1);
     }
 

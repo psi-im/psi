@@ -239,13 +239,14 @@ protected:
     int      estimatedItemHeight(int index) const override;
     bool     event(QEvent *event) override;
     bool     eventFilter(QObject *target, QEvent *event) override;
-    void     wheelEvent(QWheelEvent *event) override;
     void     resizeEvent(QResizeEvent *event) override;
     void     showEvent(QShowEvent *event) override;
     void     hideEvent(QHideEvent *event) override;
     void     changeEvent(QEvent *event) override;
     void     paintEvent(QPaintEvent *event) override;
-    QColor   hoverHighlightColor() const override;
+    QColor   hoverHighlightOverlayColor() const override;
+    int      wheelStepMultiplier() const override { return 3; }
+    bool     normalizeWheelNotches() const override { return true; }
 
 private:
     bool localDeletionEnabled_ = false;
@@ -456,6 +457,7 @@ private:
     bool archiveRangeActive_ = false, archiveRangePaused_ = false;
     MamHistorySource::Request               activeArchiveRange_;
     quint64                                 archiveIntentSerial_ = 0, activeArchiveIntent_ = 0;
+    quint64                                 edgeScrollIntent_ = 0;
     QSet<QString>                           archiveNavigationKeys_;
     qint64                                  archiveNavigationPixels_ = 0, archiveNavigationGoal_ = 0;
     QVector<QPair<int, int>>                archiveRangeWaiters_;
