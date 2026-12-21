@@ -225,11 +225,12 @@ span.emojis {
                           const QImage image = item->preview(QSize(640, 480));
                           if (image.isNull())
                               return; // Preserve the visible filename/link on decode failure.
-                          document()->addResource(QTextDocument::ImageResource, url, image);
                           auto        prevCur = textCursor();
                           QTextCursor cur(document());
-                          cur.setPosition(insertAfter);
-    
+                          // Native image galleries may have compacted earlier
+                          // image objects since this parser recorded its hint.
+                          cur.setPosition(qBound(0, insertAfter, document()->characterCount() - 1));
+
                           cur = PsiRichText::findMarker(cur, anchorName + "/start");
                           if (cur.isNull()) {
                               cur = PsiRichText::findMarker(QTextCursor(document()), anchorName + "/start");
@@ -239,12 +240,23 @@ span.emojis {
                           auto curEnd = PsiRichText::findMarker(cur, anchorName + "/end");
                           if (curEnd.isNull())
                               return;
-    
+
                           bool doScroll = atBottom();
-                          cur.setPosition(curEnd.position() + 1, QTextCursor::KeepAnchor);
-                          // qDebug() << "DEBUG SELECTED:" << cur.selectedText();
-                          cur.removeSelectedText();
-                          cur.insertHtml(QString("<img src=\"%1\"/>").arg(anchorName));
+                          const int start = cur.selectionStart();
+                          const int end = curEnd.selectionEnd();
+                          QTextCursor replacement(document());
+                          replacement.setPosition(start);
+                          replacement.setPosition(end, QTextCursor::KeepAnchor);
+                          // Use exactly the same native image format as a cached
+                          // share. Parsing an HTML fragment here can lose the
+                          // resource's dimensions or inherit a placeholder link.
+                          document()->addResource(QTextDocument::ImageResource, url, image);
+                          QTextImageFormat format;
+                          format.setName(url.toString());
+                          format.setWidth(image.width());
+                          format.setHeight(image.height());
+                          // Replace the complete marker range atomically.
+                          replacement.insertImage(format);
                           if (doScroll)
                               QTimer::singleShot(0, this, &PsiTextView::scrollToBottom);
                           setTextCursor(prevCur);

@@ -33,6 +33,18 @@ wrapping, reply preview, file cards, reaction chips) as its size hint. With
 `QSizePolicy::Preferred` and a maximum width, an ordinary Qt layout therefore
 shrinks a container such as a bubble to short messages and wraps long ones.
 
+Large adjacent decoded message images (with only whitespace between them)
+form a justified image grid, independent of the theme. ChatMessageText keeps
+a grid as one document layout object with each image's format and resource
+identity intact. The layout, painting and per-image hit tests use the same
+ImageGridLayout geometry, bounded by the available text width and the 600
+logical-pixel gallery width. The measuring clone needs no network or widget
+state. Captions, linked HTML images, small inline images, quote boundaries
+and media players keep their existing separate behavior. A late decoded image
+joins a neighboring grid on document normalization; no additional download
+is initiated by the gallery. A reply preview applies its existing image
+height limit to grid rows. The gallery does not change a renderer's API.
+
 ## Writing a renderer
 
 ```cpp

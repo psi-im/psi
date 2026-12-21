@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "ChatMessageText.h"
 #include "ChatSelectionCopy.h"
+#include "ImageGridLayout.h"
 #include "psirichtext.h"
 #include "urlobject.h"
 
@@ -12,6 +13,7 @@
 #include <QTextBlock>
 #include <QTextCursor>
 #include <QTextFragment>
+#include <QTextFrame>
 #include <QTextImageFormat>
 #include <QTimer>
 #include <QUrl>
@@ -30,6 +32,7 @@
 #include <QScrollBar>
 #include <QWheelEvent>
 #include <cmath>
+#include <utility>
 
 namespace {
 // Draws images as Qt does, but never wider than the text: a picture wider than
@@ -38,6 +41,11 @@ namespace {
 // derived from the document's current text width, so heightForWidth() and
 // painting agree for any width.
 const char *const MaximumImageHeight = "_psiMaximumImageHeight";
+const char *const ImageGridBorderColor = "_psiImageGridBorderColor";
+// PsiRichText uses UserObject/+1, qite uses +2. This type is local to
+// ChatMessageText (including its measuring clone).
+constexpr int ImageGridObject = QTextFormat::UserObject + 32;
+constexpr int ImageGridImages = QTextFormat::UserProperty + 64;
 
 QImage loadImage(QTextDocument *doc, const QTextImageFormat &format)
 {
@@ -99,6 +107,125 @@ public:
         painter->restore();
     }
 };
+
+// A grid is a single inline object for QTextDocument's layout engine, but
+// stores every original image format (URL, tooltip, etc.) for per-tile actions.
+// Resolving missing dimensions once also makes document clones independent of
+// whether they can retrieve the original image resource while measuring.
+QVector<QTextImageFormat> gridImages(const QTextFormat &format)
+{
+    const QVariantList stored = format.property(ImageGridImages).toList();
+    QVector<QTextImageFormat> images;
+    images.reserve(stored.size());
+    for (const auto &value : stored)
+        images.append(value.value<QTextFormat>().toImageFormat());
+    return images;
+}
+
+QTextCharFormat gridFormat(const QVector<QTextImageFormat> &images)
+{
+    QVariantList stored;
+    stored.reserve(images.size());
+    for (const auto &image : images)
+        stored.append(QVariant::fromValue(QTextFormat(image)));
+    QTextCharFormat format;
+    format.setObjectType(ImageGridObject);
+    format.setProperty(ImageGridImages, stored);
+    return format;
+}
+
+Psi::ImageGridLayout::Result gridLayout(QTextDocument *doc, int position,
+                                       const QVector<QTextImageFormat> &images,
+                                       qreal textWidth, int maximumHeight)
+{
+    Psi::ImageGridLayout::Options options;
+    if (textWidth >= 0) {
+        const auto block = doc->findBlock(position).blockFormat();
+        const qreal inset = 2 * doc->documentMargin() + block.leftMargin() + block.rightMargin()
+            + block.indent() * doc->indentWidth() + qMax<qreal>(0, block.textIndent());
+        options.maxWidth = int(qBound<qreal>(1, std::floor(textWidth - inset), options.maxWidth));
+    }
+    if (maximumHeight > 0)
+        options.maxRowHeight = qMin(options.maxRowHeight, maximumHeight);
+    QVector<QSize> sizes;
+    sizes.reserve(images.size());
+    const auto dimension = [](qreal value) {
+        // QTextImageFormat can carry arbitrary dimensions from rich text.
+        return std::isfinite(value) ? qRound(qBound<qreal>(1, value, 1000000)) : 1;
+    };
+    for (const auto &image : images)
+        sizes.append(QSize(dimension(image.width()), dimension(image.height())));
+    return Psi::ImageGridLayout::calculate(sizes, options);
+}
+
+class ImageGridHandler final : public QObject, public QTextObjectInterface {
+    Q_OBJECT
+    Q_INTERFACES(QTextObjectInterface)
+public:
+    using QObject::QObject;
+
+    QSizeF intrinsicSize(QTextDocument *doc, int position, const QTextFormat &format) override
+    {
+        return gridLayout(doc, position, gridImages(format), doc->textWidth(),
+                          doc->property(MaximumImageHeight).toInt()).size;
+    }
+
+    void drawObject(QPainter *painter, const QRectF &rect, QTextDocument *doc, int position,
+                    const QTextFormat &format) override
+    {
+        const auto images = gridImages(format);
+        const auto grid = gridLayout(doc, position, images, doc->textWidth(),
+                                     doc->property(MaximumImageHeight).toInt());
+        painter->save();
+        painter->setClipRect(rect, Qt::IntersectClip);
+        painter->setRenderHint(QPainter::SmoothPixmapTransform);
+        QColor border = doc->property(ImageGridBorderColor).value<QColor>();
+        if (!border.isValid())
+            border = qApp->palette().color(QPalette::Text);
+        border.setAlpha(112);
+        painter->setPen(QPen(border, 1.0));
+        painter->setBrush(Qt::NoBrush);
+        for (int i = 0; i < grid.items.size(); ++i) {
+            const QImage bitmap = loadImage(doc, images.at(i));
+            if (bitmap.isNull())
+                continue;
+            const QRectF tile = QRectF(grid.items.at(i)).translated(rect.topLeft());
+            QRectF fitted(QPointF(), QSizeF(bitmap.size()).scaled(tile.size(), Qt::KeepAspectRatio));
+            fitted.moveCenter(tile.center());
+            painter->drawImage(fitted, bitmap);
+            // Keep the tile gap clear and outline the actual image, including
+            // when its background matches the chat surface. The stroke stays
+            // inside the image and does not affect measuring or hit testing.
+            if (fitted.width() >= 2 && fitted.height() >= 2)
+                painter->drawRect(fitted.adjusted(0.5, 0.5, -0.5, -0.5));
+        }
+        painter->restore();
+    }
+};
+
+// Only whitespace may separate images in a gallery. Never join across
+// differently styled blocks (e.g. a quoted line), tables or nested frames.
+bool canJoinImages(QTextDocument *doc, int end, int next)
+{
+    const auto firstBlock = doc->findBlock(end - 1);
+    const auto lastBlock = doc->findBlock(next);
+    QTextCursor first(doc), last(doc);
+    first.setPosition(end - 1);
+    last.setPosition(next);
+    if (first.currentFrame() != doc->rootFrame() || last.currentFrame() != doc->rootFrame())
+        return false;
+    if (firstBlock != lastBlock) {
+        const auto format = firstBlock.blockFormat();
+        for (auto block = firstBlock.next(); block.isValid() && block.position() <= lastBlock.position();
+             block = block.next())
+            if (block.blockFormat() != format)
+                return false;
+    }
+    for (int at = end; at < next; ++at)
+        if (!doc->characterAt(at).isSpace())
+            return false;
+    return true;
+}
 }
 
 ChatMessageText::ChatMessageText(QWidget *parent) : PsiTextView(parent)
@@ -124,11 +251,14 @@ ChatMessageText::ChatMessageText(QWidget *parent) : PsiTextView(parent)
         });
     static auto *images = new FittingImageHandler(qApp);
     document()->documentLayout()->registerHandler(QTextFormat::ImageObject, images);
+    static auto *grids = new ImageGridHandler(qApp);
+    document()->documentLayout()->registerHandler(ImageGridObject, grids);
     auto policy = QSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
     policy.setHeightForWidth(true);
     setSizePolicy(policy);
     setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::LinksAccessibleByMouse);
     document()->setDocumentMargin(0);
+    document()->setProperty(ImageGridBorderColor, palette().color(QPalette::Text));
     auto option = document()->defaultTextOption();
     option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
     document()->setDefaultTextOption(option);
@@ -173,23 +303,26 @@ void ChatMessageText::setRichText(const QString &text)
     isolateLargeMedia();
 }
 
-// Postprocess the *rendered* QTextDocument, not its HTML source: native SIMS
-// images, embedded players and <icon> objects have already received their
-// actual QTextCharFormats from PsiRichText's object parsers. A media object's
-// intrinsic height is compared to the text line height, so ordinary smileys
-// remain inline, but large media never shares a line with a short caption.
-//
-// Iterate backwards to keep positions stable when inserting paragraph breaks.
-// No image/link/object formats are recreated, and normal text selection,
-// image-copy and per-account SIMS resources remain attached to the same object.
+// Postprocess the rendered document, after PsiRichText has created native
+// SIMS images, inline icons and players. Consecutive large images become a
+// gallery; small inline images and independent media players remain unchanged.
+// This is also run after an async image download, so an existing gallery can
+// absorb a newly decoded adjacent image without changing the download policy.
 void ChatMessageText::isolateLargeMedia()
 {
     if (!hasMediaMarkup_ || isolatingMedia_)
         return;
 
+    struct MediaRun {
+        int first;
+        int end;
+        QVector<QTextImageFormat> images; // empty for non-gallery media
+        bool existingGrid = false;
+    };
+
     QTextDocument *doc = document();
     const qreal threshold = 2.0 * QFontMetricsF(font()).height();
-    QVector<int> mediaPositions;
+    QVector<MediaRun> media;
 
     for (QTextBlock block = doc->begin(); block.isValid(); block = block.next()) {
         for (auto it = block.begin(); !it.atEnd(); ++it) {
@@ -206,46 +339,66 @@ void ChatMessageText::isolateLargeMedia()
                     continue;
 
                 const int position = fragment.position() + offset;
-                qreal height = 0;
-                if (format.isImageFormat()) {
-                    const QTextImageFormat image = format.toImageFormat();
-                    height = image.height();
-                    if (height <= 0) {
-                        const auto resource = doc->resource(QTextDocument::ImageResource, QUrl(image.name()));
-                        const auto bitmap = resource.value<QImage>();
-                        if (!bitmap.isNull()) {
-                            height = image.width() > 0 && bitmap.width() > 0
-                                ? qreal(bitmap.height()) * image.width() / bitmap.width()
-                                : bitmap.height();
-                        }
+                MediaRun run { position, position + 1, {}, false };
+                if (format.objectType() == ImageGridObject) {
+                    run.images = gridImages(format);
+                    run.existingGrid = true;
+                } else if (format.isImageFormat()) {
+                    QTextImageFormat image = format.toImageFormat();
+                    const QSizeF natural = fittedImageSize(doc, image, -1, 0);
+                    if (natural.height() <= threshold)
+                        continue;
+                    // An explicitly linked HTML image retains its own native
+                    // anchor behavior. SIMS thumbnails have no HTML anchor.
+                    if (!image.isAnchor() || image.name().startsWith(QLatin1String("share:"))) {
+                        image.setWidth(natural.width());
+                        image.setHeight(natural.height());
+                        run.images.append(image);
                     }
-                } else if (auto *handler = doc->documentLayout()->handlerForObject(format.objectType())) {
-                    // handlerForObject already returns QTextObjectInterface* in Qt5/Qt6.
-                    height = handler->intrinsicSize(doc, position, format).height();
+                } else {
+                    auto *handler = doc->documentLayout()->handlerForObject(format.objectType());
+                    if (!handler || handler->intrinsicSize(doc, position, format).height() <= threshold)
+                        continue;
                 }
-                if (height > threshold)
-                    mediaPositions.append(position);
+
+                if (!run.images.isEmpty() && !media.isEmpty() && !media.last().images.isEmpty()
+                    && canJoinImages(doc, media.last().end, position)) {
+                    media.last().end = run.end;
+                    media.last().images += run.images;
+                    media.last().existingGrid = false;
+                } else {
+                    media.append(std::move(run));
+                }
             }
         }
     }
 
-    if (mediaPositions.isEmpty())
+    if (media.isEmpty())
         return;
 
+    // Work backwards: replacing a run with one object and isolating it in a
+    // paragraph shifts only later positions. A single image retains its
+    // ordinary QTextImageFormat and size.
     isolatingMedia_ = true;
     QTextCursor edit(doc);
     edit.beginEditBlock();
-    for (int positionIndex = mediaPositions.size() - 1; positionIndex >= 0; --positionIndex) {
-        const int position = mediaPositions.at(positionIndex);
+    for (int i = media.size() - 1; i >= 0; --i) {
+        const auto &run = media.at(i);
+        const int position = run.first;
+        if (run.images.size() > 1 && !run.existingGrid) {
+            edit.setPosition(position);
+            edit.setPosition(run.end, QTextCursor::KeepAnchor);
+            edit.insertText(QString(QChar::ObjectReplacementCharacter), gridFormat(run.images));
+        }
+
         QTextBlock block = doc->findBlock(position);
         if (!block.isValid())
             continue;
-        // Put following text (or another media object) into a new paragraph.
+        // Put following text (or another kind of media) in its own paragraph.
         if (position + 1 < block.position() + block.text().size()) {
             edit.setPosition(position + 1);
             edit.insertBlock();
         }
-        // Put preceding text (or another media object) into its own paragraph.
         block = doc->findBlock(position);
         if (position > block.position()) {
             edit.setPosition(position);
@@ -287,7 +440,9 @@ void ChatMessageText::changeEvent(QEvent *event)
         // into an existing QTextEdit viewport, even if no rule matches it.
         // Keep the painted surface/text in sync without rebuilding the document.
         viewport()->setPalette(palette());
+        document()->setProperty(ImageGridBorderColor, palette().color(QPalette::Text));
         PsiRichText::recolorLinks(document(), palette().color(QPalette::Link));
+        viewport()->update();
     }
 }
 
@@ -381,8 +536,20 @@ std::optional<ChatMessageText::InlineObjectHit> ChatMessageText::objectHitAt(con
                 cursor.setPosition(position);
                 const QSizeF size = handler->intrinsicSize(document(), position, format);
                 const QRectF rect(cursorRect(cursor).topLeft(), size);
-                if (rect.contains(point))
-                    return InlineObjectHit { format, rect };
+                if (!rect.contains(point))
+                    continue;
+                if (format.objectType() == ImageGridObject) {
+                    const auto images = gridImages(format);
+                    const auto grid = gridLayout(document(), position, images, document()->textWidth(),
+                                                 document()->property(MaximumImageHeight).toInt());
+                    for (int i = 0; i < grid.items.size(); ++i) {
+                        const QRectF tile = QRectF(grid.items.at(i)).translated(rect.topLeft());
+                        if (tile.contains(point))
+                            return InlineObjectHit { images.at(i), tile };
+                    }
+                    continue; // The spacing between tiles is not an image.
+                }
+                return InlineObjectHit { format, rect };
             }
         }
     }
@@ -485,13 +652,18 @@ void ChatMessageText::setMaximumImageHeight(int height)
 
 bool ChatMessageText::hasImagesTallerThan(int height, int width) const
 {
-    const QMargins chrome    = textChrome();
-    const qreal    available = qMax(1, width - chrome.left() - chrome.right()) - 2 * document()->documentMargin();
+    const QMargins chrome = textChrome();
+    const qreal textWidth = qMax(1, width - chrome.left() - chrome.right());
+    const qreal available = textWidth - 2 * document()->documentMargin();
     for (auto block = document()->begin(); block.isValid(); block = block.next())
         for (auto it = block.begin(); !it.atEnd(); ++it) {
             const QTextCharFormat format = it.fragment().charFormat();
             if (format.isImageFormat()
                 && fittedImageSize(document(), format.toImageFormat(), qMax<qreal>(1, available), 0).height() > height)
+                return true;
+            if (format.objectType() == ImageGridObject
+                && gridLayout(document(), it.fragment().position(), gridImages(format), textWidth, 0).size.height()
+                       > height)
                 return true;
         }
     return false;
