@@ -12,6 +12,7 @@ struct PluginDirectMessage {
     QString fromBare;
     QString id;
     QString body;
+    // Reply routing metadata is omitted when body-only encryption does not authenticate it.
     QString replyId;
     QString replyToBare;
     bool encrypted = false;

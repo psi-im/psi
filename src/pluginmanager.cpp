@@ -446,14 +446,18 @@ void PluginManager::notifyDirectMessage(PsiAccount *account, const AccountIncomi
     data.id = dm.stanzaId(XMPP::Jid(account->jid().bare())).id;
     if (data.id.isEmpty())
         data.id = dm.originId().isEmpty() ? dm.id() : dm.originId();
-    data.body = messageReplyBody(dm);
+    const auto *metadata = incoming.liveEncryption();
+    // Body-only encryption does not authenticate reply extensions or fallback
+    // ranges. Do not use them for routing or let them modify protected text.
+    const bool trustedReply = !metadata || metadata->fullContentAuthenticated;
+    data.body = trustedReply ? messageReplyBody(dm) : dm.body();
     if (data.body.trimmed().isEmpty())
         return;
-    if (dm.reply().isValid()) {
+    if (trustedReply && dm.reply().isValid()) {
         data.replyId = dm.reply().id;
         data.replyToBare = dm.reply().to.bare();
     }
-    data.encrypted = incoming.liveEncryption() != nullptr;
+    data.encrypted = metadata != nullptr;
     const int id = accountIds_.id(account);
     for (auto *host : std::as_const(pluginsByPriority_)) {
         if (auto *accessor = host->directMessageAccessor())
