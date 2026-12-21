@@ -7,6 +7,14 @@ enable_testing()
 set(QT_DEFAULT_MAJOR_VERSION 6 CACHE STRING "Qt major version")
 find_package(Qt${QT_DEFAULT_MAJOR_VERSION} REQUIRED COMPONENTS Core Widgets Test Multimedia Network Sql Svg Xml)
 set(PSI_WIDGETS ${CMAKE_CURRENT_LIST_DIR}/../../src/widgets)
+
+add_executable(mam_image_grid_layout_test ImageGridLayoutTest.cpp
+    ${PSI_WIDGETS}/ImageGridLayout.cpp ${PSI_WIDGETS}/ImageGridLayout.h)
+target_include_directories(mam_image_grid_layout_test PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../../src)
+target_link_libraries(mam_image_grid_layout_test PRIVATE
+    Qt${QT_DEFAULT_MAJOR_VERSION}::Core Qt${QT_DEFAULT_MAJOR_VERSION}::Test)
+add_test(NAME mam_image_grid_layout COMMAND mam_image_grid_layout_test)
+
 if(NOT TARGET qsourcehighlite)
     include(${CMAKE_CURRENT_LIST_DIR}/../../3rdparty/qsourcehighlite.cmake)
 endif()
