@@ -75,18 +75,9 @@ jobs:
         run: bash .github/scripts/select-linux-iris.sh
       - name: Configure and build Psi
         run: |
-          cmake -S . -B build -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_PREFIX_PATH="$GITHUB_WORKSPACE/_qca-sdk;$IRIS_PREFIX" \
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DUSE_QT6=ON -DQT_DEFAULT_MAJOR_VERSION=6 \
-            -DBUNDLED_IRIS="$IRIS_BUNDLED" \
-            -DIRIS_BUNDLED_QCA=OFF -DIRIS_SYSTEM_QCA=3 \
-            -DIRIS_BUNDLED_USRSCTP=OFF -DIRIS_BUNDLED_OMEMO_C=OFF \
+          bash .github/scripts/build-linux-qt6.sh . build "$GITHUB_WORKSPACE/_qca-sdk;$IRIS_PREFIX" \
             -DENABLE_PLUGINS=OFF -DBUILD_PSIMEDIA=OFF \
             -DUSE_KEYCHAIN=OFF -DUSE_HUNSPELL=ON \
             -DBUILD_TESTING=ON
-          cmake --build build --parallel 4
       - name: Cache statistics
         run: ccache --show-stats

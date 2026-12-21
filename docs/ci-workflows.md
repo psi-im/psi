@@ -65,6 +65,11 @@ lock unless a manual revision override is supplied.
 GitHub's create event cannot be filtered by branch in the event declaration;
 release workflows use job conditions to skip unrelated branch/tag creation.
 Do not remove release checks or change asset publishing as a CI optimization.
+Ubuntu and Fedora BASIC and AppImage use the same Linux Qt6 configure/build
+script. The workflows select their own locked dependencies, source directory,
+CMake profile flags and tests; the AppImage caller retains the all-in-one source
+archive, relocatable dependencies, CPack and runtime smoke checks. Changes to the
+shared build script trigger AppImage PR packaging as well as ordinary CI.
 Ordinary macOS CI uses Intel only; the release matrix still builds and verifies
 separate arm64 and x86_64 DMGs using the shared macOS profile.
 
