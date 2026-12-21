@@ -4535,10 +4535,6 @@ private slots:
         body.show();
         QVERIFY(QTest::qWaitForWindowExposed(&body));
 
-        third.cached_ = true;
-        emit third.downloadFinished();
-        QTRY_COMPARE(body.document()->blockCount(), 2);
-        QTRY_COMPARE(body.document()->begin().text(), QString(QChar::ObjectReplacementCharacter));
         const auto state = [&body] {
             QStringList blocks;
             for (auto block = body.document()->begin(); block.isValid(); block = block.next()) {
@@ -4549,15 +4545,28 @@ private slots:
                         const auto image = format.toImageFormat();
                         objects << QStringLiteral("%1 %2x%3").arg(image.name()).arg(image.width()).arg(image.height());
                     } else if (format.objectType() != QTextFormat::NoObject) {
-                        objects << QString::number(format.objectType());
+                        QStringList sizes;
+                        for (const auto &property : format.properties()) {
+                            if (property.userType() == QMetaType::QVariantList)
+                                sizes << QString::number(property.toList().size());
+                        }
+                        objects << QStringLiteral("%1 (lists: %2)").arg(format.objectType()).arg(sizes.join(QLatin1Char(',')));
+                    } else if (it.fragment().text().contains(QChar::ObjectReplacementCharacter)) {
+                        objects << QStringLiteral("plain object");
                     }
                 }
                 blocks << QStringLiteral("%1 [%2]").arg(block.text(), objects.join(QLatin1Char(',')));
             }
             return blocks.join(QLatin1Char('|'));
         };
+        const auto before = state();
+        third.cached_ = true;
+        emit third.downloadFinished();
+        const auto immediatelyAfter = state();
+        QTRY_COMPARE(body.document()->blockCount(), 2);
+        QTRY_COMPARE(body.document()->begin().text(), QString(QChar::ObjectReplacementCharacter));
         QTRY_VERIFY2(body.document()->begin().next().text() == QLatin1String(" trailing caption"),
-                     qPrintable(state()));
+                     qPrintable(before + QStringLiteral(" -> ") + immediatelyAfter + QStringLiteral(" -> ") + state()));
         QCOMPARE(third.autoLimits_.size(), 1); // regrouping never restarts a download
         Psi::ImageGridLayout::Options options;
         options.maxWidth = qMin(options.maxWidth, int(body.document()->textWidth()));

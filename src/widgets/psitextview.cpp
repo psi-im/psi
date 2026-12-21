@@ -244,9 +244,9 @@ span.emojis {
                           bool doScroll = atBottom();
                           const int start = cur.selectionStart();
                           const int end = curEnd.selectionEnd();
-                          cur.setPosition(start);
-                          cur.setPosition(end, QTextCursor::KeepAnchor);
-                          cur.removeSelectedText();
+                          QTextCursor replacement(document());
+                          replacement.setPosition(start);
+                          replacement.setPosition(end, QTextCursor::KeepAnchor);
                           // Use exactly the same native image format as a cached
                           // share. Parsing an HTML fragment here can lose the
                           // resource's dimensions or inherit a placeholder link.
@@ -255,7 +255,8 @@ span.emojis {
                           format.setName(url.toString());
                           format.setWidth(image.width());
                           format.setHeight(image.height());
-                          cur.insertImage(format);
+                          // Replace the complete marker range atomically.
+                          replacement.insertText(QString(QChar::ObjectReplacementCharacter), format);
                           if (doScroll)
                               QTimer::singleShot(0, this, &PsiTextView::scrollToBottom);
                           setTextCursor(prevCur);
