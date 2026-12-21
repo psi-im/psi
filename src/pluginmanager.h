@@ -6,6 +6,7 @@
 #ifndef PLUGINMANAGER_H
 #define PLUGINMANAGER_H
 
+#include "contactcapabilitiesaccessor.h"
 #include "psiplugin.h"
 
 #include <QDomElement>
@@ -99,6 +100,7 @@ public:
     bool hasGCToolBarButton(const QString &plugin) const;
     void addAccountMenu(QMenu *menu, PsiAccount *account);
     void addContactMenu(QMenu *menu, PsiAccount *account, QString jid);
+    void addMucOccupantMenu(QMenu *menu, PsiAccount *account, const QString &jid);
 
     void setupChatTab(QWidget *tab, PsiAccount *account, const QString &contact);
     void setupGCTab(QWidget *tab, PsiAccount *account, const QString &contact);
@@ -194,6 +196,9 @@ private:
     QString     mucNick(int account, const QString &mucJid) const;
     QStringList mucNicks(int account, const QString &mucJid) const;
     bool        hasCaps(int account, const QString &jid, const QStringList &caps);
+    bool        contactCapabilities(int account, const QString &jid, QStringList &features) const;
+    QMetaObject::Connection requestContactCapabilities(int account, const QString &jid, QObject *context,
+                                                       ContactCapabilitiesAccessingHost::Completion completion);
 
     bool setActivity(int account, const QString &Jid, QDomElement xml);
     bool setMood(int account, const QString &Jid, QDomElement xml);

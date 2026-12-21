@@ -40,7 +40,8 @@ HEADERS += \
     $$psi_plugins_include_dir/psiaccountcontrollinghost.h \
     $$psi_plugins_include_dir/eventcreatinghost.h \
     $$psi_plugins_include_dir/eventcreator.h \
-    $$psi_plugins_include_dir/contactinfoaccessor.h \
+    $psi_plugins_include_dir/contactcapabilitiesaccessor.h \
+    $psi_plugins_include_dir/contactinfoaccessor.h \
     $$psi_plugins_include_dir/contactinfoaccessinghost.h \
     $$psi_plugins_include_dir/soundaccessor.h \
     $$psi_plugins_include_dir/soundaccessinghost.h \

@@ -10,6 +10,7 @@
 #include "activetabaccessinghost.h"
 #include "applicationinfo.h"
 #include "applicationinfoaccessinghost.h"
+#include "contactcapabilitiesaccessor.h"
 #include "contactinfoaccessinghost.h"
 #include "contactstateaccessinghost.h"
 #include "encryptionmethodaccessinghost.h"
@@ -59,6 +60,7 @@ class PluginHost : public QObject,
                    public PsiAccountControllingHost,
                    public EventCreatingHost,
                    public ContactInfoAccessingHost,
+                   public ContactCapabilitiesAccessingHost,
                    public SoundAccessingHost,
                    public EncryptionMethodAccessingHost,
                    public PluginAccessingHost,
@@ -67,7 +69,8 @@ class PluginHost : public QObject,
     Q_INTERFACES(StanzaSendingHost IqFilteringHost OptionAccessingHost ShortcutAccessingHost IconFactoryAccessingHost
                      ActiveTabAccessingHost ApplicationInfoAccessingHost AccountInfoAccessingHost PopupAccessingHost
                          ContactStateAccessingHost PsiAccountControllingHost EventCreatingHost ContactInfoAccessingHost
-                             SoundAccessingHost EncryptionMethodAccessingHost PluginAccessingHost PsiMediaHost)
+                             ContactCapabilitiesAccessingHost SoundAccessingHost EncryptionMethodAccessingHost
+                                 PluginAccessingHost PsiMediaHost)
 
 public:
     PluginHost(PluginManager *manager, const QString &pluginFile);
@@ -197,6 +200,11 @@ public:
     QStringList mucNicks(int account, const QString &mucJid) override;
     bool        hasCaps(int account, const QString &jid, const QStringList &caps) override;
 
+    // ContactCapabilitiesAccessingHost
+    bool contactCapabilities(int account, const QString &jid, QStringList &features) const override;
+    QMetaObject::Connection requestContactCapabilities(int account, const QString &jid, QObject *context,
+                                                       Completion completion) override;
+
     // ContactStateAccessor
     bool setActivity(int account, const QString &Jid, QDomElement xml) override;
     bool setMood(int account, const QString &Jid, QDomElement xml) override;
@@ -219,6 +227,7 @@ public:
 
     void addAccountMenu(QMenu *menu, int account);
     void addContactMenu(QMenu *menu, int account, const QString &jid);
+    void addMucOccupantMenu(QMenu *menu, int account, const QString &jid);
 
     // ChatTabAccessor
     void setupChatTab(QWidget *tab, int account, const QString &contact);

@@ -503,6 +503,8 @@ bool PluginHost::enable()
 #endif
                 cia->setContactInfoAccessingHost(this);
             }
+            if (auto *cca = qobject_cast<ContactCapabilitiesAccessor *>(plugin_))
+                cca->setContactCapabilitiesAccessingHost(this);
             SoundAccessor *soa = qobject_cast<SoundAccessor *>(plugin_);
             if (soa) {
 #ifndef PLUGINS_NO_DEBUG
@@ -1279,6 +1281,16 @@ void PluginHost::addContactMenu(QMenu *menu, int account, const QString &jid)
     }
 }
 
+void PluginHost::addMucOccupantMenu(QMenu *menu, int account, const QString &jid)
+{
+    if (!enabled_)
+        return;
+    if (auto *accessor = qobject_cast<MucOccupantMenuAccessor *>(plugin_)) {
+        if (auto *action = accessor->getMucOccupantAction(menu, account, jid))
+            menu->addAction(action);
+    }
+}
+
 void PluginHost::setupChatTab(QWidget *tab, int account, const QString &contact)
 {
     ChatTabAccessor *cta = qobject_cast<ChatTabAccessor *>(plugin_);
@@ -1331,6 +1343,17 @@ QStringList PluginHost::mucNicks(int account, const QString &mucJid) { return ma
 bool PluginHost::hasCaps(int account, const QString &jid, const QStringList &caps)
 {
     return manager_->hasCaps(account, jid, caps);
+}
+
+bool PluginHost::contactCapabilities(int account, const QString &jid, QStringList &features) const
+{
+    return manager_->contactCapabilities(account, jid, features);
+}
+
+QMetaObject::Connection PluginHost::requestContactCapabilities(int account, const QString &jid, QObject *context,
+                                                                Completion completion)
+{
+    return manager_->requestContactCapabilities(account, jid, context, std::move(completion));
 }
 
 bool PluginHost::hasInfoProvider() { return hasInfo_; }
