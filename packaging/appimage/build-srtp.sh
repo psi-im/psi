@@ -33,7 +33,12 @@ cmake --install "$work/build"
 test -s "$prefix/include/srtp2/srtp.h"
 test -s "$prefix/lib/libsrtp2.so"
 soname=$(readelf -d "$prefix/lib/libsrtp2.so" | sed -n 's/.*(SONAME).*\[\(.*\)\].*/\1/p')
-[[ "$soname" =~ ^libsrtp2\.so\.[0-9]+$ ]]
+printf 'SRTP SONAME: %s\n' "$soname"
+# libSRTP releases may encode the full major.minor.patch in DT_SONAME.
+if ! [[ "$soname" =~ ^libsrtp2\.so(\.[0-9]+)+$ ]]; then
+    echo "Unexpected libSRTP SONAME: $soname" >&2
+    exit 1
+fi
 test -s "$prefix/lib/$soname"
 deps=$(ldd "$prefix/lib/$soname")
 printf '%s\n' "$deps"
