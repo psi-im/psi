@@ -16,6 +16,7 @@ set(SOURCES
     nativechat/themes/Bubble.cpp
     ChatMessageBody.cpp
     ChatMessageText.cpp
+    ImageGridLayout.cpp
     CodeBlockWidget.cpp
     MessagePreview.cpp
     LinkButton.cpp
@@ -58,6 +59,7 @@ set(HEADERS
     nativechat/themes/ThemeLayoutHelpers.h
     ChatMessageBody.h
     ChatMessageText.h
+    ImageGridLayout.h
     CodeBlockWidget.h
     psicodelanguage.h
     MessagePreview.h
