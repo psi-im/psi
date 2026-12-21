@@ -18,6 +18,7 @@
 
 // #define PLUGINS_NO_DEBUG
 
+struct AccountIncomingMessage;
 class EncryptionMethodProvider;
 class MessageView;
 class PluginHost;
@@ -81,6 +82,8 @@ public:
 
     bool processEvent(PsiAccount *account, QDomElement &eventXml);
     bool processMessage(PsiAccount *account, const QString &jidFrom, const QString &body, const QString &subject);
+    void notifyDirectMessage(PsiAccount *account, const AccountIncomingMessage &incoming);
+    QString sendDirectMessage(int account, const QString &jid, const QString &body, bool requireEncryption);
     bool processOutgoingMessage(PsiAccount *account, const QString &jidTo, QString &body, const QString &type,
                                 QString &subject);
     void processOutgoingStanza(PsiAccount *account, QDomElement &stanza);
