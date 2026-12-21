@@ -18,6 +18,8 @@
 #include "contactstateaccessor.h"
 #include "encryptionmethodaccessor.h"
 #include "eventcreator.h"
+#include "chateditproxy.h"
+#include "msgmle.h"
 #include "eventfilter.h"
 #include "gctoolbariconaccessor.h"
 #include "globalshortcut/globalshortcutmanager.h"
@@ -1033,16 +1035,12 @@ void PluginHost::addIcon(const QString &name, const QByteArray &ba)
 
 QTextEdit *PluginHost::getEditBox()
 {
-    QTextEdit      *ed = nullptr;
-    TabbableWidget *tw = findActiveTab();
-    if (tw) {
-        QWidget *chatEditProxy = tw->findChild<QWidget *>("mle");
-        if (chatEditProxy) {
-            ed = static_cast<QTextEdit *>(chatEditProxy->children().at(1));
-        }
+    if (auto *tw = findActiveTab()) {
+        if (auto *proxy = tw->findChild<ChatEditProxy *>(QStringLiteral("mle")))
+            return proxy->chatEdit();
     }
 
-    return ed;
+    return nullptr;
 }
 
 QString PluginHost::getJid()

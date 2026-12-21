@@ -50,6 +50,7 @@
 #include <QTextDocument>
 #include <QTimer>
 #include <QToolButton>
+#include <QtMath>
 
 static const int           TIMEOUT        = 120000; // 2 min maximum time interval
 static const int           SECOND         = 1000;
@@ -229,6 +230,8 @@ ChatEdit::ChatEdit(QWidget *parent) :
     optionsChanged(spellOption);
     optionsChanged(capOption);
     optionsChanged(audioMessage);
+    connect(document()->documentLayout(), &QAbstractTextDocumentLayout::documentSizeChanged, this,
+            &ChatEdit::scheduleAutoResize);
 }
 
 ChatEdit::~ChatEdit()
@@ -282,7 +285,74 @@ void ChatEdit::setShortcuts()
 
 void ChatEdit::setDialog(QWidget *dialog) { dialog_ = dialog; }
 
-QSize ChatEdit::sizeHint() const { return minimumSizeHint(); }
+void ChatEdit::setAutoResizeEnabled(bool enabled)
+{
+    if (autoResizeEnabled_ == enabled)
+        return;
+
+    autoResizeEnabled_ = enabled;
+    setWordWrapMode(enabled ? QTextOption::WrapAtWordBoundaryOrAnywhere : QTextOption::WordWrap);
+    setHorizontalScrollBarPolicy(enabled ? Qt::ScrollBarAlwaysOff : Qt::ScrollBarAsNeeded);
+    if (enabled) {
+        setMinimumHeight(0);
+        setMaximumHeight(sizeHint().height());
+        scheduleAutoResize();
+    } else {
+        setMaximumHeight(QWIDGETSIZE_MAX);
+        setMinimumHeight(48);
+    }
+    updateGeometry();
+}
+
+QSize ChatEdit::minimumSizeHint() const
+{
+    QSize sh = QTextEdit::minimumSizeHint();
+    if (autoResizeEnabled_) {
+        const int spacing = fontMetrics().lineSpacing() + 1;
+        const int sz      = hasSoundRecButton() ? qMax(recButtonHeigth() * 2 - 1, spacing) : spacing;
+        sh.setHeight(sz + QFrame::lineWidth() * 2);
+    }
+    return sh;
+}
+
+QSize ChatEdit::sizeHint() const
+{
+    if (!autoResizeEnabled_)
+        return minimumSizeHint();
+
+    QSize     sh      = QTextEdit::sizeHint();
+    const int dHeight = qCeil(document()->documentLayout()->documentSize().height());
+    const int sz      = hasSoundRecButton() ? qMax(recButtonHeigth() * 2 - 1, dHeight) : dHeight;
+    sh.setHeight(qMax(minimumSizeHint().height(), sz + QFrame::lineWidth() * 2));
+    return sh;
+}
+
+void ChatEdit::resizeEvent(QResizeEvent *e)
+{
+    QTextEdit::resizeEvent(e);
+    scheduleAutoResize();
+}
+
+void ChatEdit::scheduleAutoResize()
+{
+    if (!autoResizeEnabled_ || autoResizePending_)
+        return;
+
+    // The document can change size while QTextEdit or its parent layout is
+    // handling a resize. Coalesce updates and keep sizeHint() side-effect free.
+    autoResizePending_ = true;
+    QTimer::singleShot(0, this, [this] {
+        autoResizePending_ = false;
+        if (!autoResizeEnabled_)
+            return;
+
+        const int desired = sizeHint().height();
+        if (maximumHeight() != desired) {
+            setMaximumHeight(desired);
+            updateGeometry();
+        }
+    });
+}
 
 void ChatEdit::setFont(const QFont &f)
 {
@@ -290,6 +360,7 @@ void ChatEdit::setFont(const QFont &f)
     controller_->setFont(f);
     if (spellhighlighter_)
         spellhighlighter_->rehighlight();
+    scheduleAutoResize();
 }
 
 QMenu *ChatEdit::createStandardContextMenu(const QPoint &position)
@@ -735,7 +806,7 @@ void ChatEdit::addSoundRecButton()
         // Set text right margin for rec button
         connect(document(), &QTextDocument::contentsChanged, this, &ChatEdit::setRigthMargin);
 
-        // Add text label and rec button to the right side of LineEdit
+        // Add text label and rec button to the right side of the editor
         // Setting label color to grey with 70% opacity with red bold text
         overlay_->setStyleSheet("background-color: rgba(169, 169, 169, 0.7); color: red; font-weight: bold;");
         overlay_->setAlignment(Qt::AlignCenter);
@@ -800,6 +871,7 @@ void ChatEdit::addSoundRecButton()
                 recorder_->stop();
             }
         });
+        scheduleAutoResize();
     }
 }
 
@@ -813,6 +885,7 @@ void ChatEdit::removeSoundRecButton()
     recorder_.reset();
     disconnect(document(), &QTextDocument::contentsChanged, this, &ChatEdit::setRigthMargin);
     setRigthMargin();
+    scheduleAutoResize();
 }
 
 void ChatEdit::setOverlayText(int value) { overlay_->setText(tr("Recording (%1 sec left)").arg(value)); }
@@ -854,61 +927,6 @@ void ChatEdit::setRigthMargin()
         document()->rootFrame()->setFrameFormat(frmt);
         document()->blockSignals(false);
     }
-}
-
-//----------------------------------------------------------------------------
-// LineEdit
-//----------------------------------------------------------------------------
-LineEdit::LineEdit(QWidget *parent) : ChatEdit(parent)
-{
-    setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere); // no need for horizontal scrollbar with this
-    setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-
-    setMinimumHeight(0);
-
-    connect(document(), &QTextDocument::contentsChanged, this, &LineEdit::recalculateSize);
-}
-
-LineEdit::~LineEdit() { }
-
-QSize LineEdit::minimumSizeHint() const
-{
-    const int spacing = fontMetrics().lineSpacing() + 1;
-    const int sz      = hasSoundRecButton() ? qMax(recButtonHeigth() * 2 - 1, spacing) : spacing;
-    QSize     sh      = QTextEdit::minimumSizeHint();
-    sh.setHeight(sz);
-    sh += QSize(0, QFrame::lineWidth() * 2);
-    return sh;
-}
-
-QSize LineEdit::sizeHint() const
-{
-    QSize     sh      = QTextEdit::sizeHint();
-    const int dHeight = int(document()->documentLayout()->documentSize().height());
-    const int sz      = hasSoundRecButton() ? qMax(recButtonHeigth() * 2 - 1, dHeight) : dHeight;
-    sh.setHeight(sz);
-    sh += QSize(0, QFrame::lineWidth() * 2);
-    static_cast<QTextEdit *>(const_cast<LineEdit *>(this))->setMaximumHeight(sh.height());
-    return sh;
-}
-
-void LineEdit::resizeEvent(QResizeEvent *e)
-{
-    ChatEdit::resizeEvent(e);
-    QTimer::singleShot(0, this, &LineEdit::updateScrollBar);
-}
-
-void LineEdit::recalculateSize()
-{
-    updateGeometry();
-    QTimer::singleShot(0, this, &LineEdit::updateScrollBar);
-}
-
-void LineEdit::updateScrollBar()
-{
-    setVerticalScrollBarPolicy(sizeHint().height() > height() ? Qt::ScrollBarAlwaysOn : Qt::ScrollBarAlwaysOff);
-    ensureCursorVisible();
 }
 
 #include "msgmle.moc"

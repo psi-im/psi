@@ -1277,7 +1277,6 @@ GCMainDlg::GCMainDlg(PsiAccount *pa, const Jid &j, TabManager *tabManager) :
     connect(d->act_scrolldown, SIGNAL(triggered()), SLOT(scrollDown()));
 
     ui_.mini_prompt->hide();
-    connect(ui_.mle, &ChatEditProxy::textEditCreated, this, &GCMainDlg::chatEditCreated);
     chatEditCreated();
 
     d->pm_settings = new QMenu(this);

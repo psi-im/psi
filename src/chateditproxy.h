@@ -1,5 +1,5 @@
 /*
- * chateditproxy.h - abstraction to change ChatEdit type in runtime
+ * chateditproxy.h - chat editor and reply context
  * Copyright (C) 2007  Michail Pishchagin
  *
  * This program is free software; you can redistribute it and/or
@@ -25,8 +25,6 @@
 #include "chatreply.h"
 
 class ChatEdit;
-class QLayout;
-class QTextEdit;
 class MessagePreview;
 class QTimer;
 
@@ -46,29 +44,10 @@ public:
     void applyReply(XMPP::Message &);
     void insertAsQuote(const QString &text);
 
-signals:
-    /**
-     * Emitted when internal QTextEdit gets replaced with
-     * another one.
-     */
-    void textEditCreated();
-
-protected:
-    /**
-     * Returns true if line edit mode is enabled.
-     */
-    bool lineEditEnabled() const { return lineEditEnabled_; }
-
 private:
-    virtual ChatEdit *createTextEdit();
-    void              moveData(QTextEdit *newTextEdit, QTextEdit *oldTextEdit) const;
-    void              updateLayout();
-    void              refreshReplyTimestamp();
+    void refreshReplyTimestamp();
 
-    bool      fileSharingEnabled_ = true;
-    bool      lineEditEnabled_;
-    ChatEdit *textEdit_;
-    QLayout  *layout_;
+    ChatEdit *textEdit_ = nullptr;
     MessagePreview *replyPreview_ = nullptr;
     ChatReply reply_;
     QTimer *replyTimestampTimer_ = nullptr;

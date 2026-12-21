@@ -839,7 +839,6 @@ void PsiChatDlg::initUi()
 
     ui_.tb_emoticons->setIcon(IconsetFactory::icon("psi/smile").icon());
 
-    connect(ui_.mle, &ChatEditProxy::textEditCreated, this, &PsiChatDlg::chatEditCreated);
     chatEditCreated();
 
 #ifdef Q_OS_MACOS
