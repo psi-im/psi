@@ -235,18 +235,20 @@ list(REMOVE_DUPLICATES _plugins_to_scan)
 list(APPEND _scan_targets ${_plugins_to_scan})
 
 
+# glibc and its companion DSOs form one ABI with the host's loader/libc.
+# In particular libresolv references GLIBC_PRIVATE; bundling it separately
+# would couple it to the build host's libc even on another glibc 2.35 system.
+set(_glibc_system_libraries
+    ".*/ld-linux[^/]*\\.so.*"
+    ".*/lib(c|m|mvec|pthread|dl|rt|resolv|util|anl|nss_[^/]*|BrokenLocale|thread_db)\\.so.*"
+)
+
 # First, scan the application.
 file(GET_RUNTIME_DEPENDENCIES
     EXECUTABLES "${_executables}"
     RESOLVED_DEPENDENCIES_VAR _app_deps
     UNRESOLVED_DEPENDENCIES_VAR _unresolved
-    POST_EXCLUDE_REGEXES
-        ".*/ld-linux[^/]*\\.so.*"
-        ".*/libc\\.so.*"
-        ".*/libm\\.so.*"
-        ".*/libpthread\\.so.*"
-        ".*/libdl\\.so.*"
-        ".*/librt\\.so.*"
+    POST_EXCLUDE_REGEXES ${_glibc_system_libraries}
 )
 list(APPEND _all_deps ${_app_deps})
 
@@ -263,26 +265,14 @@ foreach(_target IN LISTS _scan_targets)
             LIBRARIES "${_target}"
             RESOLVED_DEPENDENCIES_VAR _deps
             UNRESOLVED_DEPENDENCIES_VAR _unresolved
-            POST_EXCLUDE_REGEXES
-                ".*/ld-linux[^/]*\\.so.*"
-                ".*/libc\\.so.*"
-                ".*/libm\\.so.*"
-                ".*/libpthread\\.so.*"
-                ".*/libdl\\.so.*"
-                ".*/librt\\.so.*"
+            POST_EXCLUDE_REGEXES ${_glibc_system_libraries}
         )
     else()
         file(GET_RUNTIME_DEPENDENCIES
             EXECUTABLES "${_target}"
             RESOLVED_DEPENDENCIES_VAR _deps
             UNRESOLVED_DEPENDENCIES_VAR _unresolved
-            POST_EXCLUDE_REGEXES
-                ".*/ld-linux[^/]*\\.so.*"
-                ".*/libc\\.so.*"
-                ".*/libm\\.so.*"
-                ".*/libpthread\\.so.*"
-                ".*/libdl\\.so.*"
-                ".*/librt\\.so.*"
+            POST_EXCLUDE_REGEXES ${_glibc_system_libraries}
         )
     endif()
 
