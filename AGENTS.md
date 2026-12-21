@@ -14,6 +14,25 @@ These rules apply to automated/AI-assisted changes in this repository.
 - Prefer extending the existing architecture over creating a parallel signaling/media stack.
 - Preserve build compatibility with the supported Qt baseline: Qt 5 and Qt 6.4. Guard APIs introduced in newer Qt releases with `QT_VERSION` checks and keep the older code path buildable.
 
+## CMake and build configuration
+
+- Use non-deprecated CMake commands and policies compatible with the repository's
+  declared minimum CMake version. Do not keep an obsolete code path or set a
+  policy to OLD merely to suppress a deprecation diagnostic. If compatibility
+  truly requires a fallback, document the affected version and reason.
+- Use `execute_process(COMMAND "${executable}" arg1 arg2 ...)` instead of
+  `exec_program()`. Pass the executable and each argument separately, quote
+  paths, strip trailing output whitespace when reading values, and check
+  `RESULT_VARIABLE` (including failure to start). Report useful diagnostics;
+  never treat failed command output as a valid configuration value.
+- Detect optional SDK/API capabilities with the relevant compile/link checks
+  instead of inferring them solely from the OS or compiler ID. Keep probe and
+  dependency settings scoped, use imported targets where available, and never
+  run target binaries during cross-compilation.
+- Preserve the supported toolchains and Qt versions. Exercise changed
+  configuration logic with focused tests (including paths containing spaces and
+  failure cases when relevant) without adding redundant full builds.
+
 ## CI workflow policy
 
 - Keep the five ordinary platform builds and the lightweight dependency lock check on pull requests and every master commit required by the release gate. Do not filter master release-gate checks by path.

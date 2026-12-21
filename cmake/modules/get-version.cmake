@@ -105,10 +105,14 @@ if(NOT PSI_VERSION)
   # checkout, following the QCA/Iris convention. Tracked only in snapshots.
   if(EXISTS "${PROJECT_SOURCE_DIR}/.version")
     file(READ "${PROJECT_SOURCE_DIR}/.version" generated_version)
-    string(STRIP "${generated_version}" generated_version)
-    # Remove UTF-8 BOM information
+    # A UTF-8 BOM is a file signature only at byte zero. Do not change the
+    # version token or the descriptive suffix by removing embedded U+FEFF.
     string(ASCII 239 187 191 _utf8_bom)
-    string(REPLACE "${_utf8_bom}" "" generated_version "${generated_version}")
+    string(FIND "${generated_version}" "${_utf8_bom}" _bom_offset)
+    if(_bom_offset EQUAL 0)
+      string(SUBSTRING "${generated_version}" 3 -1 generated_version)
+    endif()
+    string(STRIP "${generated_version}" generated_version)
     # The first whitespace-delimited token is the package version. Preserve
     # the whole line as the client version, including any descriptive suffix.
     if(generated_version MATCHES "[\r\n]")
