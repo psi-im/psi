@@ -4507,6 +4507,70 @@ private slots:
         QVERIFY(block.next().next().begin().fragment().charFormat().isImageFormat());
     }
 
+    void gallerySeparatesImagesMatchingTheChatBackground()
+    {
+        for (const QColor &background : { QColor(Qt::white), QColor(Qt::black) }) {
+            FileSharingDeviceOpener opener;
+            FileSharingItem first(QStringLiteral("image/png"));
+            FileSharingItem second(QStringLiteral("image/png"));
+            first.preview_ = QImage(160, 160, QImage::Format_RGB32);
+            second.preview_ = first.preview_;
+            first.preview_.fill(background);
+            second.preview_.fill(background);
+            opener.items.insert(QStringLiteral("first"), &first);
+            opener.items.insert(QStringLiteral("second"), &second);
+
+            ChatMessageText body;
+            QPalette palette = body.palette();
+            palette.setColor(QPalette::Base, background);
+            palette.setColor(QPalette::Text, background == Qt::white ? Qt::black : Qt::white);
+            body.setPalette(palette);
+            body.viewport()->setBackgroundRole(QPalette::Base);
+            body.viewport()->setAutoFillBackground(true);
+            body.setMediaOpener(&opener);
+            body.setRichText(QStringLiteral("<share id=\"first\"/><share id=\"second\"/>"));
+            body.resize(520, body.heightForWidth(520) + 4);
+            body.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&body));
+
+            for (int width : { 520, 180 }) {
+                body.resize(width, body.heightForWidth(width) + 4);
+                QTRY_VERIFY(qAbs(body.document()->textWidth() - body.viewport()->width()) <= 1);
+                Psi::ImageGridLayout::Options options;
+                options.maxWidth = qMin(options.maxWidth, int(body.document()->textWidth()));
+                const auto grid = Psi::ImageGridLayout::calculate(
+                    {first.preview_.size(), second.preview_.size()}, options);
+                QCOMPARE(int(grid.items.size()), 2);
+                const QPoint origin = body.cursorRect(QTextCursor(body.document())).topLeft();
+                const QImage shot = body.viewport()->grab().toImage();
+                const auto pixel = [&](QPoint point) {
+                    const auto dpr = shot.devicePixelRatio();
+                    point += origin;
+                    return shot.pixelColor(qRound(point.x() * dpr), qRound(point.y() * dpr));
+                };
+                const auto tile = grid.items.first();
+                const QPoint gap = width == 520
+                    ? QPoint(tile.right() + 2, tile.center().y())
+                    : QPoint(tile.center().x(), tile.bottom() + 2);
+                QCOMPARE(pixel(gap), background);
+                QVERIFY(!body.imageAt(origin + gap));
+                for (const auto &item : grid.items) {
+                    QCOMPARE(pixel(item.center()), background);
+                    // Sample the inner border with tolerance for fractional
+                    // device-pixel alignment on High DPI displays.
+                    bool visibleBorder = false;
+                    for (int offset = 0; offset <= 2; ++offset) {
+                        const QPoint edge = width == 520
+                            ? QPoint(item.left() + offset, item.center().y())
+                            : QPoint(item.center().x(), item.top() + offset);
+                        visibleBorder |= pixel(edge) != background;
+                    }
+                    QVERIFY(visibleBorder);
+                }
+            }
+        }
+    }
+
     void galleryIncludesImagesDecodedLater()
     {
         FileSharingDeviceOpener opener;

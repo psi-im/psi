@@ -41,6 +41,7 @@ namespace {
 // derived from the document's current text width, so heightForWidth() and
 // painting agree for any width.
 const char *const MaximumImageHeight = "_psiMaximumImageHeight";
+const char *const ImageGridBorderColor = "_psiImageGridBorderColor";
 // PsiRichText uses UserObject/+1, qite uses +2. This type is local to
 // ChatMessageText (including its measuring clone).
 constexpr int ImageGridObject = QTextFormat::UserObject + 32;
@@ -178,6 +179,12 @@ public:
         painter->save();
         painter->setClipRect(rect, Qt::IntersectClip);
         painter->setRenderHint(QPainter::SmoothPixmapTransform);
+        QColor border = doc->property(ImageGridBorderColor).value<QColor>();
+        if (!border.isValid())
+            border = qApp->palette().color(QPalette::Text);
+        border.setAlpha(112);
+        painter->setPen(QPen(border, 1.0));
+        painter->setBrush(Qt::NoBrush);
         for (int i = 0; i < grid.items.size(); ++i) {
             const QImage bitmap = loadImage(doc, images.at(i));
             if (bitmap.isNull())
@@ -186,6 +193,11 @@ public:
             QRectF fitted(QPointF(), QSizeF(bitmap.size()).scaled(tile.size(), Qt::KeepAspectRatio));
             fitted.moveCenter(tile.center());
             painter->drawImage(fitted, bitmap);
+            // Keep the tile gap clear and outline the actual image, including
+            // when its background matches the chat surface. The stroke stays
+            // inside the image and does not affect measuring or hit testing.
+            if (fitted.width() >= 2 && fitted.height() >= 2)
+                painter->drawRect(fitted.adjusted(0.5, 0.5, -0.5, -0.5));
         }
         painter->restore();
     }
@@ -246,6 +258,7 @@ ChatMessageText::ChatMessageText(QWidget *parent) : PsiTextView(parent)
     setSizePolicy(policy);
     setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::LinksAccessibleByMouse);
     document()->setDocumentMargin(0);
+    document()->setProperty(ImageGridBorderColor, palette().color(QPalette::Text));
     auto option = document()->defaultTextOption();
     option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
     document()->setDefaultTextOption(option);
@@ -427,7 +440,9 @@ void ChatMessageText::changeEvent(QEvent *event)
         // into an existing QTextEdit viewport, even if no rule matches it.
         // Keep the painted surface/text in sync without rebuilding the document.
         viewport()->setPalette(palette());
+        document()->setProperty(ImageGridBorderColor, palette().color(QPalette::Text));
         PsiRichText::recolorLinks(document(), palette().color(QPalette::Link));
+        viewport()->update();
     }
 }
 
