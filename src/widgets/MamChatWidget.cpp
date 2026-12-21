@@ -364,7 +364,7 @@ MamChatWidget::MamChatWidget(QWidget *parent) : Mattermost::LongListWidget(paren
     setDefaultItemHeight(72);
     setMaterializationLimit(160);
     setViewportResidencyEnabled(true);
-    setCenterAnchorOnResize(true);
+    setResizeAnchor(ResizeAnchor::Center);
     setRequestBlockSize(40);
     // Keep one semantic hover owner across row gaps and the viewport-owned
     // action bar, as MatterLeast does. Opaque row/text surfaces need the same
@@ -821,7 +821,7 @@ void MamChatWidget::syncSourceLayout(bool enableVirtual)
             setRangeAvailable(logical, logical, false);
     for (int i = 0; i < items_.size(); ++i) {
         const int logical = historySource_.logicalIndex(i);
-        setRangeAvailable(logical, logical, historySource_.isAvailable(logical), true);
+        setRangeAvailable(logical, logical, historySource_.isAvailable(logical), Measurement::Preserve);
     }
     if (!liveDrafts_.isEmpty())
         setRangeAvailable(historySource_.itemCount(), count - 1, true);
@@ -2555,7 +2555,7 @@ void MamChatWidget::trimHistoryPayloads()
             searchPlainTextCache_.remove(row.key);
             const int logical = historySource_.logicalIndex(at);
             if (logical >= 0)
-                setRangeAvailable(logical, logical, false, true);
+                setRangeAvailable(logical, logical, false, Measurement::Preserve);
         }
         it = trimmablePayloads_.erase(it);
     }
@@ -2696,7 +2696,7 @@ void MamChatWidget::restorePayloadBatch(const QStringList &keys, std::function<v
             guard->trackResidentPayload(row);
             const int logical = guard->historySource_.logicalIndex(at);
             if (logical >= 0)
-                guard->setRangeAvailable(logical, logical, true, true);
+                guard->setRangeAvailable(logical, logical, true);
         }
         guard->refreshReplyPreviews(true);
         if (guard && guard->historyGeneration_ == generation)

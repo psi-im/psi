@@ -66,7 +66,7 @@ LongListWidget::LongListWidget(QWidget* parent)
     resizeQuietTimer.setSingleShot(true);
     resizeQuietTimer.setInterval(1500);
     connect(&resizeQuietTimer, &QTimer::timeout, this, [this] {
-        resizeAnchor = {};
+        resizeState = {};
         if (viewportResidencyEnabled) {
             core.invalidateViewportSync();
             scheduleSync(RequestReason::Scroll);
@@ -630,16 +630,18 @@ void LongListWidget::setViewportResidencyEnabled(bool enabled)
     scheduleSync(RequestReason::Scroll);
 }
 
-void LongListWidget::setCenterAnchorOnResize(bool enabled)
+void LongListWidget::setResizeAnchor(ResizeAnchor anchor)
 {
-    centerAnchorOnResize = enabled;
+    if (resizePolicy == anchor)
+        return;
+    resizePolicy = anchor;
     cancelResizeRetention();
 }
 
 void LongListWidget::cancelResizeRetention()
 {
     resizeQuietTimer.stop();
-    resizeAnchor = {};
+    resizeState = {};
 }
 
 void LongListWidget::setRequestBlockSize(int count)
@@ -712,8 +714,9 @@ void LongListWidget::setHoverHighlightOverride(QWidget* widget)
     viewport()->update();
 }
 
-void LongListWidget::setRangeAvailable(int first, int last, bool isAvailable, bool preserveMeasurement)
+void LongListWidget::setRangeAvailable(int first, int last, bool isAvailable, Measurement measurement)
 {
+    const bool preserveMeasurement = measurement == Measurement::Preserve;
     if (core.size() <= 0) {
         return;
     }
@@ -1136,16 +1139,16 @@ void LongListWidget::resizeEvent(QResizeEvent* event)
 {
     const ViewAnchor anchor = captureAnchor();
     core.invalidateViewportSync();
-    if (centerAnchorOnResize && (!resizeQuietTimer.isActive()
-        || (!resizeAnchor.atEnd && resizeAnchor.index < 0))) {
-        resizeAnchor = captureResizeAnchor(event->oldSize().height());
+    if (resizePolicy != ResizeAnchor::Top && (!resizeQuietTimer.isActive()
+        || (!resizeState.atEnd && resizeState.index < 0))) {
+        resizeState = captureResizeAnchor(event->oldSize().height());
     }
-    if (centerAnchorOnResize || viewportResidencyEnabled)
+    if (resizePolicy != ResizeAnchor::Top || viewportResidencyEnabled)
         resizeQuietTimer.start();
 
     // Preserve the default adapter's established resize ordering unless
     // the client explicitly requests the viewport-relative policy.
-    const bool specialResize = viewportResidencyEnabled || centerAnchorOnResize;
+    const bool specialResize = viewportResidencyEnabled || resizePolicy != ResizeAnchor::Top;
     if (!specialResize)
         QAbstractScrollArea::resizeEvent(event);
     const qint64 oldOffset = contentOffset();
@@ -1177,9 +1180,9 @@ void LongListWidget::resizeEvent(QResizeEvent* event)
     scheduleSync(RequestReason::Scroll);
 }
 
-LongListWidget::ResizeAnchor LongListWidget::captureResizeAnchor(int oldViewportHeight) const
+LongListWidget::ResizeState LongListWidget::captureResizeAnchor(int oldViewportHeight) const
 {
-    ResizeAnchor result;
+    ResizeState result;
     if (core.size() <= 0)
         return result;
     if (oldViewportHeight <= 0)
@@ -1192,6 +1195,14 @@ LongListWidget::ResizeAnchor LongListWidget::captureResizeAnchor(int oldViewport
         result.atEnd = true;
         return result;
     }
+    if (resizePolicy == ResizeAnchor::Bottom) {
+        // Preserve the clipped amount of the last visible row. This is
+        // independent of following the live end of the list.
+        const auto bottom = offset + oldViewportHeight;
+        result.index = core.indexAtPixel(bottom - 1);
+        result.bottomOffset = bottom - core.prefixHeight(result.index + 1);
+        return result;
+    }
     result.index = core.logicalTarget(offset, oldViewportHeight);
     core.captureSemanticAnchorFraction(result.index, LongListCore::SemanticAnchorPoint::ItemCenter,
                                        offset, oldViewportHeight, result.fraction);
@@ -1200,15 +1211,17 @@ LongListWidget::ResizeAnchor LongListWidget::captureResizeAnchor(int oldViewport
 
 LongListWidget::ViewAnchor LongListWidget::resizeViewAnchor(const ViewAnchor& fallback) const
 {
-    if (!centerAnchorOnResize || !resizeQuietTimer.isActive())
+    if (resizePolicy == ResizeAnchor::Top || !resizeQuietTimer.isActive())
         return fallback;
-    if (resizeAnchor.atEnd)
+    if (resizeState.atEnd)
         return { ViewAnchor::Bottom, -1, 0 };
-    const int index = resizeAnchor.index;
+    const int index = resizeState.index;
     if (index < 0 || index >= core.size())
         return fallback;
+    if (resizePolicy == ResizeAnchor::Bottom)
+        return { ViewAnchor::ItemBottom, index, resizeState.bottomOffset - viewport()->height() };
     const qint64 offset = core.lockedOffset(index, viewport()->height(), 0, true,
-        LongListCore::SemanticAnchorPoint::ItemCenter, resizeAnchor.fraction);
+        LongListCore::SemanticAnchorPoint::ItemCenter, resizeState.fraction);
     return { ViewAnchor::Item, index, offset - core.prefixHeight(index) };
 }
 
@@ -1310,9 +1323,14 @@ bool preciseWheelDelta(const QWheelEvent& event)
 void LongListWidget::wheelEvent(QWheelEvent* event)
 {
     clearSeek();
-    const bool precise = preciseWheelDelta(*event);
+    const bool normalize = normalizeWheelNotches();
+    const bool precise = normalize ? preciseWheelDelta(*event) : !event->pixelDelta().isNull();
     int delta = 0;
-    if (precise) {
+    if (!normalize) {
+        delta = event->pixelDelta().y();
+        if (!delta)
+            delta = qRound(event->angleDelta().y() / 120.0 * std::max(24, defaultHeight / 2) * wheelStepMultiplier());
+    } else if (precise) {
         wheelRemainder = 0;
         delta = event->pixelDelta().y();
     } else if (const int angle = event->angleDelta().y()) {

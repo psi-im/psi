@@ -136,8 +136,10 @@ public:
     void setMaterializationLimit(int count);
     // Optional viewport-relative residency for clients with expensive rows.
     void setViewportResidencyEnabled(bool enabled);
-    // Preserve the centre row rather than the top row during viewport resizing.
-    void setCenterAnchorOnResize(bool enabled);
+    enum class ResizeAnchor { Top, Center, Bottom };
+    Q_ENUM(ResizeAnchor)
+    ResizeAnchor resizeAnchor() const { return resizePolicy; }
+    void setResizeAnchor(ResizeAnchor anchor);
 
     int requestBlockSize() const { return blockSize; }
     void setRequestBlockSize(int count);
@@ -154,9 +156,10 @@ public:
     void setHoverHighlightEnabled(bool enabled);
     QColor hoverHighlightSurfaceColor() const;
 
-    // preserveMeasurement is only for temporary payload eviction of the same identity.
+    // A measured height belongs to one logical identity, even while unavailable.
+    enum class Measurement { Invalidate, Preserve };
     void setRangeAvailable(int first, int last, bool available = true,
-                           bool preserveMeasurement = false);
+                           Measurement measurement = Measurement::Invalidate);
     bool isItemAvailable(int index) const;
 
     /**
@@ -338,22 +341,25 @@ protected:
     void keyPressEvent(QKeyEvent* event) override;
     ScrollMomentum::Plan scrollPlan() const;
     virtual int wheelStepMultiplier() const { return 1; }
+    // Some platforms supply both a small pixel delta and a full wheel notch.
+    virtual bool normalizeWheelNotches() const { return false; }
 
 private:
     using ViewAnchor = LongListCore::ViewAnchor;
-    struct ResizeAnchor {
+    struct ResizeState {
         bool atEnd = false;
         int index = -1;
         qreal fraction = 0;
+        qint64 bottomOffset = 0;
     };
-    ResizeAnchor captureResizeAnchor(int oldViewportHeight) const;
+    ResizeState captureResizeAnchor(int oldViewportHeight) const;
     ViewAnchor resizeViewAnchor(const ViewAnchor& fallback) const;
     void cancelResizeRetention();
     void settleVisibleWidthGeometry(const ViewAnchor& fallback, qint64 oldOffset);
     QTimer resizeQuietTimer;
-    ResizeAnchor resizeAnchor;
+    ResizeState resizeState;
     bool viewportResidencyEnabled = false;
-    bool centerAnchorOnResize = false;
+    ResizeAnchor resizePolicy = ResizeAnchor::Top;
 
     void scheduleSync(RequestReason reason);
     void scheduleViewportSyncIfNeeded(RequestReason reason, int scrollValue = -1);

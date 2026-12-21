@@ -101,7 +101,7 @@ public:
     explicit TestLongListWidget(QWidget* parent = nullptr) : LongListWidget(parent)
     {
         setViewportResidencyEnabled(true);
-        setCenterAnchorOnResize(true);
+        setResizeAnchor(ResizeAnchor::Center);
     }
 
     using Mattermost::LongListWidget::hoverHighlightOverlayColor;
@@ -177,6 +177,41 @@ class LongListWidgetTest : public QObject
     Q_OBJECT
 
 private slots:
+    void resizeKeepsClippedReadingEdge()
+    {
+        using Anchor = TestLongListWidget::ResizeAnchor;
+        for (const auto edge : { Anchor::Top, Anchor::Bottom }) {
+            TestLongListWidget list;
+            list.setResizeAnchor(edge);
+            list.setResponsiveRows(true);
+            list.resize(510, 300);
+            list.setDefaultItemHeight(85);
+            list.setItemCount(100);
+            list.setRangeAvailable(0, 99);
+            list.show();
+            list.scrollToIndex(50, TestLongListWidget::Alignment::Top);
+            settleEvents();
+            auto* bar = list.verticalScrollBar();
+            bar->setValue(bar->value() + 13);
+            settleEvents();
+            const bool top = edge == Anchor::Top;
+            const int index = top ? list.visibleRange().first : list.visibleRange().last;
+            const auto position = [&] {
+                const auto* row = list.itemWidget(index);
+                return top ? row->y() : row->y() + row->height() - list.viewport()->height();
+            };
+            QVERIFY(list.itemWidget(index));
+            const int before = position();
+            for (const QSize size : { QSize(360, 370), QSize(570, 250), QSize(510, 300) }) {
+                list.resize(size);
+                settleEvents();
+                QVERIFY(list.itemWidget(index));
+                QCOMPARE(position(), before);
+                QVERIFY(!list.isAtEnd());
+            }
+        }
+    }
+
     void payloadEvictionPreservesMeasuredHeight()
     {
         TestLongListWidget list;
@@ -191,11 +226,11 @@ private slots:
         QVERIFY(list.itemWidget(10));
         QCOMPARE(list.itemWidget(10)->height(), 150);
         const auto before = list.contentHeight();
-        list.setRangeAvailable(10, 10, false, true);
+        list.setRangeAvailable(10, 10, false, TestLongListWidget::Measurement::Preserve);
         settleEvents();
         QVERIFY(!list.itemWidget(10));
         QCOMPARE(list.contentHeight(), before);
-        list.setRangeAvailable(10, 10, true, true);
+        list.setRangeAvailable(10, 10, true);
         settleEvents();
         QVERIFY(list.itemWidget(10));
         QCOMPARE(list.itemWidget(10)->height(), 150);
@@ -2024,6 +2059,7 @@ private slots:
     {
         struct AcceleratedList : TestLongListWidget {
             int wheelStepMultiplier() const override { return 3; }
+            bool normalizeWheelNotches() const override { return true; }
         } list;
         list.setSmoothScrollingEnabled(false);
         QFont font = list.font();
