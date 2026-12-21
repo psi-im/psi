@@ -11,6 +11,7 @@
 #include "applicationinfo.h"
 #include "applicationinfoaccessinghost.h"
 #include "contactcapabilitiesaccessor.h"
+#include "directmessageaccessor.h"
 #include "contactinfoaccessinghost.h"
 #include "contactstateaccessinghost.h"
 #include "encryptionmethodaccessinghost.h"
@@ -61,6 +62,7 @@ class PluginHost : public QObject,
                    public EventCreatingHost,
                    public ContactInfoAccessingHost,
                    public ContactCapabilitiesAccessingHost,
+                   public DirectMessageAccessingHost,
                    public SoundAccessingHost,
                    public EncryptionMethodAccessingHost,
                    public PluginAccessingHost,
@@ -69,7 +71,7 @@ class PluginHost : public QObject,
     Q_INTERFACES(StanzaSendingHost IqFilteringHost OptionAccessingHost ShortcutAccessingHost IconFactoryAccessingHost
                      ActiveTabAccessingHost ApplicationInfoAccessingHost AccountInfoAccessingHost PopupAccessingHost
                          ContactStateAccessingHost PsiAccountControllingHost EventCreatingHost ContactInfoAccessingHost
-                             ContactCapabilitiesAccessingHost SoundAccessingHost EncryptionMethodAccessingHost
+                             ContactCapabilitiesAccessingHost DirectMessageAccessingHost SoundAccessingHost EncryptionMethodAccessingHost
                                  PluginAccessingHost PsiMediaHost)
 
 public:
@@ -108,6 +110,10 @@ public:
     // for StanzaFilter and IqNamespaceFilter
     bool incomingXml(int account, const QDomElement &e);
     bool outgoingXml(int account, QDomElement &e);
+
+    DirectMessageAccessor *directMessageAccessor() const;
+    QString normalizeDirectJid(const QString &jid) const override;
+    QString sendDirectMessage(int account, const QString &jid, const QString &body, bool requireEncryption) override;
 
     // for EventFilter
     bool processEvent(int account, QDomElement &e);

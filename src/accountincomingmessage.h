@@ -33,6 +33,8 @@ struct AccountIncomingMessage {
     // True for live direct messages carrying ordinary user text.
     bool isLiveDirectMessage() const;
     bool isPlaintextDirectMessage() const;
+    // Accepted direct text that is safe to expose to a live relay observer.
+    bool isRelayableText() const;
     // Protocol observations must be original live plaintext, not forwarded,
     // replayed, decrypted, or a message with a decryption error.
     bool isLivePlaintextProtocolMessage() const;

@@ -112,6 +112,26 @@ bool AccountIncomingMessage::isLiveDirectMessage() const
     return !display.body().isEmpty();
 }
 
+bool AccountIncomingMessage::isRelayableText() const
+{
+    using namespace XMPP;
+    const auto dm = message.displayMessage();
+    if (!isLiveDirectMessage() || message.forwarded().type() != Forwarding::ForwardedNone
+        || message.mamResult().isValid() || !dm.from().isValid() || dm.from().node().isEmpty()
+        || dm.hasMUCUser() || message.decryptionFailure() != Message::DecryptionFailure::None
+        || dm.decryptionFailure() != Message::DecryptionFailure::None
+        || !dm.replaceId().isEmpty() || !dm.retraction().isEmpty() || !dm.reactions().targetId.isEmpty()
+        || !dm.invite().isEmpty() || !dm.mucInvites().isEmpty() || !dm.rosterExchangeItems().isEmpty()
+        || !dm.getForm().fields().empty() || dm.messageReceipt() == ReceiptReceived
+        || !dm.displayedMarkerId().isEmpty() || MessageFileShares::hasFileShares(dm)
+        || (dm.processingHints() & (Message::NoCopy | Message::NoStore | Message::NoPermanentStore)))
+        return false;
+    const auto *metadata = liveEncryption();
+    return metadata ? !metadata->protocolOnly
+                    : !encryption && !message.wasEncrypted() && !dm.wasEncrypted()
+                          && dm.xencrypted().isEmpty() && dm.encryptionProtocol().isEmpty();
+}
+
 bool AccountIncomingMessage::isPlaintextDirectMessage() const
 {
     return !encryption && !message.wasEncrypted() && !message.displayMessage().wasEncrypted() && isLiveDirectMessage();

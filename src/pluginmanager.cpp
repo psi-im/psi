@@ -5,9 +5,11 @@
 
 #include "pluginmanager.h"
 
+#include "accountincomingmessage.h"
 #include "applicationinfo.h"
 #include "avatars.h"
 #include "chatdlg.h"
+#include "chatreply.h"
 #include "encryptionmethodprovider.h"
 #include "eventfilter.h"
 #include "groupchatdlg.h"
@@ -17,6 +19,7 @@
 #include "iris/xmpp_client.h"
 #include "iris/xmpp_message.h"
 #include "iris/xmpp_task.h"
+#include "messagefileshares.h"
 #include "messageview.h"
 #include "optionaccessor.h"
 #include "optionsdlg.h"
@@ -416,6 +419,74 @@ bool PluginManager::processMessage(PsiAccount *account, const QString &jidFrom, 
         }
     }
     return handled;
+}
+
+void PluginManager::notifyDirectMessage(PsiAccount *account, const AccountIncomingMessage &incoming)
+{
+    // Most installations do not have an enabled direct-message observer.
+    bool observed = false;
+    for (auto *host : std::as_const(pluginsByPriority_)) {
+        if (host->directMessageAccessor()) {
+            observed = true;
+            break;
+        }
+    }
+    if (!observed || !incoming.isRelayableText())
+        return;
+
+    const auto dm = incoming.message.displayMessage();
+    const auto from = dm.from();
+    if (from.compare(account->jid(), false) || account->findGCContact(from)
+        || account->groupchats().contains(from.bare()) || MessageFileShares::requiresEncryption(dm))
+        return;
+
+    PluginDirectMessage data;
+    data.from = from.full();
+    data.fromBare = from.bare();
+    data.id = dm.stanzaId(XMPP::Jid(account->jid().bare())).id;
+    if (data.id.isEmpty())
+        data.id = dm.originId().isEmpty() ? dm.id() : dm.originId();
+    const auto *metadata = incoming.liveEncryption();
+    // Body-only encryption does not authenticate reply extensions or fallback
+    // ranges. Do not use them for routing or let them modify protected text.
+    const bool trustedReply = !metadata || metadata->fullContentAuthenticated;
+    data.body = trustedReply ? messageReplyBody(dm) : dm.body();
+    if (data.body.trimmed().isEmpty())
+        return;
+    if (trustedReply && dm.reply().isValid()) {
+        data.replyId = dm.reply().id;
+        data.replyToBare = dm.reply().to.bare();
+    }
+    data.encrypted = metadata != nullptr;
+    const int id = accountIds_.id(account);
+    for (auto *host : std::as_const(pluginsByPriority_)) {
+        if (auto *accessor = host->directMessageAccessor())
+            accessor->incomingDirectMessage(id, data);
+    }
+}
+
+QString PluginManager::sendDirectMessage(int account, const QString &jid, const QString &body, bool requireEncryption)
+{
+    auto *pa = accountIds_.account(account);
+    const XMPP::Jid to(jid.trimmed());
+    if (!pa || !pa->isAvailable() || !pa->loggedIn() || !to.isValid() || to.node().isEmpty()
+        || to.compare(pa->jid(), false) || pa->findGCContact(to) || pa->groupchats().contains(to.bare())
+        || body.trimmed().isEmpty())
+        return {};
+    auto *controller = pa->encryptionController();
+    if (requireEncryption && (!controller || controller->selectedMethod(to).isEmpty())) {
+        if (controller)
+            controller->reportError(to, tr("The plugin message was not sent without encryption."));
+        return {};
+    }
+    XMPP::Message message(to);
+    message.setType(XMPP::Message::Type::Chat);
+    const QString id = pa->client()->genUniqueId();
+    message.setId(id);
+    message.setOriginId(id);
+    message.setBody(body);
+    pa->dj_sendMessage(message, true);
+    return id;
 }
 
 /**

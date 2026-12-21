@@ -6165,7 +6165,8 @@ void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationTy
             if (PluginManager::instance()->processMessage(this, e->from().full(), dm.body(), dm.subject())) {
                 return;
             }
-            // PluginManager::instance()->message(this,e->from(),ulItem,((MessageEvent*)e)->message().body());
+            if (incoming && activationType == IncomingStanza && !transient)
+                PluginManager::instance()->notifyDirectMessage(this, *incoming);
         }
 #endif
         // Receipts and transient chat events address existing matching dialogs;

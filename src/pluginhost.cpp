@@ -31,6 +31,7 @@
 #include "pluginaccessor.h"
 #include "plugininfoprovider.h"
 #include "pluginmanager.h"
+#include "iris/xmpp_jid.h"
 #include "popupaccessor.h"
 #include "psiaccount.h"
 #include "psiaccountcontroller.h"
@@ -505,6 +506,8 @@ bool PluginHost::enable()
             }
             if (auto *cca = qobject_cast<ContactCapabilitiesAccessor *>(plugin_))
                 cca->setContactCapabilitiesAccessingHost(this);
+            if (auto *dma = qobject_cast<DirectMessageAccessor *>(plugin_))
+                dma->setDirectMessageAccessingHost(this);
             SoundAccessor *soa = qobject_cast<SoundAccessor *>(plugin_);
             if (soa) {
 #ifndef PLUGINS_NO_DEBUG
@@ -580,6 +583,22 @@ bool PluginHost::disable()
  * \brief Returns true if plugin is currently enabled.
  */
 bool PluginHost::isEnabled() const { return enabled_; }
+
+DirectMessageAccessor *PluginHost::directMessageAccessor() const
+{
+    return enabled_ ? qobject_cast<DirectMessageAccessor *>(plugin_) : nullptr;
+}
+
+QString PluginHost::normalizeDirectJid(const QString &jid) const
+{
+    const XMPP::Jid address(jid.trimmed());
+    return address.isValid() && !address.node().isEmpty() ? address.full() : QString();
+}
+
+QString PluginHost::sendDirectMessage(int account, const QString &jid, const QString &body, bool requireEncryption)
+{
+    return enabled_ ? manager_->sendDirectMessage(account, jid, body, requireEncryption) : QString();
+}
 
 //-- for StanzaFilter and IqNamespaceFilter -------------------------
 
