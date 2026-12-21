@@ -6,7 +6,10 @@ dependencies on Ubuntu 22.04 x86_64 (glibc 2.35) using the existing CPack AppIma
 version, checks the extracted image and runs the packaged application with
 an isolated profile. The final artifact is also extracted and started on an
 independent, clean Ubuntu 22.04 container without installed Qt, QCA, Psi or
-GStreamer. The audit scans the ELF version requirements of every executable
+GStreamer. The clean-container smoke test requires the packaged process to
+create a visible X11 window and remain alive, then reaps it under a hard
+outer timeout; it intentionally does not test graceful application shutdown.
+The audit scans the ELF version requirements of every executable
 and shared library in the image, rejects any GLIBC version above 2.35 (or
 unknown GLIBC ABI requirement), and records the highest required version in
 build-info. The release workflow requires both checks to pass.

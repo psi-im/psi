@@ -437,7 +437,7 @@ jobs:
           apt-get update
           # No distro Qt, QCA, Psi or GStreamer dependencies.
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            xvfb xauth dbus fonts-dejavu-core libgl1 libegl1 libglx0 libopengl0 libfontconfig1 \
+            xvfb xauth xdotool dbus fonts-dejavu-core libgl1 libegl1 libglx0 libopengl0 libfontconfig1 \
             libx11-xcb1 libxcb1 libxcb-cursor0 libxkbcommon-x11-0 libdbus-1-3
           cd release-assets
           image="psi-$VERSION-linux-x86_64.AppImage"
@@ -447,13 +447,41 @@ jobs:
           home="$(mktemp -d)"
           env HOME="$home" XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" \
             XDG_CACHE_HOME="$home/cache" QT_QPA_PLATFORM=xcb \
-            xvfb-run -a timeout 30s ./squashfs-root/AppRun --version 2>&1 | tee version.txt
+            timeout --kill-after=5s 30s xvfb-run -a ./squashfs-root/AppRun --version 2>&1 | tee version.txt
           grep -F "$VERSION" version.txt
-          # The first launch creates the default profile. It must keep running,
-          # rather than die during actual GUI and plugin initialization.
+          # Exercise the first launch, not just the version command. Require an
+          # actual mapped window owned by Psi. Explicitly reap the application;
+          # a TERM-only inner timeout can hang indefinitely during GUI shutdown.
+          home="$(mktemp -d)"
           status=0
           env HOME="$home" XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" \
             XDG_CACHE_HOME="$home/cache" QT_QPA_PLATFORM=xcb \
-            dbus-run-session -- xvfb-run -a timeout 15s ./squashfs-root/AppRun > startup.txt 2>&1 || status=$?
-          cat startup.txt
-          test "$status" -eq 124
+            timeout --kill-after=5s 45s dbus-run-session -- xvfb-run -a bash -c '
+              set -euo pipefail
+              ./squashfs-root/AppRun > startup.txt 2>&1 &
+              pid=$!
+              cleanup() {
+                kill -KILL "$pid" 2>/dev/null || true
+                wait "$pid" 2>/dev/null || true
+              }
+              trap cleanup EXIT
+              for attempt in {1..30}; do
+                if ! kill -0 "$pid" 2>/dev/null; then
+                  echo "Psi exited before creating a window" >&2
+                  exit 1
+                fi
+                if xdotool search --onlyvisible --pid "$pid" >/dev/null 2>&1; then
+                  sleep 2
+                  if kill -0 "$pid" 2>/dev/null &&
+                      xdotool search --onlyvisible --pid "$pid" >/dev/null 2>&1; then
+                    echo "Psi created a visible window on glibc 2.35"
+                    exit 0
+                  fi
+                fi
+                sleep 1
+              done
+              echo "Psi did not create a visible window" >&2
+              exit 1
+            ' || status=$?
+          if test -f startup.txt; then cat startup.txt; fi
+          test "$status" -eq 0
