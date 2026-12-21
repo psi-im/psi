@@ -4535,38 +4535,13 @@ private slots:
         body.show();
         QVERIFY(QTest::qWaitForWindowExposed(&body));
 
-        const auto state = [&body] {
-            QStringList blocks;
-            for (auto block = body.document()->begin(); block.isValid(); block = block.next()) {
-                QStringList objects;
-                for (auto it = block.begin(); !it.atEnd(); ++it) {
-                    const auto format = it.fragment().charFormat();
-                    if (format.isImageFormat()) {
-                        const auto image = format.toImageFormat();
-                        objects << QStringLiteral("%1 %2x%3").arg(image.name()).arg(image.width()).arg(image.height());
-                    } else if (format.objectType() != QTextFormat::NoObject) {
-                        QStringList sizes;
-                        for (const auto &property : format.properties()) {
-                            if (property.userType() == QMetaType::QVariantList)
-                                sizes << QString::number(property.toList().size());
-                        }
-                        objects << QStringLiteral("%1 (lists: %2)").arg(format.objectType()).arg(sizes.join(QLatin1Char(',')));
-                    } else if (it.fragment().text().contains(QChar::ObjectReplacementCharacter)) {
-                        objects << QStringLiteral("plain object");
-                    }
-                }
-                blocks << QStringLiteral("%1 [%2]").arg(block.text(), objects.join(QLatin1Char(',')));
-            }
-            return blocks.join(QLatin1Char('|'));
-        };
-        const auto before = state();
+        // One gallery and exactly two markers surround the pending share.
+        QCOMPARE(body.toPlainText().count(QChar::ObjectReplacementCharacter), 3);
         third.cached_ = true;
         emit third.downloadFinished();
-        const auto immediatelyAfter = state();
         QTRY_COMPARE(body.document()->blockCount(), 2);
         QTRY_COMPARE(body.document()->begin().text(), QString(QChar::ObjectReplacementCharacter));
-        QTRY_VERIFY2(body.document()->begin().next().text() == QLatin1String(" trailing caption"),
-                     qPrintable(before + QStringLiteral(" -> ") + immediatelyAfter + QStringLiteral(" -> ") + state()));
+        QTRY_COMPARE(body.document()->begin().next().text(), QStringLiteral(" trailing caption"));
         QCOMPARE(third.autoLimits_.size(), 1); // regrouping never restarts a download
         Psi::ImageGridLayout::Options options;
         options.maxWidth = qMin(options.maxWidth, int(body.document()->textWidth()));
@@ -4740,6 +4715,19 @@ private slots:
         QCoreApplication::processEvents(); // Deferred qite cursor/player cleanup.
         QCOMPARE(body.toPlainText(),QStringLiteral("Replaced"));
     }
+    void textOnlyShareParserDoesNotInsertObject()
+    {
+        FileSharingDeviceOpener opener;
+        FileSharingItem archive(QStringLiteral("application/x-7z-compressed"));
+        opener.items.insert(QStringLiteral("archive"), &archive);
+        ChatMessageText body;
+        body.setMediaOpener(&opener);
+        body.setRichText(QStringLiteral("Before <share id=\"archive\"/> after"));
+        QCOMPARE(body.toPlainText(), QStringLiteral("Before test.7z after"));
+        body.setRichText(QStringLiteral("Before<share id=\"missing\"/> after"));
+        QCOMPARE(body.toPlainText(), QStringLiteral("Before after"));
+    }
+
     void simsGenericFilesUsePreviewActionsWithoutChangingMediaRendering()
     {
         FileSharingDeviceOpener opener;

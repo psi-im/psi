@@ -230,7 +230,7 @@ span.emojis {
                           // Native image galleries may have compacted earlier
                           // image objects since this parser recorded its hint.
                           cur.setPosition(qBound(0, insertAfter, document()->characterCount() - 1));
-    
+
                           cur = PsiRichText::findMarker(cur, anchorName + "/start");
                           if (cur.isNull()) {
                               cur = PsiRichText::findMarker(QTextCursor(document()), anchorName + "/start");
@@ -240,7 +240,7 @@ span.emojis {
                           auto curEnd = PsiRichText::findMarker(cur, anchorName + "/end");
                           if (curEnd.isNull())
                               return;
-    
+
                           bool doScroll = atBottom();
                           const int start = cur.selectionStart();
                           const int end = curEnd.selectionEnd();
@@ -256,7 +256,7 @@ span.emojis {
                           format.setWidth(image.width());
                           format.setHeight(image.height());
                           // Replace the complete marker range atomically.
-                          replacement.insertText(QString(QChar::ObjectReplacementCharacter), format);
+                          replacement.insertImage(format);
                           if (doScroll)
                               QTimer::singleShot(0, this, &PsiTextView::scrollToBottom);
                           setTextCursor(prevCur);

@@ -745,7 +745,10 @@ static QString convertIconsToObjectReplacementCharacters(const QStringView &text
                     if (replaceHtml.size()) {
                         result += convertIconsToObjectReplacementCharacters(replaceHtml, queue, insertedAfter, parsers);
                     }
-                    if (charFormat.isValid()) {
+                    // A default-constructed QTextCharFormat is valid, but
+                    // does not describe an inline object. Text-only parser
+                    // results must not append a stray U+FFFC after their HTML.
+                    if (charFormat.objectType() != QTextFormat::NoObject) {
                         queue->enqueue(new QTextCharFormat(charFormat));
                         result += QChar::ObjectReplacementCharacter;
                     }
