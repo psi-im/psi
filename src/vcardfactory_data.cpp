@@ -97,6 +97,24 @@ bool VCardFactory::applyLegacyPhoto(XMPP::VCard4::VCard &cached, const XMPP::VCa
     return true;
 }
 
+// After a confirmed write the chosen fields win, but the published legacy
+// PHOTO is authoritative. A photo-only edit keeps the merged address book.
+bool VCardFactory::applyPublishedCard(VCard4::VCard &card, const XMPP::VCard &published, bool photoOnly)
+{
+    if (!published)
+        return false;
+    if (!card)
+        card.fromVCardTemp(published);
+    else if (!published.photoURI().isEmpty() && published.photo().isEmpty()) {
+        card.detach();
+        card.setPhoto(VCard4::UriValue(published.photoURI()));
+    } else {
+        const bool changed = replacePhoto(card, published.photo());
+        return changed || !photoOnly;
+    }
+    return true;
+}
+
 // A converted PEP avatar updates only the existing card's PHOTO field.
 // Never create a partial contact record or mutate other shared snapshots.
 bool VCardFactory::replacePhoto(XMPP::VCard4::VCard &cached, const QByteArray &photo)

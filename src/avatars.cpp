@@ -34,12 +34,11 @@
 #include "iris/xmpp-im/xmpp_serverinfomanager.h"
 #include "iris/xmpp_client.h"
 #include "iris/xmpp_hash.h"
-#include "iris/xmpp_pubsubitem.h"
+#include "iris/xmpp_pubsub.h"
 #include "iris/xmpp_resource.h"
 #include "iris/xmpp_tasks.h"
 #include "iris/xmpp_vcard4.h"
 #include "iris/xmpp_xmlcommon.h"
-#include "pepmanager.h"
 #include "pixmaputil.h"
 #include "psiaccount.h"
 #include "vcardfactory.h"
@@ -57,7 +56,6 @@
 #include <QPainterPath>
 #include <QPixmap>
 #include <QPointer>
-#include <QTimer>
 #include <QtCrypto>
 #include <QVector>
 #include <algorithm>
@@ -775,10 +773,22 @@ private:
         qDebug() << "Requesting PEP avatar:data" << jid.full() << hash.toHex()
                  << "flight token" << token;
 #endif
-        auto *task = account->pepManager()->get(jid, PEP_AVATAR_DATA_NS, itemId);
+        const auto service = jid.withResource({});
+        auto *task = account->client()->pubSubManager()->items(service, PEP_AVATAR_DATA_NS, { itemId });
+        // IQ results belong to this request only. Live events can supersede
+        // it or satisfy all waiters while it is in flight.
+        connect(task, &Task::finished, this, [this, task, pa = QPointer<PsiAccount>(account), service, hash, token, itemId] {
+            if (!pa || !task->success() || !blobFlights_.current(hash, token))
+                return;
+            for (const auto &item : task->items()) {
+                if (item.id() == itemId && item.payload().namespaceURI() == QLatin1String(PEP_AVATAR_DATA_NS)) {
+                    itemPublished(pa, service, PEP_AVATAR_DATA_NS, item);
+                    break;
+                }
+            }
+        });
         const auto onFinished = [this, hash, token]() {
-            // PEPManager emits itemPublished() before its task-finished
-            // observers. A valid blob has already completed the flight.
+            // A valid blob has already completed the flight.
             // If this source failed, try another interested contact's
             // available account: PEP access policies may differ.
             const auto retry = blobFlights_.fail(hash, token);
@@ -791,11 +801,10 @@ private:
                 fetchAvatarBlob(next, Jid(retry.jid), retry.itemId, hash, retry.token);
             }
         };
-        // PEPManager reports successful items before Task::finished. The
-        // destroyed handler covers cancelled tasks that never emit finished;
-        // generation tokens make the second callback harmless.
+        // Also release cancelled tasks. The generation token prevents a second retry.
         connect(task, &Task::finished, this, onFinished);
         connect(task, &QObject::destroyed, this, onFinished);
+        task->go(true);
     }
 
     AvatarCache() : FileCache(QStringLiteral("avatars"), AvatarFactory::getCacheDir())
@@ -1211,76 +1220,6 @@ int runAvatarCacheLookupBenchmark()
 // Avatar factory
 //------------------------------------------------------------------------------
 
-namespace {
-
-// One completion for both XEP-0084 stages. The profile editor must not
-// report success before the server accepts the metadata.
-class PepAvatarTask final : public Task {
-public:
-    PepAvatarTask(PsiAccount *account, const QByteArray &data, const QSize &size, std::function<bool()> current) :
-        Task(account->client()->rootTask()), account_(account), data_(data), size_(size), current_(std::move(current))
-    {
-        if (!data.isEmpty())
-            hash_ = QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Sha1).toHex());
-    }
-
-    void onGo() override
-    {
-        if (data_.isEmpty()) {
-            publishMetadata();
-            return;
-        }
-        auto el = doc()->createElementNS(PEP_AVATAR_DATA_NS, PEP_AVATAR_DATA_TN);
-        el.appendChild(doc()->createTextNode(QString::fromLatin1(data_.toBase64())));
-        watch(account_->pepManager()->publish(PEP_AVATAR_DATA_NS, PubSubItem(hash_, el), PEPManager::Access::Open),
-              false);
-    }
-
-private:
-    void watch(Task *task, bool metadata)
-    {
-        if (!task) {
-            QTimer::singleShot(0, this, [this] { setError(0, tr("Avatar publication unavailable")); });
-            return;
-        }
-        connect(task, &Task::finished, this, [this, task, metadata] {
-            if (!current_())
-                setError(0, tr("Avatar change superseded"));
-            else if (!task->success())
-                setError(task->statusCode(), task->statusString());
-            else if (metadata)
-                setSuccess();
-            else
-                publishMetadata();
-        });
-    }
-
-    void publishMetadata()
-    {
-        auto metadata = doc()->createElementNS(PEP_AVATAR_METADATA_NS, PEP_AVATAR_METADATA_TN);
-        std::optional<PEPManager::Access> access;
-        if (!data_.isEmpty()) {
-            auto info = doc()->createElement("info");
-            info.setAttribute("id", hash_);
-            info.setAttribute("bytes", QString::number(data_.size()));
-            info.setAttribute("height", size_.height());
-            info.setAttribute("width", size_.width());
-            info.setAttribute("type", "image/png");
-            metadata.appendChild(info);
-            access = PEPManager::Access::Open;
-        }
-        watch(account_->pepManager()->publish(PEP_AVATAR_METADATA_NS, PubSubItem(hash_, metadata), access), true);
-    }
-
-    PsiAccount           *account_;
-    QByteArray            data_;
-    QSize                 size_;
-    QString               hash_;
-    std::function<bool()> current_;
-};
-
-} // namespace
-
 class AvatarFactory::Private {
 public:
     quint64 publication = 0;
@@ -1303,9 +1242,10 @@ AvatarFactory::AvatarFactory(PsiAccount *pa) : d(new Private)
     });
 
     // PEP
-    connect(d->pa_->pepManager(), &PEPManager::itemPublished, this,
-            [this](const Jid &jid, const QString &n, const PubSubItem &item) {
-                AvatarCache::instance()->itemPublished(d->pa_, jid, n, item);
+    connect(pa->client()->pubSubManager(), &PubSubManager::itemPublished, this,
+            [pa](const Jid &jid, const QString &node, const PubSubItem &item) {
+                if (!item.payload().isNull())
+                    AvatarCache::instance()->itemPublished(pa, jid, node, item);
             });
     connect(pa, &PsiAccount::disconnected, this, [this] { ++d->publication; });
 }
@@ -1417,7 +1357,10 @@ Task *AvatarFactory::publishAvatar(const QImage &image, EditSource source)
     if (!targets.pep)
         return nullptr;
 
-    auto *task = new PepAvatarTask(account(), data, size, current);
+    PubSubOptions options;
+    if (!data.isEmpty())
+        options.insert(QStringLiteral("pubsub#access_model"), { QStringLiteral("open") });
+    auto *task = account()->client()->pubSubManager()->publishAvatar(data, size, options, current);
     connect(task, &Task::finished, this, [this, task, data] {
         if (task->success() && account()->serverInfoManager()->accountFeatures().hasAvatarConversion()) {
             VCardFactory::instance()->setPhoto(account()->jid(), data, VCardFactory::Silent);

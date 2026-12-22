@@ -92,6 +92,8 @@ private slots:
         QCOMPARE(retry.itemId, QStringLiteral("sha-a"));
         QCOMPARE(retry.transport.data(), static_cast<QObject *>(&bobAccount));
         QVERIFY(retry.token != first.token);
+        QVERIFY(!flights.current(hash, first.token));
+        QVERIFY(flights.current(hash, retry.token));
         QCOMPARE(flights.count(), 1);
         QVERIFY(!flights.fail(hash, first.token).request);
         QCOMPARE(flights.complete(hash).size(), 2);

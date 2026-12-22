@@ -34,7 +34,6 @@
 #include "iris/xmpp_vcard.h"
 #include "lastactivitytask.h"
 #include "msgmle.h"
-#include "pepmanager.h"
 #include "psiaccount.h"
 #include "psiencryptioncontroller.h"
 #include "psioptions.h"
