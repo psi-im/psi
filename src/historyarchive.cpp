@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "historyarchive.h"
+#include "mucmessageauthor.h"
 
 #include <QElapsedTimer>
 #include <QJsonArray>
@@ -87,8 +88,9 @@ namespace {
 bool needsMigration(QSqlDatabase db)
 {
     QSqlQuery q(db);
-    if (!q.exec("SELECT value FROM system WHERE key='version'") || !q.next() || q.value(0).toString() != "0.6"
-        || !revisionsExist(db) || !db.tables().contains(QStringLiteral("archive_index_pages"))
+    if (!q.exec("SELECT value FROM system WHERE key='version'") || !q.next() || q.value(0).toString() != "0.7"
+        || !db.record(QStringLiteral("message_revisions")).contains(QStringLiteral("muc_author"))
+        || !db.tables().contains(QStringLiteral("archive_index_pages"))
         || !db.tables().contains(QStringLiteral("archive_snapshots"))
         || !db.tables().contains(QStringLiteral("message_state_refs"))
         || !db.tables().contains(QStringLiteral("message_suppressions"))
@@ -105,7 +107,8 @@ bool migrate(QSqlDatabase db, const std::function<void(qint64)> &progress)
     const QString originalVersion = version.next() ? version.value(0).toString() : QString();
     if (!originalVersion.isEmpty() && originalVersion != QLatin1String("0.1") && originalVersion != QLatin1String("0.2")
         && originalVersion != QLatin1String("0.3") && originalVersion != QLatin1String("0.4")
-        && originalVersion != QLatin1String("0.5") && originalVersion != QLatin1String("0.6")) {
+        && originalVersion != QLatin1String("0.5") && originalVersion != QLatin1String("0.6")
+        && originalVersion != QLatin1String("0.7")) {
         qWarning("[history-cache] Unsupported history schema version");
         return false; // Never downgrade a database created by a future client.
     }
@@ -114,7 +117,8 @@ bool migrate(QSqlDatabase db, const std::function<void(qint64)> &progress)
         return false;
     QSqlQuery columns(db);
     bool      hasState = false, hasTime = false, hasMessageFlags = false;
-    bool      backfillStates = (originalVersion != QLatin1String("0.5") && originalVersion != QLatin1String("0.6"))
+    bool      backfillStates = (originalVersion != QLatin1String("0.5") && originalVersion != QLatin1String("0.6")
+                                && originalVersion != QLatin1String("0.7"))
         || !db.tables().contains(QStringLiteral("message_state_refs"))
         || !db.tables().contains(QStringLiteral("message_stanza_ids"));
     if (!columns.exec("PRAGMA table_info(events)")) {
@@ -208,7 +212,7 @@ bool migrate(QSqlDatabase db, const std::function<void(qint64)> &progress)
         "event_id INTEGER PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,"
         "contact_id INTEGER NOT NULL,type INTEGER NOT NULL,direction INTEGER NOT NULL,"
         "sender TEXT NOT NULL,stanza_id TEXT NOT NULL,replace_id TEXT NOT NULL,"
-        "root_id INTEGER NOT NULL)",
+        "root_id INTEGER NOT NULL,muc_author TEXT NOT NULL DEFAULT '')",
         "CREATE INDEX IF NOT EXISTS revision_stanza ON message_revisions("
         "contact_id,type,direction,sender,stanza_id)",
         "CREATE INDEX IF NOT EXISTS revision_replace ON message_revisions("
@@ -234,6 +238,13 @@ bool migrate(QSqlDatabase db, const std::function<void(qint64)> &progress)
     for (const auto &sql : statements)
         if (ok)
             ok = exec(db, sql);
+    if (ok && !db.record(QStringLiteral("message_revisions")).contains(QStringLiteral("muc_author"))) {
+        // Earlier caches saved raw occupant IDs without the room's disco policy.
+        // Split nick-only links, retaining all payloads and archive positions.
+        ok = exec(db, "ALTER TABLE message_revisions ADD COLUMN muc_author TEXT NOT NULL DEFAULT ''")
+            && exec(db, "UPDATE message_revisions SET root_id=event_id WHERE type=9 AND root_id<>event_id")
+            && (backfillStates || rebuildRoomMessageStates(db));
+    }
     if (ok) {
         QSqlQuery columns(db);
         bool      hasCount = false, hasIndex = false;
@@ -249,10 +260,10 @@ bool migrate(QSqlDatabase db, const std::function<void(qint64)> &progress)
     // Authentication/old client system records are provably local events.
     if (ok && !hasState)
         ok = exec(db, "UPDATE events SET history_state=2 WHERE history_state=0 AND type IN (2,3,6,7,8)");
-    if (ok && originalVersion != QLatin1String("0.6")) {
+    if (ok && originalVersion != QLatin1String("0.7")) {
         QSqlQuery version(db);
         ok = version.exec("DELETE FROM system WHERE key='version'")
-            && version.exec("INSERT INTO system(key,value) VALUES('version','0.6')");
+            && version.exec("INSERT INTO system(key,value) VALUES('version','0.7')");
     }
     // Index old EDB identity metadata and previously cached MAM correction
     // XML once. Never rewrite the user's original event payloads.
@@ -315,18 +326,21 @@ bool migrate(QSqlDatabase db, const std::function<void(qint64)> &progress)
 }
 
 bool recordRevision(QSqlDatabase db, qint64 eventId, qint64 contactId, int type, int direction, const QString &sender,
-                    const QString &messageId, const QString &replaceId)
+                    const QString &messageId, const QString &replaceId, const QString &mucAuthor)
 {
     if (eventId <= 0 || contactId <= 0 || messageId.isEmpty() || (type == 9 && sender.isEmpty()))
         return true; // Cannot prove identity without an ID or MUC sender.
     const QString who = type == 9 ? sender : QStringLiteral("direct");
     QSqlQuery     q(db);
     q.prepare("INSERT INTO message_revisions("
-              "event_id,contact_id,type,direction,sender,stanza_id,replace_id,root_id)"
-              " VALUES(:id,:contact,:type,:direction,:sender,:stanza,:replace,:root)"
+              "event_id,contact_id,type,direction,sender,stanza_id,replace_id,root_id,muc_author)"
+              " VALUES(:id,:contact,:type,:direction,:sender,:stanza,:replace,:root,:author)"
               " ON CONFLICT(event_id) DO UPDATE SET"
               " stanza_id=excluded.stanza_id,"
-              " replace_id=CASE WHEN excluded.replace_id<>'' THEN excluded.replace_id"
+              " muc_author=CASE WHEN message_revisions.muc_author='' THEN excluded.muc_author"
+              " ELSE message_revisions.muc_author END,"
+              " replace_id=CASE WHEN excluded.replace_id<>'' OR (excluded.type=9 AND message_revisions.muc_author='')"
+              " THEN excluded.replace_id"
               " ELSE message_revisions.replace_id END");
     q.bindValue(":id", eventId);
     q.bindValue(":contact", contactId);
@@ -336,6 +350,7 @@ bool recordRevision(QSqlDatabase db, qint64 eventId, qint64 contactId, int type,
     q.bindValue(":stanza", messageId);
     q.bindValue(":replace", nonNull(replaceId));
     q.bindValue(":root", eventId);
+    q.bindValue(":author", type == 9 ? nonNull(mucAuthor) : QStringLiteral(""));
     if (!q.exec()) {
         qWarning().noquote() << "[history-revisions] insert:" << q.lastError().text();
         return false;
@@ -349,16 +364,17 @@ bool recordRevision(QSqlDatabase db, qint64 eventId, qint64 contactId, int type,
               " SELECT :id UNION"
               " SELECT next.event_id FROM related chain"
               " JOIN message_revisions cur ON cur.event_id=chain.id"
+              " AND (cur.type<>9 OR cur.muc_author<>'')"
               " JOIN message_revisions next ON next.event_id IN ("
               "   SELECT parent.event_id FROM message_revisions parent WHERE cur.replace_id<>''"
               "   AND parent.contact_id=cur.contact_id AND parent.type=cur.type"
               "   AND parent.direction=cur.direction AND parent.sender=cur.sender"
-              "   AND parent.stanza_id=cur.replace_id"
+              "   AND parent.stanza_id=cur.replace_id AND parent.muc_author=cur.muc_author"
               "   UNION ALL"
               "   SELECT child.event_id FROM message_revisions child WHERE child.replace_id<>''"
               "   AND child.contact_id=cur.contact_id AND child.type=cur.type"
               "   AND child.direction=cur.direction AND child.sender=cur.sender"
-              "   AND child.replace_id=cur.stanza_id"
+              "   AND child.replace_id=cur.stanza_id AND child.muc_author=cur.muc_author"
               " )"
               ") SELECT related.id FROM related JOIN events e ON e.id=related.id"
               " ORDER BY e.history_date_ms,e.id");
@@ -442,6 +458,7 @@ namespace {
         QSqlRecord  preferred;
         QString     sender, clientId;
         QJsonObject projection;
+        const auto author = identity ? MucMessageAuthor::fromExtra(identity->extra) : QString();
         bool        decoded = false;
         while (readNext(q, error)) {
             const auto row      = q.record();
@@ -450,6 +467,9 @@ namespace {
             const auto from     = envelope.value("from").toString();
             const auto id       = envelope.value("id").toString();
             if (from.isEmpty() || (identity && (from != identity->sender || id != identity->messageId)))
+                continue;
+            const auto savedAuthor = extra.value("psi:muc-author").toString();
+            if (!author.isEmpty() && !savedAuthor.isEmpty() && !MucMessageAuthor::same(author, savedAuthor))
                 continue;
             if (!preferred.isEmpty() && (from != sender || id != clientId))
                 return {};
@@ -588,6 +608,7 @@ QSqlRecord resolvedRecord(QSqlDatabase db, qint64 eventId, QSqlError *error, boo
         Entry      identity;
         identity.sender         = envelope.value("from").toString();
         identity.messageId      = envelope.value("id").toString();
+        identity.extra          = record.value("extra_data").toString();
         const auto revisionTime = record.value("revision_date").toDateTime();
         const auto stamp        = revisionTime.isValid() ? revisionTime : record.value("date").toDateTime();
         const auto saved
@@ -717,10 +738,16 @@ qint64 matchingDelivery(QSqlDatabase db, qint64 contact, const Entry &entry, boo
     if (!readExec(q, error))
         return 0;
     qint64 match = 0;
+    const auto author = entry.type == 9 ? MucMessageAuthor::fromExtra(entry.extra) : QString();
     while (readNext(q, error)) {
         const auto    extra        = QJsonDocument::fromJson(q.value(2).toString().toUtf8()).object();
         const auto    envelope     = extra.value("psi:message").toObject();
         const QString sender = envelope.value("from").toString();
+        // This fallback lacks a room-assigned ID. A reused nickname and
+        // identical client IDs/text are insufficient to adopt the old row.
+        if (entry.type == 9
+            && (sender != entry.sender || !MucMessageAuthor::same(author, extra.value("psi:muc-author").toString())))
+            continue;
         const auto    timestamp    = q.value(1).toDateTime();
         const bool undatedOwnEvent = entry.direction == 1 && entry.body.isEmpty() && extra.value("psi:decoded").toBool()
             && !extra.value("psi:events").toObject().isEmpty();
@@ -1165,6 +1192,7 @@ bool storePage(QSqlDatabase db, const Key &key, const QString &before, int limit
             q.finish();
         }
         bool preserveProjection = locallyDeleted || (existingEvent && !page.stable);
+        const auto mucAuthor = key.room ? MucMessageAuthor::fromExtra(entry.extra) : QString();
         if (!eventId) {
             q.prepare("INSERT INTO "
                       "events(contact_id,resource,date,history_date_ms,type,direction,subject,m_text,lang,extra_data,"
@@ -1216,7 +1244,12 @@ bool storePage(QSqlDatabase db, const Key &key, const QString &before, int limit
                 || incoming.value("psi:decryption-error").toBool();
             const bool savedPlaintext = merged.value("psi:decoded").toBool()
                 || (!merged.contains("psi:decoded") && !q.value(1).toString().isEmpty());
+            // The original delivery can have a verified author while a replay
+            // lacks room discovery or a live visit. Keep the verified projection.
+            const auto savedAuthor = merged.value("psi:muc-author").toString();
             preserveProjection = (failedReplay && savedPlaintext)
+                || (key.room && !savedAuthor.isEmpty() && !MucMessageAuthor::same(savedAuthor, mucAuthor)
+                    && !incoming.value("psi:mam-tombstone").toBool())
                 || (merged.value("psi:mam-tombstone").toBool() && !incoming.value("psi:mam-tombstone").toBool());
             q.finish();
             // Archive connectivity and plaintext availability are independent.
@@ -1267,7 +1300,7 @@ bool storePage(QSqlDatabase db, const Key &key, const QString &before, int limit
         }
         if (!preserveProjection
             && !recordRevision(db, eventId, contact, entry.type, entry.direction, entry.sender, entry.messageId,
-                               entry.replaceId))
+                               entry.replaceId, mucAuthor))
             return fail();
         // Never overwrite an already stable payload with a provisional result.
         q.prepare(

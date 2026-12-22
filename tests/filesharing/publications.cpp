@@ -831,8 +831,8 @@ private slots:
         const auto visible = store(message);
         QVERIFY(root && edit && visible);
         QSqlQuery q(history);
-        QVERIFY(q.exec(QString("INSERT INTO message_revisions VALUES(%1,1,1,2,'alice','original','',%1)").arg(root)));
-        QVERIFY(q.exec(QString("INSERT INTO message_revisions VALUES(%1,1,1,2,'alice','edit','original',%2)")
+        QVERIFY(q.exec(QString("INSERT INTO message_revisions VALUES(%1,1,1,2,'alice','original','',%1,'')").arg(root)));
+        QVERIFY(q.exec(QString("INSERT INTO message_revisions VALUES(%1,1,1,2,'alice','edit','original',%2,'')")
                            .arg(edit)
                            .arg(root)));
         QSqlError error;

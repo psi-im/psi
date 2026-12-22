@@ -197,6 +197,8 @@ public:
     QString   retractionTargetId() const { return _retractionTargetId; }
     void setRoomStanzaId(const QString &id) { roomStanzaId_ = id; }
     QString roomStanzaId() const { return roomStanzaId_; }
+    void setMucAuthor(const QString &author) { mucAuthor_ = author; }
+    const QString &mucAuthor() const { return mucAuthor_; }
     void setModeratedRetraction(bool value = true) { moderatedRetraction_ = value; }
     bool isModeratedRetraction() const { return moderatedRetraction_; }
     inline void                            setUserId(const QString &id) { _userId = id; }
@@ -231,6 +233,7 @@ public:
 
 private:
     QString roomStanzaId_;
+    QString mucAuthor_;
     bool moderatedRetraction_ = false;
     Type                     _type;
     Flags                    _flags;

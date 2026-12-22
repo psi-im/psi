@@ -176,6 +176,8 @@ public:
     bool                 sentToChatWindow() const;
     const XMPP::Message &message() const;
     const QString       &ciphertextIdentity() const { return ciphertextIdentity_; }
+    const QString       &mucAuthor() const { return mucAuthor_; }
+    void                 setMucAuthor(const QString &author) { mucAuthor_ = author; }
 
     MessageHistoryCommit::Ptr historyCommit() const { return historyCommit_; }
     MessageHistoryCommit::Ptr beginHistoryCommit();
@@ -200,6 +202,7 @@ private:
     XMPP::Message v_m;
     bool          v_sentToChatWindow;
     QString       ciphertextIdentity_;
+    QString       mucAuthor_;
     MessageHistoryCommit::Ptr historyCommit_;
 };
 

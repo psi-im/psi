@@ -9,6 +9,7 @@ HistorySync::CachedMessage cachedMessage(const EDBItemPtr &item)
     HistorySync::CachedMessage cached;
     if (item && item->event() && item->event()->type() == PsiEvent::Message) {
         cached.message = item->event().staticCast<MessageEvent>()->message();
+        cached.mucAuthor = item->event().staticCast<MessageEvent>()->mucAuthor();
         cached.protocolOnly = item->protocolOnly() || cached.message.messageReceipt() == XMPP::ReceiptReceived
             || !cached.message.displayedMarkerId().isEmpty()
             || !cached.message.reactions().targetId.isEmpty() || !cached.message.retraction().isEmpty();
@@ -60,6 +61,7 @@ HistorySync::Context accountContext(PsiAccount *account, const QString &peer, bo
                         continue;
                     HistorySync::ResolvedMessage value;
                     value.message = item->event().staticCast<MessageEvent>()->message().displayMessage();
+                    value.mucAuthor = item->event().staticCast<MessageEvent>()->mucAuthor();
                     value.historyId = item->id().toLongLong();
                     value.revisionEventId = item->revisionEventId();
                     value.messageState = item->messageFlags();

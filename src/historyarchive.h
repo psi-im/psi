@@ -23,11 +23,12 @@ bool migrate(QSqlDatabase db, const std::function<void(qint64)> &progress = {});
 // is persisted. The earliest known revision anchors the row; its newest
 // known child supplies text regardless of requested page boundaries.
 bool recordRevision(QSqlDatabase db, qint64 eventId, qint64 contactId, int type, int direction, const QString &sender,
-                    const QString &messageId, const QString &replaceId);
+                    const QString &messageId, const QString &replaceId, const QString &mucAuthor = {});
 // Called inside the same transaction as event/revision writes. References
 // survive unloaded targets; the materialized mask belongs to the root row.
 bool recordMessageStates(QSqlDatabase db, const QList<qint64> &eventIds);
 bool backfillMessageStates(QSqlDatabase db, const std::function<void(qint64)> &progress = {});
+bool rebuildRoomMessageStates(QSqlDatabase db);
 // Read helpers distinguish a cache miss from SQL failure through an optional
 // error accumulator. Nested queries preserve the first error; callers must
 // discard the entire projection if it is valid.

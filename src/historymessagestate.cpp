@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "historyarchive.h"
+#include "mucmessageauthor.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -21,7 +22,7 @@ namespace {
     struct Event {
         qint64      id = 0, contact = 0, root = 0, time = 0;
         int         type = 0, direction = 0;
-        QString     peer, sender, occupant, stanza, replace;
+        QString     peer, sender, mucAuthor, stanza, replace;
         QJsonObject extra;
         QList<Ref>  refs;
         bool        content = false, validTime = false, edited = false, deleted = false;
@@ -157,7 +158,7 @@ namespace {
         event.sender        = envelope.value("from").toString();
         if (event.type == 9 && !row.value("sender").toString().isEmpty())
             event.sender = row.value("sender").toString();
-        event.occupant = event.extra.value("psi:occupant").toString();
+        event.mucAuthor = event.extra.value("psi:muc-author").toString();
         event.stanza   = row.value("stanza_id").toString();
         if (event.stanza.isEmpty())
             event.stanza = envelope.value("id").toString();
@@ -275,8 +276,8 @@ namespace {
                 return false;
             if (ref.first == Retract && effect.type == 9
                 && (effect.sender.isEmpty() || effect.sender != target.sender
-                    || ((!effect.occupant.isEmpty() || !target.occupant.isEmpty())
-                        && effect.occupant != target.occupant)))
+                    || !MucMessageAuthor::canRetract(effect.mucAuthor)
+                    || !MucMessageAuthor::same(effect.mucAuthor, target.mucAuthor)))
                 continue;
             targets.append(target);
         }
@@ -321,12 +322,14 @@ namespace {
     {
         QSqlQuery query(db);
         // Recompute only the managed bits; future extensions keep their own bits.
-        query.prepare("UPDATE events SET message_flags=message_flags & ~15 WHERE contact_id=:contact");
+        query.prepare("UPDATE events SET message_flags=message_flags & ~15 WHERE contact_id=:contact "
+                      "AND (message_flags & 15)<>0");
         query.bindValue(":contact", contact);
         if (!run(query))
             return false;
         query.prepare("UPDATE events SET message_flags=message_flags | 4 WHERE contact_id=:contact AND id IN "
-                      "(SELECT root_id FROM message_revisions WHERE contact_id=:contact AND replace_id<>'')");
+                      "(SELECT root_id FROM message_revisions WHERE contact_id=:contact "
+                      "AND ((type<>9 AND replace_id<>'') OR (type=9 AND event_id<>root_id)))");
         query.bindValue(":contact", contact);
         if (!run(query))
             return false;
@@ -357,7 +360,7 @@ namespace {
             query.finish();
             if (!indexed
                 && (!recordRevision(db, id, event.contact, event.type, event.direction, event.sender, event.stanza,
-                                    event.replace)
+                                    event.replace, event.mucAuthor)
                     || !loadEvent(db, id, event)))
                 return false;
         }
@@ -416,7 +419,8 @@ namespace {
             }
         }
         if (event.content) {
-            query.prepare("SELECT EXISTS(SELECT 1 FROM message_revisions WHERE root_id=:root AND replace_id<>''),"
+            query.prepare("SELECT EXISTS(SELECT 1 FROM message_revisions WHERE root_id=:root "
+                          "AND ((type<>9 AND replace_id<>'') OR (type=9 AND event_id<>root_id))),"
                           "EXISTS(SELECT 1 FROM message_revisions r JOIN events e ON e.id=r.event_id "
                           "WHERE r.root_id=:root AND r.root_id<>r.event_id AND (e.message_flags & 15)<>0)");
             query.bindValue(":root", event.root);
@@ -456,7 +460,8 @@ namespace {
     bool applyEvent(QSqlDatabase db, const Event &event)
     {
         if (event.content) {
-            if ((event.edited || !event.replace.isEmpty()) && !setFlags(db, event.root, MessageState::Edited))
+            if ((event.edited || (event.type != 9 && !event.replace.isEmpty()))
+                && !setFlags(db, event.root, MessageState::Edited))
                 return false;
             for (const auto &ref : event.refs)
                 if (ref.first == ModerationTombstone && !applyEffect(db, event, ref))
@@ -509,6 +514,25 @@ namespace {
         }
         return true;
     }
+}
+
+bool rebuildRoomMessageStates(QSqlDatabase db)
+{
+    // A 0.6 cache can also have nick-only retractions. Reapply the indexed
+    // effects in the affected rooms, including verified moderation actions.
+    QSqlQuery query(db);
+    if (!query.exec("SELECT DISTINCT contact_id FROM events WHERE type=9 AND (message_flags & 12)<>0"))
+        return false;
+    QList<qint64> contacts;
+    while (query.next())
+        contacts.append(query.value(0).toLongLong());
+    if (query.lastError().isValid())
+        return false;
+    query.finish();
+    for (const auto contact : contacts)
+        if (!rebuildContact(db, contact))
+            return false;
+    return true;
 }
 
 bool recordMessageStates(QSqlDatabase db, const QList<qint64> &eventIds)

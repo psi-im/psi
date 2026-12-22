@@ -196,6 +196,7 @@ list(APPEND HEADERS
     mcmdcompletion.h
     mcmdmanager.h
     messageview.h
+    mucmessageauthor.h
     miniclient.h
     minicmd.h
     mood.h

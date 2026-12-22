@@ -10,6 +10,7 @@
 #include "iris/xmpp_stream.h"
 #include "iris/xmpp_xmlcommon.h"
 #include "messagefileshares.h"
+#include "mucmessageauthor.h"
 #include "widgets/MamArchivePeerPolicy.h"
 #include "widgets/MamHistorySourcePolicy.h"
 #include <QJsonArray>
@@ -125,7 +126,7 @@ HistorySync::ResolvedMessage HistorySync::resolvedMessage(const QString &uid) co
     return resolved_.value(eventId(uid));
 }
 
-bool HistorySync::parseResults(const QList<QDomElement> &results, HistoryArchive::Page &page)
+bool HistorySync::parseResults(const QList<QDomElement> &results, HistoryArchive::Page &page, bool saved)
 {
     QSet<QString> ids;
     for (const auto &result : results) {
@@ -160,12 +161,21 @@ bool HistorySync::parseResults(const QList<QDomElement> &results, HistoryArchive
         doc.appendChild(doc.importNode(result, true));
         entry.xml       = doc.toString(-1);
         entry.messageId = message.id();
-        entry.replaceId = message.replaceId();
+        entry.replaceId = message.retraction().isEmpty() ? message.replaceId() : QString();
         entry.sender    = message.from().full();
         entry.body      = decryptionFailures_.contains(entry.uid) ? QString() : message.body();
         entry.subject   = message.subject();
         entry.language  = message.lang();
-        entry.extra     = HistoryMessageExtras::encode(message);
+        // Trust only the room's outer envelope. Replaying a cached page must
+        // never promote a raw occupant ID based on a later disco result.
+        QString mucAuthor;
+        if (key_.room && !raw.from().resource().isEmpty() && raw.from().compare(message.from())) {
+            if (saved)
+                mucAuthor = cachedLookups_.value(entry.uid).mucAuthor;
+            else if (query_.archiveFeatures.test(QStringLiteral("urn:xmpp:occupant-id:0")))
+                mucAuthor = MucMessageAuthor::occupant(raw.occupantId());
+        }
+        entry.extra     = HistoryMessageExtras::encode(message, {}, mucAuthor);
         auto extra      = QJsonDocument::fromJson(entry.extra.toUtf8()).object();
         // Presence of an empty <body/> is content, unlike a receipt/chatstate.
         const auto stanza  = forwarded.firstChildElement(QStringLiteral("message"));
@@ -395,6 +405,8 @@ void HistorySync::processSavedPage(HistoryArchive::Page saved)
                               element.firstChildElement("forwarded").firstChildElement("delay").attribute("stamp"),
                               Qt::ISODate));
                 if (!row.message.isNull()) {
+                    if (!context_.lookupAsync && key_.room)
+                        cachedLookups_.insert(entry.uid, row);
                     decoded_.insert(entry.uid, row.message);
                     if (!row.message.body().isNull())
                         bodyElements_.insert(entry.uid);
@@ -402,7 +414,7 @@ void HistorySync::processSavedPage(HistoryArchive::Page saved)
                         protocolOnly_.insert(entry.uid);
                 }
             }
-            valid = valid && parseResults(xml, validated);
+            valid = valid && parseResults(xml, validated, true);
             QList<HistoryArchive::Entry> ordered;
             int                          visible = 0;
             for (const auto &entry : saved.entries) {
@@ -809,7 +821,7 @@ void HistorySync::acceptPage()
     received.checkpoint    = query_.mode == Query::Before;
     received.requestIndex  = query_.mode == Query::Index ? query_.index : -1;
     received.queryComplete = networkComplete_;
-    if (!parseResults(results_, received)) {
+    if (!parseResults(results_, received, decodingSaved_)) {
         finishError(tr("Invalid archive page"));
         return;
     }

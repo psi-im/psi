@@ -316,11 +316,11 @@ private:
         bool local = false, spooled = false;
     };
     struct RetractionState {
-        QString sender, nick;
+        QString sender, nick, mucAuthor;
         bool local = false;
         bool operator==(const RetractionState &other) const
         {
-            return local == other.local && sender == other.sender && nick == other.nick;
+            return local == other.local && sender == other.sender && nick == other.nick && mucAuthor == other.mucAuthor;
         }
     };
     QHash<QString, QHash<QString, ReactionState>> reactionEvents_;
@@ -467,6 +467,8 @@ private:
     bool hasHistoryKey(const QString &key) const;
     QHash<QString, QString> sourceAliases_; // EDB/MAM source key -> stable row key
     bool                    sameSender(const MessageView &a, const MessageView &b) const;
+    bool                    canMergeDelivery(const Row &row, const MessageView &incoming) const;
+    Row                     newRow(const QString &key, const MessageView &message);
     int                     findRelatedMessage(const MessageView &incoming, bool allowHistory) const;
     quint64                 mergeMessage(int index, const MessageView &incoming, const QString &sourceKey = {});
     void                    coalesceRevisionRows();

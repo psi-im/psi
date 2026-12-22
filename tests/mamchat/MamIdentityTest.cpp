@@ -1,12 +1,40 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "widgets/MamMessageIdentity.h"
 #include "mucalertpolicy.h"
+#include "mucmessageauthor.h"
 
 #include <QtTest/QtTest>
 
 class MamIdentityTest : public QObject {
     Q_OBJECT
 private slots:
+    void roomAuthorDependsOnDiscoveryAndPresence()
+    {
+        using namespace MucMessageAuthor;
+        QString visit;
+        QVERIFY(identify(Policy::Unknown, "raw-id", &visit).isEmpty());
+        QVERIFY(identify(Policy::OccupantId, {}, &visit).isEmpty());
+        const auto author = identify(Policy::OccupantId, "id");
+        QVERIFY(canRetract(author));
+        QVERIFY(same(author, identify(Policy::OccupantId, "id", &visit)));
+        QVERIFY(!same(author, identify(Policy::OccupantId, "ID")));
+        QVERIFY(!same({}, {}));
+        QVERIFY(visit.isEmpty());
+
+        // Legacy live corrections can refer only to this continuous visit.
+        // Neither a delayed message nor a MAM entry has a live visit.
+        const auto first = identify(Policy::SemiAnonymous, "id", &visit);
+        QVERIFY(!same(author, first));
+        QVERIFY(!canRetract(first));
+        QVERIFY(same(first, identify(Policy::SemiAnonymous, "ignored", &visit)));
+        QVERIFY(identify(Policy::SemiAnonymous, "id").isEmpty());
+        visit.clear();
+        QVERIFY(!same(first, identify(Policy::SemiAnonymous, "id", &visit)));
+        const auto visible = identify(Policy::NonAnonymous, {}, &visit);
+        QVERIFY(canRetract(visible));
+        QVERIFY(!same(visible, identify(Policy::NonAnonymous, {})));
+    }
+
     void quotesOfOurMessagesTriggerHighlights()
     {
         const QString own = QStringLiteral("My Nick");
