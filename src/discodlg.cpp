@@ -234,7 +234,7 @@ bool DiscoListView::maybeTip(const QPoint &pos)
     QStringList identityIcons;
     for (const auto &id : i->item().identities())
         identityIcons << category2icon(dlg->account(), i->item().jid(), id.category, id.type).name();
-    const auto text = discoItemToolTip(i->item(), i->getErrorInfo(), identityIcons);
+    const auto text = discoItemToolTip(i->item(), i->getErrorInfo(), identityIcons, i->isCycleLink());
     //    QRect r( visualItemRect(i) );
     PsiToolTip::showText(pos, text, this);
     return true;
@@ -484,7 +484,7 @@ DiscoDlg::Private::~Private()
 void DiscoDlg::Private::doDiscoUserInput()
 {
     addressLastText = dlg->cb_address->currentText();
-    nodeLastText    = dlg->cb_node->currentText().trimmed();
+    nodeLastText    = dlg->cb_node->currentText();
     doDisco(addressLastText, nodeLastText, true);
 }
 
@@ -500,7 +500,7 @@ void DiscoDlg::Private::doDisco(QString _host, QString _node, bool doHistory)
     if (!j.isValid())
         return;
 
-    QString n = _node.trimmed();
+    const QString &n = _node;
     // check, whether we need to update history
     if ((jid.full() != j.full()) || (node != n)) {
         if (doHistory) {
@@ -537,20 +537,10 @@ void DiscoDlg::Private::doDisco(QString _host, QString _node, bool doHistory)
 
 void DiscoDlg::Private::updateComboBoxes(Jid j, QString n)
 {
-    dlg->cb_address->disconnect(this);
-    dlg->cb_node->disconnect(this);
-    dlg->cb_address->lineEdit()->disconnect(this);
-    dlg->cb_node->lineEdit()->disconnect(this);
-
     pa->psi()->recentBrowseAdd(j.full());
-    dlg->cb_address->clear();
-    dlg->cb_address->addItems(pa->psi()->recentBrowseList());
-
     pa->psi()->recentNodeAdd(n);
-    dlg->cb_node->clear();
-    dlg->cb_node->addItems(pa->psi()->recentNodeList());
-
-    dlg->connectAddressNodeSignals();
+    resetDiscoInput(dlg->cb_address, pa->psi()->recentBrowseList(), j.full(), addressLastText);
+    resetDiscoInput(dlg->cb_node, pa->psi()->recentNodeList(), n, nodeLastText);
 }
 
 void DiscoDlg::Private::actionStop() { data.cancelTasks(); }
@@ -851,14 +841,11 @@ DiscoDlg::DiscoDlg(PsiAccount *pa, const Jid &jid, const QString &node) : QDialo
     pb_close->setDefault(false);
     pb_close->setAutoDefault(false);
 
-    cb_address->addItems(pa->psi()->recentBrowseList()); // FIXME
+    resetDiscoInput(cb_address, pa->psi()->recentBrowseList(), d->jid.full(), d->addressLastText);
+    resetDiscoInput(cb_node, pa->psi()->recentNodeList(), node, d->nodeLastText);
     cb_address->setFocus();
-    cb_address->setEditText(d->jid.full());
 
-    cb_node->addItems(pa->psi()->recentNodeList());
-    cb_node->setCurrentIndex(cb_node->findText(node));
-
-    // connectAddressNodeSignals();
+    connectAddressNodeSignals();
     if (pa->loggedIn())
         d->doDiscoUserInput();
 }
@@ -877,27 +864,9 @@ DiscoDlg::~DiscoDlg()
 
 void DiscoDlg::connectAddressNodeSignals()
 {
-    connect(cb_address->lineEdit(), &QLineEdit::editingFinished, d, [this]() {
-        if (cb_address->currentText() != d->addressLastText) {
-            d->doDiscoUserInput();
-        }
-    });
-    connect(cb_address, qOverload<int>(&QComboBox::currentIndexChanged), d, [this](int) {
-        if (cb_address->currentText() != d->addressLastText) {
-            d->doDiscoUserInput();
-        }
-    });
-
-    connect(cb_node->lineEdit(), &QLineEdit::editingFinished, d, [this]() {
-        if (cb_node->currentText() != d->nodeLastText) {
-            d->doDiscoUserInput();
-        }
-    });
-    connect(cb_node, qOverload<int>(&QComboBox::currentIndexChanged), d, [this](int) {
-        if (cb_node->currentText() != d->nodeLastText) {
-            d->doDiscoUserInput();
-        }
-    });
+    auto browse = [this] { d->doDiscoUserInput(); };
+    connectDiscoInput(cb_address, d->addressLastText, d, browse);
+    connectDiscoInput(cb_node, d->nodeLastText, d, browse);
 }
 
 void DiscoDlg::doDisco(QString host, QString node) { d->doDisco(host, node); }
