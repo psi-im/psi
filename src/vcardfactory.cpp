@@ -18,6 +18,8 @@
  */
 
 #include "vcardfactory.h"
+#include "vcardpublication.h"
+#include "iris/xmpp_xmlcommon.h"
 #include <utility>
 
 #include "applicationinfo.h"
@@ -48,6 +50,87 @@
 #define PEP_VCARD4_NS "urn:ietf:params:xml:ns:vcard-4.0"
 
 using VCardRequestQueue = QList<VCardRequest *>;
+
+namespace {
+
+// XEP-0054 has no field-level write. Read the current server XML and
+// change PHOTO only. A failed or malformed read must never erase a card.
+class LegacyCardEdit final : public Task {
+public:
+    LegacyCardEdit(Task *parent, const QByteArray &png, std::function<bool()> current) :
+        Task(parent), png_(png), current_(std::move(current)) { }
+
+    LegacyCardEdit(Task *parent, const VCard4::VCard &fields) :
+        Task(parent), fields_(fields.toVCardTemp().toXml(doc())) { }
+
+    QDomElement card() const { return card_; }
+
+    void onGo() override
+    {
+        auto iq = createIQ(doc(), "get", QString(), id());
+        iq.appendChild(doc()->createElementNS("vcard-temp", "vCard"));
+        send(iq);
+    }
+
+    bool take(const QDomElement &reply) override
+    {
+        const bool writing = !writeId_.isEmpty();
+        if (!iqVerify(reply, Jid(), writing ? writeId_ : id()))
+            return false;
+        const auto type = reply.attribute("type");
+        if (type != "result" && type != "error")
+            return false;
+        if (current_ && !current_()) {
+            setError(0, tr("Avatar change superseded"));
+            return true;
+        }
+
+        QDomElement original;
+        if (type == "error") {
+            const auto error = reply.firstChildElement("error");
+            if (error.isNull()) {
+                setError(0, tr("Invalid vCard error response"));
+                return true;
+            }
+            const auto missing = error.firstChildElement("item-not-found");
+            if (writing || missing.namespaceURI() != QLatin1String("urn:ietf:params:xml:ns:xmpp-stanzas")) {
+                setError(reply);
+                return true;
+            }
+            original = doc()->createElementNS("vcard-temp", "vCard");
+        } else if (writing) {
+            setSuccess();
+            return true;
+        } else {
+            original = reply.firstChildElement();
+        }
+
+        card_ = fields_.isNull() ? VCardPublication::withPhoto(original, png_)
+                                 : VCardPublication::withProfile(original, fields_);
+        if (card_.isNull()) {
+            setError(0, tr("Invalid vCard response"));
+            return true;
+        }
+        if (fields_.isNull() && png_.isEmpty() && VCardPublication::photoOf(original).isNull()) {
+            setSuccess();
+            return true;
+        }
+        writeId_ = genUniqueID();
+        auto iq = createIQ(doc(), "set", QString(), writeId_);
+        iq.appendChild(doc()->importNode(card_, true));
+        send(iq);
+        return true;
+    }
+
+private:
+    QByteArray            png_;
+    std::function<bool()> current_;
+    QString               writeId_;
+    QDomElement           card_;
+    QDomElement           fields_;
+};
+
+} // namespace
 
 class VCardFactory::QueuedLoader : public QObject {
     Q_OBJECT
@@ -279,6 +362,46 @@ VCardRequest *VCardFactory::getVCard(PsiAccount *account, const Jid &jid, Flags 
 VCardRequest *VCardFactory::getVCardPhoto(PsiAccount *account, const Jid &jid, Flags flags)
 {
     return queuedLoader_->enqueue(account, jid, flags | PhotoOnly, QueuedLoader::HighPriority);
+}
+
+Task *VCardFactory::publishOwnFields(PsiAccount *account, const VCard4::VCard &fields)
+{
+    auto *task = new LegacyCardEdit(account->client()->rootTask(), fields);
+    connect(task, &Task::finished, account, [this, account, task, fields] {
+        if (!task->success())
+            return;
+        const auto legacy = XMPP::VCard::fromXml(task->card());
+        auto card = fields;
+        card.detach();
+        if (!legacy.photo().isEmpty())
+            replacePhoto(card, legacy.photo());
+        else if (!legacy.photoURI().isEmpty())
+            card.setPhoto(VCard4::UriValue(legacy.photoURI()));
+        saveVCard(account->jid().withResource({}), card, {});
+        emit legacyPhotoPublished(account, legacy.photo());
+    });
+    task->go(true);
+    return task;
+}
+
+Task *VCardFactory::publishOwnPhoto(PsiAccount *account, const QByteArray &png, std::function<bool()> current)
+{
+    auto *task = new LegacyCardEdit(account->client()->rootTask(), png, std::move(current));
+    connect(task, &Task::finished, account, [this, account, task, png] {
+        if (!task->success())
+            return;
+        const auto jid = account->jid().withResource({});
+        auto cached = vcard(jid);
+        if (!cached) {
+            cached.fromVCardTemp(XMPP::VCard::fromXml(task->card()));
+            saveVCard(jid, cached, {});
+        } else if (replacePhoto(cached, png)) {
+            saveVCard(jid, cached, {});
+        }
+        emit legacyPhotoPublished(account, png);
+    });
+    task->go(true);
+    return task;
 }
 
 void VCardFactory::setPhoto(const Jid &j, const QByteArray &photo, Flags flags)

@@ -43,6 +43,7 @@
 #include "pixmaputil.h"
 #include "psiaccount.h"
 #include "vcardfactory.h"
+#include "vcardpublication.h"
 
 #include <QBuffer>
 #include <QDateTime>
@@ -55,6 +56,8 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPixmap>
+#include <QPointer>
+#include <QTimer>
 #include <QtCrypto>
 #include <QVector>
 #include <algorithm>
@@ -1208,6 +1211,76 @@ int runAvatarCacheLookupBenchmark()
 // Avatar factory
 //------------------------------------------------------------------------------
 
+namespace {
+
+// One completion for both XEP-0084 stages. The profile editor must not
+// report success before the server accepts the metadata.
+class PepAvatarTask final : public Task {
+public:
+    PepAvatarTask(PsiAccount *account, const QByteArray &data, const QSize &size, std::function<bool()> current) :
+        Task(account->client()->rootTask()), account_(account), data_(data), size_(size), current_(std::move(current))
+    {
+        if (!data.isEmpty())
+            hash_ = QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Sha1).toHex());
+    }
+
+    void onGo() override
+    {
+        if (data_.isEmpty()) {
+            publishMetadata();
+            return;
+        }
+        auto el = doc()->createElementNS(PEP_AVATAR_DATA_NS, PEP_AVATAR_DATA_TN);
+        el.appendChild(doc()->createTextNode(QString::fromLatin1(data_.toBase64())));
+        watch(account_->pepManager()->publish(PEP_AVATAR_DATA_NS, PubSubItem(hash_, el), PEPManager::Access::Open),
+              false);
+    }
+
+private:
+    void watch(Task *task, bool metadata)
+    {
+        if (!task) {
+            QTimer::singleShot(0, this, [this] { setError(0, tr("Avatar publication unavailable")); });
+            return;
+        }
+        connect(task, &Task::finished, this, [this, task, metadata] {
+            if (!current_())
+                setError(0, tr("Avatar change superseded"));
+            else if (!task->success())
+                setError(task->statusCode(), task->statusString());
+            else if (metadata)
+                setSuccess();
+            else
+                publishMetadata();
+        });
+    }
+
+    void publishMetadata()
+    {
+        auto metadata = doc()->createElementNS(PEP_AVATAR_METADATA_NS, PEP_AVATAR_METADATA_TN);
+        std::optional<PEPManager::Access> access;
+        if (!data_.isEmpty()) {
+            auto info = doc()->createElement("info");
+            info.setAttribute("id", hash_);
+            info.setAttribute("bytes", QString::number(data_.size()));
+            info.setAttribute("height", size_.height());
+            info.setAttribute("width", size_.width());
+            info.setAttribute("type", "image/png");
+            metadata.appendChild(info);
+            access = PEPManager::Access::Open;
+        }
+        watch(account_->pepManager()->publish(PEP_AVATAR_METADATA_NS, PubSubItem(hash_, metadata), access), true);
+    }
+
+    PsiAccount           *account_;
+    QByteArray            data_;
+    QSize                 size_;
+    QString               hash_;
+    std::function<bool()> current_;
+};
+
+} // namespace
+
 class AvatarFactory::Private {
 public:
     quint64 publication = 0;
@@ -1296,72 +1369,65 @@ AvatarFactory::UserHashes AvatarFactory::userHashes(const Jid &jid) const
 
 void AvatarFactory::setSelfAvatar(const QString &fileName)
 {
-    if (fileName.isEmpty()) {
-        setSelfAvatar(QImage());
-    } else if (const QImage image(fileName); !image.isNull()) {
-        setSelfAvatar(image);
-    }
-}
-
-void AvatarFactory::setSelfAvatar(const QImage &image)
-{
-    if (image.isNull()) {
-        ++d->publication;
-        publishMetadata({}, {}, {});
+    const QImage image = fileName.isEmpty() ? QImage() : QImage(fileName);
+    if (!fileName.isEmpty() && image.isNull()) {
+        emit avatarPublishFailed(tr("Could not load the image."));
         return;
     }
+    publishAvatar(image, EditSource::Menu);
+}
+
+Task *AvatarFactory::publishProfileAvatar(const QImage &image) { return publishAvatar(image, EditSource::Profile); }
+
+Task *AvatarFactory::publishAvatar(const QImage &image, EditSource source)
+{
+    auto *info = account()->serverInfoManager();
+    const auto targets = VCardPublication::targets(false, info->hasPEP(), info->accountFeatures().hasAvatarConversion());
+    const auto revision = ++d->publication;
+    if (!targets.pep && source == EditSource::Profile)
+        return nullptr;
 
     QByteArray data;
-    QBuffer    buffer(&data);
-    buffer.open(QIODevice::WriteOnly);
-    const auto maxSz = maxAvatarSize();
-    const auto scaled = image.scaled(image.size().boundedTo(QSize(maxSz, maxSz)), Qt::KeepAspectRatio,
-                                     Qt::SmoothTransformation);
-    if (!scaled.save(&buffer, "PNG", 0))
-        return;
+    QSize size;
+    if (!image.isNull()) {
+        QBuffer buffer(&data);
+        buffer.open(QIODevice::WriteOnly);
+        const auto maxSz = maxAvatarSize();
+        const auto scaled = image.scaled(image.size().boundedTo(QSize(maxSz, maxSz)), Qt::KeepAspectRatio,
+                                         Qt::SmoothTransformation);
+        if (!scaled.save(&buffer, "PNG", 0)) {
+            if (source == EditSource::Menu)
+                emit avatarPublishFailed(tr("Could not encode the image."));
+            return nullptr;
+        }
+        size = scaled.size();
+    }
 
-    const auto id = QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Sha1).toHex());
-    auto *doc = account()->client()->doc();
-    auto el = doc->createElementNS(PEP_AVATAR_DATA_NS, PEP_AVATAR_DATA_TN);
-    el.appendChild(doc->createTextNode(QString::fromLatin1(data.toBase64())));
-    const auto revision = ++d->publication;
-    auto *task = account()->pepManager()->publish(PEP_AVATAR_DATA_NS, PubSubItem(id, el), PEPManager::Access::Open);
-    if (task) {
-        connect(task, &Task::finished, this, [this, task, revision, id, data, size = scaled.size()] {
-            if (task->success() && revision == d->publication)
-                publishMetadata(id, data, size);
+    auto current = [self = QPointer<AvatarFactory>(this), revision] {
+        return self && self->d->publication == revision;
+    };
+    auto reportError = [this, current](Task *task) {
+        connect(task, &Task::finished, this, [this, task, current] {
+            if (current() && !task->success())
+                emit avatarPublishFailed(task->statusString());
         });
-    }
-}
+    };
+    if (targets.legacy && source == EditSource::Menu)
+        reportError(VCardFactory::instance()->publishOwnPhoto(account(), data, current));
+    if (!targets.pep)
+        return nullptr;
 
-void AvatarFactory::publishMetadata(const QString &id, const QByteArray &data, const QSize &size)
-{
-    auto *doc = account()->client()->doc();
-    auto metadata = doc->createElementNS(PEP_AVATAR_METADATA_NS, PEP_AVATAR_METADATA_TN);
-    std::optional<PEPManager::Access> access;
-    if (!data.isEmpty()) {
-        auto info = doc->createElement("info");
-        info.setAttribute("id", id);
-        info.setAttribute("bytes", QString::number(data.size()));
-        info.setAttribute("height", size.height());
-        info.setAttribute("width", size.width());
-        info.setAttribute("type", "image/png");
-        metadata.appendChild(info);
-        access = PEPManager::Access::Open;
-    }
-
-    // Empty metadata is an explicit removal. Tie the cache update to this
-    // exact publish IQ, including when multiple edits reuse the same id.
-    auto *task = account()->pepManager()->publish(PEP_AVATAR_METADATA_NS, PubSubItem(id, metadata), access);
-    if (task) {
-        connect(task, &Task::finished, this, [this, task, revision = d->publication, data] {
-            if (!task->success() || revision != d->publication
-                || !account()->client()->serverInfoManager()->accountFeatures().hasAvatarConversion())
-                return;
+    auto *task = new PepAvatarTask(account(), data, size, current);
+    connect(task, &Task::finished, this, [this, task, data] {
+        if (task->success() && account()->serverInfoManager()->accountFeatures().hasAvatarConversion()) {
             VCardFactory::instance()->setPhoto(account()->jid(), data, VCardFactory::Silent);
             AvatarCache::instance()->clearContactNegative(account()->jid());
-        });
-    }
+        }
+    });
+    if (source == EditSource::Menu)
+        reportError(task);
+    task->go(true);
+    return task;
 }
 
 void AvatarFactory::importManualAvatar(const Jid &j, const QString &fileName)

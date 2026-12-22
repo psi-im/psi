@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "vcardfactory.h"
+#include "vcardpublication.h"
 #include "ownavatarpresence.h"
 #include "iris/xmpp_vcard4.h"
 #include "iris/xmpp_vcard.h"
@@ -10,6 +11,84 @@
 class VCardRequestMergeTest final : public QObject {
     Q_OBJECT
 private slots:
+    void publicationTargets()
+    {
+        for (bool pep : { false, true }) {
+            for (bool conversion : { false, true }) {
+                const auto room = VCardPublication::targets(true, pep, conversion);
+                QVERIFY(!room.pep && room.legacy);
+            }
+        }
+        const auto oldServer = VCardPublication::targets(false, false, false);
+        QVERIFY(!oldServer.pep && oldServer.legacy);
+        const auto independent = VCardPublication::targets(false, true, false);
+        QVERIFY(independent.pep && independent.legacy);
+        const auto converted = VCardPublication::targets(false, true, true);
+        QVERIFY(converted.pep && !converted.legacy);
+    }
+
+    void photoOnlyEditPreservesServerXml()
+    {
+        QDomDocument doc;
+        const auto ns = QStringLiteral("vcard-temp");
+        auto card = doc.createElementNS(ns, QStringLiteral("vCard"));
+        doc.appendChild(card);
+        card.setAttribute(QStringLiteral("version"), QStringLiteral("2.0"));
+        for (const auto &addr : { QStringLiteral("a@example.org"), QStringLiteral("b@example.org") }) {
+            auto email = doc.createElementNS(ns, QStringLiteral("EMAIL"));
+            email.appendChild(doc.createTextNode(addr));
+            card.appendChild(email);
+        }
+        auto extension = doc.createElementNS(QStringLiteral("urn:example:unknown"), QStringLiteral("ext:PHOTO"));
+        extension.setAttribute(QStringLiteral("keep"), QStringLiteral("yes"));
+        card.appendChild(extension);
+        card.appendChild(doc.createElementNS(ns, QStringLiteral("PHOTO")));
+        const QByteArray bytes("a\0b", 3);
+        const auto saved = VCardPublication::withPhoto(card, bytes);
+        QCOMPARE(saved.attribute(QStringLiteral("version")), QStringLiteral("2.0"));
+        const auto emails = saved.elementsByTagNameNS(ns, QStringLiteral("EMAIL"));
+        QCOMPARE(emails.size(), 2);
+        QCOMPARE(emails.at(1).toElement().text(), QStringLiteral("b@example.org"));
+        const auto photos = saved.elementsByTagNameNS(ns, QStringLiteral("PHOTO"));
+        QCOMPARE(photos.size(), 1);
+        const auto photo = photos.at(0).toElement();
+        QCOMPARE(photo.firstChildElement(QStringLiteral("TYPE")).text(), QStringLiteral("image/png"));
+        QCOMPARE(QByteArray::fromBase64(photo.firstChildElement(QStringLiteral("BINVAL")).text().toLatin1()), bytes);
+        QCOMPARE(card.elementsByTagNameNS(ns, QStringLiteral("BINVAL")).count(), 0);
+
+        const auto cleared = VCardPublication::withPhoto(saved, {});
+        QCOMPARE(cleared.elementsByTagNameNS(ns, QStringLiteral("PHOTO")).count(), 0);
+        QCOMPARE(cleared.elementsByTagNameNS(ns, QStringLiteral("EMAIL")).size(), 2);
+        const auto unknown = cleared.elementsByTagNameNS(QStringLiteral("urn:example:unknown"), QStringLiteral("PHOTO"));
+        QCOMPARE(unknown.at(0).toElement().attribute(QStringLiteral("keep")), QStringLiteral("yes"));
+    }
+
+    void profileEditKeepsTheServerPhoto()
+    {
+        QDomDocument doc;
+        const auto ns = QStringLiteral("vcard-temp");
+        const auto empty = doc.createElementNS(ns, QStringLiteral("vCard"));
+        const auto original = VCardPublication::withPhoto(empty, "authoritative");
+        auto fields = doc.createElementNS(ns, QStringLiteral("vCard"));
+        fields.appendChild(doc.createElementNS(ns, QStringLiteral("NICKNAME")));
+        const auto edited = VCardPublication::withProfile(original, fields);
+        QVERIFY(!edited.firstChildElement(QStringLiteral("NICKNAME")).isNull());
+        const auto photo = VCardPublication::photoOf(edited);
+        QCOMPARE(QByteArray::fromBase64(photo.firstChildElement(QStringLiteral("BINVAL")).text().toLatin1()),
+                 QByteArray("authoritative"));
+        QVERIFY(VCardPublication::withProfile({}, fields).isNull());
+    }
+
+    void photoOnlyEditRequiresAnActualLegacyCard()
+    {
+        QDomDocument doc;
+        QVERIFY(VCardPublication::withPhoto({}, "new").isNull());
+        const auto other = doc.createElementNS(QStringLiteral("urn:example:other"), QStringLiteral("vCard"));
+        QVERIFY(VCardPublication::withPhoto(other, "new").isNull());
+        const auto empty = doc.createElementNS(QStringLiteral("vcard-temp"), QStringLiteral("vCard"));
+        QVERIFY(!VCardPublication::withPhoto(empty, "new").firstChildElement(QStringLiteral("PHOTO")).isNull());
+    }
+
     void ownPhotoIsSessionScoped()
     {
         OwnAvatarPresence state;

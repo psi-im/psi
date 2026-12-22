@@ -42,6 +42,7 @@
 #include "textutil.h"
 #include "userlist.h"
 #include "vcardfactory.h"
+#include "vcardpublication.h"
 #include "vcardphotodlg.h"
 #include "widgets/KeyTreeWidget.h"
 
@@ -66,6 +67,7 @@
 #include <QPixmap>
 #include <QPointer>
 #include <QRadioButton>
+#include <QSet>
 #include <QStandardItemModel>
 #include <QStringList>
 #include <QTabWidget>
@@ -157,13 +159,13 @@ public:
     Private() = default;
 
     int                       type       = 0;
-    int                       actionType = 0;
     Jid                       jid;
     VCard4::VCard             vcard;
     PsiAccount               *pa        = nullptr;
     bool                      busy      = false;
     bool                      te_edited = false;
     bool                      genderEdited = false;
+    bool                      photoEdited = false;
     QByteArray                photo;
     QString                   photoMime;
     QDate                     bday;
@@ -356,7 +358,7 @@ InfoWidget::InfoWidget(int type, const Jid &j, const VCard4::VCard &vcard, PsiAc
     connect(d->pa, SIGNAL(updateContact(const Jid &)), SLOT(contactUpdated(const Jid &)));
     connect(VCardFactory::instance(), &VCardFactory::vcardChanged, this,
             [this](const Jid &j, VCardFactory::Flags flags) {
-                if (d->jid.compare(j, flags & VCardFactory::MucUser)) {
+                if (!d->busy && d->jid.compare(j, flags & VCardFactory::MucUser)) {
                     auto vcard = VCardFactory::instance()->vcard(j, flags);
                     if (vcard) {
                         d->vcard = vcard;
@@ -527,7 +529,7 @@ bool InfoWidget::aboutToClose()
 {
 
     // don't close if submitting
-    if (d->busy && d->actionType == 1) {
+    if (d->busy) {
         return false;
     }
 
@@ -627,6 +629,7 @@ void InfoWidget::setData(const VCard4::VCard &i)
     }
 
     setupCountriesLookup();
+    d->photoEdited = false;
     setEdited(false);
 }
 
@@ -686,7 +689,7 @@ void InfoWidget::setupCountriesLookup()
 void InfoWidget::showEvent(QShowEvent *event)
 {
     QWidget::showEvent(event);
-    if (!d->vcard.photo().isEmpty()) {
+    if (!d->photoEdited && !d->vcard.photo().isEmpty()) {
         // printf("There is a picture...\n");
         d->photo = d->vcard.photo();
         updatePhoto();
@@ -879,46 +882,77 @@ void InfoWidget::publish()
         return;
     }
 
-    d->vcard = makeVCard();
+    auto card = makeVCard();
+    if (!card)
+        card.setPhoto(VCard4::PAdvUris {}); // Initialize an otherwise empty profile before toVCardTemp().
+    const bool room = d->type == MucAdm;
+    auto *info = account()->serverInfoManager();
+    const auto targets = VCardPublication::targets(room, info->hasPEP(), info->accountFeatures().hasAvatarConversion());
 
+    d->busy = true;
     fieldsEnable(false);
-
     emit busy();
 
-    VCard4::VCard       v = d->vcard;
-    VCardFactory::Flags flags;
-    Jid                 target;
-    if (d->type == MucAdm) {
-        flags |= VCardFactory::MucRoom;
-        target = d->jid;
+    auto *factory = VCardFactory::instance();
+    QList<Task *> writes;
+    if (targets.pep)
+        writes << factory->setVCard(d->pa, card, {}, {});
+    if (targets.legacy) {
+        if (room) {
+            writes << factory->setVCard(d->pa, card, d->jid, VCardFactory::MucRoom);
+        } else if (!d->photoEdited) {
+            writes << factory->publishOwnFields(d->pa, card);
+        } else {
+            card.detach();
+            if (!d->photo.isEmpty())
+                card.setPhoto(VCard4::UriValue(d->photo, d->photoMime));
+            writes << factory->setVCard(d->pa, card, {}, VCardFactory::ForceVCardTemp);
+        }
     }
-    auto task = VCardFactory::instance()->setVCard(d->pa, v, target, flags);
-    connect(task, &JT_VCard::finished, this, [this, task]() {
+    if (!room && d->photoEdited) {
+        auto *avatar = d->pa->avatarFactory()->publishProfileAvatar(QImage::fromData(d->photo));
+        if (targets.pep)
+            writes << avatar;
+    }
+
+    // Complete once, including a task destroyed by a disconnect before
+    // finished() or a publication that could not be started.
+    struct Save {
+        QSet<Task *> pending;
+        QStringList  errors;
+    };
+    const auto save = std::make_shared<Save>();
+    for (auto *task : writes)
+        save->pending.insert(task);
+    const auto complete = [this, save, card, room, legacy = targets.legacy](Task *task, bool success, const QString &reason) {
+        if (!save->pending.remove(task))
+            return;
+        if (!success)
+            save->errors << (reason.isEmpty() ? tr("The server did not confirm the update.") : reason);
+        if (!save->pending.isEmpty())
+            return;
+
         release();
-        if (task->success()) {
+        if (save->errors.isEmpty()) {
+            d->vcard = legacy ? VCardFactory::instance()->vcard(d->jid) : card;
+            d->photoEdited = false;
             updateNick();
             QMessageBox::information(this, tr("Success"),
-                                     d->type == MucAdm ? tr("Your conference information has been published.")
-                                                       : tr("Your account information has been published."));
+                                     room ? tr("Your conference information has been published.")
+                                          : tr("Your account information has been published."));
         } else {
-            QMessageBox::critical(
-                this, tr("Error"),
-                tr("Unable to publish your account information.\nReason: %1").arg(task->statusString()));
+            d->te_edited = true;
+            QMessageBox::critical(this, tr("Error"), tr("Unable to publish your account information.\nReason: %1")
+                                                         .arg(save->errors.join(QLatin1Char('\n'))));
         }
-    });
-
-    bool hasAvaConv = account()->client()->serverInfoManager()->accountFeatures().hasAvatarConversion();
-    if (!hasAvaConv) {
-        v.detach();
-        if (d->photo.size()) {
-            v.setPhoto(VCard4::UriValue { d->photo, d->photoMime });
+    };
+    for (auto *task : writes) {
+        if (!task) {
+            complete(nullptr, false, tr("Could not start the vCard update."));
+            continue;
         }
-        VCardFactory::instance()->setVCard(d->pa, v, target, flags | VCardFactory::ForceVCardTemp);
-    }
-
-    if (d->type == Self) {
-        // publish or retract avatar depending on d->photo contents
-        d->pa->avatarFactory()->setSelfAvatar(QImage::fromData(d->photo));
+        connect(task, &Task::finished, this, [task, complete] { complete(task, task->success(), task->statusString()); });
+        connect(task, &QObject::destroyed, this, [task, complete] { complete(task, false, {}); });
     }
 }
 
@@ -1154,6 +1188,7 @@ void InfoWidget::setPreviewPhoto(const QString &path)
     QByteArray photo_data  = photo_file.readAll();
     QImage     photo_image = QImage::fromData(photo_data);
     if (!photo_image.isNull()) {
+        d->photoEdited = true;
         d->photo = photo_data;
         updatePhoto();
         d->te_edited = true;
@@ -1167,6 +1202,7 @@ void InfoWidget::clearPhoto()
 {
     m_ui.tb_photo->setIcon(QIcon());
     m_ui.tb_photo->setText(tr("Picture not\navailable"));
+    d->photoEdited = true;
     d->photo = QByteArray();
 
     // the picture changed, so notify there are some changes done

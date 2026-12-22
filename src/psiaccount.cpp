@@ -1454,6 +1454,10 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
     // Avatars
     d->avatarFactory = new AvatarFactory(this);
     d->self.setAvatarFactory(avatarFactory());
+    connect(d->avatarFactory, &AvatarFactory::avatarPublishFailed, this, [this](const QString &reason) {
+        if (isAvailable())
+            QMessageBox::warning(nullptr, tr("Avatar"), tr("Unable to update the avatar for %1.\n%2").arg(jid().bare(), reason));
+    }, Qt::QueuedConnection);
 
     connect(VCardFactory::instance(), &VCardFactory::legacyPhotoPublished, this,
             [this](PsiAccount *owner, const QByteArray &photo) {

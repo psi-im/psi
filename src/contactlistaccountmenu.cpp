@@ -202,13 +202,13 @@ private slots:
         moodAction_->setVisible(false);
         activityAction_->setVisible(false);
         geolocationAction_->setVisible(false);
-        avatarMenu_->setVisible(false);
 #else
         moodAction_->setEnabled(account->serverInfoManager()->hasPEP());
         activityAction_->setEnabled(account->serverInfoManager()->hasPEP());
         geolocationAction_->setEnabled(account->serverInfoManager()->hasPEP());
-        avatarMenu_->setEnabled(account->serverInfoManager()->hasPEP());
 #endif
+        // Older services may only offer vcard-temp, even without disco.
+        avatarMenu_->setEnabled(account->isAvailable() && !account->isServerless());
         bookmarksMenu_->clear();
         qDeleteAll(bookmarksJoinActions_);
         bookmarksJoinActions_.clear();

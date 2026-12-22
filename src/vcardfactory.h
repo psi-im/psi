@@ -58,6 +58,8 @@ public:
     void forgetMucVCard(const Jid &j);
 
     Task *setVCard(PsiAccount *account, const VCard4::VCard &v, const Jid &targetJid, VCardFactory::Flags flags);
+    Task *publishOwnFields(PsiAccount *account, const VCard4::VCard &fields);
+    Task *publishOwnPhoto(PsiAccount *account, const QByteArray &png, std::function<bool()> current);
     VCardRequest *getVCard(PsiAccount *account, const Jid &, VCardFactory::Flags flags = {});
     // Fetch only the legacy vcard-temp store, which owns XEP-0153 photo hashes.
     // The caller still receives the full vcard-temp IQ payload; only the

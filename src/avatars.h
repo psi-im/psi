@@ -47,6 +47,7 @@ class DiscoItem;
 class Jid;
 class Resource;
 class Status;
+class Task;
 }
 using namespace XMPP;
 
@@ -78,7 +79,8 @@ public:
     UserHashes        userHashes(const Jid &jid) const;
     PsiAccount       *account() const;
     void              setSelfAvatar(const QString &fileName);
-    void              setSelfAvatar(const QImage &image);
+    // The profile editor already writes the full legacy card.
+    XMPP::Task       *publishProfileAvatar(const QImage &image);
 
     void importManualAvatar(const Jid &j, const QString &fileName);
     void removeManualAvatar(const Jid &j);
@@ -96,9 +98,11 @@ public:
     void ensureVCardUpdated(const Jid &jid, const QByteArray &hash, Flags flags = {});
 signals:
     void avatarChanged(const XMPP::Jid &);
+    void avatarPublishFailed(const QString &reason);
 
 private:
-    void publishMetadata(const QString &id, const QByteArray &data, const QSize &size);
+    enum class EditSource { Menu, Profile };
+    XMPP::Task *publishAvatar(const QImage &image, EditSource source);
 
     class Private;
     Private *d;
