@@ -307,17 +307,19 @@ private slots:
         node.setEditable(true);
         QString lastAddress, lastNode;
         int browses = 0;
+        QObject context;
         const auto browse = [&] {
             ++browses;
             lastAddress = address.currentText();
             lastNode    = node.currentText();
         };
-        connectDiscoInput(&address, lastAddress, this, browse);
-        connectDiscoInput(&node, lastNode, this, browse);
+        connectDiscoInput(&address, lastAddress, &context, browse);
+        connectDiscoInput(&node, lastNode, &context, browse);
         resetDiscoInput(&address, {QStringLiteral("previous.example.test")}, QStringLiteral("current.example.test"),
                         lastAddress);
         resetDiscoInput(&node, {}, QStringLiteral(" node "), lastNode);
         QCOMPARE(node.currentText(), QStringLiteral(" node "));
+        QCOMPARE(address.currentIndex(), -1);
         QCOMPARE(browses, 0);
         QVERIFY(QMetaObject::invokeMethod(address.lineEdit(), "editingFinished"));
         QVERIFY(QMetaObject::invokeMethod(node.lineEdit(), "editingFinished"));
@@ -327,13 +329,19 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(node.lineEdit(), "editingFinished"));
         QCOMPARE(browses, 1);
 
+        // Selecting the first history entry must work even when the initial
+        // target wasn't in the history.
+        address.setCurrentIndex(0);
+        QCOMPARE(browses, 2);
+        QCOMPARE(lastAddress, QStringLiteral("previous.example.test"));
+
         // Back/Forward (or Browse from the tree) sets a new baseline.
         resetDiscoInput(&address, {QStringLiteral("previous.example.test")}, QStringLiteral("previous.example.test"),
                         lastAddress);
         resetDiscoInput(&node, {}, QString(), lastNode);
         QVERIFY(QMetaObject::invokeMethod(address.lineEdit(), "editingFinished"));
         QVERIFY(QMetaObject::invokeMethod(node.lineEdit(), "editingFinished"));
-        QCOMPARE(browses, 1);
+        QCOMPARE(browses, 2);
     }
     void automaticRequests_data()
     {

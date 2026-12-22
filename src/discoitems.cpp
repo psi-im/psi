@@ -444,6 +444,7 @@ void resetDiscoInput(QComboBox *combo, const QStringList &entries, const QString
     const QSignalBlocker editBlocker(combo->lineEdit());
     combo->clear();
     combo->addItems(entries);
+    combo->setCurrentIndex(combo->findText(value, Qt::MatchExactly | Qt::MatchCaseSensitive));
     combo->setEditText(value);
     lastText = combo->currentText();
 }
