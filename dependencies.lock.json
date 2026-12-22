@@ -30,7 +30,7 @@
     "windows_msvc_qt6": "6.12.1"
   },
   "translations": {
-    "commit": "7f4cdf1975c3a5400b1c791a141a67f10ff60cf9"
+    "commit": "63b2a8e921f0d2093a23d3d956f405bfa65d7eb0"
   },
   "linux_sdks": {
     "gstreamer_extra_ubuntu_2404_x86_64": {
