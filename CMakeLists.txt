@@ -381,7 +381,7 @@ if(NOT ONLY_PLUGINS)
                 XMPP::JT_VCard card(nullptr);
                 card.edit([](const QDomElement &xml) { return XMPP::VCard::withPhoto(xml, {}); });
                 XMPP::PubSubManager pubsub(nullptr);
-                pubsub.publishAvatar({}, {});
+                pubsub.publishAvatar(XMPP::AvatarPublication {});
                 return 0;
             }
         ]=] PSI_IRIS_HAS_VCARD_PEP_API)

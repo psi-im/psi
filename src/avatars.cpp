@@ -1360,7 +1360,7 @@ Task *AvatarFactory::publishAvatar(const QImage &image, EditSource source)
     PubSubOptions options;
     if (!data.isEmpty())
         options.insert(QStringLiteral("pubsub#access_model"), { QStringLiteral("open") });
-    auto *task = account()->client()->pubSubManager()->publishAvatar(data, size, options, current);
+    auto *task = account()->client()->pubSubManager()->publishAvatar({ data, size, {} }, options, current);
     connect(task, &Task::finished, this, [this, task, data] {
         if (task->success() && account()->serverInfoManager()->accountFeatures().hasAvatarConversion()) {
             VCardFactory::instance()->setPhoto(account()->jid(), data, VCardFactory::Silent);
