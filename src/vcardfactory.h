@@ -75,6 +75,7 @@ public:
 
 signals:
     void vcardChanged(const Jid &, VCardFactory::Flags);
+    void legacyPhotoPublished(PsiAccount *owner, const QByteArray &photo);
 
 protected:
     void checkLimit(const QString &jid, const VCard4::VCard &vcard);
@@ -90,6 +91,7 @@ private:
     static VCard4::VCard readCachedVCard(const QString &fileName);
     static bool shouldFetchModern(Flags flags);
     static void supplementFromLegacy(VCard4::VCard &modern, const VCard4::VCard &legacy);
+    static bool replacePhoto(VCard4::VCard &cached, const QByteArray &photo);
     static bool applyLegacyPhoto(VCard4::VCard &cached, const VCard4::VCard &legacy);
     friend class VCardDiskCacheTest;
     friend class VCardRequestMergeTest;

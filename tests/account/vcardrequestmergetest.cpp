@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "vcardfactory.h"
+#include "ownavatarpresence.h"
 #include "iris/xmpp_vcard4.h"
 #include "iris/xmpp_vcard.h"
 
@@ -9,6 +10,72 @@
 class VCardRequestMergeTest final : public QObject {
     Q_OBJECT
 private slots:
+    void ownPhotoIsSessionScoped()
+    {
+        OwnAvatarPresence state;
+        QVERIFY(!state.hash());
+        const auto login = state.revision();
+        QVERIFY(state.update(login, "abc"));
+        QCOMPARE(state.hash()->toHex(), QByteArray("a9993e364706816aba3e25717850c26c9cd0d89d"));
+        QVERIFY(!state.update(state.revision(), "abc"));
+        QVERIFY(state.hash() && !state.hash()->isEmpty());
+        const auto previous = state.revision();
+        state.reset();
+        QVERIFY(!state.update(previous, "old"));
+        QVERIFY(!state.hash());
+    }
+
+    void outgoingStatusDoesNotContaminateReconnect()
+    {
+        OwnAvatarPresence state;
+        XMPP::Status base;
+        base.setPriority(50);
+        QVERIFY(!state.forPresence(base).photoHash());
+        QVERIFY(state.update(state.revision(), "photo"));
+        const auto first = state.forPresence(base);
+        QVERIFY(first.photoHash() && !first.photoHash()->isEmpty());
+        QCOMPARE(first.priority(), 50);
+        QVERIFY(!base.photoHash());
+        base.setStatus(QStringLiteral("Away"));
+        const auto next = state.forPresence(base);
+        QVERIFY(next.photoHash() == first.photoHash());
+        state.reset();
+        QVERIFY(!state.forPresence(base).photoHash());
+        QVERIFY(state.update(state.revision(), {}));
+        const auto empty = state.forPresence(base);
+        QVERIFY(empty.photoHash() && empty.photoHash()->isEmpty());
+    }
+
+    void lateLoginCannotUndoPublication()
+    {
+        OwnAvatarPresence state;
+        const auto login = state.revision();
+        QVERIFY(state.update(state.revision(), "new"));
+        QVERIFY(!state.update(login, {}));
+        QVERIFY(state.hash() && !state.hash()->isEmpty());
+        QVERIFY(state.update(state.revision(), {}));
+        QVERIFY(state.hash() && state.hash()->isEmpty());
+    }
+
+    void convertedAvatarDoesNotMutateOtherSnapshots()
+    {
+        XMPP::VCard4::VCard card;
+        QVERIFY(!VCardFactory::replacePhoto(card, "partial"));
+        card.setFullName(QStringLiteral("Keep"));
+        card.setPhoto(XMPP::VCard4::UriValue(QByteArray("old"), QStringLiteral("image/jpeg")));
+        const auto original = card;
+        QVERIFY(VCardFactory::replacePhoto(card, "new"));
+        QCOMPARE(QByteArray(original.photo()), QByteArray("old"));
+        QCOMPARE(QByteArray(card.photo()), QByteArray("new"));
+        QVERIFY(!VCardFactory::replacePhoto(card, "new"));
+        const auto published = card;
+        QVERIFY(VCardFactory::replacePhoto(card, {}));
+        QVERIFY(card.photo().isEmpty());
+        QVERIFY(!VCardFactory::replacePhoto(card, {}));
+        QCOMPARE(QByteArray(published.photo()), QByteArray("new"));
+        QCOMPARE(card.fullName().preferred().data, QStringLiteral("Keep"));
+    }
+
     void fullAndPhotoOnlyRequestModes()
     {
         using F = VCardFactory;

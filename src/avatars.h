@@ -46,7 +46,6 @@ namespace XMPP {
 class DiscoItem;
 class Jid;
 class Resource;
-class PubSubItem;
 class Status;
 }
 using namespace XMPP;
@@ -98,10 +97,9 @@ public:
 signals:
     void avatarChanged(const XMPP::Jid &);
 
-protected slots:
-    void publish_success(const QString &, const XMPP::PubSubItem &);
-
 private:
+    void publishMetadata(const QString &id, const QByteArray &data, const QSize &size);
+
     class Private;
     Private *d;
 };
