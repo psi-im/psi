@@ -3967,18 +3967,12 @@ void PsiAccount::setStatusActual(const Status &_s)
         }
         return;
     }
-    Status s = _s;
-
-    if (!presenceSent) {
+    const Status s = _s;
+    if (!presenceSent)
         simulateRosterOffline();
-    }
 
-    if (const auto &hash = d->ownAvatar.hash())
-        s.setPhotoHash(*hash);
-
-    // Set the status
     d->loginStatus = s;
-    d->client->setPresence(s);
+    d->client->setPresence(d->ownAvatar.forPresence(s));
     if (presenceSent) {
         stateChanged();
     } else {
@@ -6802,7 +6796,7 @@ void PsiAccount::logEvent(const Jid &j, const PsiEvent::Ptr &e, int type, const 
 bool PsiAccount::groupChatJoin(const QString &host, const QString &room, const QString &nick, const QString &pass,
                                bool nohistory)
 {
-    Status s = d->loginStatus;
+    Status s = d->ownAvatar.forPresence(d->loginStatus);
     s.setXSigned("");
     if (nohistory)
         return d->client->groupChatJoin(host, room, nick, pass, 0, -1, -1, {}, s);
@@ -6821,12 +6815,12 @@ bool PsiAccount::groupChatJoin(const QString &host, const QString &room, const Q
 
 void PsiAccount::groupChatChangeNick(const QString &host, const QString &room, const QString &nick, const Status &s)
 {
-    d->client->groupChatChangeNick(host, room, nick, s);
+    d->client->groupChatChangeNick(host, room, nick, d->ownAvatar.forPresence(s));
 }
 
 void PsiAccount::groupChatSetStatus(const QString &host, const QString &room, const Status &s)
 {
-    d->client->groupChatSetStatus(host, room, s);
+    d->client->groupChatSetStatus(host, room, d->ownAvatar.forPresence(s));
 }
 
 void PsiAccount::groupChatLeave(const QString &host, const QString &room)

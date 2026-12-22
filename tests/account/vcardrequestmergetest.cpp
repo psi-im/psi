@@ -25,6 +25,27 @@ private slots:
         QVERIFY(!state.hash());
     }
 
+    void outgoingStatusDoesNotContaminateReconnect()
+    {
+        OwnAvatarPresence state;
+        XMPP::Status base;
+        base.setPriority(50);
+        QVERIFY(!state.forPresence(base).photoHash());
+        QVERIFY(state.update(state.revision(), "photo"));
+        const auto first = state.forPresence(base);
+        QVERIFY(first.photoHash() && !first.photoHash()->isEmpty());
+        QCOMPARE(first.priority(), 50);
+        QVERIFY(!base.photoHash());
+        base.setStatus(QStringLiteral("Away"));
+        const auto next = state.forPresence(base);
+        QVERIFY(next.photoHash() == first.photoHash());
+        state.reset();
+        QVERIFY(!state.forPresence(base).photoHash());
+        QVERIFY(state.update(state.revision(), {}));
+        const auto empty = state.forPresence(base);
+        QVERIFY(empty.photoHash() && empty.photoHash()->isEmpty());
+    }
+
     void lateLoginCannotUndoPublication()
     {
         OwnAvatarPresence state;

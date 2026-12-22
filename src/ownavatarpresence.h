@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "iris/xmpp_status.h"
+
 #include <QByteArray>
 #include <QCryptographicHash>
 #include <optional>
@@ -17,6 +19,15 @@ public:
 
     quint64 revision() const { return revision_; }
     const std::optional<QByteArray> &hash() const { return hash_; }
+
+    // Decorate only the outgoing copy. The account status can be reused
+    // for reconnects or copied to a different account.
+    XMPP::Status forPresence(XMPP::Status status) const
+    {
+        if (hash_)
+            status.setPhotoHash(*hash_);
+        return status;
+    }
 
     bool update(quint64 revision, const QByteArray &photo)
     {
