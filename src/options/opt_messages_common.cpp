@@ -9,8 +9,6 @@
 #include <QLocale>
 #include <QWidget>
 
-static const QStringList clickActList = { "none", "hide", "close", "detach" };
-
 static QString autoDownloadText(quint64 size)
 {
     if (!size)
@@ -94,8 +92,12 @@ QWidget *OptionsTabMsgCommon::widget()
         tr("If enabled, Psi will include formatting in outgoing messages using XHTML-IM (XEP-0071). "
            "This extension is deprecated and poorly supported."));
 
-    d->cb_tabMdlClick->addItems(clickActList);
-    d->cb_tabDblClick->addItems(clickActList);
+    for (auto *combo : { d->cb_tabMdlClick, d->cb_tabDblClick }) {
+        combo->addItem(tr("Do nothing"), QStringLiteral("none"));
+        combo->addItem(tr("Hide tab"), QStringLiteral("hide"));
+        combo->addItem(tr("Close tab"), QStringLiteral("close"));
+        combo->addItem(tr("Detach tab"), QStringLiteral("detach"));
+    }
 
     return w_;
 }
@@ -154,9 +156,9 @@ void OptionsTabMsgCommon::applyOptions()
     o->setOption("options.ui.chat.auto-download-size", d->cb_autoDownloadChats->currentData().toInt());
     o->setOption("options.ui.muc.auto-download-size", d->cb_autoDownloadGroupchats->currentData().toInt());
     if (d->cb_tabMdlClick->isEnabled())
-        o->setOption("options.ui.tabs.mouse-middle-button", d->cb_tabMdlClick->currentText());
+        o->setOption("options.ui.tabs.mouse-middle-button", d->cb_tabMdlClick->currentData());
     if (d->cb_tabDblClick->isEnabled())
-        o->setOption("options.ui.tabs.mouse-doubleclick-action", d->cb_tabDblClick->currentText());
+        o->setOption("options.ui.tabs.mouse-doubleclick-action", d->cb_tabDblClick->currentData());
 }
 
 void OptionsTabMsgCommon::restoreOptions()
@@ -219,12 +221,13 @@ void OptionsTabMsgCommon::restoreOptions()
     d->lb_autoDownloadGroupchats->setEnabled(groupchatPreviews);
     d->cb_autoDownloadGroupchats->setEnabled(groupchatPreviews);
 
-    QString clickAct = o->getOption("options.ui.tabs.mouse-middle-button").toString();
-    if (clickActList.contains(clickAct))
-        d->cb_tabMdlClick->setCurrentIndex(clickActList.indexOf(clickAct));
-    clickAct = o->getOption("options.ui.tabs.mouse-doubleclick-action").toString();
-    if (clickActList.contains(clickAct))
-        d->cb_tabDblClick->setCurrentIndex(clickActList.indexOf(clickAct));
+    const auto selectAction = [](QComboBox *combo, const QString &action) {
+        const int index = combo->findData(action);
+        if (index >= 0)
+            combo->setCurrentIndex(index);
+    };
+    selectAction(d->cb_tabMdlClick, o->getOption("options.ui.tabs.mouse-middle-button").toString());
+    selectAction(d->cb_tabDblClick, o->getOption("options.ui.tabs.mouse-doubleclick-action").toString());
 }
 
 void OptionsTabMsgCommon::setData(PsiCon *psi, QWidget *) { psi_ = psi; }
