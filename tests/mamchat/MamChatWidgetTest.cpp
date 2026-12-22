@@ -8273,6 +8273,55 @@ private slots:
         QCOMPARE(chat.historySource().rows().first().message.historyId(), qint64(43));
     }
 
+    void sendRetryBelongsToOneLocalRevision()
+    {
+        MamChatWidget chat;
+        chat.resize(460, 300);
+        chat.setHistoryLoading(true);
+        chat.show();
+        const auto generation = chat.historyGeneration();
+        quint64 first = 0, second = 0;
+        const auto key = chat.appendMessage(message("first", "unsent", 1, true), &first);
+        const auto other = chat.appendMessage(message("second", "incoming", 2), &second);
+        int sent = 0;
+        const auto retry = [&] { ++sent; };
+        QVERIFY(!chat.offerSendRetry(generation, other, second, retry));
+        QVERIFY(!chat.offerSendRetry(generation, key, second, retry));
+        QVERIFY(chat.offerSendRetry(generation, key, first, retry));
+        const auto button = [&]() -> QPushButton * {
+            auto *row = chat.itemWidget(0);
+            return row ? row->findChild<QPushButton *>("mamRetrySend") : nullptr;
+        };
+        QTRY_VERIFY(button());
+        QVERIFY(!button()->autoDefault());
+        button()->click();
+        button()->click();
+        QTRY_COMPARE(sent, 1);
+        QTRY_VERIFY(!button());
+        QCOMPARE(chat.messageCount(), 2);
+
+        // An edit or a clear between click and queued delivery invalidates
+        // the old action, even if the timeline later reuses its row key.
+        QVERIFY(chat.offerSendRetry(generation, key, first, retry));
+        QTRY_VERIFY(button());
+        button()->click();
+        auto edit = message("edit", "new content", 3, true);
+        edit.setReplaceId("first");
+        quint64 edited = 0;
+        QCOMPARE(chat.appendMessage(edit, &edited), key);
+        QVERIFY(!chat.offerSendRetry(generation, key, first, retry));
+        QTRY_VERIFY(!button());
+        QVERIFY(chat.offerSendRetry(generation, key, edited, retry));
+        QTRY_VERIFY(button());
+        button()->click();
+        chat.clearMessages();
+        chat.appendMessage(message("first", "another message", 4, true));
+        QApplication::processEvents();
+        QCOMPARE(sent, 1);
+        QVERIFY(!chat.offerSendRetry(generation, key, first, retry));
+        QVERIFY(!button());
+    }
+
     void historyCommitAcknowledgesOnlyTheInstalledRevision()
     {
         MamChatWidget chat;

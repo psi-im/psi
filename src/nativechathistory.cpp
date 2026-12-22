@@ -29,6 +29,11 @@ void appendLiveHistoryMessage(MamChatWidget *timeline, const MessageView &view, 
     const auto commit = delivery->historyCommit();
     if (!commit)
         return;
+    if (view.isLocal() && !timeline->isGroupChat()) {
+        delivery->setSendRetryHandler([target, generation, key, payloadRevision](MessageEvent::SendRetry retry) {
+            return target && target->offerSendRetry(generation, key, payloadRevision, std::move(retry));
+        });
+    }
     // The context disconnects on teardown; the generation rejects clears.
     if (commit->pending()) {
         QObject::connect(commit.data(), &MessageHistoryCommit::finished, timeline,
