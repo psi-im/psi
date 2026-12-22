@@ -236,21 +236,16 @@ VCard4::VCard VCardFactory::vcard(const Jid &j, Flags flags)
 }
 
 /**
- * \brief Call this when you need to update vCard in cache.
- */
-// void VCardFactory::setVCard(const Jid &j, const VCard &v) { saveVCard(j, v); }
-
-/**
  * \brief Updates vCard on specified \a account.
  */
 Task *VCardFactory::setVCard(PsiAccount *account, const VCard4::VCard &v, const Jid &targetJid, Flags flags)
 {
-    if (!(flags & (MucRoom | ForceVCardTemp)))
-        return account->publishPep(v.toXmlElement(*account->client()->doc()), QLatin1String(PEP_VCARD4_NODE));
-
-    auto *task = new JT_VCard(account->client()->rootTask());
-    task->set(targetJid.isNull() ? account->jid() : targetJid, v.toVCardTemp(), !targetJid.isNull());
-    return sendLegacyWrite(account, task, targetJid, v, flags);
+    JT_VCard *legacy = nullptr;
+    if (flags & (MucRoom | ForceVCardTemp)) {
+        legacy = new JT_VCard(account->client()->rootTask());
+        legacy->set(targetJid.isNull() ? account->jid() : targetJid, v.toVCardTemp(), !targetJid.isNull());
+    }
+    return sendWrite(account, legacy, targetJid, v, flags);
 }
 
 /**
@@ -272,7 +267,7 @@ Task *VCardFactory::publishOwnFields(PsiAccount *account, const VCard4::VCard &f
     task->edit([xml = fields.toVCardTemp().toXml(task->doc())](const QDomElement &original) {
         return XMPP::VCard::withProfile(original, xml);
     });
-    return sendLegacyWrite(account, task, {}, fields, {});
+    return sendWrite(account, task, {}, fields, {});
 }
 
 Task *VCardFactory::publishOwnPhoto(PsiAccount *account, const QByteArray &png, std::function<bool()> current)
@@ -280,25 +275,37 @@ Task *VCardFactory::publishOwnPhoto(PsiAccount *account, const QByteArray &png, 
     auto *task = new JT_VCard(account->client()->rootTask());
     task->edit([png](const QDomElement &original) { return XMPP::VCard::withPhoto(original, png); },
                std::move(current));
-    return sendLegacyWrite(account, task, {}, {}, PhotoOnly);
+    return sendWrite(account, task, {}, {}, PhotoOnly);
 }
 
-Task *VCardFactory::sendLegacyWrite(PsiAccount *account, JT_VCard *task, const Jid &target,
-                                    const VCard4::VCard &fields, Flags flags)
+Task *VCardFactory::sendWrite(PsiAccount *account, JT_VCard *legacy, const Jid &target,
+                              const VCard4::VCard &fields, Flags flags)
 {
+    Task *task = legacy;
+    if (!legacy) {
+        task = account->publishPep(fields.toXmlElement(*account->client()->doc()), QLatin1String(PEP_VCARD4_NODE));
+        // On a dual write the legacy reply owns the cache update and PHOTO.
+        if (!task || !account->serverInfoManager()->accountFeatures().hasAvatarConversion())
+            return task;
+    }
+
     const bool own = target.isNull() && !(flags & MucRoom);
     const auto jid = own ? account->jid().withResource({}) : target;
-    connect(task, &Task::finished, account, [this, account, task, fields, flags, jid, own] {
+    connect(task, &Task::finished, account, [this, account, task, legacy, fields, flags, jid, own] {
         if (!task->success())
             return;
-        const auto &published = task->vcard();
         auto card = flags & PhotoOnly ? vcard(jid) : fields;
-        if (applyPublishedCard(card, published, flags & PhotoOnly))
+        if (!legacy) {
+            // XEP-0084 can finish before the profile IQ. Keep the latest PHOTO.
+            applyLegacyPhoto(card, vcard(jid));
+        }
+        if (!legacy || applyPublishedCard(card, legacy->vcard(), flags & PhotoOnly))
             saveVCard(jid, card, flags & ~PhotoOnly);
-        if (own)
-            emit legacyPhotoPublished(account, published.photo());
+        if (legacy && own)
+            emit legacyPhotoPublished(account, legacy->vcard().photo());
     });
-    task->go(true);
+    if (legacy)
+        legacy->go(true);
     return task;
 }
 

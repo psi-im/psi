@@ -88,8 +88,8 @@ private:
     VCardFactory();
     ~VCardFactory();
     friend class VCardRequest;
-    Task *sendLegacyWrite(PsiAccount *account, JT_VCard *task, const Jid &target,
-                          const VCard4::VCard &fields, Flags flags);
+    Task *sendWrite(PsiAccount *account, JT_VCard *legacy, const Jid &target,
+                    const VCard4::VCard &fields, Flags flags);
     static bool applyPublishedCard(VCard4::VCard &card, const XMPP::VCard &published, bool photoOnly);
     void saveVCard(const Jid &, const VCard4::VCard &, VCardFactory::Flags flags);
 

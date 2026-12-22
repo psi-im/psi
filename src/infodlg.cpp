@@ -913,10 +913,10 @@ void InfoWidget::publish()
             writes << avatar;
     }
 
-    VCardPublication::watchWrites(this, writes, [this, card, room, legacy = targets.legacy](const QStringList &errors) {
+    VCardPublication::watchWrites(this, writes, [this, room](const QStringList &errors) {
         release();
         if (errors.isEmpty()) {
-            d->vcard = legacy ? VCardFactory::instance()->vcard(d->jid) : card;
+            d->vcard = VCardFactory::instance()->vcard(d->jid);
             d->photoEdited = false;
             updateNick();
             QMessageBox::information(this, tr("Success"),

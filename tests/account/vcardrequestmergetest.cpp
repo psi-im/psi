@@ -95,6 +95,20 @@ private slots:
         QVERIFY(!VCardFactory::applyPublishedCard(cold, {}, true));
     }
 
+    void profileReplyPreservesAnAlreadyConvertedPhoto()
+    {
+        XMPP::VCard4::VCard fields;
+        fields.setFullName(QStringLiteral("New name"));
+        const auto original = fields;
+        XMPP::VCard4::VCard cached;
+        cached.setFullName(QStringLiteral("Old name"));
+        cached.setPhoto(XMPP::VCard4::UriValue(QByteArray("converted"), QStringLiteral("image/png")));
+        QVERIFY(VCardFactory::applyLegacyPhoto(fields, cached));
+        QCOMPARE(QByteArray(fields.photo()), QByteArray("converted"));
+        QCOMPARE(fields.fullName().preferred().data, QStringLiteral("New name"));
+        QVERIFY(original.photo().isEmpty());
+    }
+
     void ownPhotoIsSessionScoped()
     {
         OwnAvatarPresence state;
