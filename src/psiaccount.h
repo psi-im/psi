@@ -57,7 +57,6 @@ class FileSharingItem;
 #ifdef GOOGLE_FT
 class GoogleFileTransfer;
 #endif
-class PEPManager;
 class PrivacyManager;
 class PsiAccount;
 class PsiCon;
@@ -94,7 +93,7 @@ class EncryptionContext;
 class Jid;
 class Message;
 class PubSubItem;
-class PubSubRetraction;
+class Task;
 class QCATLSHandler;
 class Resource;
 class RosterItem;
@@ -304,7 +303,7 @@ public:
 
     void deleteQueueFile();
 
-    PEPManager        *pepManager();
+    XMPP::Task        *publishPep(const QDomElement &payload, const QString &node = {});
     ServerInfoManager *serverInfoManager();
     BookmarkManager   *bookmarkManager();
     AvCallManager     *avCallManager();
@@ -513,7 +512,7 @@ private slots:
 #endif
 
     void itemPublished(const Jid &, const QString &, const PubSubItem &);
-    void itemRetracted(const Jid &, const QString &, const PubSubRetraction &);
+    void itemRetracted(const Jid &, const QString &);
 
     void chatMessagesRead(const Jid &);
 #ifdef GROUPCHAT

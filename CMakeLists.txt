@@ -373,7 +373,22 @@ if(NOT ONLY_PLUGINS)
         unset(PSI_IRIS_HAS_DETACHED_MAM_API CACHE)
         check_cxx_source_compiles("#include <iris/xmpp_mamtask.h>\nint main() { XMPP::MAMTask task(nullptr); task.getBeforePage({}, {}, {}, {}, 1); task.getAfterPage({}, {}, {}, {}, 1); return task.nextCursor().size(); }"
             PSI_IRIS_HAS_DETACHED_MAM_API)
-        unset(CMAKE_REQUIRED_LIBRARIES)
+        unset(PSI_IRIS_HAS_VCARD_PEP_API CACHE)
+        check_cxx_source_compiles([=[
+            #include <iris/xmpp_tasks.h>
+            #include <iris/xmpp_pubsub.h>
+            int main() {
+                XMPP::JT_VCard card(nullptr);
+                card.edit([](const QDomElement &xml) { return XMPP::VCard::withPhoto(xml, {}); });
+                XMPP::PubSubManager pubsub(nullptr);
+                pubsub.publishAvatar(XMPP::AvatarPublication {});
+                return 0;
+            }
+        ]=] PSI_IRIS_HAS_VCARD_PEP_API)
+        set(CMAKE_REQUIRED_LIBRARIES "${_psi_saved_required_libraries}")
+        if(NOT PSI_IRIS_HAS_VCARD_PEP_API)
+            message(FATAL_ERROR "System Iris lacks vCard editing or PEP avatar publication. Use BUNDLED_IRIS=ON or install the matching Iris revision.")
+        endif()
         if(NOT PSI_IRIS_HAS_DETACHED_MAM_API)
             message(FATAL_ERROR "System Iris lacks the detached MAM page API. Use BUNDLED_IRIS=ON or install the matching Iris revision.")
         endif()

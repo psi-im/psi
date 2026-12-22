@@ -1,12 +1,16 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "vcardfactory.h"
+#include "vcardpublication.h"
+#include "iris/xmpp_task.h"
 
 #include "iris/xmpp_vcard.h"
 #include "iris/xmpp_vcard4.h"
 
+#include <QCoreApplication>
 #include <QDomDocument>
 #include <QFile>
 #include <QMimeDatabase>
+#include <QSet>
 
 // Keep cache read and vCard field merging in one translation unit. Tests use
 // these production private methods with real Iris without linking all of Psi.
@@ -93,6 +97,24 @@ bool VCardFactory::applyLegacyPhoto(XMPP::VCard4::VCard &cached, const XMPP::VCa
     return true;
 }
 
+// After a confirmed write the chosen fields win, but the published legacy
+// PHOTO is authoritative. A photo-only edit keeps the merged address book.
+bool VCardFactory::applyPublishedCard(VCard4::VCard &card, const XMPP::VCard &published, bool photoOnly)
+{
+    if (!published)
+        return false;
+    if (!card)
+        card.fromVCardTemp(published);
+    else if (!published.photoURI().isEmpty() && published.photo().isEmpty()) {
+        card.detach();
+        card.setPhoto(VCard4::UriValue(published.photoURI()));
+    } else {
+        const bool changed = replacePhoto(card, published.photo());
+        return changed || !photoOnly;
+    }
+    return true;
+}
+
 // A converted PEP avatar updates only the existing card's PHOTO field.
 // Never create a partial contact record or mutate other shared snapshots.
 bool VCardFactory::replacePhoto(XMPP::VCard4::VCard &cached, const QByteArray &photo)
@@ -105,4 +127,41 @@ bool VCardFactory::replacePhoto(XMPP::VCard4::VCard &cached, const QByteArray &p
     else
         cached.setPhoto(VCard4::UriValue(photo, QMimeDatabase().mimeTypeForData(photo).name()));
     return true;
+}
+
+void VCardPublication::watchWrites(QObject *context, const QList<XMPP::Task *> &writes,
+                                   std::function<void(const QStringList &)> finished)
+{
+    struct Save {
+        QSet<int>   pending;
+        QStringList errors;
+    };
+    const auto save = std::make_shared<Save>();
+    for (int i = 0; i < writes.size(); ++i)
+        save->pending.insert(i);
+    if (writes.isEmpty()) {
+        finished({ QCoreApplication::translate("InfoWidget", "Could not start the vCard update.") });
+        return;
+    }
+    for (int i = 0; i < writes.size(); ++i) {
+        // A task may be destroyed without finishing on disconnect. A normal
+        // finished + destroyed pair must count only once.
+        const auto complete = [save, finished, i](bool success, const QString &reason) {
+            if (!save->pending.remove(i))
+                return;
+            if (!success)
+                save->errors << (reason.isEmpty() ? QCoreApplication::translate(
+                    "InfoWidget", "The server did not confirm the update.") : reason);
+            if (save->pending.isEmpty())
+                finished(save->errors);
+        };
+        auto *task = writes.at(i);
+        if (!task) {
+            complete(false, QCoreApplication::translate("InfoWidget", "Could not start the vCard update."));
+            continue;
+        }
+        QObject::connect(task, &XMPP::Task::finished, context,
+                         [task, complete] { complete(task->success(), task->statusString()); });
+        QObject::connect(task, &QObject::destroyed, context, [complete] { complete(false, {}); });
+    }
 }

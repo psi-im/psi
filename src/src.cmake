@@ -215,7 +215,6 @@ list(APPEND HEADERS
     multifiletransfermodel.h
     networkaccessmanager.h
     passdialog.h
-    pepmanager.h
     pgpkeydlg.h
     pgputil.h
     pixmaputil.h
@@ -286,6 +285,7 @@ list(APPEND HEADERS
     userlist.h
     varlist.h
     vcardfactory.h
+    vcardpublication.h
     vcardphotodlg.h
     voicecalldlg.h
     voicecaller.h
@@ -380,6 +380,7 @@ list(APPEND SOURCES
     applicationinfo.cpp
     avatars.cpp
     avatarblobinflight.h
+    ownavatarpresence.h
     avatarnegativepolicy.h
     bobfilecache.cpp
     bookmarkmanagedlg.cpp
@@ -511,7 +512,6 @@ list(APPEND SOURCES
     multifiletransfermodel.cpp
     networkaccessmanager.cpp
     passdialog.cpp
-    pepmanager.cpp
     pgpkeydlg.cpp
     pgputil.cpp
     pixmaputil.cpp

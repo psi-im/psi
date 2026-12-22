@@ -20,10 +20,7 @@
 #include "mooddlg.h"
 
 #include "iris/xmpp_client.h"
-#include "iris/xmpp_pubsubitem.h"
-#include "iris/xmpp_task.h"
 #include "moodcatalog.h"
-#include "pepmanager.h"
 #include "psiaccount.h"
 #include "psiiconset.h"
 
@@ -55,16 +52,11 @@ MoodDlg::MoodDlg(QList<PsiAccount *> list) : QDialog(nullptr), pa_(list)
 
 void MoodDlg::setMood()
 {
-    QString moodstr = ui_.cb_type->currentText();
-    for (PsiAccount *pa : std::as_const(pa_)) {
-        if (moodstr == tr("<unset>")) {
-            pa->pepManager()->disable("mood", PEP_MOOD_NS, "current");
-        } else {
-            Mood::Type type = MoodCatalog::instance()->findEntryByText(moodstr).type();
-            pa->pepManager()->publish(
-                PEP_MOOD_NS,
-                PubSubItem("current", Mood(type, ui_.le_text->text()).toXml(*pa->client()->rootTask()->doc())));
-        }
-    }
+    const auto moodstr = ui_.cb_type->currentText();
+    Mood mood;
+    if (moodstr != tr("<unset>"))
+        mood = Mood(MoodCatalog::instance()->findEntryByText(moodstr).type(), ui_.le_text->text());
+    for (PsiAccount *pa : std::as_const(pa_))
+        pa->publishPep(mood.toXml(*pa->client()->doc()));
     close();
 }

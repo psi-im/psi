@@ -1,8 +1,11 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "vcardfactory.h"
+#include "vcardpublication.h"
 #include "ownavatarpresence.h"
 #include "iris/xmpp_vcard4.h"
 #include "iris/xmpp_vcard.h"
+#include "iris/xmpp_client.h"
+#include "iris/xmpp_task.h"
 
 #include <QtTest/QtTest>
 #include <QDomDocument>
@@ -10,6 +13,102 @@
 class VCardRequestMergeTest final : public QObject {
     Q_OBJECT
 private slots:
+    void profileWaitsForActualWrites()
+    {
+        class Write final : public XMPP::Task {
+        public:
+            explicit Write(XMPP::Client *client) : Task(client, true) { }
+            using Task::setError;
+            using Task::setSuccess;
+        };
+        XMPP::Client client;
+        int completions = 0;
+        QStringList errors;
+        auto done = [&](const QStringList &result) {
+            ++completions;
+            errors = result;
+        };
+
+        Write legacyOnly(&client);
+        VCardPublication::watchWrites(this, { &legacyOnly }, done);
+        legacyOnly.setSuccess();
+        QCOMPARE(completions, 1);
+        QVERIFY(errors.isEmpty());
+
+        Write profile(&client);
+        auto avatar = std::make_unique<Write>(&client);
+        VCardPublication::watchWrites(this, { &profile, avatar.get() }, done);
+        avatar->setSuccess();
+        avatar.reset();
+        QCOMPARE(completions, 1);
+        profile.setError(500, QStringLiteral("rejected"));
+        QCOMPARE(completions, 2);
+        QCOMPARE(errors, QStringList { QStringLiteral("rejected") });
+
+        auto interrupted = std::make_unique<Write>(&client);
+        VCardPublication::watchWrites(this, { nullptr, interrupted.get() }, done);
+        QCOMPARE(completions, 2);
+        interrupted.reset();
+        QCOMPARE(completions, 3);
+        QCOMPARE(errors.size(), 2);
+    }
+
+    void publicationTargets()
+    {
+        for (bool pep : { false, true }) {
+            for (bool conversion : { false, true }) {
+                const auto room = VCardPublication::targets(true, pep, conversion);
+                QVERIFY(!room.pep && room.legacy);
+            }
+        }
+        const auto oldServer = VCardPublication::targets(false, false, false);
+        QVERIFY(!oldServer.pep && oldServer.legacy);
+        const auto independent = VCardPublication::targets(false, true, false);
+        QVERIFY(independent.pep && independent.legacy);
+        const auto converted = VCardPublication::targets(false, true, true);
+        QVERIFY(converted.pep && !converted.legacy);
+    }
+
+    void confirmedLegacyWritesShareOneCachePolicy()
+    {
+        XMPP::VCard4::VCard card;
+        card.setFullName(QStringLiteral("Edited"));
+        auto server = XMPP::VCard::makeEmpty();
+        server.setFullName(QStringLiteral("Legacy"));
+        server.setPhoto("server-photo");
+        QVERIFY(VCardFactory::applyPublishedCard(card, server, false));
+        QCOMPARE(card.fullName().preferred().data, QStringLiteral("Edited"));
+        QCOMPARE(QByteArray(card.photo()), QByteArray("server-photo"));
+        QVERIFY(!VCardFactory::applyPublishedCard(card, server, true));
+        const auto snapshot = card;
+        server.setPhoto({});
+        QVERIFY(VCardFactory::applyPublishedCard(card, server, true));
+        QVERIFY(card.photo().isEmpty());
+        QCOMPARE(QByteArray(snapshot.photo()), QByteArray("server-photo"));
+        QCOMPARE(card.fullName().preferred().data, QStringLiteral("Edited"));
+        server.setPhotoURI(QStringLiteral("https://example.org/avatar"));
+        QVERIFY(VCardFactory::applyPublishedCard(card, server, false));
+        QCOMPARE(card.photo().first().data.url, QUrl(QStringLiteral("https://example.org/avatar")));
+        XMPP::VCard4::VCard cold;
+        QVERIFY(VCardFactory::applyPublishedCard(cold, server, true));
+        QCOMPARE(cold.fullName().preferred().data, QStringLiteral("Legacy"));
+        QVERIFY(!VCardFactory::applyPublishedCard(cold, {}, true));
+    }
+
+    void profileReplyPreservesAnAlreadyConvertedPhoto()
+    {
+        XMPP::VCard4::VCard fields;
+        fields.setFullName(QStringLiteral("New name"));
+        const auto original = fields;
+        XMPP::VCard4::VCard cached;
+        cached.setFullName(QStringLiteral("Old name"));
+        cached.setPhoto(XMPP::VCard4::UriValue(QByteArray("converted"), QStringLiteral("image/png")));
+        QVERIFY(VCardFactory::applyLegacyPhoto(fields, cached));
+        QCOMPARE(QByteArray(fields.photo()), QByteArray("converted"));
+        QCOMPARE(fields.fullName().preferred().data, QStringLiteral("New name"));
+        QVERIFY(original.photo().isEmpty());
+    }
+
     void ownPhotoIsSessionScoped()
     {
         OwnAvatarPresence state;

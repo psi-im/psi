@@ -28,6 +28,7 @@
 #include <memory>
 #include <functional>
 
+class QDomElement;
 class PsiAccount;
 
 namespace XMPP {
@@ -51,6 +52,7 @@ public:
     Q_DECLARE_FLAGS(Flags, Flag);
 
     static VCardFactory *instance();
+    static bool isVCard4Item(const QString &node, const QDomElement &payload);
     VCard4::VCard        vcard(const Jid &, Flags flags = {});
     const VCard4::VCard  mucVcard(const Jid &j) const;
     // MUC occupant nicks are reusable; discard a departed occupant's
@@ -58,6 +60,8 @@ public:
     void forgetMucVCard(const Jid &j);
 
     Task *setVCard(PsiAccount *account, const VCard4::VCard &v, const Jid &targetJid, VCardFactory::Flags flags);
+    Task *publishOwnFields(PsiAccount *account, const VCard4::VCard &fields);
+    Task *publishOwnPhoto(PsiAccount *account, const QByteArray &png, std::function<bool()> current);
     VCardRequest *getVCard(PsiAccount *account, const Jid &, VCardFactory::Flags flags = {});
     // Fetch only the legacy vcard-temp store, which owns XEP-0153 photo hashes.
     // The caller still receives the full vcard-temp IQ payload; only the
@@ -84,10 +88,13 @@ private:
     VCardFactory();
     ~VCardFactory();
     friend class VCardRequest;
+    Task *sendWrite(PsiAccount *account, JT_VCard *legacy, const Jid &target,
+                    const VCard4::VCard &fields, Flags flags);
+    static bool applyPublishedCard(VCard4::VCard &card, const XMPP::VCard &published, bool photoOnly);
     void saveVCard(const Jid &, const VCard4::VCard &, VCardFactory::Flags flags);
 
     // Keep the disk parser out of headers; tests call the same production
-    // reader without needing to link all of PsiAccount and PEPManager.
+    // reader without needing to link all of PsiAccount.
     static VCard4::VCard readCachedVCard(const QString &fileName);
     static bool shouldFetchModern(Flags flags);
     static void supplementFromLegacy(VCard4::VCard &modern, const VCard4::VCard &legacy);

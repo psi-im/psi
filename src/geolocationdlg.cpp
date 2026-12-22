@@ -22,9 +22,6 @@
 #include "geolocation.h"
 #include "iconset.h"
 #include "iris/xmpp_client.h"
-#include "iris/xmpp_pubsubitem.h"
-#include "iris/xmpp_task.h"
-#include "pepmanager.h"
 #include "psiaccount.h"
 
 #include <QLineEdit>
@@ -162,13 +159,7 @@ void GeoLocationDlg::setGeoLocation()
     if (!ui_.le_text->text().isEmpty())
         geoloc.setText(ui_.le_text->text());
 
-    for (PsiAccount *pa : std::as_const(pa_)) {
-        if (geoloc.isNull()) {
-            pa->pepManager()->disable(PEP_GEOLOC_TN, PEP_GEOLOC_NS, "current");
-        } else {
-            pa->pepManager()->publish(PEP_GEOLOC_NS,
-                                      PubSubItem("current", geoloc.toXml(*pa->client()->rootTask()->doc())));
-        }
-    }
+    for (PsiAccount *pa : std::as_const(pa_))
+        pa->publishPep(geoloc.toXml(*pa->client()->doc()));
     close();
 }

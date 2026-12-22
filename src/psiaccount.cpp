@@ -84,7 +84,6 @@
 #include "mooddlg.h"
 #include "networkaccessmanager.h"
 #include "passdialog.h"
-#include "pepmanager.h"
 // #include "physicallocation.h"
 #ifdef PSI_PLUGINS
 #include "pluginmanager.h"
@@ -521,8 +520,6 @@ public:
     WbManager *wbManager = nullptr;
 #endif
 
-    // PubSub
-    PEPManager *pepManager = nullptr;
     PsiDisplayedSync *displayedSync = nullptr;
 
     // Bookmarks
@@ -1433,10 +1430,18 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
 
     d->client->setNetworkAccessManager(d->psi->networkAccessManager());
 
-    // Initialize PubSub stuff
-    d->pepManager = new PEPManager(d->client, d->client->serverInfoManager());
-    connect(d->pepManager, &PEPManager::itemPublished, this, &PsiAccount::itemPublished);
-    connect(d->pepManager, &PEPManager::itemRetracted, this, &PsiAccount::itemRetracted);
+    // Apply retractions before replacements from the same notification.
+    connect(d->client->pubSubManager(), &PubSubManager::eventReceived, this,
+            [this](const Jid &service, const PubSubEvent &event) {
+                if (event.type() != PubSubEvent::Type::Items)
+                    return;
+                if (!event.retractions().isEmpty())
+                    itemRetracted(service, event.node());
+                for (const auto &item : event.items()) {
+                    if (!item.payload().isNull())
+                        itemPublished(service, event.node(), item);
+                }
+            });
     d->pepAvailable = false;
     d->displayedSync = new PsiDisplayedSync(*this);
     connect(d->displayedSync, &PsiDisplayedSync::unreadQueueChanged, this, [this](const Jid &chat) {
@@ -1454,6 +1459,11 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
     // Avatars
     d->avatarFactory = new AvatarFactory(this);
     d->self.setAvatarFactory(avatarFactory());
+    connect(d->avatarFactory, &AvatarFactory::avatarPublishFailed, this, [this](const QString &reason) {
+        if (isAvailable())
+            QMessageBox::warning(nullptr, tr("Avatar"),
+                                 tr("Unable to update the avatar for %1.\n%2").arg(jid().bare(), reason));
+    }, Qt::QueuedConnection);
 
     connect(VCardFactory::instance(), &VCardFactory::legacyPhotoPublished, this,
             [this](PsiAccount *owner, const QByteArray &photo) {
@@ -1600,7 +1610,6 @@ PsiAccount::~PsiAccount()
     delete d->voiceCaller;
     delete d->ahcManager;
     delete d->privacyManager;
-    delete d->pepManager;
     // PsiEncryptionController unregisters Iris methods and owns the OMEMO
     // backend, so it must die while XMPP::Client is still alive.
     delete d->encryptionController;
@@ -4048,7 +4057,7 @@ void PsiAccount::publishTune(const Tune &tune)
         t.appendChild(textTag(doc, "length", QString::number(tune.time())));
 
     d->lastTune = tune;
-    d->pepManager->publish("http://jabber.org/protocol/tune", PubSubItem("current", t));
+    publishPep(t);
 }
 
 void PsiAccount::setAutoAwayStatus(AutoAway status) { d->setAutoAway(status); }
@@ -4477,9 +4486,8 @@ void PsiAccount::enableNotifyOnline()
         notifyOnlineOk = true;
 }
 
-void PsiAccount::itemRetracted(const Jid &j, const QString &n, const PubSubRetraction &item)
+void PsiAccount::itemRetracted(const Jid &j, const QString &n)
 {
-    Q_UNUSED(item);
     // User Tune
     if (n == "http://jabber.org/protocol/tune") {
         // Parse tune
@@ -4566,7 +4574,7 @@ void PsiAccount::itemPublished(const Jid &j, const QString &n, const PubSubItem 
             u->setGeoLocation(geoloc);
             cpUpdate(*u);
         }
-    } else if (n == QLatin1String("urn:ietf:params:xml:ns:vcard-4.0")) {
+    } else if (VCardFactory::isVCard4Item(n, item.payload())) {
         // we are interested only in our own at the moment
         if (j.compare(d->jid, false)) {
             VCard4::VCard vcard(item.payload());
@@ -7521,7 +7529,19 @@ bool PsiAccount::ensureKey(const Jid &j)
 
 ServerInfoManager *PsiAccount::serverInfoManager() { return d->client->serverInfoManager(); }
 
-PEPManager *PsiAccount::pepManager() { return d->pepManager; }
+XMPP::Task *PsiAccount::publishPep(const QDomElement &payload, const QString &node)
+{
+    if (!serverInfoManager()->hasPEP() || payload.isNull())
+        return nullptr;
+    const auto target = node.isEmpty() ? payload.namespaceURI() : node;
+    auto *task = d->client->pubSubManager()->publish({}, target, PubSubItem(QStringLiteral("current"), payload));
+    connect(task, &Task::finished, this, [task, target] {
+        if (!task->success())
+            qWarning() << "PEP publish failed" << target << task->statusString();
+    });
+    task->go(true);
+    return task;
+}
 
 BookmarkManager *PsiAccount::bookmarkManager() { return d->bookmarkManager; }
 

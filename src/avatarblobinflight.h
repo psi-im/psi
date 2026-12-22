@@ -65,6 +65,12 @@ public:
 
     bool hasFlight(const QByteArray &hash) const { return pending_.contains(hash); }
 
+    bool current(const QByteArray &hash, quint64 token) const
+    {
+        const auto it = pending_.constFind(hash);
+        return it != pending_.cend() && it->token == token;
+    }
+
     QStringList waiters(const QByteArray &hash) const
     {
         const auto it = pending_.constFind(hash);

@@ -25,11 +25,10 @@
 #include "iris/xmpp_tasks.h"
 #include "iris/xmpp_vcard.h"
 #include "jidutil.h"
-#include "pepmanager.h"
 #include "profiles.h"
 #include "psiaccount.h"
 
-#include "iris/xmpp-im/xmpp_pubsubitem.h"
+#include "iris/xmpp_pubsub.h"
 #include "iris/xmpp-im/xmpp_serverinfomanager.h"
 #include "iris/xmpp-im/xmpp_vcard4.h"
 
@@ -44,7 +43,6 @@
 // #define VCF_DEBUG 1
 
 #define PEP_VCARD4_NODE "urn:xmpp:vcard4"
-#define CONTACTS_NODE "urn:xmpp:contacts"
 #define PEP_VCARD4_NS "urn:ietf:params:xml:ns:vcard-4.0"
 
 using VCardRequestQueue = QList<VCardRequest *>;
@@ -238,34 +236,16 @@ VCard4::VCard VCardFactory::vcard(const Jid &j, Flags flags)
 }
 
 /**
- * \brief Call this when you need to update vCard in cache.
- */
-// void VCardFactory::setVCard(const Jid &j, const VCard &v) { saveVCard(j, v); }
-
-/**
  * \brief Updates vCard on specified \a account.
  */
 Task *VCardFactory::setVCard(PsiAccount *account, const VCard4::VCard &v, const Jid &targetJid, Flags flags)
 {
-    if ((flags & MucRoom) || (flags & ForceVCardTemp)) {
-        // || !account->client()->serverInfoManager()->hasPersistentStorage()) {
-        JT_VCard *jtVCard_ = new JT_VCard(account->client()->rootTask());
-        const QPointer<PsiAccount> owner(account);
-        connect(jtVCard_, &JT_VCard::finished, this, [this, v, jtVCard_, flags, owner, self = targetJid.isNull()] {
-            if (jtVCard_->success()) {
-                saveVCard(jtVCard_->jid(), v, flags);
-                if (self && owner && !(flags & MucRoom))
-                    emit legacyPhotoPublished(owner.data(), jtVCard_->vcard().photo());
-            }
-        });
-        jtVCard_->set(targetJid.isNull() ? account->jid() : targetJid, v.toVCardTemp(), !targetJid.isNull());
-        jtVCard_->go(true);
-        return jtVCard_;
+    JT_VCard *legacy = nullptr;
+    if (flags & (MucRoom | ForceVCardTemp)) {
+        legacy = new JT_VCard(account->client()->rootTask());
+        legacy->set(targetJid.isNull() ? account->jid() : targetJid, v.toVCardTemp(), !targetJid.isNull());
     }
-    QDomDocument *doc = account->client()->doc();
-    QDomElement   el  = v.toXmlElement(*doc);
-
-    return account->pepManager()->publish(QLatin1String(PEP_VCARD4_NODE), PubSubItem(QLatin1String("current"), el));
+    return sendWrite(account, legacy, targetJid, v, flags);
 }
 
 /**
@@ -279,6 +259,54 @@ VCardRequest *VCardFactory::getVCard(PsiAccount *account, const Jid &jid, Flags 
 VCardRequest *VCardFactory::getVCardPhoto(PsiAccount *account, const Jid &jid, Flags flags)
 {
     return queuedLoader_->enqueue(account, jid, flags | PhotoOnly, QueuedLoader::HighPriority);
+}
+
+Task *VCardFactory::publishOwnFields(PsiAccount *account, const VCard4::VCard &fields)
+{
+    auto *task = new JT_VCard(account->client()->rootTask());
+    task->edit([xml = fields.toVCardTemp().toXml(task->doc())](const QDomElement &original) {
+        return XMPP::VCard::withProfile(original, xml);
+    });
+    return sendWrite(account, task, {}, fields, {});
+}
+
+Task *VCardFactory::publishOwnPhoto(PsiAccount *account, const QByteArray &png, std::function<bool()> current)
+{
+    auto *task = new JT_VCard(account->client()->rootTask());
+    task->edit([png](const QDomElement &original) { return XMPP::VCard::withPhoto(original, png); },
+               std::move(current));
+    return sendWrite(account, task, {}, {}, PhotoOnly);
+}
+
+Task *VCardFactory::sendWrite(PsiAccount *account, JT_VCard *legacy, const Jid &target,
+                              const VCard4::VCard &fields, Flags flags)
+{
+    Task *task = legacy;
+    if (!legacy) {
+        task = account->publishPep(fields.toXmlElement(*account->client()->doc()), QLatin1String(PEP_VCARD4_NODE));
+        // On a dual write the legacy reply owns the cache update and PHOTO.
+        if (!task || !account->serverInfoManager()->accountFeatures().hasAvatarConversion())
+            return task;
+    }
+
+    const bool own = target.isNull() && !(flags & MucRoom);
+    const auto jid = own ? account->jid().withResource({}) : target;
+    connect(task, &Task::finished, account, [this, account, task, legacy, fields, flags, jid, own] {
+        if (!task->success())
+            return;
+        auto card = flags & PhotoOnly ? vcard(jid) : fields;
+        if (!legacy) {
+            // XEP-0084 can finish before the profile IQ. Keep the latest PHOTO.
+            applyLegacyPhoto(card, vcard(jid));
+        }
+        if (!legacy || applyPublishedCard(card, legacy->vcard(), flags & PhotoOnly))
+            saveVCard(jid, card, flags & ~PhotoOnly);
+        if (legacy && own)
+            emit legacyPhotoPublished(account, legacy->vcard().photo());
+    });
+    if (legacy)
+        legacy->go(true);
+    return task;
 }
 
 void VCardFactory::setPhoto(const Jid &j, const QByteArray &photo, Flags flags)
@@ -304,29 +332,17 @@ void VCardFactory::deletePhoto(const Jid &j, Flags flags)
 void VCardFactory::ensureVCardPhotoUpdated(PsiAccount *acc, const Jid &jid, Flags flags, const QByteArray &newPhotoHash,
                                            std::function<bool()> stillNeeded)
 {
-    VCard4::VCard vc;
-    if (flags & MucUser) {
-        vc = mucVcard(jid);
-    } else {
-        vc = vcard(jid);
-    }
     if (newPhotoHash.isEmpty()) {
-        if (!vc || vc.photo().isEmpty()) { // we didn't have it and still don't
-            return;
-        }
-        vc.setPhoto(VCard4::PAdvUris {}); // reset photo;
-        saveVCard(jid, vc, flags);
-
+        deletePhoto(jid, flags);
         return;
     }
-    auto oldHash = vc ? QCryptographicHash::hash(QByteArray(vc.photo()), QCryptographicHash::Sha1) : QByteArray();
+    const auto vc = flags & MucUser ? mucVcard(jid) : vcard(jid);
+    const auto oldHash = vc ? QCryptographicHash::hash(QByteArray(vc.photo()), QCryptographicHash::Sha1) : QByteArray();
     if (oldHash != newPhotoHash) {
 #ifdef VCF_DEBUG
-        qDebug() << "hash mismatch. old=" << oldHash.toHex() << "new=" << photoHash.toHex();
+        qDebug() << "hash mismatch. old=" << oldHash.toHex() << "new=" << newPhotoHash.toHex();
 #endif
-        if (!newPhotoHash.isEmpty()) {
-            flags |= VCardFactory::ForceVCardTemp;
-        }
+        flags |= VCardFactory::ForceVCardTemp;
         queuedLoader_->enqueue(acc, jid, flags | PhotoOnly, QueuedLoader::NormalPriority, std::move(stillNeeded));
     }
 }
@@ -343,7 +359,6 @@ public:
     VCard4::VCard vcard;
     ErrorPtr      error;
     QString       statusString;
-    bool          storeAnswered = false;
 
     Private(PsiAccount *pa, const Jid &jid, VCardFactory::Flags flags) :
         accounts({ { pa } }), jid(jid), flags(flags) { }
@@ -381,14 +396,12 @@ void VCardRequest::executeVCardTemp(PsiAccount *pa)
             VCard4::VCard legacy;
             legacy.fromVCardTemp(task->vcard());
             VCardFactory::supplementFromLegacy(d->vcard, legacy);
-            d->storeAnswered = true;
             d->error.reset();
             d->statusString.clear();
         } else if (task->error().condition == Stanza::Error::ErrorCond::ItemNotFound) {
-            d->storeAnswered = true;
             d->error.reset();
             d->statusString.clear();
-        } else if (!d->storeAnswered) {
+        } else if (!d->vcard) {
             d->error.reset(new Stanza::Error(task->error()));
             d->statusString = task->statusString();
         }
@@ -400,17 +413,26 @@ void VCardRequest::executeVCardTemp(PsiAccount *pa)
     task->go(true);
 }
 
+bool VCardFactory::isVCard4Item(const QString &node, const QDomElement &payload)
+{
+    return (node == QLatin1String(PEP_VCARD4_NODE) || node == QLatin1String(PEP_VCARD4_NS))
+        && payload.namespaceURI() == QLatin1String(PEP_VCARD4_NS) && payload.localName() == QLatin1String("vcard");
+}
+
 void VCardRequest::executePubSub(PsiAccount *pa)
 {
-    auto task = pa->pepManager()->get(d->jid, QLatin1String(PEP_VCARD4_NODE), QLatin1String("current"));
-    task->connect(task, &PEPGetTask::finished, this, [this, task, ppa = QPointer<PsiAccount>(pa)]() {
+    auto *task = pa->client()->pubSubManager()->items(d->jid.withResource({}), QLatin1String(PEP_VCARD4_NODE),
+                                                      { QStringLiteral("current") });
+    connect(task, &Task::finished, this, [this, task, ppa = QPointer<PsiAccount>(pa)] {
         if (task->success()) {
-            d->storeAnswered = true;
-            if (!task->items().empty())
-                d->vcard = VCard4::VCard(task->items().last().payload());
-        } else if (task->error().condition == Stanza::Error::ErrorCond::ItemNotFound) {
-            d->storeAnswered = true;
-        } else {
+            for (const auto &item : task->items()) {
+                if (item.id() == QLatin1String("current")
+                    && VCardFactory::isVCard4Item(QLatin1String(PEP_VCARD4_NODE), item.payload())) {
+                    d->vcard = VCard4::VCard(item.payload());
+                    break;
+                }
+            }
+        } else if (task->error().condition != Stanza::Error::ErrorCond::ItemNotFound) {
             d->error.reset(new Stanza::Error(task->error()));
             d->statusString = task->statusString();
         }
@@ -418,10 +440,15 @@ void VCardRequest::executePubSub(PsiAccount *pa)
             executeVCardTemp(ppa);
             return;
         }
-        // Disconnected between the two requests; terminate the queue entry.
+        // A missing PEP item cannot confirm that there is no legacy card.
+        if (!d->vcard && !d->error) {
+            d->error = std::make_unique<Stanza::Error>();
+            d->statusString = tr("Disconnected before the vCard could be retrieved.");
+        }
         emit finished();
         deleteLater();
     });
+    task->go(true);
 }
 
 void VCardRequest::merge(PsiAccount *account, const Jid &, VCardFactory::Flags flags)

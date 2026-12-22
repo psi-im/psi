@@ -22,9 +22,6 @@
 #include "activitycatalog.h"
 #include "iconset.h"
 #include "iris/xmpp_client.h"
-#include "iris/xmpp_pubsubitem.h"
-#include "iris/xmpp_task.h"
-#include "pepmanager.h"
 #include "psiaccount.h"
 
 ActivityDlg::ActivityDlg(QList<PsiAccount *> list) : QDialog(nullptr), pa_(list)
@@ -94,22 +91,15 @@ void ActivityDlg::setActivity()
     QString generalActivityStr  = ui_.cb_general_type->currentText();
     QString specificActivityStr = ui_.cb_specific_type->currentText();
 
-    for (PsiAccount *pa : std::as_const(pa_)) {
-        if (generalActivityStr == tr("<unset>")) {
-            pa->pepManager()->disable(PEP_ACTIVITY_TN, PEP_ACTIVITY_NS, "current");
-        } else {
-            ActivityCatalog *ac          = ActivityCatalog::instance();
-            Activity::Type   generalType = ac->findEntryByText(generalActivityStr).type();
-
-            Activity::SpecificType specificType = Activity::UnknownSpecific;
-            if (specificActivityStr != tr("<unset>")) {
-                specificType = ac->findEntryByText(specificActivityStr).specificType();
-            }
-            pa->pepManager()->publish(PEP_ACTIVITY_NS,
-                                      PubSubItem("current",
-                                                 Activity(generalType, specificType, ui_.le_description->text())
-                                                     .toXml(*pa->client()->rootTask()->doc())));
-        }
+    Activity activity;
+    if (generalActivityStr != tr("<unset>")) {
+        auto *ac = ActivityCatalog::instance();
+        const auto general = ac->findEntryByText(generalActivityStr).type();
+        const auto specific = specificActivityStr == tr("<unset>") ? Activity::UnknownSpecific
+                                                                   : ac->findEntryByText(specificActivityStr).specificType();
+        activity = Activity(general, specific, ui_.le_description->text());
     }
+    for (PsiAccount *pa : std::as_const(pa_))
+        pa->publishPep(activity.toXml(*pa->client()->doc()));
     close();
 }
