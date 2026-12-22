@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "historysqlreadworker.h"
+#include "mucmessageauthor.h"
 
 #include <QDebug>
 #include <QJsonArray>
@@ -46,7 +47,7 @@ private:
 // the fields involved in rendering have to agree for payload eviction.
 QJsonObject presentationExtras(QJsonObject extras)
 {
-    for (const auto name : { "psi:message", "psi:origin", "psi:ids", "psi:occupant", "psi:encrypted",
+    for (const auto name : { "psi:message", "psi:origin", "psi:ids", "psi:occupant", "psi:muc-author", "psi:encrypted",
                              "psi:encryption-protocol", "psi:ciphertext-fingerprint", "psi:events" })
         extras.remove(QLatin1String(name));
     return extras;
@@ -430,6 +431,7 @@ void HistorySqlReadWorker::write(HistoryWriteRequest request)
     bool ok = false;
     if (request.type == HistoryWriteRequest::Append) {
         const auto &event = request.encoded;
+        const auto mucAuthor = event.type == 9 ? MucMessageAuthor::fromExtra(event.extras) : QString();
         // JID resource can contain '/', so never try to reconstruct it
         // by splitting the full JID string in this Qt-only worker.
         const QString jid = request.contactPeer;
@@ -521,7 +523,7 @@ void HistorySqlReadWorker::write(HistoryWriteRequest request)
                             ok = update.exec()
                                 && HistoryArchive::recordRevision(db_, roomDelivery, contactId, event.type,
                                                                    event.direction, event.sender, event.messageId,
-                                                                   event.replaceId)
+                                                                   event.replaceId, mucAuthor)
                                 && HistoryArchive::recordMessageStates(db_, { roomDelivery })
                                 && (!eventStoredHook_ || eventStoredHook_(db_, roomDelivery, &result.mediaLinksRemoved));
                             result.payloadMatches = ok;
@@ -554,7 +556,7 @@ void HistorySqlReadWorker::write(HistoryWriteRequest request)
                         result.eventId = eventId;
                         if (event.isMessage)
                             ok = HistoryArchive::recordRevision(db_, eventId, contactId, event.type, event.direction,
-                                                                event.sender, event.messageId, event.replaceId)
+                                                                event.sender, event.messageId, event.replaceId, mucAuthor)
                                 && HistoryArchive::recordMessageStates(db_, { eventId })
                                 && (!eventStoredHook_ || eventStoredHook_(db_, eventId, &result.mediaLinksRemoved));
                     }

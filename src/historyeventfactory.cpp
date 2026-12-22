@@ -2,6 +2,7 @@
 #include "historyeventfactory.h"
 
 #include "historymessageextras.h"
+#include "mucmessageauthor.h"
 #include "iris/xmpp_forwarding.h"
 #include "psiaccount.h"
 #include "psicon.h"
@@ -41,7 +42,7 @@ HistoryEventFactory::Encoded HistoryEventFactory::encode(const PsiEvent::Ptr &ev
         out.subject = message.subject(out.language);
         out.body = message.decryptionFailure() == Message::DecryptionFailure::None
             ? message.body(out.language) : QString();
-        out.extras   = HistoryMessageExtras::encode(message, me->ciphertextIdentity());
+        out.extras   = HistoryMessageExtras::encode(message, me->ciphertextIdentity(), me->mucAuthor());
         // The live/MAM match uses the default-language payload, not the
         // localized fields chosen for the EDB text columns.
         out.matchBody = message.decryptionFailure() == Message::DecryptionFailure::None
@@ -49,7 +50,7 @@ HistoryEventFactory::Encoded HistoryEventFactory::encode(const PsiEvent::Ptr &ev
         out.matchSubject = message.subject();
         out.sender = message.from().full();
         out.messageId = message.id();
-        out.replaceId = message.replaceId();
+        out.replaceId = message.retraction().isEmpty() ? message.replaceId() : QString();
         return out;
     }
     if (event->type() == PsiEvent::Auth) {
@@ -123,6 +124,8 @@ PsiEvent::Ptr HistoryEventFactory::decode(PsiCon *psi, const QSqlRecord &record)
         if (m.decryptionFailure() != Message::DecryptionFailure::None)
             m.setBody(HistoryMessageExtras::decryptionFailureText(m.decryptionFailure()));
         MessageEvent::Ptr me(new MessageEvent(m, pa));
+        if (type == 9)
+            me->setMucAuthor(MucMessageAuthor::fromExtra(record.value("extra_data").toString()));
         me->setOriginLocal((record.value("direction").toInt() == 1));
         return me.staticCast<PsiEvent>();
     }

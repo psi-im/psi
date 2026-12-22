@@ -22,6 +22,7 @@
 
 #include "advwidget.h"
 #include "languagemanager.h"
+#include "mucmessageauthor.h"
 #include "mucmanager.h"
 #include "psievent.h"
 #include "tabbablewidget.h"
@@ -93,6 +94,7 @@ public:
     const QString   &nick() const;
     const QDateTime &lastMsgTime() const;
     bool             isLastMessageAlert() const;
+    MucMessageAuthor::Policy messageAuthorPolicy() const;
 
     bool        isInactive() const;
     void        reactivate();
@@ -198,7 +200,6 @@ private:
     bool lastWasEncrypted_ = false;
     QPointer<XMPP::DiscoInfoTask> roomDiscoTask_;
     bool roomInfoKnown_ = false;
-    bool roomModerationSupported_ = false;
     bool roomMembersOnly_ = false;
     bool roomNonAnonymous_ = false;
     QAction *encryptionAction_ = nullptr;

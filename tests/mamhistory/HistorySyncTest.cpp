@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "historysync.h"
 #include "historymessageextras.h"
+#include "mucmessageauthor.h"
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSignalSpy>
@@ -138,7 +139,7 @@ struct Fixture {
         c.readAfter = [this](const HistoryArchive::Key &k, const QString &after, int limit, int snapshot) {
             return HistoryArchive::readAfter(db, k, after, limit, snapshot);
         };
-        c.lookup = [this](const HistoryArchive::Key &, const QString &uid, const QDateTime &) {
+        c.lookup = [this](const HistoryArchive::Key &key, const QString &uid, const QDateTime &) {
             HistorySync::CachedMessage cached;
             QSqlQuery                  q(db);
             q.prepare("SELECT e.m_text,e.extra_data,e.date FROM archive_items i JOIN events e ON e.id=i.event_id WHERE "
@@ -149,7 +150,8 @@ struct Fixture {
                 if (extra.contains("psi:decoded") && !extra.value("psi:decoded").toBool())
                     return cached;
                 cached.message.setBody(q.value(0).toString());
-                cached.message.setType(Message::Type::Chat);
+                cached.message.setType(key.room ? Message::Type::Groupchat : Message::Type::Chat);
+                cached.mucAuthor = MucMessageAuthor::fromExtra(q.value(1).toString());
                 HistoryMessageExtras::restore(q.value(1).toString(), cached.message);
                 cached.message.setTimeStamp(q.value(2).toDateTime());
                 cached.protocolOnly = QJsonDocument::fromJson(q.value(1).toString().toUtf8())
@@ -312,6 +314,54 @@ public:
 class HistorySyncTest final : public QObject {
     Q_OBJECT
 private slots:
+    void roomDiscoveryAppliesOnlyToFreshArchiveResults_data()
+    {
+        QTest::addColumn<bool>("advertised");
+        QTest::newRow("no-retroactive-trust") << false;
+        QTest::newRow("verified-before-replay") << true;
+    }
+
+    void roomDiscoveryAppliesOnlyToFreshArchiveResults()
+    {
+        QFETCH(bool, advertised);
+        Fixture f;
+        f.key.room = true;
+        f.key.peer = f.key.archive = QStringLiteral("room@conference.example.test");
+        const auto feature = QStringLiteral("urn:xmpp:occupant-id:0");
+        HistorySync::Query query;
+        if (advertised)
+            query.archiveFeatures.addFeature(feature);
+        HistorySync sync(f.context(), query, f.key.peer, true);
+        QSignalSpy done(&sync, &HistorySync::finished);
+        sync.go();
+        QTRY_COMPARE(f.wire.sent.size(), 1);
+        auto raw = f.result("room-id", 1, "<body>hello</body><occupant-id xmlns='urn:xmpp:occupant-id:0' id='A'/>");
+        auto stanza = raw.firstChildElement("forwarded").firstChildElement("message");
+        stanza.setAttribute("type", "groupchat");
+        stanza.setAttribute("from", f.key.peer + QStringLiteral("/Alice"));
+        stanza.removeAttribute("to");
+        QVERIFY(f.reply(f.wire.sent.last(), { raw }));
+        QTRY_COMPARE(done.size(), 1);
+        QVERIFY2(sync.success(), qPrintable(sync.statusString()));
+        QCOMPARE(sync.entries().size(), 1);
+        const auto expected = advertised ? QStringLiteral("o:A") : QString();
+        QCOMPARE(MucMessageAuthor::fromExtra(sync.entries().first().extra), expected);
+
+        f.online = false;
+        HistorySync::Query later;
+        if (!advertised)
+            later.archiveFeatures.addFeature(feature);
+        HistorySync replay(f.context(), later, f.key.peer, true);
+        QSignalSpy restored(&replay, &HistorySync::finished);
+        replay.go();
+        QTRY_COMPARE(restored.size(), 1);
+        QVERIFY2(replay.success(), qPrintable(replay.statusString()));
+        QVERIFY(replay.fromCache());
+        QCOMPARE(replay.entries().size(), 1);
+        QCOMPARE(MucMessageAuthor::fromExtra(replay.entries().first().extra), expected);
+        QCOMPARE(f.wire.sent.size(), 1);
+    }
+
     void detachedSearchDoesNotCertifyTimelineOrConsumeEncryptedKeys()
     {
         Fixture f;

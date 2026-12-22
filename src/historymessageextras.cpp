@@ -282,7 +282,8 @@ QString HistoryMessageExtras::decryptionFailureText(XMPP::Message::DecryptionFai
     return {};
 }
 
-QString HistoryMessageExtras::encode(const XMPP::Message &message, const QString &ciphertextIdentity)
+QString HistoryMessageExtras::encode(const XMPP::Message &message, const QString &ciphertextIdentity,
+                                     const QString &mucAuthor)
 {
     if (message.isNull())
         return {};
@@ -387,6 +388,8 @@ QString HistoryMessageExtras::encode(const XMPP::Message &message, const QString
         extra.insert("psi:origin", message.originId());
     if (message.type() == XMPP::Message::Type::Groupchat || !message.occupantId().isEmpty())
         extra.insert("psi:occupant", message.occupantId());
+    if (message.type() == XMPP::Message::Type::Groupchat && !mucAuthor.isEmpty())
+        extra.insert("psi:muc-author", mucAuthor);
     if (message.wasEncrypted() || !ciphertextIdentity.isEmpty()) {
         extra.insert("psi:encrypted", true);
         extra.insert("psi:encryption-protocol", message.encryptionProtocol());

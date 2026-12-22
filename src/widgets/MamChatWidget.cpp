@@ -12,6 +12,7 @@
 #include "filesharingmanager.h"
 #include "fileutil.h"
 #include "iconset.h"
+#include "mucmessageauthor.h"
 #include "psirichtext.h"
 #include "textutil.h"
 #include "urlobject.h"
@@ -1301,9 +1302,8 @@ void MamChatWidget::updateTextSearchHighlight(int index, QWidget *row)
 
 bool MamChatWidget::sameSender(const MessageView &a, const MessageView &b) const
 {
-    // The widget is scoped to one conversation. A direct-chat sender can use
-    // several resources or display names, whereas a MUC nick is the sender.
-    return a.isLocal() == b.isLocal() && (!groupChat_ || a.nick() == b.nick());
+    return a.isLocal() == b.isLocal()
+        && (!groupChat_ || (a.nick() == b.nick() && MucMessageAuthor::same(a.mucAuthor(), b.mucAuthor())));
 }
 
 namespace {
@@ -1318,6 +1318,32 @@ quint64 historyTextHash(const QString &text)
 }
 }
 
+bool MamChatWidget::canMergeDelivery(const Row &row, const MessageView &incoming) const
+{
+    const auto &previous = row.message;
+    if (sameSender(previous, incoming))
+        return true;
+    // We can still deduplicate a delivery received before room discovery.
+    if (!groupChat_ || previous.isLocal() != incoming.isLocal() || previous.nick() != incoming.nick()
+        || (!previous.mucAuthor().isEmpty() && !incoming.mucAuthor().isEmpty()))
+        return false;
+    const bool sameRecord = previous.historyId() > 0 && previous.historyId() == incoming.historyId();
+    const bool sameArchive = !previous.archiveId().isEmpty() && previous.archiveId() == incoming.archiveId();
+    // A verified SQL root can already project the newest revision instead
+    // of the original body. Only the stored flag proves the link here.
+    if ((sameRecord || sameArchive) && incoming.historyId() > 0 && !incoming.mucAuthor().isEmpty()
+        && incoming.messageState().testFlag(MessageState::Edited))
+        return true;
+    if (previous.messageId() != incoming.messageId() || previous.replaceId() != incoming.replaceId())
+        return false;
+    if (!sameRecord && !sameArchive && previous.mucAuthor() != incoming.mucAuthor())
+        return false;
+    if (!previous.archiveId().isEmpty() && !incoming.archiveId().isEmpty() && !sameArchive)
+        return false;
+    return row.payloadEvicted ? historyTextHash(incoming.text()) == row.evictedTextHash
+                              : incoming.formattedText() == previous.formattedText();
+}
+
 int MamChatWidget::findRelatedMessage(const MessageView &incoming, bool allowHistory) const
 {
     if (incoming.type() != MessageView::Message)
@@ -1328,7 +1354,7 @@ int MamChatWidget::findRelatedMessage(const MessageView &incoming, bool allowHis
         // candidate IDs and does not scan all earlier rows.
         for (int i = items_.size() - 1; i >= 0; --i) {
             const auto &previous = items_.at(i).message;
-            if (previous.historyId() == incoming.historyId() && sameSender(previous, incoming)) {
+            if (previous.historyId() == incoming.historyId() && canMergeDelivery(items_.at(i), incoming)) {
                 found = i;
                 break;
             }
@@ -1336,7 +1362,7 @@ int MamChatWidget::findRelatedMessage(const MessageView &incoming, bool allowHis
     }
     if (!incoming.archiveId().isEmpty()) {
         const int at = indexOfKey(QStringLiteral("mam:") + incoming.archiveId());
-        if (at >= 0 && sameSender(items_.at(at).message, incoming))
+        if (at >= 0 && canMergeDelivery(items_.at(at), incoming))
             found = qMax(found, at);
     }
     const auto correction = messageIdRows_.equal_range(incoming.replaceId());
@@ -1349,7 +1375,7 @@ int MamChatWidget::findRelatedMessage(const MessageView &incoming, bool allowHis
     for (auto it = matchingId.first; it != matchingId.second; ++it) {
         const auto &row = items_.at(*it);
         const auto &previous = row.message;
-        if (*it <= found || !row.hasStanzaId(incoming.messageId()) || !sameSender(previous, incoming))
+        if (*it <= found || !row.hasStanzaId(incoming.messageId()) || !canMergeDelivery(row, incoming))
             continue;
         if (incoming.messageId() != previous.messageId()) {
             found = *it; // Already known as another revision of this row.
@@ -1366,12 +1392,27 @@ int MamChatWidget::findRelatedMessage(const MessageView &incoming, bool allowHis
     return found;
 }
 
+MamChatWidget::Row MamChatWidget::newRow(const QString &key, const MessageView &message)
+{
+    Row row { key, message, {} };
+    if (message.type() == MessageView::Message) {
+        row.payloadRevision = ++payloadRevisionSerial_;
+        // An unmatched MUC correction is a separate message. Keep its reference
+        // for an older page, but show an edit only after a merge or a DB flag.
+        if (groupChat_ && !message.replaceId().isEmpty())
+            row.message.setEdited(false);
+    }
+    return row;
+}
+
 quint64 MamChatWidget::mergeMessage(int index, const MessageView &incoming, const QString &sourceKey)
 {
     Row       &row      = items_[index];
     const auto previous = row.message;
-    const bool edited   = previous.isEdited() || incoming.isEdited() || !previous.replaceId().isEmpty()
-        || !incoming.replaceId().isEmpty();
+    const bool repeated = groupChat_ && previous.messageId() == incoming.messageId()
+        && previous.replaceId() == incoming.replaceId();
+    const bool edited = previous.isEdited()
+        || (!repeated && (incoming.isEdited() || !previous.replaceId().isEmpty() || !incoming.replaceId().isEmpty()));
     const auto messageState = previous.messageState() | incoming.messageState();
     // An archive fetch after a live edit must not overwrite the latest
     // revision with the old text or the raw JID nick from history.
@@ -1394,6 +1435,7 @@ quint64 MamChatWidget::mergeMessage(int index, const MessageView &incoming, cons
     const QString retractionId = !previous.retractionTargetId().isEmpty() ? previous.retractionTargetId()
                                                                           : incoming.retractionTargetId();
     const QString roomStanzaId = !previous.roomStanzaId().isEmpty() ? previous.roomStanzaId() : incoming.roomStanzaId();
+    const QString mucAuthor = previous.mucAuthor().isEmpty() ? incoming.mucAuthor() : previous.mucAuthor();
     const QString mdsId = !previous.displayedSyncId().isEmpty() ? previous.displayedSyncId() : incoming.displayedSyncId();
 
     quint64 installedRevision = 0;
@@ -1404,6 +1446,7 @@ quint64 MamChatWidget::mergeMessage(int index, const MessageView &incoming, cons
         // original row's chronological position.
         updated.setRevisionTime(incoming.revisionTime());
         updated.setRoomStanzaId(roomStanzaId);
+        updated.setMucAuthor(mucAuthor);
         updated.setDisplayedSyncId(mdsId);
         updated.setDateTime(previous.dateTime()); // Editing never moves the original row.
         updated.setReactionTargetId(reactionId);
@@ -1431,7 +1474,7 @@ quint64 MamChatWidget::mergeMessage(int index, const MessageView &incoming, cons
         refresh = true;
     } else if (messageState != previous.messageState() || (edited && !previous.isEdited()) || reactionId != previous.reactionTargetId()
                || retractionId != previous.retractionTargetId() || roomStanzaId != previous.roomStanzaId()
-               || mdsId != previous.displayedSyncId()
+               || mdsId != previous.displayedSyncId() || mucAuthor != previous.mucAuthor()
                || (!previous.isSecurityKnown() && incoming.isSecurityKnown())) {
         if (!previous.isSecurityKnown() && incoming.isSecurityKnown())
             row.message.setEncrypted(incoming.isEncrypted(), incoming.encryptionProtocol());
@@ -1440,6 +1483,7 @@ quint64 MamChatWidget::mergeMessage(int index, const MessageView &incoming, cons
         row.message.setReactionTargetId(reactionId);
         row.message.setRetractionTargetId(retractionId);
         row.message.setRoomStanzaId(roomStanzaId);
+        row.message.setMucAuthor(mucAuthor);
         row.message.setDisplayedSyncId(mdsId);
         searchPlainTextCache_.remove(row.key);
         refresh = true;
@@ -1473,19 +1517,26 @@ void MamChatWidget::coalesceRevisionRows()
     QHash<QString, int> seen;
     for (int i = 0; i < items_.size();) {
         const Row &candidate = items_.at(i);
-        if (candidate.message.type() != MessageView::Message) {
+        if (candidate.message.type() != MessageView::Message
+            || (groupChat_ && candidate.message.mucAuthor().isEmpty())) {
             ++i;
             continue;
         }
         const QString sender = (candidate.message.isLocal() ? QStringLiteral("local:") : QStringLiteral("remote:"))
-            + (groupChat_ ? candidate.message.nick() : QString());
+            + (groupChat_ ? candidate.message.nick() + QLatin1Char('\x1f') + candidate.message.mucAuthor() : QString());
         const auto identityKey = [&sender](const QString &id) { return sender + QLatin1Char('\x1f') + id; };
 
         int keeper = -1;
         candidate.forEachStanzaId([&](const QString &id) {
             const int prior = seen.value(identityKey(id), -1);
-            if (keeper < 0 && prior >= 0 && prior < i
-                && (items_.at(prior).message.isEdited() || candidate.message.isEdited()))
+            if (keeper >= 0 || prior < 0 || prior >= i)
+                return;
+            const auto &previous = items_.at(prior).message;
+            // Both deliveries may have arrived before disco. Neither has
+            // an edit marker until MAM independently verifies both authors.
+            const bool linked = groupChat_ && ((id == previous.messageId() && id == candidate.message.replaceId())
+                || (id == previous.replaceId() && id == candidate.message.messageId()));
+            if ((linked || previous.isEdited() || candidate.message.isEdited()) && sameSender(previous, candidate.message))
                 keeper = prior;
         });
 
@@ -1513,7 +1564,9 @@ void MamChatWidget::coalesceRevisionRows()
 
         if (candidate.message.revisionTime().isValid()
             && (!merged.message.revisionTime().isValid()
-                || candidate.message.revisionTime() > merged.message.revisionTime())) {
+                || candidate.message.revisionTime() > merged.message.revisionTime()
+                || (groupChat_ && !candidate.message.replaceId().isEmpty()
+                    && candidate.message.replaceId() == merged.message.messageId()))) {
             const auto originalId = merged.message.historyId();
             merged.replaceMessage(candidate.message);
             if (merged.message.historyId() <= 0)
@@ -1656,10 +1709,11 @@ bool MamChatWidget::isRetracted(const Row &row) const
             continue;
         if (groupChat_ && event.nick != row.message.nick())
             continue;
-        if (!groupChat_ || (!event.sender.isEmpty() && event.sender == row.message.userId()))
+        if (!groupChat_ || (!event.sender.isEmpty() && event.sender == row.message.userId()
+                            && MucMessageAuthor::same(event.mucAuthor, row.message.mucAuthor())))
             return true;
         // Locally requested retractions have already been tied to their row.
-        if (event.local && event.sender.isEmpty())
+        if (event.local && event.sender.isEmpty() && event.mucAuthor == row.message.mucAuthor())
             return true;
     }
     return false;
@@ -1871,6 +1925,11 @@ QPair<QString, QDateTime> MamChatWidget::visibleDisplayedSyncPosition(const QDat
 
 bool MamChatWidget::applyProtocolEvent(const MessageView &event)
 {
+    if (event.type() == MessageView::Message && event.isModeratedRetraction()) {
+        // A verified MAM tombstone can omit the original occupant's identity.
+        applyModeratedRetraction(event.roomStanzaId());
+        return false; // Keep its own visible row if the original is not loaded.
+    }
     QString target;
     if (event.type() == MessageView::MessageSecurity) {
         // Outgoing encryption outcome; it may arrive before the local row.
@@ -1933,8 +1992,11 @@ bool MamChatWidget::applyProtocolEvent(const MessageView &event)
             return true;
         }
         target = event.retractionId();
+        if (groupChat_ && !(event.isLocal() && event.userId().isEmpty())
+            && !MucMessageAuthor::canRetract(event.mucAuthor()))
+            return true;
         auto &states = retractions_[target];
-        const RetractionState state { event.userId(), event.nick(), event.isLocal() };
+        const RetractionState state { event.userId(), event.nick(), event.mucAuthor(), event.isLocal() };
         if (!states.contains(state))
             states.append(state);
     } else
@@ -2243,12 +2305,9 @@ QString MamChatWidget::appendMessage(const MessageView &view, quint64 *payloadRe
     if (groupChat_ && view.type() == MessageView::Message && !view.isLocal() && !view.isSpooled()
         && !followTail && unreadIncomingCount_ == 0)
         markUnreadBoundary();
-    Row row { key, view, {} };
-    if (view.type() == MessageView::Message) {
-        row.payloadRevision = ++payloadRevisionSerial_;
-        if (payloadRevision)
-            *payloadRevision = row.payloadRevision;
-    }
+    const auto row = newRow(key, view);
+    if (payloadRevision)
+        *payloadRevision = row.payloadRevision;
     int at = items_.size();
     // Delayed MUC join/rejoin history can arrive after the local or MAM
     // tail is already visible. It is historical even without a committed
@@ -2313,6 +2372,13 @@ int MamChatWidget::prependArchivePage(const QList<QPair<QString, MessageView>> &
     bool       containsCorrection = false;
     for (const auto &entry : page)
         containsCorrection |= entry.second.isEdited();
+    const auto mergeDelivery = [&](int index, const MessageView &incoming, const QString &key) {
+        // The correction may already be on screen when a later page
+        // supplies the missing author of the original.
+        if (groupChat_ && items_.at(index).message.mucAuthor().isEmpty() && !incoming.mucAuthor().isEmpty())
+            containsCorrection = true;
+        mergeMessage(index, incoming, key);
+    };
     // Reconcile revisions backwards FIRST: the live row might be revision 8,
     // while this historical page starts at revision 6. Doing only an
     // ascending pass inserts 6 before learning from 7 that it belongs to 8.
@@ -2328,7 +2394,7 @@ int MamChatWidget::prependArchivePage(const QList<QPair<QString, MessageView>> &
         const int existing = findRelatedMessage(incoming, true);
         if (existing < 0)
             continue;
-        mergeMessage(existing, incoming, key);
+        mergeDelivery(existing, incoming, key);
         preMergedKeys.insert(key);
     }
     // Then insert genuinely new messages in chronological page order.
@@ -2344,8 +2410,9 @@ int MamChatWidget::prependArchivePage(const QList<QPair<QString, MessageView>> &
                                                    : QStringLiteral("edb:") + QString::number(incoming.historyId());
         if (hasHistoryKey(key)) {
             const int existing = indexOfKey(key);
-            if (existing >= 0 && incoming.type() == MessageView::Message)
-                mergeMessage(existing, incoming, key);
+            if (existing >= 0 && incoming.type() == MessageView::Message
+                && (!groupChat_ || canMergeDelivery(items_.at(existing), incoming)))
+                mergeDelivery(existing, incoming, key);
             if (existing >= 0 && !preMergedKeys.contains(key))
                 floor = qMax(floor, existing + 1);
             continue;
@@ -2353,18 +2420,16 @@ int MamChatWidget::prependArchivePage(const QList<QPair<QString, MessageView>> &
 
         const int existing = findRelatedMessage(incoming, true);
         if (existing >= 0) {
-            mergeMessage(existing, incoming, key);
+            mergeDelivery(existing, incoming, key);
             floor = qMax(floor, existing + 1);
             continue;
         }
         int at = floor;
         while (at < items_.size() && items_.at(at).message.dateTime() < incoming.dateTime())
             ++at;
-            Row row { key, incoming, {} };
-        if (incoming.type() == MessageView::Message) {
-            row.payloadRevision = ++payloadRevisionSerial_;
+        auto row = newRow(key, incoming);
+        if (incoming.type() == MessageView::Message)
             row.committedRevisionId = incoming.revisionEventId();
-        }
         items_.insert(at, row);
         trackResidentPayload(row);
         schedulePayloadTrim();
@@ -4826,6 +4891,7 @@ void MamChatWidget::retractMessage(const QString &key)
     MessageView event(MessageView::MessageRetraction);
     event.setLocal(true);
     event.setNick(message.nick());
+    event.setMucAuthor(message.mucAuthor());
     event.setRetractionId(id);
     appendMessage(event);
     hideMessageActions();

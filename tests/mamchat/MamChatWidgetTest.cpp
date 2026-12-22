@@ -7087,17 +7087,191 @@ private slots:
         list.setGroupChat(true);
         auto alice = message(QStringLiteral("base"), QStringLiteral("Alice"), 0);
         alice.setNick(QStringLiteral("Alice"));
+        alice.setMucAuthor("o:alice");
         list.appendMessage(alice);
         auto bob = message(QStringLiteral("corrected"), QStringLiteral("Bob"), 2);
         bob.setNick(QStringLiteral("Bob"));
+        bob.setMucAuthor(alice.mucAuthor());
         bob.setReplaceId(QStringLiteral("base"));
         list.appendMessage(bob);
         QCOMPARE(list.messageCount(), 2);
         auto outgoing = message(QStringLiteral("another"), QStringLiteral("Outgoing"), 3, true);
         outgoing.setNick(QStringLiteral("Alice"));
+        outgoing.setMucAuthor(alice.mucAuthor());
         outgoing.setReplaceId(QStringLiteral("base"));
         list.appendMessage(outgoing);
         QCOMPARE(list.messageCount(), 3);
+    }
+
+    void mucCorrectionsRequireTheOriginalAuthor_data()
+    {
+        QTest::addColumn<QString>("originalAuthor");
+        QTest::addColumn<QString>("editor");
+        QTest::addColumn<bool>("accepted");
+        QTest::newRow("same occupant") << QString("o:alice") << QString("o:alice") << true;
+        QTest::newRow("reused nickname") << QString("o:alice") << QString("o:bob") << false;
+        QTest::newRow("missing editor") << QString("o:alice") << QString() << false;
+        QTest::newRow("missing original") << QString() << QString("o:alice") << false;
+        QTest::newRow("unverified") << QString() << QString() << false;
+        QTest::newRow("same visit") << QString("s:one") << QString("s:one") << true;
+        QTest::newRow("new visit") << QString("s:one") << QString("s:two") << false;
+    }
+
+    void mucCorrectionsRequireTheOriginalAuthor()
+    {
+        QFETCH(QString, originalAuthor);
+        QFETCH(QString, editor);
+        QFETCH(bool, accepted);
+        auto original = message("original", "first");
+        original.setUserId("room@example.org/Peer");
+        original.setMucAuthor(originalAuthor);
+        original.setArchiveId("room-first");
+        auto edit = message("edit", "second", 1);
+        edit.setUserId(original.userId());
+        edit.setMucAuthor(editor);
+        edit.setReplaceId(original.messageId());
+        edit.setArchiveId("room-second");
+        for (bool reverse : { false, true }) {
+            MamChatWidget room;
+            room.setHistoryLoading(true);
+            room.setGroupChat(true);
+            if (reverse) {
+                room.appendMessage(edit);
+                room.prependArchivePage({ { original.archiveId(), original } });
+            } else {
+                room.appendMessage(original);
+                room.appendMessage(edit);
+            }
+            const auto &rows = room.historySource().rows();
+            QCOMPARE(room.messageCount(), accepted ? 1 : 2);
+            QCOMPARE(rows.first().message.text(), accepted ? QString("second") : QString("first"));
+            QCOMPARE(rows.first().message.mucAuthor(), originalAuthor);
+            QCOMPARE(rows.first().message.isEdited(), accepted);
+            // Page reconciliation also runs a separate revision coalescing pass.
+            room.prependArchivePage({ { original.archiveId(), original }, { edit.archiveId(), edit } });
+            QCOMPARE(room.messageCount(), accepted ? 1 : 2);
+            if (!accepted) {
+                QCOMPARE(rows.last().message.text(), QString("second"));
+                QVERIFY(!rows.last().message.isEdited());
+                // A cached projection for an already known row still needs authorization.
+                room.prependArchivePage({ { original.archiveId(), edit } });
+                QCOMPARE(rows.first().message.text(), QString("first"));
+                QVERIFY(!rows.first().message.isEdited());
+            }
+        }
+    }
+
+    void mucRetractionRejectsANewOccupantEvenBeforeTheOriginalArrives()
+    {
+        auto original = message("client-id", "visible");
+        original.setUserId("room@example.org/Peer");
+        original.setMucAuthor("o:alice");
+        original.setRoomStanzaId("room-id");
+        original.setRetractionTargetId("room-id");
+        MessageView event(MessageView::MessageRetraction);
+        event.setNick(original.nick());
+        event.setUserId(original.userId());
+        event.setRetractionId(original.roomStanzaId());
+        for (bool reverse : { false, true }) {
+            MamChatWidget room;
+            room.resize(420, 250);
+            room.setGroupChat(true);
+            room.setHistoryLoading(true);
+            if (!reverse)
+                room.appendMessage(original);
+            event.setMucAuthor("o:bob");
+            room.appendMessage(event);
+            event.setMucAuthor({});
+            room.prependArchivePage({ { QString("event"), event } });
+            if (reverse)
+                room.prependArchivePage({ { QString("room-id"), original } });
+            room.show();
+            QTRY_VERIFY(room.itemWidget(0));
+            QCOMPARE(room.itemWidget(0)->findChild<ChatMessageText *>()->toPlainText(), QString("visible"));
+            // The rejected request must not mask a later valid one under the same nickname.
+            event.setMucAuthor(original.mucAuthor());
+            room.appendMessage(event);
+            QTRY_COMPARE(room.itemWidget(0)->findChild<ChatMessageText *>()->toPlainText(), QString("Message retracted"));
+            QCOMPARE(room.messageCount(), 1);
+        }
+    }
+
+    void mucArchiveVerifiesJoinHistory_data()
+    {
+        QTest::addColumn<bool>("resolved");
+        QTest::addColumn<bool>("sameAuthor");
+        QTest::newRow("successive-pages") << false << true;
+        QTest::newRow("different-occupants") << false << false;
+        QTest::newRow("stored-revision") << true << true;
+        QTest::newRow("unrelated-stored-messages") << true << false;
+    }
+
+    void mucArchiveVerifiesJoinHistory()
+    {
+        QFETCH(bool, resolved);
+        QFETCH(bool, sameAuthor);
+        MamChatWidget room;
+        room.setGroupChat(true);
+        room.setHistoryLoading(true);
+        auto original = message("original", "first");
+        original.setArchiveId("room-first");
+        auto edit = message("edit", "second", 1);
+        edit.setReplaceId(original.messageId());
+        edit.setArchiveId("room-second");
+        if (resolved) {
+            original.setHistoryId(11);
+            edit.setHistoryId(12);
+        }
+        room.appendMessage(original);
+        room.appendMessage(edit);
+        const auto &rows = room.historySource().rows();
+        QCOMPARE(room.messageCount(), 2);
+        QVERIFY(!rows.last().message.isEdited());
+        original.setMucAuthor("o:alice");
+        edit.setMucAuthor(sameAuthor ? "o:alice" : "o:bob");
+        if (resolved && sameAuthor) {
+            // SQLite returns the latest revision for each UID of the chain.
+            edit.setHistoryId(11);
+            edit.setRevisionEventId(12);
+            edit.setMessageState(MessageState::Edited);
+            original = edit;
+            original.setArchiveId("room-first");
+        }
+        room.prependArchivePage({ { edit.archiveId(), edit } });
+        QCOMPARE(room.messageCount(), 2);
+        room.prependArchivePage({ { original.archiveId(), original } });
+        QCOMPARE(room.messageCount(), sameAuthor ? 1 : 2);
+        QCOMPARE(rows.first().message.text(), sameAuthor ? QString("second") : QString("first"));
+        QCOMPARE(rows.first().message.mucAuthor(), QString("o:alice"));
+        QCOMPARE(rows.first().message.isEdited(), sameAuthor);
+    }
+
+    void mucArchiveCanVerifyAnIdenticalDeliveryAndModerateIt()
+    {
+        MamChatWidget room;
+        room.resize(420, 250);
+        room.setGroupChat(true);
+        room.setHistoryLoading(true);
+        auto original = message("client-id", "visible");
+        original.setRoomStanzaId("room-id");
+        original.setArchiveId("room-id");
+        room.appendMessage(original);
+        auto archived = original;
+        archived.setMucAuthor("o:alice");
+        room.prependArchivePage({ { archived.archiveId(), archived } });
+        QCOMPARE(room.messageCount(), 1);
+        QCOMPARE(room.historySource().rows().first().message.mucAuthor(), archived.mucAuthor());
+        auto tombstone = original;
+        tombstone.setPlainText({});
+        tombstone.setMessageState(MessageState::Retracted);
+        room.prependArchivePage({ { tombstone.archiveId(), tombstone } });
+        room.show();
+        QTRY_VERIFY(room.itemWidget(0));
+        QCOMPARE(room.itemWidget(0)->findChild<ChatMessageText *>()->toPlainText(), QString("visible"));
+        tombstone.setModeratedRetraction();
+        room.prependArchivePage({ { tombstone.archiveId(), tombstone } });
+        QTRY_COMPARE(room.itemWidget(0)->findChild<ChatMessageText *>()->toPlainText(), QString("Message retracted"));
+        QCOMPARE(room.messageCount(), 1);
     }
 
     void liveArchiveOverlap()

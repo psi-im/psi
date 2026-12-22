@@ -277,6 +277,7 @@ public:
     QTimer selfPingIdle_;
     bool selfPingPending_ = false;
     QTimer occupantMetadataTimer_;
+    XMPP::Features roomFeatures;
     bool initialRosterReady_ = false;
     QHash<QString, QByteArray> requestedAvatars_;
     // Bound optional attempts for a room session, including failed hashes.
@@ -755,7 +756,7 @@ void GCMainDlg::outgoingReactions(const QString &messageId, const QSet<QString> 
 bool GCMainDlg::canModerateMessages() const
 {
     const auto self = d->usersModel->selfContact();
-    return roomInfoKnown_ && roomModerationSupported_ && d->state == Private::Connected
+    return roomInfoKnown_ && d->roomFeatures.test("urn:xmpp:message-moderate:1") && d->state == Private::Connected
         && account()->isConnected() && self && self->status.mucItem().role() == MUCItem::Moderator;
 }
 
@@ -1642,10 +1643,20 @@ void GCMainDlg::updateMucName()
     }
 }
 
+MucMessageAuthor::Policy GCMainDlg::messageAuthorPolicy() const
+{
+    using Policy = MucMessageAuthor::Policy;
+    if (!roomInfoKnown_ || d->state != Private::Connected)
+        return Policy::Unknown;
+    if (d->roomFeatures.test(QStringLiteral("urn:xmpp:occupant-id:0")))
+        return Policy::OccupantId;
+    return roomNonAnonymous_ ? Policy::NonAnonymous : Policy::SemiAnonymous;
+}
+
 void GCMainDlg::invalidateRoomConfiguration()
 {
     roomInfoKnown_ = false;
-    roomModerationSupported_ = false;
+    d->roomFeatures = XMPP::Features();
     if (nativeTimeline_)
         nativeTimeline_->refreshRetractionActions();
     closeRoomEncryptionSession();
@@ -1679,10 +1690,15 @@ void GCMainDlg::discoInfoFinished()
 
     if (t->success()) {
         const auto &features = t->item().features();
-        roomModerationSupported_ = features.test("urn:xmpp:message-moderate:1");
+        d->roomFeatures = features;
         roomMembersOnly_ = features.test("muc_membersonly");
         roomNonAnonymous_ = features.test("muc_nonanonymous");
         roomInfoKnown_ = true;
+    }
+    if (!mamArchiveReady_ && d->state == Private::Connected) {
+        mamArchiveReady_ = true;
+        nativeTimeline_->setHistoryExhausted(false);
+        nativeTimeline_->maybeContinueInitialHistoryFill();
     }
     nativeTimeline_->refreshRetractionActions();
     updateEncryptionAction();
@@ -2678,6 +2694,8 @@ void GCMainDlg::message(const Message &_m, const PsiEvent::Ptr &e)
         return; // Tombstones are authoritative only inside a verified archive result.
     MessageView protocol(MessageView::System);
     if (MessageView::protocolMessage(dm, from == nick(), protocol)) {
+        if (e && e->type() == PsiEvent::Message)
+            protocol.setMucAuthor(e.staticCast<MessageEvent>()->mucAuthor());
         dispatchMessage(protocol);
         return;
     }
@@ -2769,7 +2787,9 @@ void GCMainDlg::joined()
     }
     account()->addMucItem(d->dlg->jid().bare());
     d->noteRoomActivity();
-    mamArchiveReady_ = true;
+    // Local history can render immediately. Start the room archive with
+    // the result of this join's disco, including a failed discovery.
+    mamArchiveReady_ = !roomDiscoTask_;
     mamRefreshTail_ = !mamBeforeId_.isEmpty();
     if (nativeTimeline_) {
         nativeTimeline_->setHistoryExhausted(false);
@@ -2914,7 +2934,11 @@ void GCMainDlg::loadOlderMamMessages()
                 << " room request" << room.bare() << "before=" << requestedBefore << "refreshTail=" << refreshTail
                 << "visibleRows=" << nativeTimeline_->messageCount() << "stanzas=" << stanzaLimit
                 << "localExhausted=" << localExhausted_;
-            auto *task = new HistorySync(account(), room.bare(), true, requestedBefore, this, stanzaLimit);
+            HistorySync::Query query;
+            query.cursor = requestedBefore;
+            query.limit = stanzaLimit;
+            query.archiveFeatures = d->roomFeatures;
+            auto *task = new HistorySync(account(), query, room.bare(), true, this);
             mamTask_ = task;
             connect(task, &HistorySync::finished, this, [this, task, room, requestedBefore] {
                 if (mamTask_ != task)
@@ -2992,6 +3016,7 @@ void GCMainDlg::loadMamRange(const MamHistorySource::Request &request)
     query.index         = request.index;
     query.limit         = request.limit;
     query.snapshotCount = request.snapshotCount;
+    query.archiveFeatures = d->roomFeatures;
     const auto peer     = jid().withResource({});
     auto      *task     = new HistorySync(account(), query, peer.bare(), true, this);
     mamTask_            = task;
@@ -3070,11 +3095,18 @@ void GCMainDlg::appendMessage(const Message &m, bool alert, const MessageEvent::
     const auto archiveId = dm.stanzaId(jid().withResource({})).id;
     mv.setArchiveId(archiveId);
     mv.setDisplayedSyncId(archiveId);
-    if (dm.spooled() && !archiveId.isEmpty() && mamBeforeId_.isEmpty() && !mamTask_)
+    if (dm.spooled() && !archiveId.isEmpty() && mamBeforeId_.isEmpty() && !mamTask_) {
         mamBeforeId_ = archiveId;
+        // A page strictly before the join backlog would skip the deliveries
+        // that still need confirmation once room discovery finishes.
+        if (roomDiscoTask_)
+            mamRefreshTail_ = true;
+    }
     mv.setReactionTargetId(MessageView::reactionTarget(dm));
     mv.setRetractionTargetId(MessageView::retractionTarget(dm));
     mv.setRoomStanzaId(dm.stanzaId(Jid(jid().bare())).id);
+    if (delivery)
+        mv.setMucAuthor(delivery->mucAuthor());
     mv.setEncrypted(dm.wasEncrypted(), dm.encryptionProtocol());
     mv.setAlert(alert);
     mv.setUserId(dm.from().full()); // theoretically, this can be inferred from the chat dialog properties

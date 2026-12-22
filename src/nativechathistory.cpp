@@ -7,6 +7,7 @@
 #include "iris/xmpp_htmlelement.h"
 #include "messagefileshares.h"
 #include "messageview.h"
+#include "mucmessageauthor.h"
 #include "psiaccount.h"
 #include "psioptions.h"
 #include "widgets/MamChatWidget.h"
@@ -131,8 +132,10 @@ std::optional<MessageView> nativeLocalHistoryMessage(const EDBItemPtr &entry, Ps
     }
     MessageView protocol(MessageView::System);
     const bool local = room ? !ownNick.isEmpty() && message.from().resource() == ownNick : me->originLocal();
-    if (MessageView::protocolMessage(message, local, protocol))
+    if (MessageView::protocolMessage(message, local, protocol)) {
+        protocol.setMucAuthor(me->mucAuthor());
         return protocol;
+    }
     if (entry->protocolOnly())
         return {};
     auto mv = nativeHistoryMessage(account, peer, message, local, applyPlugins);
@@ -147,6 +150,7 @@ std::optional<MessageView> nativeLocalHistoryMessage(const EDBItemPtr &entry, Ps
     if (room) {
         const auto assigned = message.stanzaId(peer.withResource({})).id;
         mv.setRoomStanzaId(assigned.isEmpty() ? entry->archiveId() : assigned);
+        mv.setMucAuthor(me->mucAuthor());
     }
     mv.setEncrypted(message.wasEncrypted(), message.encryptionProtocol());
     mv.setArchiveId(entry->archiveId());
@@ -263,7 +267,10 @@ NativeHistoryPage nativeArchivePage(PsiAccount *account, HistorySync *task, cons
         const bool local
             = room ? !ownNick.isEmpty() && archived.from().resource() == ownNick : archived.from().compare(account->jid(), false);
         MessageView protocol(MessageView::System);
+        const QString mucAuthor = !room ? QString() : resolved.found ? resolved.mucAuthor
+                                                                      : MucMessageAuthor::fromExtra(entry.extra);
         if (MessageView::protocolMessage(archived, local, protocol)) {
+            protocol.setMucAuthor(mucAuthor);
             page.messages.append(qMakePair(uid, protocol));
             ++page.protocolEvents;
             continue;
@@ -289,8 +296,10 @@ NativeHistoryPage nativeArchivePage(PsiAccount *account, HistorySync *task, cons
             && (!(account->edb()->features() & EDB::ArchiveCache)
                 || !(room ? account->mucHistoryLoggingEnabled(peer) : account->userAccount().opt_log)
                 || (archived.processingHints() & (XMPP::Message::NoStore | XMPP::Message::NoPermanentStore))));
-        if (tombstone)
+        if (tombstone) {
+            view.setModeratedRetraction();
             messageState |= MessageState::Retracted;
+        }
         view.setMessageState(messageState);
         view.setRevisionTime(revisionTime);
         view.setReactionTargetId(reactionTarget);
@@ -298,6 +307,7 @@ NativeHistoryPage nativeArchivePage(PsiAccount *account, HistorySync *task, cons
         if (room) {
             const auto assigned = archived.stanzaId(peer.withResource({})).id;
             view.setRoomStanzaId(assigned.isEmpty() ? uid : assigned);
+            view.setMucAuthor(mucAuthor);
         }
         view.setEncrypted(archived.wasEncrypted(), archived.encryptionProtocol());
         view.setMessageId(archived.id());

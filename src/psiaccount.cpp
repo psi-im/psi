@@ -247,6 +247,7 @@ static AdvancedConnector::Proxy convert_proxy(const UserAccount &acc, const Jid 
 struct GCContact {
     Jid    jid;
     Status status;
+    QString messageVisit;
     // One small cache per existing MUC occupant, not an account-wide JID map.
     QHash<QString, QPointer<EncryptedSession>> encryptionSessions;
 
@@ -265,8 +266,10 @@ struct GCContact {
     {
         const Jid previous = status.hasMUCItem() ? status.mucItem().jid() : Jid();
         const Jid current  = next.hasMUCItem() ? next.mucItem().jid() : Jid();
-        if (!next.isAvailable() || (previous.isValid() && previous.bare() != current.bare()))
+        if (!next.isAvailable() || (previous.isValid() && previous.bare() != current.bare())) {
+            messageVisit.clear();
             closeEncryptionSessions();
+        }
         status = next;
     }
 
@@ -3309,6 +3312,23 @@ void PsiAccount::client_messageReceived(const Message &m)
         _m.setBody(HistoryMessageExtras::decryptionFailureText(_m.decryptionFailure()));
     Message                      dm = _m.displayMessage();
     AccountIncomingMessage incoming(_m, d->client->currentEncryptionMetadata());
+#ifdef GROUPCHAT
+    // Bind the sender before storage checks or asynchronous OpenPGP work.
+    // A later occupant of the nick must not inherit a queued delivery.
+    if (dm.type() == Message::Type::Groupchat && !dm.from().resource().isEmpty()) {
+        if (auto *room = findDialog<GCMainDlg *>(Jid(dm.from().bare()))) {
+            using Policy = MucMessageAuthor::Policy;
+            const auto policy = room->messageAuthorPolicy();
+            QString *visit = nullptr;
+            if (!dm.spooled() && (policy == Policy::NonAnonymous || policy == Policy::SemiAnonymous)) {
+                auto *contact = findGCContact(dm.from());
+                if (contact && contact->status.isAvailable())
+                    visit = &contact->messageVisit;
+            }
+            incoming.mucAuthor = MucMessageAuthor::identify(policy, dm.occupantId(), visit);
+        }
+    }
+#endif
 
     // check if it's a server message without a from, and set the from appropriately
     if (dm.from().isEmpty()) {
@@ -3516,6 +3536,7 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
 #ifdef GROUPCHAT
     if (dm.type() == Message::Type::Groupchat) {
         MessageEvent::Ptr me(new MessageEvent(_m, this));
+        me->setMucAuthor(incoming.mucAuthor);
         me->setOriginLocal(false);
         handleEvent(me, IncomingStanza);
         return;
@@ -7250,7 +7271,10 @@ void PsiAccount::pgp_decryptFinished()
         dm.setXEncrypted({});
         dm.setWasEncrypted(true);
         dm.setEncryptionProtocol("Legacy OpenPGP");
-        processIncomingMessage(AccountIncomingMessage(m));
+        AccountIncomingMessage decrypted(m);
+        if (!d->messageQueue.isEmpty())
+            decrypted.mucAuthor = d->messageQueue.first().mucAuthor;
+        processIncomingMessage(decrypted);
     } else {
         if (loggedIn() && m.forwarded().type() != Forwarding::ForwardedCarbonsSent) {
             Message m;

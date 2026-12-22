@@ -58,6 +58,24 @@ class HistoryArchiveTest : public QObject {
         e.extra = QString::fromUtf8(QJsonDocument(extra).toJson(QJsonDocument::Compact));
         return e;
     }
+    void roomMessage(Entry &e, const QString &author, const QString &sender = QStringLiteral("room@example.org/Alice"))
+    {
+        e.type   = 9;
+        e.sender = sender;
+        auto extra = QJsonDocument::fromJson(e.extra.toUtf8()).object();
+        auto envelope = extra.value("psi:message").toObject();
+        envelope.insert("from", sender);
+        envelope.insert("replace", e.replaceId);
+        extra.insert("psi:message", envelope);
+        extra.insert("psi:ids", QJsonArray { QJsonObject { { "by", "room@example.org" }, { "id", e.uid } } });
+        // A raw occupant ID alone is not evidence of room support.
+        extra.insert("psi:occupant", author.startsWith("o:") ? author.mid(2) : QStringLiteral("alice-1"));
+        if (author.isEmpty())
+            extra.remove("psi:muc-author");
+        else
+            extra.insert("psi:muc-author", author);
+        e.extra = QString::fromUtf8(QJsonDocument(extra).toJson(QJsonDocument::Compact));
+    }
     int flags(qint64 id) { return resolvedRecord(db, id).value("message_flags").toInt(); }
 private slots:
     void init()
@@ -967,35 +985,90 @@ private slots:
         QCOMPARE(flags(other.entries[0].eventId), 0);
     }
 
+    void mucRevisionsRequireVerifiedAuthor_data()
+    {
+        QTest::addColumn<QString>("originalAuthor");
+        QTest::addColumn<QString>("editAuthor");
+        QTest::addColumn<bool>("accepted");
+        QTest::newRow("same-occupant") << QString("o:alice-1") << QString("o:alice-1") << true;
+        QTest::newRow("reused-nick") << QString("o:alice-1") << QString("o:alice-2") << false;
+        QTest::newRow("missing-author") << QString("o:alice-1") << QString() << false;
+        QTest::newRow("unverified-original") << QString() << QString("o:alice-1") << false;
+        QTest::newRow("both-unverified") << QString() << QString() << false;
+        QTest::newRow("same-visit") << QString("v:first") << QString("v:first") << true;
+        QTest::newRow("rejoined") << QString("v:first") << QString("v:second") << false;
+    }
+
+    void mucRevisionsRequireVerifiedAuthor()
+    {
+        QFETCH(QString, originalAuthor);
+        QFETCH(QString, editAuthor);
+        QFETCH(bool, accepted);
+        QVERIFY(migrate(db));
+        const Key room { key.account, "room@example.org", "room@example.org", true };
+        auto original = page({ "original" });
+        roomMessage(original.entries[0], originalAuthor);
+        auto edit = page({ "edit" });
+        edit.entries[0].timestamp = edit.entries[0].timestamp.addSecs(10);
+        edit.entries[0].replaceId = original.entries[0].messageId;
+        edit.entries[0].body = "new text";
+        roomMessage(edit.entries[0], editAuthor);
+        // MAM can deliver the correction before the original. Replay the
+        // correction to exercise the reverse traversal too.
+        QVERIFY(storePage(db, room, "edit-edge", 1, edit));
+        QVERIFY(storePage(db, room, "original-edge", 1, original));
+        const auto id = original.entries[0].eventId;
+        QCOMPARE(flags(id), accepted ? int(MessageState::Edited) : 0);
+        QVERIFY(storePage(db, room, "edit-edge", 1, edit));
+        QVERIFY(backfillMessageStates(db));
+        QCOMPARE(flags(id), accepted ? int(MessageState::Edited) : 0);
+        QCOMPARE(resolvedRecord(db, id).value("m_text").toString(), accepted ? QString("new text") : QString("hello"));
+        QCOMPARE(localRecords(db, room.account, room.peer, 0, 10).size(), accepted ? 1 : 2);
+    }
+
+    void mucReplayPreservesAuthorAndRejectsNickOnlyMatches()
+    {
+        QVERIFY(migrate(db));
+        const Key room { key.account, "room@example.org", "room@example.org", true };
+        auto original = page({ "original" });
+        auto &message = original.entries[0];
+        roomMessage(message, "o:alice-1");
+        QVERIFY(storePage(db, room, "edge", 1, original));
+        const auto id = message.eventId;
+        QCOMPARE(matchingDelivery(db, 1, message, true), id);
+        roomMessage(message, "o:alice-2");
+        QCOMPARE(matchingDelivery(db, 1, message, true), qint64(0));
+        QCOMPARE(matchingRoomDelivery(db, 1, room.peer, message.uid, message), qint64(0));
+        roomMessage(message, {});
+        QCOMPARE(matchingDelivery(db, 1, message, true), qint64(0));
+        QVERIFY(storePage(db, room, "edge", 1, original));
+        const auto saved = QJsonDocument::fromJson(resolvedRecord(db, id).value("extra_data").toString().toUtf8());
+        QCOMPARE(saved.object().value("psi:muc-author").toString(), QString("o:alice-1"));
+    }
+
     void mucRetractionMaskRequiresTheSameAuthorAndOccupant()
     {
         QVERIFY(migrate(db));
         Key roomKey { key.account, "room@example.org", "room@example.org", true };
         auto original = page({ "room-uid" });
         auto &message = original.entries[0];
-        message.type = 9;
         message.direction = 1; // MAM and older live logging need not classify our MUC echo alike.
-        message.sender = "room@example.org/Alice";
-        auto extra = QJsonDocument::fromJson(message.extra.toUtf8()).object();
-        extra.insert("psi:occupant", "alice-1");
-        message.extra = QString::fromUtf8(QJsonDocument(extra).toJson(QJsonDocument::Compact));
+        roomMessage(message, "o:alice-1");
         QVERIFY(storePage(db, roomKey, "original-edge", 1, original));
-        const auto retract = [&](const QString &uid, const QString &sender, const QString &occupant) {
+        const auto retract = [&](const QString &uid, const QString &sender, const QString &author) {
             auto p = page({});
             auto e = effect(uid, "retract", "room-uid", 2);
-            e.type = 9;
-            e.sender = sender;
-            auto extra = QJsonDocument::fromJson(e.extra.toUtf8()).object();
-            extra.insert("psi:occupant", occupant);
-            e.extra = QString::fromUtf8(QJsonDocument(extra).toJson(QJsonDocument::Compact));
+            roomMessage(e, author, sender);
             p.entries.append(e);
             return storePage(db, roomKey, uid + "-edge", 1, p);
         };
-        QVERIFY(retract("wrong-author", "room@example.org/Bob", "bob-1"));
+        QVERIFY(retract("wrong-author", "room@example.org/Bob", "o:alice-1"));
         QCOMPARE(flags(message.eventId), 0);
-        QVERIFY(retract("reused-nickname", "room@example.org/Alice", "alice-2"));
+        QVERIFY(retract("reused-nickname", "room@example.org/Alice", "o:alice-2"));
         QCOMPARE(flags(message.eventId), 0);
-        QVERIFY(retract("correct-author", "room@example.org/Alice", "alice-1"));
+        QVERIFY(retract("unverified", "room@example.org/Alice", {}));
+        QCOMPARE(flags(message.eventId), 0);
+        QVERIFY(retract("correct-author", "room@example.org/Alice", "o:alice-1"));
         QCOMPARE(flags(message.eventId), int(MessageState::Retracted));
     }
 
@@ -1148,9 +1221,45 @@ private slots:
         QCOMPARE(scalar("SELECT m_text FROM events WHERE id=17").toString(), QString("original"));
         QCOMPARE(scalar("SELECT extra_data FROM events WHERE id=17").toString(),
                  QString("{\"jabber:x:oob\":[[\"https://example.org/file\"]]}"));
-        QCOMPARE(scalar("SELECT value FROM system WHERE key='version'").toString(), QString("0.6"));
+        QCOMPARE(scalar("SELECT value FROM system WHERE key='version'").toString(), QString("0.7"));
         QVERIFY(migrate(db));
         QCOMPARE(scalar("SELECT count(*) FROM events").toInt(), 1);
+    }
+
+    void migrationFrom06SeparatesNickOnlyRevisionsAndReappliesModeration()
+    {
+        QVERIFY(migrate(db));
+        const Key room { key.account, "room@example.org", "room@example.org", true };
+        auto p = page({ "original", "edit", "moderated" });
+        p.entries[1].replaceId = "original-client";
+        p.entries[1].body = "second text";
+        p.entries.append(effect("retract", "retract", "original", 2));
+        p.entries.append(effect("moderate", "moderate", "moderated", 2));
+        for (auto &entry : p.entries)
+            roomMessage(entry, {});
+        roomMessage(p.entries.last(), {}, room.peer);
+        QVERIFY(storePage(db, room, "edge", 5, p));
+        const auto root = p.entries[0].eventId;
+        const auto edit = p.entries[1].eventId;
+        const auto moderated = p.entries[2].eventId;
+        QSqlQuery q(db);
+        // Reproduce the 0.6 index and flags without modifying any archived data.
+        QVERIFY(q.exec("ALTER TABLE message_revisions RENAME TO old_revisions"));
+        QVERIFY(q.exec("CREATE TABLE message_revisions AS SELECT event_id,contact_id,type,direction,sender,"
+                       "stanza_id,replace_id,root_id FROM old_revisions"));
+        QVERIFY(q.exec("DROP TABLE old_revisions"));
+        QVERIFY(q.exec(QString("UPDATE message_revisions SET root_id=%1 WHERE event_id=%2").arg(root).arg(edit)));
+        QVERIFY(q.exec(QString("UPDATE events SET message_flags=12 WHERE id=%1").arg(root)));
+        QVERIFY(q.exec("UPDATE system SET value='0.6' WHERE key='version'"));
+        QVERIFY(needsMigration(db));
+        QVERIFY(migrate(db));
+        QVERIFY(!needsMigration(db));
+        QCOMPARE(resolvedRecord(db, root).value("m_text").toString(), QString("hello"));
+        QCOMPARE(resolvedRecord(db, edit).value("m_text").toString(), QString("second text"));
+        QCOMPARE(flags(root), 0);
+        QCOMPARE(flags(edit), 0);
+        QCOMPARE(flags(moderated), int(MessageState::Retracted));
+        QVERIFY(readPage(db, room, "edge", 5).found);
     }
 
     void migrationFrom04BackfillsMasksAndPlainXmlReferencesAtomically()

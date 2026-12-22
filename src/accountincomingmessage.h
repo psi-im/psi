@@ -40,6 +40,7 @@ struct AccountIncomingMessage {
     bool isLivePlaintextProtocolMessage() const;
 
     XMPP::Message                           message;
+    QString                                 mucAuthor; // Captured before asynchronous delivery.
     std::optional<XMPP::EncryptionMetadata> encryption;
 
 private:

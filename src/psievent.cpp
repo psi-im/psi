@@ -230,7 +230,8 @@ MessageEvent::MessageEvent(const XMPP::Message &m, PsiAccount *acc, const QStrin
 }
 
 MessageEvent::MessageEvent(const MessageEvent &from) :
-    PsiEvent(from), v_m(from.v_m), v_sentToChatWindow(from.v_sentToChatWindow), ciphertextIdentity_(from.ciphertextIdentity_)
+    PsiEvent(from), v_m(from.v_m), v_sentToChatWindow(from.v_sentToChatWindow), ciphertextIdentity_(from.ciphertextIdentity_),
+    mucAuthor_(from.mucAuthor_)
 {
 #ifdef PSI_RC_MUC_RUNTIME_TEST
     ++liveMessageEvents;
@@ -269,6 +270,7 @@ void MessageEvent::setSentToChatWindow(bool b) { v_sentToChatWindow = b; }
 
 void MessageEvent::setMessage(const XMPP::Message &m)
 {
+    mucAuthor_.clear();
     v_m = m;
     setTimeStamp(v_m.timeStamp());
     setLate(v_m.spooled());

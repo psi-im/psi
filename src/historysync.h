@@ -36,6 +36,7 @@ public:
     struct CachedMessage {
         XMPP::Message message;
         bool          protocolOnly = false;
+        QString       mucAuthor;
     };
     struct ResolvedMessage {
         XMPP::Message message;
@@ -44,6 +45,7 @@ public:
         QDateTime     revisionTime;
         QString       reactionTarget, retractionTarget;
         bool          found = false;
+        QString       mucAuthor;
     };
     // Storage/account policy stays outside the protocol coordinator.
     struct Context {
@@ -131,7 +133,7 @@ private:
     void                          finishResolvedPage();
     void                          processSavedPage(HistoryArchive::Page);
     void                          finishError(const QString &);
-    bool                          parseResults(const QList<QDomElement> &, HistoryArchive::Page &);
+    bool                          parseResults(const QList<QDomElement> &, HistoryArchive::Page &, bool saved);
     Context                       context_;
     Query                         query_;
     int                           resultCount_ = -1, firstResultIndex_ = -1;
