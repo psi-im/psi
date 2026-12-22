@@ -1210,8 +1210,7 @@ int runAvatarCacheLookupBenchmark()
 
 class AvatarFactory::Private {
 public:
-    QByteArray selfAvatarData_;
-    QString    selfAvatarHash_;
+    quint64 publication = 0;
 
     PsiAccount *pa_;
 };
@@ -1235,7 +1234,7 @@ AvatarFactory::AvatarFactory(PsiAccount *pa) : d(new Private)
             [this](const Jid &jid, const QString &n, const PubSubItem &item) {
                 AvatarCache::instance()->itemPublished(d->pa_, jid, n, item);
             });
-    connect(d->pa_->pepManager(), &PEPManager::publish_success, this, &AvatarFactory::publish_success);
+    connect(pa, &PsiAccount::disconnected, this, [this] { ++d->publication; });
 }
 
 AvatarFactory::~AvatarFactory() { delete d; }
@@ -1297,35 +1296,71 @@ AvatarFactory::UserHashes AvatarFactory::userHashes(const Jid &jid) const
 
 void AvatarFactory::setSelfAvatar(const QString &fileName)
 {
-    if (!fileName.isEmpty()) {
-        setSelfAvatar(QImage(fileName));
-    } else {
-        account()->pepManager()->disable(PEP_AVATAR_METADATA_TN, PEP_AVATAR_METADATA_NS, {});
+    if (fileName.isEmpty()) {
+        setSelfAvatar(QImage());
+    } else if (const QImage image(fileName); !image.isNull()) {
+        setSelfAvatar(image);
     }
 }
 
 void AvatarFactory::setSelfAvatar(const QImage &image)
 {
     if (image.isNull()) {
-        account()->pepManager()->disable(PEP_AVATAR_METADATA_TN, PEP_AVATAR_METADATA_NS, {});
-    } else {
-        // Publish data
+        ++d->publication;
+        publishMetadata({}, {}, {});
+        return;
+    }
 
-        QByteArray data;
-        QBuffer    buffer(&data);
-        buffer.open(QIODevice::WriteOnly);
-        auto maxSz = maxAvatarSize();
-        image.scaled(image.size().boundedTo(QSize(maxSz, maxSz)), Qt::KeepAspectRatio, Qt::SmoothTransformation)
-            .save(&buffer, "PNG", 0);
-        auto    hash = QCryptographicHash::hash(data, QCryptographicHash::Sha1);
-        QString id   = QString::fromLatin1(hash.toHex());
+    QByteArray data;
+    QBuffer    buffer(&data);
+    buffer.open(QIODevice::WriteOnly);
+    const auto maxSz = maxAvatarSize();
+    const auto scaled = image.scaled(image.size().boundedTo(QSize(maxSz, maxSz)), Qt::KeepAspectRatio,
+                                     Qt::SmoothTransformation);
+    if (!scaled.save(&buffer, "PNG", 0))
+        return;
 
-        QDomDocument *doc = account()->client()->doc();
-        QDomElement   el  = doc->createElementNS(PEP_AVATAR_DATA_NS, PEP_AVATAR_DATA_TN);
-        el.appendChild(doc->createTextNode(QString::fromLatin1(data.toBase64())));
-        d->selfAvatarData_ = data;
-        d->selfAvatarHash_ = id;
-        account()->pepManager()->publish(PEP_AVATAR_DATA_NS, PubSubItem(id, el), PEPManager::Access::Open);
+    const auto id = QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Sha1).toHex());
+    auto *doc = account()->client()->doc();
+    auto el = doc->createElementNS(PEP_AVATAR_DATA_NS, PEP_AVATAR_DATA_TN);
+    el.appendChild(doc->createTextNode(QString::fromLatin1(data.toBase64())));
+    const auto revision = ++d->publication;
+    auto *task = account()->pepManager()->publish(PEP_AVATAR_DATA_NS, PubSubItem(id, el), PEPManager::Access::Open);
+    if (task) {
+        connect(task, &Task::finished, this, [this, task, revision, id, data, size = scaled.size()] {
+            if (task->success() && revision == d->publication)
+                publishMetadata(id, data, size);
+        });
+    }
+}
+
+void AvatarFactory::publishMetadata(const QString &id, const QByteArray &data, const QSize &size)
+{
+    auto *doc = account()->client()->doc();
+    auto metadata = doc->createElementNS(PEP_AVATAR_METADATA_NS, PEP_AVATAR_METADATA_TN);
+    std::optional<PEPManager::Access> access;
+    if (!data.isEmpty()) {
+        auto info = doc->createElement("info");
+        info.setAttribute("id", id);
+        info.setAttribute("bytes", QString::number(data.size()));
+        info.setAttribute("height", size.height());
+        info.setAttribute("width", size.width());
+        info.setAttribute("type", "image/png");
+        metadata.appendChild(info);
+        access = PEPManager::Access::Open;
+    }
+
+    // Empty metadata is an explicit removal. Tie the cache update to this
+    // exact publish IQ, including when multiple edits reuse the same id.
+    auto *task = account()->pepManager()->publish(PEP_AVATAR_METADATA_NS, PubSubItem(id, metadata), access);
+    if (task) {
+        connect(task, &Task::finished, this, [this, task, revision = d->publication, data] {
+            if (!task->success() || revision != d->publication
+                || !account()->client()->serverInfoManager()->accountFeatures().hasAvatarConversion())
+                return;
+            VCardFactory::instance()->setPhoto(account()->jid(), data, VCardFactory::Silent);
+            AvatarCache::instance()->clearContactNegative(account()->jid());
+        });
     }
 }
 
@@ -1449,39 +1484,5 @@ QPixmap AvatarFactory::roundedAvatar(const QPixmap &pix, int rad, int avSize)
 
     return avatar_icon;
 }
-
-void AvatarFactory::publish_success(const QString &n, const PubSubItem &item)
-{
-    if (n == PEP_AVATAR_DATA_NS && item.id() == d->selfAvatarHash_) {
-        // Publish metadata
-        QDomDocument *doc          = account()->client()->doc();
-        QImage        avatar_image = QImage::fromData(d->selfAvatarData_);
-        QDomElement   meta_el      = doc->createElementNS(PEP_AVATAR_METADATA_NS, PEP_AVATAR_METADATA_TN);
-        QDomElement   info_el      = doc->createElement("info");
-        info_el.setAttribute("id", d->selfAvatarHash_);
-        info_el.setAttribute("bytes", avatar_image.sizeInBytes());
-        info_el.setAttribute("height", avatar_image.height());
-        info_el.setAttribute("width", avatar_image.width());
-        info_el.setAttribute("type", image2type(d->selfAvatarData_));
-        meta_el.appendChild(info_el);
-        account()->pepManager()->publish(PEP_AVATAR_METADATA_NS, PubSubItem(d->selfAvatarHash_, meta_el),
-                                         PEPManager::Access::Open);
-        if (account()->client()->serverInfoManager()->accountFeatures().hasAvatarConversion()) {
-            VCardFactory::instance()->setPhoto(account()->jid(), d->selfAvatarData_, VCardFactory::Silent);
-            // Silent does not emit vcardChanged. Keep the central no-photo
-            // hint coherent when the server converts our published avatar.
-            AvatarCache::instance()->clearContactNegative(account()->jid());
-        }
-        d->selfAvatarData_.clear(); // we don't need it anymore
-    } else if (n == PEP_AVATAR_METADATA_NS) {
-        bool removed = item.payload().firstChildElement("metadata").firstChildElement("info").isNull();
-        if (account()->client()->serverInfoManager()->accountFeatures().hasAvatarConversion() && removed) {
-            VCardFactory::instance()->deletePhoto(account()->jid(), VCardFactory::Silent);
-            AvatarCache::instance()->clearContactNegative(account()->jid());
-        }
-    }
-}
-
-//------------------------------------------------------------------------------
 
 #include "avatars.moc"

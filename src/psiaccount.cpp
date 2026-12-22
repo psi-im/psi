@@ -128,7 +128,9 @@
 #include "tune.h"
 #include "tunecontrollermanager.h"
 #include "userlist.h"
+#include "ownavatarpresence.h"
 #include "vcardfactory.h"
+#include "iris/xmpp_vcard.h"
 #include "voicecalldlg.h"
 #include "voicecaller.h"
 #include "xmlconsole.h"
@@ -500,8 +502,8 @@ public:
     RCLeaveMucServer   *rcLeaveMucServer   = nullptr;
 
     // Avatars
-    AvatarFactory            *avatarFactory = nullptr;
-    std::optional<QByteArray> photoHash;
+    AvatarFactory     *avatarFactory = nullptr;
+    OwnAvatarPresence  ownAvatar;
 
     // Voice Call
     VoiceCaller   *voiceCaller   = nullptr;
@@ -844,29 +846,28 @@ public slots:
             acc.proxyID = "";
     }
 
-    void vcardChanged(const Jid &j, VCardFactory::Flags)
+    void updateOwnPhoto(quint64 revision, const QByteArray &photo)
     {
-        // our own vcard?
-        if (j.compare(jid, false)) {
-            const auto vcard = VCardFactory::instance()->vcard(j);
-            if (vcard) {
-                vcardPhotoUpdate(vcard.photo());
-            }
-        }
+        if (account->isDisconnecting || !account->isConnected()
+            || client->serverInfoManager()->accountFeatures().hasAvatarConversion())
+            return;
+        if (ownAvatar.update(revision, photo) && account->presenceSent)
+            account->setStatusActual(loginStatus);
     }
 
-    void vcardPhotoUpdate(const QByteArray &photoData)
+    void fetchOwnPhoto()
     {
-        QByteArray newHash;
-        if (!photoData.isEmpty()) {
-            newHash = XMPP::Hash::from(XMPP::Hash::Sha1, photoData).data();
-        }
-        if (newHash != photoHash) {
-            photoHash = newHash;
-            if (account->presenceSent) {
-                account->setStatusDirect(loginStatus);
-            }
-        }
+        // XEP-0398 servers inject the hash even into directed MUC presence.
+        // An explicit empty photo would prevent that injection.
+        if (client->serverInfoManager()->accountFeatures().hasAvatarConversion() || ownAvatar.hash())
+            return;
+        auto *task = new JT_VCard(client->rootTask());
+        connect(task, &JT_VCard::finished, this, [this, task, revision = ownAvatar.revision()] {
+            if (task->success())
+                updateOwnPhoto(revision, task->vcard().photo());
+        });
+        task->get(jid.withResource({}));
+        task->go(true);
     }
 
 private:
@@ -1420,12 +1421,15 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
     // Initialize server info stuff
     connect(d->client->serverInfoManager(), &ServerInfoManager::featuresChanged, this,
             &PsiAccount::serverFeaturesChanged);
-#ifdef IRIS_ENABLE_OMEMO
     connect(d->client->serverInfoManager(), &ServerInfoManager::accountDiscoveryFinished, this, [this]() {
-        if (!isDisconnecting && isConnected() && d->encryptionController)
+        if (isDisconnecting || !isConnected())
+            return;
+        d->fetchOwnPhoto();
+#ifdef IRIS_ENABLE_OMEMO
+        if (d->encryptionController)
             d->encryptionController->setUpOmemo();
-    });
 #endif
+    });
 
     d->client->setNetworkAccessManager(d->psi->networkAccessManager());
 
@@ -1451,7 +1455,11 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
     d->avatarFactory = new AvatarFactory(this);
     d->self.setAvatarFactory(avatarFactory());
 
-    connect(VCardFactory::instance(), &VCardFactory::vcardChanged, d, &Private::vcardChanged);
+    connect(VCardFactory::instance(), &VCardFactory::legacyPhotoPublished, this,
+            [this](PsiAccount *owner, const QByteArray &photo) {
+                if (owner == this)
+                    d->updateOwnPhoto(d->ownAvatar.revision(), photo);
+            });
 
     // Bookmarks
     d->bookmarkManager = new BookmarkManager(this);
@@ -2163,6 +2171,7 @@ void PsiAccount::login()
     d->reconnectScheduledAt_ = QDateTime();
     doReconnect              = false;
     const auto generation    = ++d->connectionGeneration;
+    d->ownAvatar.reset();
     d->displayedSync->beginSession(d->nextJid);
 
 #ifdef PSI_PLUGINS
@@ -2896,8 +2905,6 @@ void PsiAccount::client_rosterRequestFinished(bool success, int, const QString &
     // if (PsiOptions::instance()->getOption("options.options-storage.load").toBool())
     //    PsiOptions::instance()->load(d->client);
 
-    // we need to have up-to-date photoHash for initial presence
-    d->vcardChanged(jid(), {});
     setStatusDirect(d->loginStatus, d->loginWithPriority);
 
     emit rosterRequestFinished();
@@ -2940,51 +2947,11 @@ void PsiAccount::serverFeaturesChanged()
     if (d->client->serverInfoManager()->serverFeatures().hasVCard() && !d->vcardChecked) {
         // Get the vcard
         const auto vcard = VCardFactory::instance()->vcard(d->jid);
-#if 0 // feels not needed with pubsub vcards. commented out on 2024-06-13. TODO remove options?
-        if (PsiOptions::instance()->getOption("options.vcard.query-own-vcard-on-login").toBool() || vcard.isEmpty()
-            || (vcard.nickName().isEmpty() && vcard.fullName().isEmpty())) {
-            auto req = VCardFactory::instance()->getVCard(this, d->jid);
-            connect(req, &VCardRequest::finished, this, [this, req]() {
-                if (!isConnected() || !isActive())
-                    return;
-
-                QString nick  = d->jid.node();
-                auto    vcard = req->vcard();
-                bool    changeOwn;
-                if (vcard) {
-                    if (!vcard.nickName().isEmpty()) {
-                        d->nickFromVCard = true;
-                        nick             = vcard.nickName();
-                    } else if (!vcard.fullName().isEmpty()) {
-                        d->nickFromVCard = true;
-                        nick             = vcard.fullName();
-                    }
-                    if (!vcard.photo().isEmpty()) {
-                        d->vcardPhotoUpdate(vcard.photo());
-                    }
-                    setNick(nick);
-
-                    changeOwn = vcard.isEmpty();
-                } else {
-                    // if vcard is null because of not found, likely unpublished (still good)
-                    changeOwn = req->success();
-                }
-
-                if (changeOwn && PsiOptions::instance()->getOption("options.vcard.query-own-vcard-on-login").toBool()) {
-                    changeVCard();
-                }
-            });
-        } else
-#endif
-        {
-            d->nickFromVCard = true;
-            // if we get here, one of these fields is non-empty
-            if (!vcard.nickName().isEmpty()) {
-                setNick(vcard.nickName());
-            } else {
-                setNick(vcard.fullName());
-            }
-        }
+        d->nickFromVCard = true;
+        if (!vcard.nickName().isEmpty())
+            setNick(vcard.nickName());
+        else if (!vcard.fullName().isEmpty())
+            setNick(vcard.fullName());
         d->vcardChecked = true;
     }
 }
@@ -4006,11 +3973,8 @@ void PsiAccount::setStatusActual(const Status &_s)
         simulateRosterOffline();
     }
 
-    // Add vcard photo hash if available
-    if (d->photoHash.has_value()) {
-        s.setPhotoHash(*d->photoHash);
-        d->photoHash = {};
-    }
+    if (const auto &hash = d->ownAvatar.hash())
+        s.setPhotoHash(*hash);
 
     // Set the status
     d->loginStatus = s;
@@ -4620,9 +4584,6 @@ void PsiAccount::itemPublished(const Jid &j, const QString &n, const PubSubItem 
                 } else if (!vcard.fullName().isEmpty()) {
                     d->nickFromVCard = true;
                     nick             = vcard.fullName();
-                }
-                if (!vcard.photo().isEmpty()) {
-                    d->vcardPhotoUpdate(vcard.photo());
                 }
                 setNick(nick);
             }
@@ -6841,16 +6802,15 @@ void PsiAccount::logEvent(const Jid &j, const PsiEvent::Ptr &e, int type, const 
 bool PsiAccount::groupChatJoin(const QString &host, const QString &room, const QString &nick, const QString &pass,
                                bool nohistory)
 {
+    Status s = d->loginStatus;
+    s.setXSigned("");
     if (nohistory)
-        return d->client->groupChatJoin(host, room, nick, pass, 0);
+        return d->client->groupChatJoin(host, room, nick, pass, 0, -1, -1, {}, s);
     else {
         QDateTime  since;
         GCMainDlg *w = findDialog<GCMainDlg *>(Jid(room, host));
         if (w)
             since = w->lastMsgTime();
-
-        Status s = d->loginStatus;
-        s.setXSigned("");
 
         return d->client->groupChatJoin(
             host, room, nick, pass, PsiOptions::instance()->getOption("options.muc.context.maxchars").toInt(),

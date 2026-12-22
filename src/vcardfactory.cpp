@@ -250,9 +250,12 @@ Task *VCardFactory::setVCard(PsiAccount *account, const VCard4::VCard &v, const 
     if ((flags & MucRoom) || (flags & ForceVCardTemp)) {
         // || !account->client()->serverInfoManager()->hasPersistentStorage()) {
         JT_VCard *jtVCard_ = new JT_VCard(account->client()->rootTask());
-        connect(jtVCard_, &JT_VCard::finished, this, [this, v, jtVCard_, flags]() {
+        const QPointer<PsiAccount> owner(account);
+        connect(jtVCard_, &JT_VCard::finished, this, [this, v, jtVCard_, flags, owner, self = targetJid.isNull()] {
             if (jtVCard_->success()) {
                 saveVCard(jtVCard_->jid(), v, flags);
+                if (self && owner && !(flags & MucRoom))
+                    emit legacyPhotoPublished(owner.data(), jtVCard_->vcard().photo());
             }
         });
         jtVCard_->set(targetJid.isNull() ? account->jid() : targetJid, v.toVCardTemp(), !targetJid.isNull());
@@ -289,27 +292,13 @@ void VCardFactory::setPhoto(const Jid &j, const QByteArray &photo, Flags flags)
         sj = j.withResource({});
         vc = vcard(sj);
     }
-    if (vc && vc.photo() != photo) {
-        vc.setPhoto(VCard4::UriValue {});
+    if (replacePhoto(vc, photo))
         saveVCard(sj, vc, flags);
-    }
 }
 
 void VCardFactory::deletePhoto(const Jid &j, Flags flags)
 {
-    VCard4::VCard vc;
-    Jid           sj;
-    if (flags & MucUser) {
-        sj = j;
-        vc = mucVcard(j);
-    } else {
-        sj = j.withResource({});
-        vc = vcard(sj);
-    }
-    if (vc && !vc.photo().isEmpty()) {
-        vc.setPhoto(VCard4::UriValue {});
-        saveVCard(sj, vc, flags);
-    }
+    setPhoto(j, {}, flags);
 }
 
 void VCardFactory::ensureVCardPhotoUpdated(PsiAccount *acc, const Jid &jid, Flags flags, const QByteArray &newPhotoHash,

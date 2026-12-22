@@ -6,6 +6,7 @@
 
 #include <QDomDocument>
 #include <QFile>
+#include <QMimeDatabase>
 
 // Keep cache read and vCard field merging in one translation unit. Tests use
 // these production private methods with real Iris without linking all of Psi.
@@ -89,5 +90,19 @@ bool VCardFactory::applyLegacyPhoto(XMPP::VCard4::VCard &cached, const XMPP::VCa
     if (cached)
         cached.detach();
     cached.setPhoto(photo);
+    return true;
+}
+
+// A converted PEP avatar updates only the existing card's PHOTO field.
+// Never create a partial contact record or mutate other shared snapshots.
+bool VCardFactory::replacePhoto(XMPP::VCard4::VCard &cached, const QByteArray &photo)
+{
+    if (!cached || (photo.isEmpty() ? cached.photo().isEmpty() : QByteArray(cached.photo()) == photo))
+        return false;
+    cached.detach();
+    if (photo.isEmpty())
+        cached.setPhoto(VCard4::PAdvUris {});
+    else
+        cached.setPhoto(VCard4::UriValue(photo, QMimeDatabase().mimeTypeForData(photo).name()));
     return true;
 }
