@@ -2355,7 +2355,7 @@ int MamChatWidget::deliveryIndex(quint64 generation, const QString &key, quint64
 }
 
 bool MamChatWidget::offerSendRetry(quint64 generation, const QString &key, quint64 payloadRevision,
-                                  std::function<void()> retry)
+                                  std::function<bool()> retry)
 {
     const int at = deliveryIndex(generation, key, payloadRevision);
     if (at < 0 || !retry || !items_.at(at).message.isLocal() || items_.at(at).committedRevisionId > 0
@@ -3698,8 +3698,10 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
                     if (at < 0 || isRetracted(items_.at(at)))
                         return;
                     if (auto action = sendRetries_.take(revision)) {
+                        const QPointer<MamChatWidget> guard(this);
                         replaceRow(at);
-                        action();
+                        if (!action() && guard)
+                            offerSendRetry(generation, key, revision, std::move(action));
                     }
                 }, Qt::QueuedConnection);
     }

@@ -5796,35 +5796,33 @@ void PsiAccount::sendEncryptedMessage(const Message &message, bool log, const QS
             const auto resume = [account = QPointer<PsiAccount>(this), chat = QPointer<ChatDlg>(parent),
                                  sent, log, methodId, sessionGuard, boundToChatSession, delivery] {
                 if (!account || !account->d->encryptionController)
-                    return;
+                    return false;
                 const bool changed = delivery
                     && (!chat || !chat->jid().compare(sent.to(), !chat->autoSelectContact())
                         || chat->encryptionMethodId() != methodId || chat->encryptionSession() != sessionGuard.data());
-                if (!account->isAvailable() || changed || (boundToChatSession && !sessionGuard)) {
-                    if (delivery)
-                        delivery->finishHistoryCommit(0);
+                if (!account->isAvailable() || changed
+                    || (boundToChatSession && (!sessionGuard || sessionGuard->isClosing()))) {
                     account->d->encryptionController->reportError(
                         sent.to(), tr("Message NOT sent: the original encrypted chat session is unavailable."));
-                    return;
+                    return false;
                 }
                 if (delivery)
                     delivery->beginHistoryCommit();
                 account->sendEncryptedMessage(sent, log, methodId, sessionGuard.data(), !boundToChatSession, delivery);
+                return true;
             };
             const bool hasContent = !sent.body().isEmpty() || MessageFileShares::hasFileShares(sent);
             const bool requested = d->encryptionController->requestTrustDecision(
                 methodId, recipient, true, parent,
                 [this, recipient, delivery, resume, hasContent](bool retry) {
-                    if (retry) {
-                        resume();
+                    if (retry && resume())
                         return;
-                    }
                     if (delivery) {
                         delivery->finishHistoryCommit(0);
                         if (delivery->offerSendRetry(resume))
                             return;
                     }
-                    if ((delivery || hasContent) && d->encryptionController)
+                    if (!retry && (delivery || hasContent) && d->encryptionController)
                         d->encryptionController->reportError(
                             recipient, tr("Message NOT sent: OMEMO device verification is incomplete."));
                 },

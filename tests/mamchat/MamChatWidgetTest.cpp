@@ -8284,7 +8284,15 @@ private slots:
         const auto key = chat.appendMessage(message("first", "unsent", 1, true), &first);
         const auto other = chat.appendMessage(message("second", "incoming", 2), &second);
         int sent = 0;
-        const auto retry = [&] { ++sent; };
+        bool available = false;
+        int attempts = 0;
+        const auto retry = [&] {
+            ++attempts;
+            if (!available)
+                return false;
+            ++sent;
+            return true;
+        };
         QVERIFY(!chat.offerSendRetry(generation, other, second, retry));
         QVERIFY(!chat.offerSendRetry(generation, key, second, retry));
         QVERIFY(chat.offerSendRetry(generation, key, first, retry));
@@ -8294,6 +8302,11 @@ private slots:
         };
         QTRY_VERIFY(button());
         QVERIFY(!button()->autoDefault());
+        button()->click();
+        QTRY_COMPARE(attempts, 1);
+        QCOMPARE(sent, 0);
+        QTRY_VERIFY(button());
+        available = true;
         button()->click();
         button()->click();
         QTRY_COMPARE(sent, 1);
