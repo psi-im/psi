@@ -4,6 +4,8 @@
 #include "ownavatarpresence.h"
 #include "iris/xmpp_vcard4.h"
 #include "iris/xmpp_vcard.h"
+#include "iris/xmpp_client.h"
+#include "iris/xmpp_task.h"
 
 #include <QtTest/QtTest>
 #include <QDomDocument>
@@ -11,6 +13,46 @@
 class VCardRequestMergeTest final : public QObject {
     Q_OBJECT
 private slots:
+    void profileWaitsForActualWrites()
+    {
+        class Write final : public XMPP::Task {
+        public:
+            explicit Write(XMPP::Client *client) : Task(client, true) { }
+            using Task::setError;
+            using Task::setSuccess;
+        };
+        XMPP::Client client;
+        int completions = 0;
+        QStringList errors;
+        auto done = [&](const QStringList &result) {
+            ++completions;
+            errors = result;
+        };
+
+        Write legacyOnly(&client);
+        VCardPublication::watchWrites(this, { &legacyOnly }, done);
+        legacyOnly.setSuccess();
+        QCOMPARE(completions, 1);
+        QVERIFY(errors.isEmpty());
+
+        Write profile(&client);
+        auto avatar = std::make_unique<Write>(&client);
+        VCardPublication::watchWrites(this, { &profile, avatar.get() }, done);
+        avatar->setSuccess();
+        avatar.reset();
+        QCOMPARE(completions, 1);
+        profile.setError(500, QStringLiteral("rejected"));
+        QCOMPARE(completions, 2);
+        QCOMPARE(errors, QStringList { QStringLiteral("rejected") });
+
+        auto interrupted = std::make_unique<Write>(&client);
+        VCardPublication::watchWrites(this, { nullptr, interrupted.get() }, done);
+        QCOMPARE(completions, 2);
+        interrupted.reset();
+        QCOMPARE(completions, 3);
+        QCOMPARE(errors.size(), 2);
+    }
+
     void publicationTargets()
     {
         for (bool pep : { false, true }) {

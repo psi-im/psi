@@ -2,8 +2,18 @@
 #pragma once
 
 #include <QDomDocument>
+#include <QStringList>
+#include <functional>
+
+namespace XMPP {
+class Task;
+}
 
 namespace VCardPublication {
+
+// Report exactly one completion, after every requested store has replied.
+void watchWrites(QObject *context, const QList<XMPP::Task *> &writes,
+                 std::function<void(const QStringList &)> finished);
 
 struct Targets {
     bool pep;

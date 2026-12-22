@@ -67,7 +67,6 @@
 #include <QPixmap>
 #include <QPointer>
 #include <QRadioButton>
-#include <QSet>
 #include <QStandardItemModel>
 #include <QStringList>
 #include <QTabWidget>
@@ -915,25 +914,9 @@ void InfoWidget::publish()
             writes << avatar;
     }
 
-    // Complete once, including a task destroyed by a disconnect before
-    // finished() or a publication that could not be started.
-    struct Save {
-        QSet<Task *> pending;
-        QStringList  errors;
-    };
-    const auto save = std::make_shared<Save>();
-    for (auto *task : writes)
-        save->pending.insert(task);
-    const auto complete = [this, save, card, room, legacy = targets.legacy](Task *task, bool success, const QString &reason) {
-        if (!save->pending.remove(task))
-            return;
-        if (!success)
-            save->errors << (reason.isEmpty() ? tr("The server did not confirm the update.") : reason);
-        if (!save->pending.isEmpty())
-            return;
-
+    VCardPublication::watchWrites(this, writes, [this, card, room, legacy = targets.legacy](const QStringList &errors) {
         release();
-        if (save->errors.isEmpty()) {
+        if (errors.isEmpty()) {
             d->vcard = legacy ? VCardFactory::instance()->vcard(d->jid) : card;
             d->photoEdited = false;
             updateNick();
@@ -943,17 +926,9 @@ void InfoWidget::publish()
         } else {
             d->te_edited = true;
             QMessageBox::critical(this, tr("Error"), tr("Unable to publish your account information.\nReason: %1")
-                                                         .arg(save->errors.join(QLatin1Char('\n'))));
+                                                         .arg(errors.join(QLatin1Char('\n'))));
         }
-    };
-    for (auto *task : writes) {
-        if (!task) {
-            complete(nullptr, false, tr("Could not start the vCard update."));
-            continue;
-        }
-        connect(task, &Task::finished, this, [task, complete] { complete(task, task->success(), task->statusString()); });
-        connect(task, &QObject::destroyed, this, [task, complete] { complete(task, false, {}); });
-    }
+    });
 }
 
 PsiAccount *InfoWidget::account() const { return d->pa; }
