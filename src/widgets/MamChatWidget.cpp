@@ -1324,13 +1324,18 @@ bool MamChatWidget::canMergeDelivery(const Row &row, const MessageView &incoming
     if (sameSender(previous, incoming))
         return true;
     // We can still deduplicate a delivery received before room discovery.
-    // Missing evidence must never connect two different revisions.
     if (!groupChat_ || previous.isLocal() != incoming.isLocal() || previous.nick() != incoming.nick()
-        || previous.messageId() != incoming.messageId() || previous.replaceId() != incoming.replaceId()
         || (!previous.mucAuthor().isEmpty() && !incoming.mucAuthor().isEmpty()))
         return false;
     const bool sameRecord = previous.historyId() > 0 && previous.historyId() == incoming.historyId();
     const bool sameArchive = !previous.archiveId().isEmpty() && previous.archiveId() == incoming.archiveId();
+    // A verified SQL root can already project the newest revision instead
+    // of the original body. Only the stored flag proves the link here.
+    if ((sameRecord || sameArchive) && incoming.historyId() > 0 && !incoming.mucAuthor().isEmpty()
+        && incoming.messageState().testFlag(MessageState::Edited))
+        return true;
+    if (previous.messageId() != incoming.messageId() || previous.replaceId() != incoming.replaceId())
+        return false;
     if (!sameRecord && !sameArchive && previous.mucAuthor() != incoming.mucAuthor())
         return false;
     if (!previous.archiveId().isEmpty() && !incoming.archiveId().isEmpty() && !sameArchive)
@@ -1524,8 +1529,14 @@ void MamChatWidget::coalesceRevisionRows()
         int keeper = -1;
         candidate.forEachStanzaId([&](const QString &id) {
             const int prior = seen.value(identityKey(id), -1);
-            if (keeper < 0 && prior >= 0 && prior < i && sameSender(items_.at(prior).message, candidate.message)
-                && (items_.at(prior).message.isEdited() || candidate.message.isEdited()))
+            if (keeper >= 0 || prior < 0 || prior >= i)
+                return;
+            const auto &previous = items_.at(prior).message;
+            // Both deliveries may have arrived before disco. Neither has
+            // an edit marker until MAM independently verifies both authors.
+            const bool linked = groupChat_ && ((id == previous.messageId() && id == candidate.message.replaceId())
+                || (id == previous.replaceId() && id == candidate.message.messageId()));
+            if ((linked || previous.isEdited() || candidate.message.isEdited()) && sameSender(previous, candidate.message))
                 keeper = prior;
         });
 
@@ -1553,7 +1564,9 @@ void MamChatWidget::coalesceRevisionRows()
 
         if (candidate.message.revisionTime().isValid()
             && (!merged.message.revisionTime().isValid()
-                || candidate.message.revisionTime() > merged.message.revisionTime())) {
+                || candidate.message.revisionTime() > merged.message.revisionTime()
+                || (groupChat_ && !candidate.message.replaceId().isEmpty()
+                    && candidate.message.replaceId() == merged.message.messageId()))) {
             const auto originalId = merged.message.historyId();
             merged.replaceMessage(candidate.message);
             if (merged.message.historyId() <= 0)
@@ -2359,6 +2372,13 @@ int MamChatWidget::prependArchivePage(const QList<QPair<QString, MessageView>> &
     bool       containsCorrection = false;
     for (const auto &entry : page)
         containsCorrection |= entry.second.isEdited();
+    const auto mergeDelivery = [&](int index, const MessageView &incoming, const QString &key) {
+        // The correction may already be on screen when a later page
+        // supplies the missing author of the original.
+        if (groupChat_ && items_.at(index).message.mucAuthor().isEmpty() && !incoming.mucAuthor().isEmpty())
+            containsCorrection = true;
+        mergeMessage(index, incoming, key);
+    };
     // Reconcile revisions backwards FIRST: the live row might be revision 8,
     // while this historical page starts at revision 6. Doing only an
     // ascending pass inserts 6 before learning from 7 that it belongs to 8.
@@ -2374,7 +2394,7 @@ int MamChatWidget::prependArchivePage(const QList<QPair<QString, MessageView>> &
         const int existing = findRelatedMessage(incoming, true);
         if (existing < 0)
             continue;
-        mergeMessage(existing, incoming, key);
+        mergeDelivery(existing, incoming, key);
         preMergedKeys.insert(key);
     }
     // Then insert genuinely new messages in chronological page order.
@@ -2392,7 +2412,7 @@ int MamChatWidget::prependArchivePage(const QList<QPair<QString, MessageView>> &
             const int existing = indexOfKey(key);
             if (existing >= 0 && incoming.type() == MessageView::Message
                 && (!groupChat_ || canMergeDelivery(items_.at(existing), incoming)))
-                mergeMessage(existing, incoming, key);
+                mergeDelivery(existing, incoming, key);
             if (existing >= 0 && !preMergedKeys.contains(key))
                 floor = qMax(floor, existing + 1);
             continue;
@@ -2400,7 +2420,7 @@ int MamChatWidget::prependArchivePage(const QList<QPair<QString, MessageView>> &
 
         const int existing = findRelatedMessage(incoming, true);
         if (existing >= 0) {
-            mergeMessage(existing, incoming, key);
+            mergeDelivery(existing, incoming, key);
             floor = qMax(floor, existing + 1);
             continue;
         }

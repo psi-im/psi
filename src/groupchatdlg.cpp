@@ -3095,8 +3095,13 @@ void GCMainDlg::appendMessage(const Message &m, bool alert, const MessageEvent::
     const auto archiveId = dm.stanzaId(jid().withResource({})).id;
     mv.setArchiveId(archiveId);
     mv.setDisplayedSyncId(archiveId);
-    if (dm.spooled() && !archiveId.isEmpty() && mamBeforeId_.isEmpty() && !mamTask_)
+    if (dm.spooled() && !archiveId.isEmpty() && mamBeforeId_.isEmpty() && !mamTask_) {
         mamBeforeId_ = archiveId;
+        // A page strictly before the join backlog would skip the deliveries
+        // that still need confirmation once room discovery finishes.
+        if (roomDiscoTask_)
+            mamRefreshTail_ = true;
+    }
     mv.setReactionTargetId(MessageView::reactionTarget(dm));
     mv.setRetractionTargetId(MessageView::retractionTarget(dm));
     mv.setRoomStanzaId(dm.stanzaId(Jid(jid().bare())).id);

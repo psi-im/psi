@@ -7196,6 +7196,56 @@ private slots:
         }
     }
 
+    void mucArchiveVerifiesJoinHistory_data()
+    {
+        QTest::addColumn<bool>("resolved");
+        QTest::addColumn<bool>("sameAuthor");
+        QTest::newRow("successive-pages") << false << true;
+        QTest::newRow("different-occupants") << false << false;
+        QTest::newRow("stored-revision") << true << true;
+        QTest::newRow("unrelated-stored-messages") << true << false;
+    }
+
+    void mucArchiveVerifiesJoinHistory()
+    {
+        QFETCH(bool, resolved);
+        QFETCH(bool, sameAuthor);
+        MamChatWidget room;
+        room.setGroupChat(true);
+        room.setHistoryLoading(true);
+        auto original = message("original", "first");
+        original.setArchiveId("room-first");
+        auto edit = message("edit", "second", 1);
+        edit.setReplaceId(original.messageId());
+        edit.setArchiveId("room-second");
+        if (resolved) {
+            original.setHistoryId(11);
+            edit.setHistoryId(12);
+        }
+        room.appendMessage(original);
+        room.appendMessage(edit);
+        const auto &rows = room.historySource().rows();
+        QCOMPARE(room.messageCount(), 2);
+        QVERIFY(!rows.last().message.isEdited());
+        original.setMucAuthor("o:alice");
+        edit.setMucAuthor(sameAuthor ? "o:alice" : "o:bob");
+        if (resolved && sameAuthor) {
+            // SQLite returns the latest revision for each UID of the chain.
+            edit.setHistoryId(11);
+            edit.setRevisionEventId(12);
+            edit.setMessageState(MessageState::Edited);
+            original = edit;
+            original.setArchiveId("room-first");
+        }
+        room.prependArchivePage({ { edit.archiveId(), edit } });
+        QCOMPARE(room.messageCount(), 2);
+        room.prependArchivePage({ { original.archiveId(), original } });
+        QCOMPARE(room.messageCount(), sameAuthor ? 1 : 2);
+        QCOMPARE(rows.first().message.text(), sameAuthor ? QString("second") : QString("first"));
+        QCOMPARE(rows.first().message.mucAuthor(), QString("o:alice"));
+        QCOMPARE(rows.first().message.isEdited(), sameAuthor);
+    }
+
     void mucArchiveCanVerifyAnIdenticalDeliveryAndModerateIt()
     {
         MamChatWidget room;
