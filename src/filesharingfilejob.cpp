@@ -19,6 +19,25 @@
 #include <vector>
 
 namespace FileSharingFileJob {
+QList<XMPP::Hash> publicationHashes(QIODevice &source)
+{
+    if (!source.isReadable())
+        return {};
+    QCryptographicHash sha256(QCryptographicHash::Sha256);
+    QCryptographicHash sha1(QCryptographicHash::Sha1);
+    QByteArray chunk(256 * 1024, Qt::Uninitialized);
+    while (!source.atEnd()) {
+        const auto count = source.read(chunk.data(), chunk.size());
+        if (count <= 0)
+            return {};
+        chunk.resize(int(count));
+        sha256.addData(chunk);
+        sha1.addData(chunk);
+    }
+    return { XMPP::Hash(XMPP::Hash::Sha256, sha256.result()), XMPP::Hash(XMPP::Hash::Sha1, sha1.result()) };
+}
+
+
 namespace {
     using Cancellation = std::shared_ptr<std::atomic<bool>>;
     class CancellableFile : public QFile {

@@ -547,8 +547,14 @@ public:
             return;
         }
 
+        // The dialog may destroy the call before Session::terminated arrives.
+        const bool wasActive = active;
+        QPointer<AvCallPrivate> guard(this);
         stopPsiMediaJingleTransmit(session);
-        session->terminate(AvCallPolicy::hangupReason(active, incoming));
+        if (guard && session)
+            session->terminate(AvCallPolicy::hangupReason(wasActive, incoming));
+        if (guard)
+            finishNegotiatedCall(wasActive);
     }
 
     bool configureBackend()
@@ -952,15 +958,20 @@ private slots:
             maybeActivateMedia();
     }
 
+    void finishNegotiatedCall(bool wasActive)
+    {
+        if (!jmiId.isEmpty() && jmiProceedSent)
+            sendJmiFinish(wasActive ? QStringLiteral("success") : QStringLiteral("expired"),
+                          wasActive ? QStringLiteral("Success") : QStringLiteral("Session ended before activation"));
+    }
+
     void sessionTerminated()
     {
         if (!session)
             return;
         const bool wasActive = active;
         stopPsiMediaJingleTransmit(session);
-        if (!jmiId.isEmpty() && jmiProceedSent)
-            sendJmiFinish(wasActive ? QStringLiteral("success") : QStringLiteral("expired"),
-                          wasActive ? QStringLiteral("Success") : QStringLiteral("Session ended before activation"));
+        finishNegotiatedCall(wasActive);
         if (!localTermination && !joined) {
             errorString = wasActive ? tr("Call was terminated.") : tr("Call was rejected or negotiation failed.");
             emit q->error();

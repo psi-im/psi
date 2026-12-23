@@ -82,6 +82,7 @@ private:
     XMPP::VCard4::VCard makeVCard();
 
     void setData(const XMPP::VCard4::VCard &);
+    void writeProfile();
     void fieldsEnable(bool);
     void setReadOnly(bool);
     bool edited();

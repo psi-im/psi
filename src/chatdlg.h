@@ -250,6 +250,7 @@ private:
     bool                localHistoryPending_ = false;
     bool                localHistoryPopulated_ = false;
     QString             eventId_;
+    QString             currentThread_;
     ChatState           contactChatState_;
     ChatState           lastChatState_;
     struct DelayedMessage {

@@ -21,6 +21,8 @@ XMPP::VCard4::VCard profileWithName(const QString &fullName);
 void watchWrites(QObject *context, const QList<XMPP::Task *> &writes,
                  std::function<void(const QStringList &)> finished);
 
+bool sameProfile(const XMPP::VCard4::VCard &baseline, const XMPP::VCard4::VCard &current);
+
 struct Targets {
     bool pep;
     bool legacy;

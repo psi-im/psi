@@ -179,6 +179,7 @@ public:
     inline void                            setNick(const QString &nick) { _nick = nick; }
     inline const QString                  &nick() const { return _nick; }
     inline void                            setMessageId(const QString &id) { _messageId = id; }
+    inline const QString                  &thread() const { return _thread; }
     inline const QString                  &messageId() const { return _messageId; }
     // Verified archive UID from a MAM result; never substitute for stanza id.
     inline void                            setArchiveId(const QString &id) { _archiveId = id; }
@@ -241,6 +242,7 @@ private:
     int                      _status;
     int                      _statusPriority;
     QString                  _messageId;
+    QString                  _thread;
     QString                  _archiveId;
     QString                  displayedSyncId_;
     qint64                   _historyId = 0;

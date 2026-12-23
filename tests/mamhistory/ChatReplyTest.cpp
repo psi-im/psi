@@ -18,6 +18,26 @@ public:
 class ChatReplyTest : public QObject {
     Q_OBJECT
 private slots:
+    void explicitReplyUsesTargetThread()
+    {
+        ReplyConnector connector;
+        ClientStream stream(&connector);
+        Message message(Jid("peer@example.org"));
+        message.setType(Message::Type::Chat);
+        message.setBody(QStringLiteral("answer"));
+        message.setThread(QStringLiteral("newer"), true);
+        ChatReply reply { "target", "peer@example.org", "Peer", "question" };
+        reply.thread = QStringLiteral("original");
+        applyMessageReply(message, reply);
+        Message received;
+        QVERIFY(received.fromStanza(message.toStanza(&stream)));
+        QCOMPARE(received.thread(), reply.thread);
+
+        reply.thread.clear();
+        applyMessageReply(message, reply);
+        QVERIFY(message.thread().isEmpty());
+    }
+
     void wireAndLocalHistoryRetainReplyAndUnicodeFallback()
     {
         ReplyConnector connector;

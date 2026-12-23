@@ -128,6 +128,16 @@ FileSharingItem::FileSharingItem(const QUrl &url, const XMPP::Hash &identity, Ps
     }
 }
 
+bool FileSharingItem::initPublication(const HashSums &hashes)
+{
+    // Only reuse a cached payload by its strong digest. Keep both calculated
+    // hashes even if the cache has fewer aliases than the new announcement.
+    _sums = { hashes.first() };
+    const bool cached = initFromCache();
+    _sums = hashes;
+    return cached;
+}
+
 FileSharingItem::FileSharingItem(const QImage &image, PsiAccount *acc, FileSharingManager *manager) :
     QObject(manager), _acc(acc), _manager(manager), _fileType(FileType::TempFile)
 {
@@ -135,9 +145,7 @@ FileSharingItem::FileSharingItem(const QImage &image, PsiAccount *acc, FileShari
     QBuffer    buffer(&ba);
     buffer.open(QIODevice::WriteOnly);
     image.save(&buffer, "PNG", 0);
-    _sums.append(Hash::from(Hash::Sha1, ba));
-
-    const bool cached = initFromCache();
+    const bool cached = initPublication({ Hash::from(Hash::Sha256, ba), Hash::from(Hash::Sha1, ba) });
     _mimeType = QStringLiteral("image/png");
     if (!cached) {
         _fileSize = quint64(ba.size());
@@ -160,13 +168,10 @@ FileSharingItem::FileSharingItem(const QString &fileName, PsiAccount *acc, FileS
     if (!file.open(QIODevice::ReadOnly))
         return;
 
-    auto h = Hash::from(Hash::Sha1, &file);
-    if (!h.isValid())
+    const auto hashes = FileSharingFileJob::publicationHashes(file);
+    if (hashes.isEmpty())
         return;
-
-    _sums.append(h);
-
-    if (!initFromCache())
+    if (!initPublication(hashes))
         _fileSize = quint64(file.size());
     if (_mimeType.isEmpty() || _mimeType == QLatin1String("application/octet-stream")) {
         file.seek(0);
@@ -179,9 +184,7 @@ FileSharingItem::FileSharingItem(const QString &mime, const QByteArray &data, co
     QObject(manager), _acc(acc), _manager(manager), _fileType(FileType::TempFile),
     _modifyTime(QDateTime::currentDateTimeUtc()), _metaData(metaData)
 {
-    _sums.append(Hash::from(Hash::Sha1, data));
-
-    const bool cached = initFromCache();
+    const bool cached = initPublication({ Hash::from(Hash::Sha256, data), Hash::from(Hash::Sha1, data) });
     if (!mime.isEmpty() && mime != QLatin1String("application/octet-stream"))
         _mimeType = mime;
     else if (_mimeType.isEmpty() || _mimeType == QLatin1String("application/octet-stream"))
@@ -251,7 +254,7 @@ Jingle::FileTransfer::File FileSharingItem::fileInfo(bool publishThumbnail) cons
 {
     Jingle::FileTransfer::File jfile;
     QFileInfo fi(localFilePath());
-    jfile.setDate(fi.lastModified());
+    jfile.setDate(fi.lastModified().toUTC());
     for (int i = _urlOnly ? 1 : 0; i < _sums.size(); ++i)
         if (_sums.at(i).isValid())
             jfile.addHash(_sums.at(i));

@@ -160,6 +160,7 @@ public:
     Jid                       jid;
     VCard4::VCard             vcard;
     PsiAccount               *pa        = nullptr;
+    QPointer<VCardRequest>    reading;
     bool                      busy      = false;
     bool                      te_edited = false;
     bool                      genderEdited = false;
@@ -227,6 +228,12 @@ InfoWidget::InfoWidget(int type, const Jid &j, const VCard4::VCard &vcard, PsiAc
     d->busy      = false;
     d->te_edited = false;
     d->pa->dialogRegister(window(), j);
+    connect(pa, &PsiAccount::disconnected, this, [this] {
+        if (d->reading) {
+            d->reading.clear();
+            release();
+        }
+    });
     d->dateTextFormat = "d MMM yyyy";
     connect(m_ui.rb_gender_male, &QRadioButton::toggled, this, [this](bool checked) {
         d->genderEdited = true;
@@ -356,7 +363,8 @@ InfoWidget::InfoWidget(int type, const Jid &j, const VCard4::VCard &vcard, PsiAc
     connect(d->pa, SIGNAL(updateContact(const Jid &)), SLOT(contactUpdated(const Jid &)));
     connect(VCardFactory::instance(), &VCardFactory::vcardChanged, this,
             [this](const Jid &j, VCardFactory::Flags flags) {
-                if (!d->busy && d->jid.compare(j, flags & VCardFactory::MucUser)) {
+                if (!d->busy && !(d->type == Self && (edited() || d->photoEdited))
+                    && d->jid.compare(j, flags & VCardFactory::MucUser)) {
                     auto vcard = VCardFactory::instance()->vcard(j, flags);
                     if (vcard) {
                         d->vcard = vcard;
@@ -739,8 +747,6 @@ void InfoWidget::fieldsEnable(bool x)
     m_ui.le_title->setEnabled(x);
     m_ui.le_role->setEnabled(x);
     m_ui.te_desc->setEnabled(x);
-
-    setEdited(false);
 }
 
 void InfoWidget::setEdited(bool x)
@@ -830,8 +836,8 @@ void InfoWidget::doRefresh()
     if (d->busy)
         return;
 
+    d->busy = true;
     fieldsEnable(false);
-
     emit busy();
 
     VCardFactory::Flags flags;
@@ -842,12 +848,16 @@ void InfoWidget::doRefresh()
         flags |= VCardFactory::MucRoom;
     }
     auto request = VCardFactory::instance()->getVCard(d->pa, d->jid, flags);
+    d->reading = request;
     QObject::connect(request, &VCardRequest::finished, this, [this, request]() {
+        if (d->reading != request)
+            return;
+        d->reading.clear();
         release();
         if (request->success()) {
             auto vcard = request->vcard();
-            if (vcard) {
-                d->vcard = vcard;
+            if (vcard || d->type == Self) {
+                d->vcard = vcard ? vcard : VCardPublication::profileWithName(QString());
                 setData(d->vcard);
             }
             updateNick();
@@ -880,14 +890,54 @@ void InfoWidget::publish()
         return;
     }
 
+    d->busy = true;
+    fieldsEnable(false);
+    emit busy();
+    if (d->type == MucAdm) {
+        writeProfile();
+        return;
+    }
+
+    // Read only through this account. A queued lookup may have started before
+    // the edit, or may be shared with another account viewing the same JID.
+    auto *request = new VCardRequest(d->pa, d->jid.withResource({}), {});
+    request->setParent(this);
+    d->reading = request;
+    connect(request, &VCardRequest::finished, this, [this, request] {
+        if (d->reading != request)
+            return;
+        d->reading.clear();
+        auto *info = account()->serverInfoManager();
+        const auto targets = VCardPublication::targets(false, info->hasPEP(), info->accountFeatures().hasAvatarConversion());
+        if (!d->pa->isConnected() || !request->readForPublication(targets.pep, targets.legacy)) {
+            release();
+            QMessageBox::warning(this, tr("Profile not published"),
+                                 tr("Unable to check the current profile. Your edits are still here. Please try again."));
+            return;
+        }
+        if (!VCardPublication::sameProfile(d->vcard, request->vcard())) {
+            release();
+            QMessageBox::warning(this, tr("Profile not published"),
+                                 tr("Your profile changed on another device. Copy your edits, refresh the profile "
+                                    "and reapply your changes."));
+            return;
+        }
+        writeProfile();
+    });
+    if (!request->execute()) {
+        d->reading.clear();
+        request->deleteLater();
+        release();
+        QMessageBox::warning(this, tr("Profile not published"), tr("Unable to check the current profile."));
+    }
+}
+
+void InfoWidget::writeProfile()
+{
     auto card = makeVCard();
     const bool room = d->type == MucAdm;
     auto *info = account()->serverInfoManager();
     const auto targets = VCardPublication::targets(room, info->hasPEP(), info->accountFeatures().hasAvatarConversion());
-
-    d->busy = true;
-    fieldsEnable(false);
-    emit busy();
 
     auto *factory = VCardFactory::instance();
     QList<Task *> writes;
@@ -916,6 +966,7 @@ void InfoWidget::publish()
         if (errors.isEmpty()) {
             d->vcard = VCardFactory::instance()->vcard(d->jid);
             d->photoEdited = false;
+            setEdited(false);
             updateNick();
             QMessageBox::information(this, tr("Success"),
                                      room ? tr("Your conference information has been published.")

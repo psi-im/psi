@@ -111,6 +111,7 @@ QString MessageView::reactionTarget(const XMPP::Message &message)
 
 void MessageView::setReplyMetadata(const XMPP::Message &message)
 {
+    _thread = message.thread();
     setStylingDisabled(message.stylingDisabled());
     // XEP-0461 replies mark their compatibility quote with XEP-0428 ranges.
     // Without <reply/> (rooms without stanza-ids, older clients) recognize a

@@ -141,6 +141,17 @@ XMPP::VCard4::VCard VCardPublication::profileWithName(const QString &fullName)
     return card;
 }
 
+bool VCardPublication::sameProfile(const XMPP::VCard4::VCard &baseline, const XMPP::VCard4::VCard &current)
+{
+    auto snapshot = [](const XMPP::VCard4::VCard &card) {
+        QDomDocument doc;
+        if (card && !card.isEmpty())
+            doc.appendChild(card.toXmlElement(doc));
+        return doc.toByteArray(-1);
+    };
+    return snapshot(baseline) == snapshot(current);
+}
+
 void VCardPublication::watchWrites(QObject *context, const QList<XMPP::Task *> &writes,
                                    std::function<void(const QStringList &)> finished)
 {

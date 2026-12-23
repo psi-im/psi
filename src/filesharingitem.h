@@ -133,6 +133,7 @@ private:
     quint64                          _pendingAutoLimit = 0; // autoDownload() waiting for checkRemote()
     bool                             _autoDownloading  = false;
     bool                             _autoFailed       = false;
+    bool                             initPublication(const HashSums &hashes);
     bool                             initFromCache(FileCacheItem *cache = nullptr);
 
 signals:

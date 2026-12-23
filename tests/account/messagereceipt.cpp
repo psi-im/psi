@@ -273,6 +273,23 @@ struct Fixture {
 class MessageReceiptTest : public QObject {
     Q_OBJECT
 private slots:
+    void bodylessInvitationDeclineComesFromRoom()
+    {
+        XMPP::Message message;
+        message.setType(XMPP::Message::Type::Normal);
+        message.setFrom(XMPP::Jid(QStringLiteral("room@conference.example")));
+        XMPP::MUCDecline decline;
+        decline.setFrom(XMPP::Jid(QStringLiteral("guest@example/phone")));
+        message.setMUCDecline(decline);
+        QVERIFY(AccountIncomingMessage(message).content().normal);
+        QVERIFY(AccountIncomingMessage(message).isRoomDecline());
+        decline.setReason(QStringLiteral("Unavailable"));
+        message.setMUCDecline(decline);
+        QVERIFY(AccountIncomingMessage(message).isRoomDecline());
+        message.setFrom(XMPP::Jid(QStringLiteral("room@conference.example/nick")));
+        QVERIFY(!AccountIncomingMessage(message).isRoomDecline());
+    }
+
     void unconfirmedMessagesExcludeStreamNoise()
     {
         QDomDocument doc;

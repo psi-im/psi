@@ -13,6 +13,19 @@
 class VCardRequestMergeTest final : public QObject {
     Q_OBJECT
 private slots:
+    void detectProfileChangesBeforePublication()
+    {
+        const auto baseline = VCardPublication::profileWithName(QStringLiteral("Name"));
+        auto otherDevice = baseline;
+        otherDevice.detach();
+        otherDevice.setNickName(QStringList { QStringLiteral("New nickname") });
+        QVERIFY(!VCardPublication::sameProfile(baseline, otherDevice));
+        QVERIFY(!VCardPublication::sameProfile(otherDevice, baseline));
+        QVERIFY(VCardPublication::sameProfile(baseline, baseline));
+        QVERIFY(VCardPublication::sameProfile({}, VCardPublication::profileWithName(QString())));
+        QVERIFY(!VCardPublication::sameProfile({}, otherDevice));
+    }
+
     void profileWaitsForActualWrites()
     {
         class Write final : public XMPP::Task {

@@ -840,6 +840,8 @@ void ChatDlg::sendComposedMessage(Message m)
     m.setTo(rttDestination.isEmpty() || chatEdit()->isCorrection() || isPgpEncryptionEnabled()
                 ? jid() : Jid(rttDestination));
     m.setType(Message::Type::Chat);
+    if (!currentThread_.isEmpty() && !chatEdit()->isCorrection())
+        m.setThread(currentThread_, true);
     m.setTimeStamp(QDateTime::currentDateTime());
     if (isPgpEncryptionEnabled()) {
         m.setWasEncrypted(true);
@@ -1006,7 +1008,10 @@ void ChatDlg::incomingMessage(const Message &m, RttDelivery rtt, const MessageEv
         if (MessageView::protocolMessage(dm, m.forwarded().type() == Forwarding::ForwardedCarbonsSent, protocol))
             displayMessage(protocol);
     } else {
-        // Normal message
+        // Only conversational messages change the implicit reply thread.
+        if (matchingResource && !dm.spooled() && dm.replaceId().isEmpty()
+            && m.forwarded().type() != Forwarding::ForwardedCarbonsSent)
+            currentThread_ = dm.thread();
         // Check if user requests event messages
         sendComposingEvents_ = dm.containsEvent(ComposingEvent);
         if (!dm.eventId().isEmpty()) {
