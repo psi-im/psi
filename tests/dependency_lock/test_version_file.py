@@ -9,6 +9,20 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 MODULE = ROOT / "cmake/modules/get-version.cmake"
 
+# Assembled Psi+ snapshots ship generated .version files and intentionally omit
+# the tracked .archive-version template together with its .gitattributes rule.
+# Keep canonical fixtures so these tests also run in such source trees.
+ARCHIVE_VERSION_TEMPLATE = (
+    "$Format:%(describe:tags=true,abbrev=0,match=[0-9]*.[0-9]*,"
+    "exclude=*[!0-9._brc]*)$\n")
+GITATTRIBUTES = "/.archive-version export-subst\n"
+
+
+def tracked_metadata(name, fallback):
+    """Return tracked version metadata, or a canonical fixture when absent."""
+    path = ROOT / name
+    return path.read_bytes() if path.is_file() else fallback.encode()
+
 
 class VersionFileTest(unittest.TestCase):
     def setUp(self):
@@ -53,21 +67,35 @@ class VersionFileTest(unittest.TestCase):
         self.git("tag", "2.0-invalid")
         (self.source / ".archive-version").write_text("1.6_rc2\n")
         self.resolve("1.6_rc2")
-        (self.source / ".archive-version").write_bytes((ROOT / ".archive-version").read_bytes())
+        (self.source / ".archive-version").write_bytes(
+            tracked_metadata(".archive-version", ARCHIVE_VERSION_TEMPLATE))
         self.resolve("1.6_rc1", production=True)
 
     def test_obsolete_version_files_are_not_tracked(self):
-        tracked = subprocess.check_output(
-            ["git", "ls-files", "--", "version", "psi_version"], cwd=ROOT, text=True)
-        self.assertEqual(tracked.strip(), "")
-        self.assertTrue((ROOT / ".archive-version").read_text().startswith("$Format:"))
+        obsolete = ("version", "psi_version")
+        inside_work_tree = subprocess.run(
+            ["git", "rev-parse", "--is-inside-work-tree"], cwd=ROOT,
+            capture_output=True, text=True).returncode == 0
+        if inside_work_tree:
+            tracked = subprocess.check_output(
+                ["git", "ls-files", "--", *obsolete], cwd=ROOT, text=True)
+            self.assertEqual(tracked.strip(), "")
+        else:
+            # Source exports have no index, so the files must not exist at all.
+            for name in obsolete:
+                self.assertFalse((ROOT / name).exists(), name)
+        archive_version = ROOT / ".archive-version"
+        if archive_version.is_file():
+            self.assertTrue(archive_version.read_text().startswith("$Format:"))
 
     def test_git_archive_expands_version_without_git(self):
         self.git("init", "-q")
         self.git("config", "user.name", "Test")
         self.git("config", "user.email", "test@example.invalid")
-        for name in (".gitattributes", ".archive-version"):
-            (self.source / name).write_bytes((ROOT / name).read_bytes())
+        (self.source / ".gitattributes").write_bytes(
+            tracked_metadata(".gitattributes", GITATTRIBUTES))
+        (self.source / ".archive-version").write_bytes(
+            tracked_metadata(".archive-version", ARCHIVE_VERSION_TEMPLATE))
         self.git("add", ".")
         self.git("commit", "-qm", "Template")
         self.git("tag", "1.6_rc1")
@@ -99,7 +127,7 @@ class VersionFileTest(unittest.TestCase):
         self.git("config", "user.name", "Test")
         self.git("config", "user.email", "test@example.invalid")
         (self.source / ".archive-version").write_bytes(
-            (ROOT / ".archive-version").read_bytes())
+            tracked_metadata(".archive-version", ARCHIVE_VERSION_TEMPLATE))
         self.git("add", ".")
         self.git("commit", "-qm", "Release")
         self.git("tag", "1.6_rc1")
