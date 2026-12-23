@@ -10,7 +10,7 @@ Run on pull requests, every push to master (even documentation-only changes),
 and manual dispatch:
 
 - `ubuntu.yml`, `fedora.yml`: Linux Qt6 BASIC.
-- `macos-intel.yml`: macOS Intel (x86_64) Qt6 BASIC on `macos-15-intel`.
+- `macos-intel.yml`: macOS Intel (x86_64) Qt6 BASIC using osxcross on `ubuntu-24.04`.
 - `windows-msvc-qt6.yml`: Windows 10/11 Qt6.
 - `windows-msys2-qt5.yml`: Windows 7 Qt5 compatibility.
 - `dependency-lock.yml`: lightweight lock and CI contract checks (PRs to
@@ -71,7 +71,13 @@ CMake profile flags and tests; the AppImage caller retains the all-in-one source
 archive, relocatable dependencies, CPack and runtime smoke checks. Changes to the
 shared build script trigger AppImage PR packaging as well as ordinary CI.
 Ordinary macOS CI uses Intel only; the release matrix still builds and verifies
-separate arm64 and x86_64 DMGs using the shared macOS profile.
+separate arm64 and x86_64 DMGs on Ubuntu using the shared ci-toolkit image.
+The Linux jobs validate Mach-O slices, deployment targets, relocated libraries,
+ad-hoc signatures and disk image metadata. To mount and execute a DMG on a
+matching Mac, dispatch `macos-packaging.yml` with `native_smoke` enabled.
+This additionally exercises GStreamer factories, Apple signature verification
+and Qt TLS. The screen picker runs on Windows automatically. Its optional
+macOS test requires a manual `screen-sharing.yml` dispatch with `native_macos`.
 
 The former one-off stale-run sweep targeted fixed historical PR numbers and
 is removed. Branch-aware concurrency handles superseded automatic builds.

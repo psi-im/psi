@@ -40,6 +40,11 @@ elseif(HOMEBREW AND NOT IRIS_BUNDLED_QCA)
     install(DIRECTORY "${HOMEBREW}/opt/qca/lib/Qt${QT_DEFAULT_MAJOR_VERSION}/plugins/crypto"
             DESTINATION "${bundle_name}/Contents/PlugIns")
 endif()
+# The Linux packaging driver handles GStreamer selection, dependency rewriting
+# and signing after installation. macdeployqt and gst-inspect are target tools.
+if(CMAKE_CROSSCOMPILING AND CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+    return()
+endif()
 set(deploy_gstreamer_helpers OFF)
 if(BUILD_PSIMEDIA AND NOT ONLY_BINARY)
     set(deploy_gstreamer_helpers ON)
