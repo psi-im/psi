@@ -26,6 +26,7 @@
 #include <QObject>
 #include <QStringList>
 #include <QVector>
+#include <QTimer>
 
 ConferenceBookmark::ConferenceBookmark(const QString &name, const XMPP::Jid &jid, JoinType auto_join,
                                        const QString &nick, const QString &password) :
@@ -108,4 +109,23 @@ bool ConferenceBookmark::operator==(const ConferenceBookmark &other) const
 {
     return name_ == other.name_ && jid_.full() == other.jid_.full() && auto_join_ == other.auto_join_
         && nick_ == other.nick_ && password_ == other.password_ && storeHistory_ == other.storeHistory_;
+}
+
+void scheduleBookmarkAutoJoin(QObject *context, const XMPP::Jid &room, bool autoJoin, bool removed,
+                              std::function<QList<ConferenceBookmark>()> current,
+                              std::function<void(const ConferenceBookmark &)> join)
+{
+    // Device-local policy: changing a bookmark never ends an active session.
+    if (removed || !autoJoin)
+        return;
+    QTimer::singleShot(0, context, [room, current, join] {
+        const auto bookmarks = current();
+        for (const auto &bookmark : bookmarks) {
+            if (bookmark.jid().compare(room, false)) {
+                if (bookmark.needJoin())
+                    join(bookmark);
+                return;
+            }
+        }
+    });
 }

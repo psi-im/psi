@@ -753,6 +753,43 @@ private slots:
         QCOMPARE(completed, 5);
     }
 
+    void remoteBookmarkPushUsesOnlyCurrentLocalJoinPolicy()
+    {
+        const Jid room("room@conference.example.test");
+        QList<ConferenceBookmark> model {
+            ConferenceBookmark("Other", Jid("other@conference.example.test"), ConferenceBookmark::Always)
+        };
+        QStringList joins;
+        int reads = 0;
+        QObject context;
+        auto push = [&](bool enabled, bool removed = false) {
+            scheduleBookmarkAutoJoin(&context, room, enabled, removed, [&] { ++reads; return model; },
+                                     [&](const ConferenceBookmark &b) { joins << b.jid().bare(); });
+        };
+        // Model changes arrive after the notification. An unrelated autojoin
+        // bookmark must not reopen a room the user has already closed.
+        push(true);
+        model.append(ConferenceBookmark("Room", room, ConferenceBookmark::Always));
+        QVERIFY(joins.isEmpty());
+        QTRY_COMPARE(reads, 1);
+        QCOMPARE(joins, QStringList { room.bare() });
+
+        // A local override, a later retraction and a disabled bookmark must
+        // leave the active session alone, even with a stale join queued.
+        push(true);
+        model.last().setAutoJoin(ConferenceBookmark::ExceptThisComputer);
+        QTRY_COMPARE(reads, 2);
+        model.last().setAutoJoin(ConferenceBookmark::Always);
+        push(false);
+        push(false, true);
+        QCoreApplication::processEvents();
+        QCOMPARE(reads, 2);
+        push(true);
+        model.removeLast();
+        QTRY_COMPARE(reads, 3);
+        QCOMPARE(joins.size(), 1);
+    }
+
     void bookmarkHistoryIsLocalAndOffByDefault()
     {
         ConferenceBookmark bookmark(QStringLiteral("Room"), Jid("room@conference.example.test"),

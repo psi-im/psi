@@ -1114,7 +1114,7 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0402.html'/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>Native bookmark synchronization via PEP, with legacy storage fallback depending on server capabilities.</xmpp:note>
+        <xmpp:note xml:lang='en'>Native bookmark synchronization via PEP, with legacy storage fallback depending on server capabilities. Remote removal or disabling autojoin leaves active room sessions connected.</xmpp:note>
         <xmpp:version>1.2.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
