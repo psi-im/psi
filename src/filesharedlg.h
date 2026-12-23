@@ -31,6 +31,7 @@ class ChatEditProxy;
 class FileSharingItem;
 class MultiFileTransferModel;
 class PsiAccount;
+class QLabel;
 class QMimeData;
 
 namespace Ui {
@@ -75,6 +76,13 @@ private slots:
 private:
     void showImage(const QImage &img);
     void finish();
+    void updateSources(bool failed);
+
+    QLabel *httpIcon_;
+    QLabel *jingleIcon_;
+    QLabel *jingleLabel_;
+    QLabel *failure_;
+    int attempts_ = 0;
 
     QPointer<ChatEditProxy> originComposer_;
     Ui::FileShareDlg        *ui;

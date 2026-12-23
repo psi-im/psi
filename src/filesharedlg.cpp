@@ -46,7 +46,11 @@
 #include <QCheckBox>
 #include <QFileIconProvider>
 #include <QFileInfo>
+#include <QHBoxLayout>
+#include <QLabel>
 #include <QMimeData>
+#include <QPainter>
+#include <QStyle>
 #include <QPointer>
 #include <QPushButton>
 #include <QScreen>
@@ -76,6 +80,26 @@ FileShareDlg::FileShareDlg(PsiAccount *acc, const XMPP::Jid &myJid, const QList<
     // and accidentally route the file through the plaintext publisher.
     ui->cb_encrypt->setVisible(encryptionOptions_.available || encryptionOptions_.selected);
     ui->cb_encrypt->setChecked(encryptionOptions_.selected);
+    auto *sources = new QHBoxLayout;
+    httpIcon_ = new QLabel(this);
+    jingleIcon_ = new QLabel(this);
+    jingleLabel_ = new QLabel(this);
+    sources->addWidget(httpIcon_);
+    sources->addWidget(new QLabel(QStringLiteral("HTTP Upload"), this));
+    sources->addSpacing(12);
+    sources->addWidget(jingleIcon_);
+    sources->addWidget(jingleLabel_);
+    sources->addStretch();
+    auto *layout = ui->verticalLayout_2;
+    layout->insertLayout(layout->indexOf(ui->buttonBox), sources);
+    failure_ = new QLabel(this);
+    failure_->setObjectName(QStringLiteral("shareFailure"));
+    failure_->setTextFormat(Qt::PlainText);
+    failure_->setWordWrap(true);
+    failure_->hide();
+    layout->insertWidget(layout->indexOf(ui->buttonBox), failure_);
+    connect(ui->cb_encrypt, &QCheckBox::toggled, this, [this] { updateSources(false); });
+    updateSources(false);
     ui->pixmapRatioLabel->hide();
     ui->lv_files->hide();
     filesModel = new MultiFileTransferModel(this);
@@ -136,6 +160,28 @@ void FileShareDlg::showImage(const QImage &img)
     resize(qMax(360, preferred.width()), preferred.height());
 }
 
+void FileShareDlg::updateSources(bool failed)
+{
+    const bool protectedShare = encryptionOptions_.selected
+        || (encryptionOptions_.available && ui->cb_encrypt->isChecked());
+    const auto draw = [this](QLabel *label, QStyle::StandardPixmap icon, bool available, bool crossed) {
+        const int size = style()->pixelMetric(QStyle::PM_SmallIconSize);
+        auto pixmap = style()->standardIcon(icon).pixmap(size, size, available ? QIcon::Normal : QIcon::Disabled);
+        if (crossed && !pixmap.isNull()) {
+            QPainter painter(&pixmap);
+            painter.setRenderHint(QPainter::Antialiasing);
+            painter.setPen(QPen(QColor(220, 45, 45), 2, Qt::SolidLine, Qt::RoundCap));
+            painter.drawLine(1, int(pixmap.height() / pixmap.devicePixelRatio()) - 1,
+                             int(pixmap.width() / pixmap.devicePixelRatio()) - 1, 1);
+        }
+        label->setPixmap(pixmap);
+    };
+    draw(httpIcon_, QStyle::SP_DriveNetIcon, true, failed);
+    draw(jingleIcon_, QStyle::SP_ComputerIcon, !protectedShare, failed && !protectedShare);
+    jingleLabel_->setText(protectedShare ? tr("Jingle unavailable for encrypted sharing") : QStringLiteral("Jingle"));
+    jingleLabel_->setEnabled(!protectedShare);
+}
+
 void FileShareDlg::publish()
 {
     // The checkbox requires protection; clearing it is not a request for plaintext.
@@ -143,6 +189,10 @@ void FileShareDlg::publish()
     // Protected publications cannot use legacy unscoped Jingle sources yet.
     encryptedUpload_ = encryptionOptions_.selected
         || (encryptionOptions_.available && ui->cb_encrypt->isChecked());
+    failure_->hide();
+    failure_->clear();
+    ++attempts_;
+    updateSources(false);
     ui->buttonBox->button(QDialogButtonBox::Apply)->setDisabled(true);
     ui->cb_encrypt->setDisabled(true); // Retry must use the same transfer security mode.
     QList<QPair<QPointer<FileSharingItem>, QPointer<MultiFileTransferItem>>> pending;
@@ -177,16 +227,20 @@ void FileShareDlg::publish()
             const bool success = reference.isValid() && reference.mediaSharing().isValid();
             if (success)
                 readyReferences.append(reference);
-            else
+            else {
                 hasFailures = true;
+                if (failure_->text().isEmpty())
+                    failure_->setText(error.isEmpty() ? tr("No usable file source") : error);
+            }
             if (item) {
-                item->setState(success ? MultiFileTransferModel::Done : MultiFileTransferModel::Failed);
                 if (success) {
+                    item->setSuccess();
                     item->setProperty("shared", true);
                     if (item->fullSize())
                         item->setCurrentSize(*item->fullSize());
                 } else {
                     item->setInfo(TextUtil::plain2rich(error));
+                    item->setFailure(error);
                 }
             }
             if (!--inProgressCount)
@@ -328,7 +382,16 @@ void FileShareDlg::finish()
     if (!hasFailures)
         accept();
     else {
-        ui->buttonBox->button(QDialogButtonBox::Apply)->setEnabled(true);
+        updateSources(true);
+        // Server diagnostics can include private URLs. Keep those in the dialog.
+        qWarning("File sharing failed on attempt %d (%s)", attempts_,
+                 encryptedUpload_ ? "encrypted HTTP upload, Jingle unavailable" : "no usable HTTP or Jingle source");
+        if (attempts_ > 1)
+            failure_->setText(tr("Attempt %1 failed. %2").arg(attempts_).arg(failure_->text()));
+        failure_->show();
+        auto *retry = ui->buttonBox->button(QDialogButtonBox::Apply);
+        retry->setText(tr("Retry"));
+        retry->setEnabled(true);
         hasFailures = false;
     }
 }

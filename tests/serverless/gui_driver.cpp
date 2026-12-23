@@ -763,6 +763,39 @@ public:
             qInfo("UI-PROBE OMEMO FILE CANCELLED");
             stage = 32;
         } else if (stage == 35) {
+            if (qEnvironmentVariableIsSet("PSI_UI_OMEMO_NO_UPLOAD")) {
+                auto *dialog = fileShareDialog();
+                if (!dialog) {
+                    fail("Protected share unexpectedly published without upload");
+                    return;
+                }
+                auto *buttons = dialog->findChild<QDialogButtonBox *>("buttonBox");
+                auto *retry = buttons ? buttons->button(QDialogButtonBox::Apply) : nullptr;
+                auto *reason = dialog->findChild<QLabel *>("shareFailure");
+                if (!retry || !retry->isEnabled() || !reason || !reason->isVisible())
+                    return;
+                auto *edit = composer(dialog);
+                auto *encrypt = dialog->findChild<QCheckBox *>("cb_encrypt");
+                if (!edit || edit->toPlainText() != caption || !encrypt || !encrypt->isChecked()
+                    || !reason->text().contains(QStringLiteral("upload"), Qt::CaseInsensitive)
+                    || otrRenderedMessages().contains(caption)) {
+                    fail("Missing upload diagnosis, lost draft or unexpected send");
+                    return;
+                }
+                if (!dialog->property("probeRetried").toBool()) {
+                    dialog->setProperty("probeRetried", true);
+                    retry->click();
+                    return;
+                }
+                if (!reason->text().contains(QStringLiteral("Attempt 2"))) {
+                    fail("Retry did not start another attempt");
+                    return;
+                }
+                buttons->button(QDialogButtonBox::Cancel)->click();
+                qInfo("UI-PROBE OMEMO SHARE BLOCKED");
+                stage = 36;
+                return;
+            }
             if (fileShareDialog() || !otrRenderedMessages().contains(caption))
                 return;
             qInfo("UI-PROBE OMEMO FILE SENT");

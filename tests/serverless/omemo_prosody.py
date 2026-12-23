@@ -143,7 +143,7 @@ def run(args, base):
     otr = args.profile == "otr"
     history = not pgp and not otr and (args.history or args.session_only)
     session_only = history and args.session_only
-    files = not pgp and not otr and args.files
+    files = not pgp and not otr and (args.files or args.no_upload)
     file_inputs = {}
     if files:
         inputs = base / "file-inputs"
@@ -221,6 +221,8 @@ def run(args, base):
                        QT_LOGGING_RULES="psi.omemo.trust.debug=true")
             if history:
                 env["PSI_UI_OMEMO_HISTORY"] = "1"
+            if args.no_upload:
+                env["PSI_UI_OMEMO_NO_UPLOAD"] = "1"
             if files:
                 env["PSI_UI_OMEMO_FILE"] = str(file_inputs[role])
             if otr:
@@ -486,7 +488,11 @@ def run(args, base):
                 raise RuntimeError("Missing eviction proof")
             print("OMEMO_UI_HISTORY_PASS", flush=True)
 
-        if files:
+        if args.no_upload:
+            (barriers / "file-start").touch()
+            wait_for(lambda: marker("UI-PROBE OMEMO SHARE BLOCKED"),
+                     "visible failure and retry without HTTP Upload", processes, 90)
+        elif files:
             (barriers / "file-start").touch()
             wait_for(lambda: marker("UI-PROBE OMEMO FILE SENT"),
                      "encrypted file sharing dialogs completed", processes, 90)
@@ -596,6 +602,8 @@ def main():
                         help="Assert committed encrypted history eviction and restoration (OMEMO profiles)")
     parser.add_argument("--session-only", action="store_true",
                         help="Test bounded encrypted history with account logging disabled")
+    parser.add_argument("--no-upload", action="store_true",
+                        help="Check protected sharing and retry on a server without HTTP Upload")
     parser.add_argument("--files", action="store_true",
                         help="Test encrypted HTTP upload/download on a TLS-enabled Prosody fixture")
     args = parser.parse_args()

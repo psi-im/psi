@@ -3821,7 +3821,7 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
             QString saved = file.item->property("_psiSavedFilePath").toString();
             if (!QFileInfo(saved).isFile())
                 saved.clear();
-            status->setText(saved);
+            status->setText(saved.isEmpty() ? QString() : tr("Saved to %1").arg(saved));
             status->setVisible(!saved.isEmpty());
             reveal->setEnabled(!saved.isEmpty());
             copyPath->setEnabled(!saved.isEmpty());
@@ -3851,7 +3851,7 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
                 if (!statusGuard)
                     return; // The virtualized row was recycled during transfer.
                 const bool havePath = permanent && error.isEmpty() && QFileInfo(path).isFile();
-                statusGuard->setText(error.isEmpty() ? (havePath ? path : QString()) : error);
+                statusGuard->setText(error.isEmpty() ? (havePath ? QObject::tr("Saved to %1").arg(path) : QString()) : error);
                 statusGuard->setVisible(!statusGuard->text().isEmpty());
                 if (downloadGuard) downloadGuard->setEnabled(true);
                 if (openGuard) openGuard->setEnabled(true);
@@ -3863,8 +3863,8 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
             const auto progress = [statusGuard, rowChanged](qreal fraction) {
                 if (!statusGuard)
                     return;
-                const QString text = fraction >= 0
-                    ? QObject::tr("Downloading: %1%").arg(qRound(fraction * 100))
+                const QString text = fraction >= 1 ? QObject::tr("Saving…")
+                    : fraction >= 0 ? QObject::tr("Downloading: %1%").arg(int(fraction * 100))
                     : QObject::tr("Downloading…");
                 if (statusGuard->text() != text) {
                     statusGuard->setText(text);

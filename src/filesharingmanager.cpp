@@ -41,7 +41,9 @@
 #include "mediadownloadpolicy.h"
 #include "mediaplaybackpolicy.h"
 #include "messagefileshares.h"
+#include "popupmanager.h"
 #include "psiaccount.h"
+#include "psiiconset.h"
 #include "psicon.h"
 #include "psicontact.h"
 #include "psicontactlist.h"
@@ -1149,7 +1151,19 @@ bool FileSharingDeviceOpener::saveAs(const QUrl &url, QWidget *parent, const Sav
     // The dialog runs a nested event loop. Recheck lifetime and concurrent saves.
     if (path.isEmpty() || !item || !state || state->downloading())
         return false;
-    return saveTo(url, path, completed, progress);
+    // Notify only explicit saves, after the destination has been committed.
+    // The initiating chat row or viewer may already have been destroyed.
+    const QPointer<PsiAccount> account(acc);
+    return saveTo(url, path, [account, completed](const QString &saved, const QString &error) {
+        if (completed)
+            completed(saved, error);
+        if (account && error.isEmpty() && !saved.isEmpty()) {
+            account->psi()->popupManager()->doPopup(account, account->jid(), IconsetFactory::iconPtr("psi/file"),
+                                                     QObject::tr("Download complete"), QPixmap(), nullptr,
+                                                     QFileInfo(saved).fileName().toHtmlEscaped(), true,
+                                                     PopupManager::AlertFile);
+        }
+    }, progress);
 }
 
 bool FileSharingDeviceOpener::saveTo(const QUrl &url, const QString &path, const SaveCallback &completed,
