@@ -207,6 +207,15 @@ FileDownload *FileSharingManager::download(FileSharingItem *item)
     download->setSignaledRanges(std::any_of(urls.cbegin(), urls.cend(), [](const QString &url) {
         return FileSourceSelector::type(url) == FileSourceSelector::Type::Jingle;
     }));
+    connect(cache, &MediaChunkCache::rangesChanged, download,
+            [this, resource, cache](const QString &source, quint64 size) {
+                if (!resource || !resource->account() || resource->fileSize() != size
+                    || source != FileSharingChunkSource::identity(resource))
+                    return;
+                auto *pool = d->mediaSessions.value(resource->account());
+                if (pool && cache->fileState(source, size).complete)
+                    pool->fileCompleted(resource->fileMetadata());
+            });
     download->setLocalFileResolver([resource] { return resource ? resource->localFilePath() : QString(); });
     connect(download, &FileDownload::fullDownloadChanged, this, [resource](bool active) {
         if (!active)

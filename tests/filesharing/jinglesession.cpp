@@ -12,7 +12,7 @@
 namespace FT = J::FileTransfer;
 
 static void queuedRanges(bool grouping, bool cancelLast = false, bool lateArrival = false,
-                         bool unavailablePeerCaps = false, const QString &learnedTransportNs = {})
+                         bool unavailablePeerCaps = false, const QString &learnedTransportNs = {}, bool whole = false)
 {
     TcpPortReserver reserver;
     Endpoint        alice(QStringLiteral("alice")), bob(QStringLiteral("bob"));
@@ -63,7 +63,7 @@ static void queuedRanges(bool grouping, bool cancelLast = false, bool lateArriva
         if (from.jid == alice.jid && !jingle.firstChildElement(QStringLiteral("received")).isNull()) {
             ++receipts;
             // Once the last receipt retires, no successor is expected.
-            if (grouping && (cancelLast || receipts < 3))
+            if (grouping && !whole && (cancelLast || receipts < 3))
                 check(accepted >= receipts, "receipt preceded successor content-accept");
         }
     };
@@ -117,7 +117,8 @@ static void queuedRanges(bool grouping, bool cancelLast = false, bool lateArriva
     std::function<void(int)> requestRange;
     requestRange = [&](int i) {
         auto rangeFile = file;
-        rangeFile.setRange(FT::Range(quint64(i * 8192), 8192));
+        if (!whole)
+            rangeFile.setRange(FT::Range(quint64(i * 8192), 8192));
         cancel.append(pool.request(bob.jid, rangeFile, &consumers[i], [&, i](FT::Application *a) {
             check(a, "request setup failed");
             if (unavailablePeerCaps)
@@ -174,12 +175,12 @@ static void queuedRanges(bool grouping, bool cancelLast = false, bool lateArriva
             });
         }));
     };
-    if (lateArrival)
+    if (lateArrival || whole)
         requestRange(0);
     else
         for (int i = 0; i < 3; ++i)
             requestRange(i);
-    if (!cancelLast) {
+    if (!cancelLast && !whole) {
         check(pumpUntil(alice, bob, [&] { return verified == 2 && receipts == 2 && bool(releaseLast); }),
               "last range did not hold the session open");
         // Outside the network callback stack: retire posted deletions while a
@@ -194,16 +195,28 @@ static void queuedRanges(bool grouping, bool cancelLast = false, bool lateArriva
                   "session retained completed range contents");
         }
         std::exchange(releaseLast, {})();
+        check(pumpUntil(alice, bob, [&] { return verified == 3; }), "final payload not verified");
+        if (grouping) {
+            FT::File other;
+            other.setSize(quint64(payload.size()));
+            other.addHash(Hash::from(Hash::Sha256, QByteArray(payload.size(), 'z')));
+            pool.fileCompleted(other);
+            check(!pumpUntil(alice, bob, [&] { return receipts == 3; }, 100),
+                  "unrelated file released the idle BUNDLE receipt");
+            pool.fileCompleted(file);
+        }
     }
-    const int completed = cancelLast ? 2 : 3;
+    if (whole)
+        check(pumpUntil(alice, bob, [&] { return verified == 1; }), "whole payload not verified");
+    const int completed = whole ? 1 : cancelLast ? 2 : 3;
     check(pumpUntil(alice, bob,
                     [&] { return verified == completed && receipts == completed && (!cancelLast || removals == 1); },
-                    grouping && !cancelLast ? 25000 : 15000),
+                    cancelLast ? 15000 : 3000),
           "queued ranges did not finish");
     for (int i = 0; i < completed; ++i)
-        check(received[i] == payload.mid(i * 8192, 8192), "range payload or offset corrupted");
+        check(received[i] == (whole ? payload : payload.mid(i * 8192, 8192)), "range payload or offset corrupted");
     check(sessions == (grouping ? 1 : 3), "wrong number of physical Jingle sessions");
-    check(additions == (grouping ? 2 : 0), "ranges did not reuse content-add");
+    check(additions == (grouping && !whole ? 2 : 0), "ranges did not reuse content-add");
     if (testAffinity)
         check(transportReplaces == 0, "repeated transport-replace despite successful learned transport");
     check(!cancelledStarted, "cancelled queued request started");
@@ -218,7 +231,7 @@ static void queuedRanges(bool grouping, bool cancelLast = false, bool lateArriva
                           return false;
                   return true;
               },
-              grouping && !cancelLast ? 25000 : 1000),
+              3000),
           "completed/cancelled ranges left a Jingle session alive");
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     for (const auto &s : sourceSessions)
@@ -256,6 +269,7 @@ int main(int argc, char **argv)
         qInfo("Jingle media session test skipped: no DTLS/SCTP backend");
         return 77;
     }
+    queuedRanges(true, false, false, false, {}, true); // Single complete request, no idle grace.
     queuedRanges(true);
     queuedRanges(true, false, true); // >3s gaps must retain the same BUNDLE association.
     queuedRanges(false);

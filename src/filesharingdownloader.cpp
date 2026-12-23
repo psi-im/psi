@@ -164,7 +164,8 @@ public:
             return;
         }
 
-        if (_requestRange)
+        // {0, 0} selects the streaming sink without requesting a wire range.
+        if (_requestRange && (_requestRange->start || _requestRange->size))
             file.setRange(XMPP::Jingle::FileTransfer::Range(_requestRange->start, _requestRange->size));
         if (pool) {
             cancelRequest = pool->request(dataSource, file, this, [this](Jingle::FileTransfer::Application *a) {

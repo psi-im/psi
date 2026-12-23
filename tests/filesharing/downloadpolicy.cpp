@@ -26,6 +26,16 @@ private slots:
         QVERIFY(!MediaPlaybackPolicy::deviceStreaming(QT_VERSION_CHECK(6, 10, 0), "darwin"));
     }
 
+    void jingleSaveKeepsPartialAndSeekableDownloadsRanged()
+    {
+        using MediaDownloadPolicy::preferWholeJingle;
+        QVERIFY(preferWholeJingle(QStringLiteral("application/octet-stream"), true));
+        QVERIFY(preferWholeJingle(QStringLiteral("application/x-msdownload"), true));
+        QVERIFY(!preferWholeJingle(QStringLiteral("application/x-msdownload"), false));
+        QVERIFY(!preferWholeJingle(QStringLiteral("audio/ogg"), true));
+        QVERIFY(!preferWholeJingle(QStringLiteral("video/mp4"), true));
+    }
+
     void chatsDownloadOnlyFromTrustedSenders()
     {
         QCOMPARE(MediaDownloadPolicy::limit(settings(), false, true), quint64(5 * 1024 * 1024));
