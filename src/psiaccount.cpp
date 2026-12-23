@@ -5790,24 +5790,41 @@ void PsiAccount::sendEncryptedMessage(const Message &message, bool log, const QS
         }
 
         if (job->error() == XMPP::EncryptionJob::Error::UntrustedIdentity && d->encryptionController) {
-            ChatDlg   *parent    = findChatDialog(recipient);
+            auto *parent = findChatDialogEx(recipient);
+            // Reuse the filtered stanza and its original echo. Sending through
+            // the composer again would also consume the user's next draft.
+            const auto resume = [account = QPointer<PsiAccount>(this), chat = QPointer<ChatDlg>(parent),
+                                 sent, log, methodId, sessionGuard, boundToChatSession, delivery] {
+                if (!account || !account->d->encryptionController)
+                    return false;
+                const bool changed = delivery
+                    && (!chat || !chat->jid().compare(sent.to(), !chat->autoSelectContact())
+                        || chat->encryptionMethodId() != methodId || chat->encryptionSession() != sessionGuard.data());
+                if (!account->isAvailable() || changed
+                    || (boundToChatSession && (!sessionGuard || sessionGuard->isClosing()))) {
+                    account->d->encryptionController->reportError(
+                        sent.to(), tr("Message NOT sent: the original encrypted chat session is unavailable."));
+                    return false;
+                }
+                if (delivery)
+                    delivery->beginHistoryCommit();
+                account->sendEncryptedMessage(sent, log, methodId, sessionGuard.data(), !boundToChatSession, delivery);
+                return true;
+            };
+            const bool hasContent = !sent.body().isEmpty() || MessageFileShares::hasFileShares(sent);
             const bool requested = d->encryptionController->requestTrustDecision(
                 methodId, recipient, true, parent,
-                [this, sent, log, methodId, sessionGuard, boundToChatSession, delivery](bool retry) {
-                    if (!retry || !d->encryptionController) {
-                        if (delivery)
-                            delivery->finishHistoryCommit(0);
+                [this, recipient, delivery, resume, hasContent](bool retry) {
+                    if (retry && resume())
                         return;
+                    if (delivery) {
+                        delivery->finishHistoryCommit(0);
+                        if (delivery->offerSendRetry(resume))
+                            return;
                     }
-                    if (boundToChatSession && !sessionGuard) {
-                        if (delivery)
-                            delivery->finishHistoryCommit(0);
+                    if (!retry && (delivery || hasContent) && d->encryptionController)
                         d->encryptionController->reportError(
-                            sent.to(),
-                            tr("The chat encryption session was closed before the message could be retried."));
-                        return;
-                    }
-                    sendEncryptedMessage(sent, log, methodId, sessionGuard.data(), !boundToChatSession, delivery);
+                            recipient, tr("Message NOT sent: OMEMO device verification is incomplete."));
                 },
                 0, job->metadata().details.value(QStringLiteral("omemoProtocol")).toString());
             if (requested)

@@ -765,6 +765,9 @@ void MamChatWidget::insertHistoryRows(int at, int count, InsertViewportPolicy po
 }
 void MamChatWidget::removeHistoryRows(int at, int count)
 {
+    if (!sendRetries_.isEmpty())
+        for (int i = at; i < at + count; ++i)
+            sendRetries_.remove(items_.at(i).payloadRevision);
     historySource_.eraseKnownRows(at, count);
     rebuildMessageIdIndex();
     unreadCountsDirty_ = true;
@@ -1466,6 +1469,7 @@ quint64 MamChatWidget::mergeMessage(int index, const MessageView &incoming, cons
             updated.setArchiveId(previous.archiveId());
         if (updated.historyId() <= 0)
             updated.setHistoryId(previous.historyId());
+        sendRetries_.remove(row.payloadRevision);
         row.replaceMessage(updated);
         installedRevision = row.payloadRevision = ++payloadRevisionSerial_;
         row.committedRevisionId = sourceKey.isEmpty() ? 0 : incoming.revisionEventId();
@@ -1593,6 +1597,8 @@ void MamChatWidget::coalesceRevisionRows()
         }
         candidate.forEachStanzaId([&](const QString &id) { merged.addStanzaId(id); });
         candidate.forEachDisplayedId([&](const QString &id) { merged.addDisplayedId(id); });
+        if (merged.payloadRevision != items_.at(keeper).payloadRevision)
+            sendRetries_.remove(items_.at(keeper).payloadRevision);
         items_[keeper] = merged;
         trimmablePayloads_.remove(removedKey);
         trackResidentPayload(merged);
@@ -1618,6 +1624,8 @@ void MamChatWidget::coalesceRevisionRows()
 
         // These indices are all before i; removing i never invalidates them.
         merged.forEachStanzaId([&](const QString &id) { seen.insert(identityKey(id), keeper); });
+        if (merged.payloadRevision == candidate.payloadRevision)
+            items_[i].payloadRevision = 0; // Ownership moved to the surviving row.
         removeHistoryRows(i, 1);
         replaceRow(keeper);
         // Re-check the same index: it now contains the next logical row.
@@ -2334,19 +2342,39 @@ QString MamChatWidget::appendMessage(const MessageView &view, quint64 *payloadRe
     return key;
 }
 
-void MamChatWidget::confirmHistoryId(quint64 generation, const QString &key, quint64 payloadRevision,
-                                     qint64 eventId, bool sessionOnly)
+int MamChatWidget::deliveryIndex(quint64 generation, const QString &key, quint64 payloadRevision) const
 {
-    if (generation != historyGeneration_ || key.isEmpty() || payloadRevision == 0
-        || (eventId <= 0 && !sessionOnly))
-        return;
+    if (generation != historyGeneration_ || key.isEmpty() || payloadRevision == 0)
+        return -1;
     const auto canonical = sourceAliases_.value(key, key);
     const int at = historySource_.knownIndex(historySource_.indexOfKey(canonical));
     if (at < 0 || at >= items_.size())
+        return -1;
+    const auto &row = items_.at(at);
+    return row.message.type() == MessageView::Message && row.payloadRevision == payloadRevision ? at : -1;
+}
+
+bool MamChatWidget::offerSendRetry(quint64 generation, const QString &key, quint64 payloadRevision,
+                                  std::function<bool()> retry)
+{
+    const int at = deliveryIndex(generation, key, payloadRevision);
+    if (at < 0 || !retry || !items_.at(at).message.isLocal() || items_.at(at).committedRevisionId > 0
+        || isRetracted(items_.at(at)))
+        return false;
+    sendRetries_.insert(payloadRevision, std::move(retry));
+    replaceRow(at);
+    return true;
+}
+
+void MamChatWidget::confirmHistoryId(quint64 generation, const QString &key, quint64 payloadRevision,
+                                     qint64 eventId, bool sessionOnly)
+{
+    if (eventId <= 0 && !sessionOnly)
         return;
-    auto &row = items_[at];
-    if (row.message.type() != MessageView::Message || row.payloadRevision != payloadRevision)
+    const int at = deliveryIndex(generation, key, payloadRevision);
+    if (at < 0)
         return; // Superseded revision, removed row or an unrelated reused key.
+    auto &row = items_[at];
     if (row.committedRevisionId > 0)
         return;
     if (sessionOnly && eventId <= 0) {
@@ -2858,6 +2886,7 @@ void MamChatWidget::continueSelectionCopy(const std::shared_ptr<SelectionCopy> &
 void MamChatWidget::clearMessages()
 {
     ++historyGeneration_;
+    sendRetries_.clear();
     ++payloadSearchSerial_;
     payloadRevisionSerial_ = 0;
     payloadRangePending_ = false;
@@ -3655,6 +3684,27 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
             return true;
         });
     bodyPart->column()->addWidget(row->body);
+    if (!retracted && sendRetries_.contains(entry.payloadRevision)) {
+        auto *retry = new QPushButton(tr("Not sent — Retry"), bodyPart);
+        retry->setObjectName(QStringLiteral("mamRetrySend"));
+        retry->setToolTip(tr("Review device trust and retry this encrypted message."));
+        retry->setAutoDefault(false);
+        bodyPart->column()->addWidget(retry, 0, Qt::AlignLeft);
+        // Replacing the row can destroy the button. Resolve this exact
+        // revision again after the click, and consume its action only once.
+        connect(retry, &QPushButton::clicked, this,
+                [this, generation = historyGeneration_, key = entry.key, revision = entry.payloadRevision] {
+                    const int at = deliveryIndex(generation, key, revision);
+                    if (at < 0 || isRetracted(items_.at(at)))
+                        return;
+                    if (auto action = sendRetries_.take(revision)) {
+                        const QPointer<MamChatWidget> guard(this);
+                        replaceRow(at);
+                        if (!action() && guard)
+                            offerSendRetry(generation, key, revision, std::move(action));
+                    }
+                }, Qt::QueuedConnection);
+    }
     if (!files.isEmpty()) {
         if (richText.trimmed().isEmpty())
             row->body->hide();

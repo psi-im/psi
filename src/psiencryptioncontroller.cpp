@@ -40,6 +40,7 @@
 #include <QMenu>
 #include <QPointer>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <QWidget>
@@ -103,6 +104,7 @@ public:
     {
         setWindowTitle(tr("Review OMEMO devices — %1").arg(controller_->client()->jid().bare()));
         setModal(false);
+        setAttribute(Qt::WA_ShowWithoutActivating);
         auto *layout = new QVBoxLayout(this);
         auto *intro = new QLabel(tr("Review new identity keys and session repair requests. "
                                    "Newly discovered devices are added to this list while it is open."), this);
@@ -120,9 +122,17 @@ public:
         hint->setWordWrap(true);
         layout->addWidget(hint);
         auto *buttons = new QDialogButtonBox(this);
-        approve_ = buttons->addButton(tr("Trust / approve selected"), QDialogButtonBox::AcceptRole);
+        // QDialogButtonBox promotes the first AcceptRole button to default
+        // on show, even if its autoDefault property was explicitly disabled.
+        approve_ = buttons->addButton(tr("Trust / approve selected"), QDialogButtonBox::ActionRole);
         distrust_ = buttons->addButton(tr("Distrust selected"), QDialogButtonBox::DestructiveRole);
         auto *later = buttons->addButton(tr("Not now"), QDialogButtonBox::RejectRole);
+        for (auto *button : { approve_, distrust_, later })
+            button->setAutoDefault(false);
+        connect(tree_, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem *, int column) {
+            if (column == 0)
+                updateActions();
+        });
         connect(approve_, &QPushButton::clicked, this, [this] { action_ = Action::Approve; accept(); });
         connect(distrust_, &QPushButton::clicked, this, [this] { action_ = Action::Distrust; accept(); });
         connect(later, &QPushButton::clicked, this, &QDialog::reject);
@@ -162,6 +172,7 @@ public:
             }
         }
 
+        const QSignalBlocker blocker(tree_);
         // Never rebuild the tree: keep existing row objects, their check
         // states, and the scroll position while more bundles arrive.
         for (int i = rows_.size() - 1; i >= 0; --i) {
@@ -179,7 +190,7 @@ public:
             if (existing == rows_.end()) {
                 row.item = new QTreeWidgetItem(tree_);
                 row.item->setFlags(row.item->flags() | Qt::ItemIsUserCheckable);
-                row.item->setCheckState(0, Qt::Checked);
+                row.item->setCheckState(0, Qt::Unchecked);
                 rows_.append(row);
                 updateRow(rows_.last());
             } else {
@@ -193,8 +204,7 @@ public:
             }
         }
         tree_->fitInitialColumns();
-        approve_->setEnabled(!rows_.isEmpty());
-        distrust_->setEnabled(!rows_.isEmpty());
+        updateActions();
     }
 
     void resolve()
@@ -256,6 +266,15 @@ public:
     }
 
 private:
+    void updateActions()
+    {
+        const bool selected = std::any_of(rows_.cbegin(), rows_.cend(), [](const Row &row) {
+            return row.item->checkState(0) == Qt::Checked;
+        });
+        approve_->setEnabled(selected);
+        distrust_->setEnabled(selected);
+    }
+
     static bool sameIdentity(const Device &a, const Device &b)
     {
         return a.owner.bare() == b.owner.bare() && a.id == b.id && a.identityKey == b.identityKey;
@@ -786,8 +805,6 @@ bool PsiEncryptionController::enqueueTrustReview(std::function<QList<XMPP::Omemo
             dialog->move(parent->window()->geometry().center() - dialog->rect().center());
         dialog->add({ std::move(collect), purpose, std::move(completion) });
         dialog->show();
-        dialog->raise();
-        dialog->activateWindow();
     } else {
         trustReview_->add({ std::move(collect), purpose, std::move(completion) });
     }

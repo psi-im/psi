@@ -58,6 +58,8 @@ public:
     quint64 historyGeneration() const { return historyGeneration_; }
     void confirmHistoryId(quint64 generation, const QString &key, quint64 payloadRevision, qint64 eventId,
                           bool sessionOnly = false);
+    // Returning false means the retry could not start (e.g. account offline).
+    bool offerSendRetry(quint64 generation, const QString &key, quint64 payloadRevision, std::function<bool()> retry);
     using PayloadResult = std::function<void(QHash<qint64, MessageView>, bool)>;
     using PayloadLoader = std::function<void(const QList<qint64> &, PayloadResult)>;
     void setHistoryPayloadLoader(PayloadLoader loader);
@@ -489,6 +491,8 @@ private:
     quint64 generatedKey_         = 0;
     quint64 historyGeneration_ = 0;
     quint64 payloadRevisionSerial_ = 0;
+    int deliveryIndex(quint64 generation, const QString &key, quint64 payloadRevision) const;
+    QHash<quint64, std::function<bool()>> sendRetries_;
 
     // Derived, discardable text; budget includes a fixed per-entry charge
     // so even empty strings cannot produce an unbounded key cache.

@@ -421,7 +421,7 @@ public:
         return QFile::exists(qEnvironmentVariable("PSI_UI_OMEMO_BARRIERS") + QLatin1Char('/') + name);
     }
 
-    bool approveOmemo(const QString &peer)
+    bool reviewOmemo(const QString &peer, bool defer)
     {
         for (auto *widget : QApplication::topLevelWidgets()) {
             if (!widget->isVisible() || !widget->windowTitle().startsWith("Review OMEMO devices"))
@@ -431,7 +431,6 @@ public:
                 return false;
             const auto expected = qEnvironmentVariable("PSI_UI_OMEMO_PROFILE") == "legacy"
                 ? QStringLiteral("Legacy OMEMO") : QStringLiteral("OMEMO 2");
-            bool found = false;
             for (int i = 0; i < tree->topLevelItemCount(); ++i) {
                 auto *item = tree->topLevelItem(i);
                 if (item->text(1) != peer || !item->text(2).contains(expected)
@@ -439,18 +438,68 @@ public:
                     fail("Unexpected owner, protocol, fingerprint or repair in first-contact trust dialog");
                     return false;
                 }
-                item->setCheckState(0, Qt::Checked);
-                found = true;
-            }
-            if (!found)
-                return false;
-            for (auto *button : widget->findChildren<QPushButton *>()) {
-                if (button->text() == "Trust / approve selected" && button->isEnabled()) {
-                    qInfo().noquote() << "UI-PROBE OMEMO TRUST" << peer << expected;
-                    button->click();
-                    return true;
+                if (item->checkState(0) != Qt::Unchecked) {
+                    fail("New OMEMO identity was preselected");
+                    return false;
                 }
             }
+            QPushButton *approve = nullptr, *distrust = nullptr, *later = nullptr;
+            for (auto *button : widget->findChildren<QPushButton *>()) {
+                if (button->isDefault() || button->autoDefault()) {
+                    fail("OMEMO review has a default or auto-default button");
+                    return false;
+                }
+                if (button->text() == "Trust / approve selected")
+                    approve = button;
+                else if (button->text() == "Distrust selected")
+                    distrust = button;
+                else if (button->text() == "Not now")
+                    later = button;
+            }
+            if (!widget->testAttribute(Qt::WA_ShowWithoutActivating) || !approve || !distrust || !later
+                || approve->isEnabled() || distrust->isEnabled()) {
+                fail("OMEMO review must open without activation or enabled decisions");
+                return false;
+            }
+
+            // Even if a window manager transfers focus, typing must not
+            // resolve the review. Space can toggle a checkbox in the tree.
+            QPointer<QWidget> review = widget;
+            QApplication::setActiveWindow(widget);
+            tree->setCurrentItem(tree->topLevelItem(0));
+            tree->setFocus();
+            QTest::keyClick(tree, Qt::Key_Return);
+            if (!review || !review->isVisible() || approve->isEnabled() || distrust->isEnabled()) {
+                fail("Return changed an empty OMEMO decision");
+                return false;
+            }
+            QTest::keyClick(tree, Qt::Key_Space);
+            if (!approve->isEnabled() || !distrust->isEnabled()) {
+                fail("Selecting an OMEMO identity did not enable decisions");
+                return false;
+            }
+            for (auto key : { Qt::Key_Return, Qt::Key_Enter }) {
+                QTest::keyClick(widget, key);
+                if (!review || !review->isVisible() || !tree->topLevelItemCount()
+                    || tree->topLevelItem(0)->checkState(0) != Qt::Checked) {
+                    fail("Enter resolved the OMEMO review after Space");
+                    return false;
+                }
+            }
+            QTest::keyClick(tree, Qt::Key_Space);
+            if (approve->isEnabled() || distrust->isEnabled()) {
+                fail("Clearing the last OMEMO checkbox left decisions enabled");
+                return false;
+            }
+            if (defer) {
+                later->click();
+                return true;
+            }
+            for (int i = 0; i < tree->topLevelItemCount(); ++i)
+                tree->topLevelItem(i)->setCheckState(0, Qt::Checked);
+            qInfo().noquote() << "UI-PROBE OMEMO TRUST" << peer << expected;
+            approve->click();
+            return true;
         }
         return false;
     }
@@ -739,6 +788,7 @@ public:
         const QString warmupReply = QStringLiteral("otr-ui-first-contact-warmup-reply");
         const QString peer = alice ? QStringLiteral("user02@localhost") : QStringLiteral("user01@localhost");
         const QString first = QStringLiteral("omemo-ui-first-contact-alice");
+        const QString draft = QStringLiteral("omemo-ui-followup-draft");
         const QString reply = QStringLiteral("omemo-ui-first-contact-bob");
         const QString ack = QStringLiteral("omemo-ui-first-contact-ack");
         // AddUserDlg displays a modal success message inside its Add slot.
@@ -873,8 +923,18 @@ public:
                 return;
             }
             stage = pgp ? 7 : 6;
-            if (alice && !sendChatMessage(chat, first))
+            if (alice && !sendChatMessage(chat, first)) {
                 fail("Could not send initial OMEMO message");
+                return;
+            }
+            if (alice && !pgp) {
+                auto *edit = composer(chat);
+                if (!edit) {
+                    fail("Missing OMEMO composer");
+                    return;
+                }
+                edit->setPlainText(draft);
+            }
         } else if (stage == 13) {
             if (!otrRenderedMessages().contains(alice ? warmupReply : warmup))
                 return;
@@ -973,9 +1033,22 @@ public:
                 qInfo("UI-PROBE OTR RTT FINAL REPLACED DRAFT");
             qInfo("UI-PROBE OMEMO ROUNDTRIP");
             stage = 9;
-        } else if (stage == 6) {
-            if (approveOmemo(peer))
-                stage = 7;
+        } else if (stage == 6 || stage == 18) {
+            const bool defer = alice && stage == 6;
+            if (reviewOmemo(peer, defer))
+                stage = defer ? 17 : 7;
+        } else if (stage == 17) {
+            auto *retry = chat ? chat->findChild<QPushButton *>("mamRetrySend") : nullptr;
+            if (!retry || !retry->isVisible())
+                return;
+            auto *edit = composer(chat);
+            if (!edit || edit->toPlainText() != draft || !retry->isEnabled() || retry->autoDefault()
+                || retry->isDefault() || retry->text() != QStringLiteral("Not sent — Retry")) {
+                fail("Deferring OMEMO must preserve the draft and offer explicit retry");
+                return;
+            }
+            stage = 18;
+            retry->click();
         } else if (stage == 7) {
             if (!chat) {
                 fail("Chat disappeared");
@@ -983,6 +1056,15 @@ public:
             }
             if (!otrRenderedMessages().contains(alice ? reply : first))
                 return;
+            if (alice && !pgp && !otr) {
+                auto *edit = composer(chat);
+                if (!edit || edit->toPlainText() != draft || otrRenderedMessages().count(first) != 1) {
+                    fail("Retry changed the next draft or duplicated the original OMEMO message");
+                    return;
+                }
+                edit->clear();
+                qInfo("UI-PROBE OMEMO EXPLICIT RETRY");
+            }
             auto *menu = encryptionMenu(chat);
             if (!menu || !QMetaObject::invokeMethod(menu, "aboutToShow", Qt::DirectConnection)
                 || !hasEncryptionSelection(menu, method)) {

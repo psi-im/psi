@@ -9,10 +9,14 @@ automatic roster authorization is enabled to keep this test focused on
 manual cryptographic trust. The fixture verifies mutual subscription
 before opening the chats.
 
-Alice chooses OMEMO in the real chat menu and sends the first message.
-Both clients must show the real identity review dialog with the correct
-peer, fingerprint and expected protocol; the probe checks the rows and
-clicks Trust / approve selected. Bob replies, and Alice sends an
+Alice chooses OMEMO in the real chat menu, sends the first message and
+starts a new draft. Both clients must show an identity review dialog with
+the correct peer, fingerprint and protocol. The probe checks that new rows
+are unchecked, verifies the no-activation flag and exercises Return, Space
+and Enter without approving a device. Alice clicks Not now, then retries
+the unsent message from its row. The new draft must survive and the
+review must reopen with no selection. Both users explicitly select the
+device and click Trust / approve selected. Bob replies, and Alice sends an
 acknowledgement. Both must render the received plaintext and retain OMEMO
 selection. Exactly one trust approval per client is expected. No direct
 trust writes or production test hooks are used.

@@ -31,6 +31,8 @@
 #include <QList>
 #include <QObject>
 #include <QPointer>
+#include <functional>
+#include <utility>
 
 class AvCall;
 class PsiAccount;
@@ -182,6 +184,11 @@ public:
     MessageHistoryCommit::Ptr historyCommit() const { return historyCommit_; }
     MessageHistoryCommit::Ptr beginHistoryCommit();
     void finishHistoryCommit(qint64 id, bool sessionOnly = false);
+    // Only the original local echo may offer a retry. Copies of the event
+    // and history records must never acquire that capability.
+    using SendRetry = std::function<bool()>;
+    void setSendRetryHandler(std::function<bool(SendRetry)> handler) { sendRetryHandler_ = std::move(handler); }
+    bool offerSendRetry(SendRetry retry) const { return sendRetryHandler_ && sendRetryHandler_(std::move(retry)); }
 #ifdef PSI_RC_MUC_RUNTIME_TEST
     static int rcLiveCount();
 #endif
@@ -204,6 +211,7 @@ private:
     QString       ciphertextIdentity_;
     QString       mucAuthor_;
     MessageHistoryCommit::Ptr historyCommit_;
+    std::function<bool(SendRetry)> sendRetryHandler_;
 };
 
 // subscribe, subscribed, unsubscribe, unsubscribed
