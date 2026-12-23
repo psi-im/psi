@@ -14,7 +14,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends cmake ninja-build zlib1g-dev libusrsctp-dev qt6-base-dev libomemo-c-dev libssl-dev
-          git submodule update --init --depth 1 iris
+          git submodule update --init iris
+          git -C iris fetch --tags
           git -C iris rev-parse HEAD
       - uses: ./.github/actions/load-dependencies
         with:
