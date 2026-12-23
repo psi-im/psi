@@ -37,9 +37,9 @@ public:
         auto *dialog = window();
         const auto area = (anchor ? anchor : dialog)->screen()->availableGeometry();
         const auto margins = dialog->layout()->contentsMargins();
-        const int width = header()->length() + 2 * frameWidth() + verticalScrollBar()->sizeHint().width()
-            + margins.left() + margins.right();
-        dialog->resize(qMin(width, area.width() * 95 / 100), qMin(dialog->sizeHint().height(), area.height()));
+        const int padding = margins.left() + margins.right();
+        const int width = header()->length() + 2 * frameWidth() + verticalScrollBar()->sizeHint().width() + padding;
+        dialog->resize(qMin(width, area.width() - padding), qMin(dialog->sizeHint().height(), area.height()));
         if (anchor) {
             const auto center = anchor->window()->frameGeometry().center();
             auto pos = center - dialog->rect().center();

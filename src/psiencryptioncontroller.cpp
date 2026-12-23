@@ -617,8 +617,9 @@ QMenu *PsiEncryptionController::populateMethodMenu(
     plain->setCheckable(true);
     plain->setChecked(current.isEmpty());
 
+    const auto availableMethods = methods(capabilities);
     bool found = current.isEmpty();
-    for (const auto &info : methods(capabilities)) {
+    for (const auto &info : availableMethods) {
         auto *action = menu->addAction(info.icon, info.name);
         choices->addAction(action);
         action->setCheckable(true);
@@ -664,7 +665,7 @@ QMenu *PsiEncryptionController::populateMethodMenu(
     const auto selected = [this, jid, groupchat](const QString &id) {
         return (groupchat ? explicitlySelectedMethod(jid) : selectedMethod(jid)) == id;
     };
-    for (const auto &info : methods(capabilities)) {
+    for (const auto &info : availableMethods) {
         if (info.id != current)
             continue;
         auto *provider = pluginProvider(info.id);
