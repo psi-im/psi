@@ -57,10 +57,7 @@ static QString resolvedInputDevice(const QList<PsiMedia::Device> &devices, const
     for (const auto &device : devices)
         if (!preferred.isEmpty() && device.id() == preferred)
             return preferred;
-    for (const auto &device : devices)
-        if (device.isDefault())
-            return device.id();
-    return devices.isEmpty() ? QString() : devices.first().id();
+    return AvCallPolicy::selectedOrDefaultDevice(devices);
 }
 
 static PsiMediaJingleCapabilities currentNativeCallCapabilities(QString *diagnostic = nullptr)
@@ -181,10 +178,8 @@ public:
 
     ~AvCallPrivate() override
     {
-        if (!incoming && !session && !jmiId.isEmpty() && !jmiProceedSent && !jmiClosed) {
-            sendJmi(Jingle::MessageInitiation::Action::Retract, QStringLiteral("cancel"), QStringLiteral("Cancelled"));
-            jmiClosed = true;
-        }
+        if (!incoming && !session)
+            closeProposal();
         if (session)
             stopPsiMediaJingleTransmit(session);
         unlink();
@@ -249,21 +244,29 @@ public:
         return audio == requestedAudio && video == requestedVideo;
     }
 
-    bool sendJmi(Jingle::MessageInitiation::Action action, const QString &condition = {}, const QString &text = {})
+    bool sendJmi(const Jingle::MessageInitiation &initiation)
     {
-        if (!manager || !manager->jingleManager || jmiId.isEmpty() || !peer.isValid())
+        if (!manager || !manager->jingleManager || initiation.id().isEmpty() || !peer.isValid())
             return false;
-        Jingle::MessageInitiation initiation(action, jmiId);
-        if (!condition.isEmpty() || !text.isEmpty())
-            initiation.setReason(condition, text);
         return manager->jingleManager->sendMessageInitiation(peer, initiation);
+    }
+
+    void closeProposal()
+    {
+        if (jmiClosed)
+            return;
+        jmiClosed = true;
+        if (!jmiId.isEmpty() && !jmiProceedSent)
+            sendJmi(AvCallPolicy::endProposal(jmiId, incoming ? Jingle::Origin::Responder : Jingle::Origin::Initiator));
     }
 
     void sendJmiFinish(const QString &condition, const QString &text)
     {
         if (!jmiProceedSent || jmiFinishSent)
             return;
-        if (sendJmi(Jingle::MessageInitiation::Action::Finish, condition, text))
+        Jingle::MessageInitiation finish(Jingle::MessageInitiation::Action::Finish, jmiId);
+        finish.setReason(condition, text);
+        if (sendJmi(finish))
             jmiFinishSent = true;
     }
 
@@ -461,11 +464,12 @@ public:
         if (!acceptAudio && !acceptVideo) {
             errorString      = tr("No offered RTP media type was accepted.");
             localTermination = true;
-            if (session)
+            if (session) {
+                jmiClosed = true;
                 session->terminate(Jingle::Reason::Decline);
-            else
-                sendJmi(Jingle::MessageInitiation::Action::Reject, QStringLiteral("busy"), QStringLiteral("Busy"));
-            jmiClosed = true;
+            } else {
+                closeProposal();
+            }
             emit q->error();
             return;
         }
@@ -474,7 +478,7 @@ public:
         // accept(), so proceed is never emitted merely because a proposal was
         // received.
         if (!jmiId.isEmpty() && !jmiProceedSent) {
-            if (!sendJmi(Jingle::MessageInitiation::Action::Proceed)) {
+            if (!sendJmi({ Jingle::MessageInitiation::Action::Proceed, jmiId })) {
                 fail(tr("Unable to accept the incoming call proposal."));
                 return;
             }
@@ -535,10 +539,7 @@ public:
             return;
         }
         localTermination = true;
-        jmiClosed        = true;
-
-        if (!jmiId.isEmpty() && !jmiProceedSent)
-            sendJmi(Jingle::MessageInitiation::Action::Reject, QStringLiteral("busy"), QStringLiteral("Busy"));
+        closeProposal();
 
         if (!session) {
             if (!jmiId.isEmpty() && jmiProceedSent)
@@ -559,7 +560,9 @@ public:
             errorString = tr("A media file was selected as call input but no file is configured.");
             return false;
         }
-        if (!configurePsiMediaJingleSession(session, g_config->audioOutDeviceId, file, g_config->loopFile, bitrate))
+        const auto output = AvCallPolicy::selectedOrDefaultDevice(MediaDeviceWatcher::instance()->audioOutputDevices(),
+                                                                  g_config->audioOutDeviceId);
+        if (!configurePsiMediaJingleSession(session, output, file, g_config->loopFile, bitrate))
             return false;
         if (videoWidget)
             setPsiMediaJingleVideoOutput(session, videoWidget);
@@ -1255,9 +1258,7 @@ void AvCallManagerPrivate::incomingRtpProposal(const XMPP::Message &message, con
     const bool usableAudio = proposed->d->requestedAudio && capabilities.audio;
     const bool usableVideo = proposed->d->requestedVideo && capabilities.video;
     if (!usableAudio && !usableVideo) {
-        Jingle::MessageInitiation reject(Jingle::MessageInitiation::Action::Reject, id);
-        reject.setReason(QStringLiteral("busy"), QStringLiteral("Busy"));
-        jingleManager->sendMessageInitiation(message.from(), reject);
+        proposed->d->closeProposal();
         delete proposed;
         return;
     }

@@ -40,7 +40,6 @@ class MediaDeviceWatcher : public QObject {
     Q_OBJECT
 
     explicit MediaDeviceWatcher(QObject *parent = nullptr);
-    QString defaultDeviceId(const QList<PsiMedia::Device> &devs, const QString &userPref);
     void logCapabilities();
 
 public:

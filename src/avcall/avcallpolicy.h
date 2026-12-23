@@ -5,6 +5,7 @@
 #include <iris/jingle-session.h>
 #include <iris/jingle.h>
 #include <iris/xmpp-im/jingle-rtp.h>
+#include <iris/xmpp-im/xmpp_jinglemessage.h>
 
 namespace AvCallPolicy {
 
@@ -47,6 +48,36 @@ inline XMPP::Jingle::ApplicationManagerPad *rawPad(const XMPP::Jingle::Applicati
 inline bool mediaTypeSupported(bool backendAvailable, bool probeComplete, bool secureRtp, bool hasModes)
 {
     return backendAvailable && probeComplete && secureRtp && hasModes;
+}
+
+// Resolve automatic selections at call setup, after the provider has enumerated
+// devices. An empty ID disables the corresponding device in PsiMedia.
+template<typename Device> QString selectedOrDefaultDevice(const QList<Device> &devices, const QString &selected = {})
+{
+    if (!selected.isEmpty())
+        return selected;
+    QString first;
+    for (const auto &device : devices) {
+        const auto id = device.id();
+        if (id.isEmpty())
+            continue;
+        if (device.isDefault())
+            return id;
+        if (first.isEmpty())
+            first = id;
+    }
+    return first;
+}
+
+// XEP-0353 sections 3.3 and 3.5. Only the responder can reject a proposal.
+inline XMPP::Jingle::MessageInitiation endProposal(const QString &id, Origin role)
+{
+    using Jmi           = XMPP::Jingle::MessageInitiation;
+    const bool outgoing = role == Origin::Initiator;
+    Jmi        result(outgoing ? Jmi::Action::Retract : Jmi::Action::Reject, id);
+    result.setReason(outgoing ? QStringLiteral("cancel") : QStringLiteral("busy"),
+                     outgoing ? QStringLiteral("Cancelled") : QStringLiteral("Busy"));
+    return result;
 }
 
 // XEP-0166: normal hangup is success; only an unanswered request is declined/cancelled.

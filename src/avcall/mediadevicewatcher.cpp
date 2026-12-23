@@ -84,26 +84,3 @@ void MediaDeviceWatcher::selectInputDevices(const std::optional<QString> &audioI
     emit inputDevicePreferencesChanged(_configuration.audioInDeviceId, _configuration.videoInDeviceId);
     emit updated();
 }
-
-QString MediaDeviceWatcher::defaultDeviceId(const QList<PsiMedia::Device> &devs, const QString &userPref)
-{
-    QString def;
-    bool    userPrefFound = false;
-    for (auto const &d : devs) {
-        if (d.isDefault())
-            def = d.id();
-        if (d.id() == userPref) {
-            userPrefFound = true;
-            break;
-        }
-    }
-
-    if (userPrefFound)
-        return userPref;
-
-    if (def.isEmpty() && !devs.isEmpty()) {
-        def = devs.first().id();
-    }
-
-    return def;
-}
