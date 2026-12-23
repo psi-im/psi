@@ -835,18 +835,20 @@ quint64 FileSharingManager::autoDownloadLimit(const Message &m, PsiAccount *acc)
 
 bool FileSharingManager::answerFileRequest(Jingle::Session *session, PsiAccount *account)
 {
-    return FileSharingResponder::answer(session, servedFileLookup(account));
+    bool claimed = false;
+    emit incomingFileOffer(account, session, &claimed);
+    return claimed || FileSharingResponder::answer(session, servedFileLookup(account));
 }
 
-FileSharingResponder::Lookup FileSharingManager::servedFileLookup(PsiAccount *account)
+FileSharingResponder::Lookup FileSharingManager::servedFileLookup(PsiAccount *account, const QByteArray &id)
 {
     const QPointer<PsiAccount> guard(account);
     const QPointer<FileSharingManager> manager(this);
-    return [manager, guard](const Jid &, const QList<Hash> &hashes) -> std::optional<FileSharingResponder::ServedFile> {
+    return [manager, guard, id](const Jid &peer, const QList<Hash> &hashes) -> std::optional<FileSharingResponder::ServedFile> {
             if (!guard || !manager)
                 return {};
-            const auto publication = manager->d->catalog->servedRecord(guard->id(), hashes);
-            if (!publication)
+            const auto publication = manager->d->catalog->servedRecord(guard->id(), hashes, id, peer);
+            if (!publication || (!id.isEmpty() && publication->policy.recipientBare.isEmpty()))
                 return {};
             const auto authorized = publication->media.file.computedHashes();
             QString    path;
@@ -865,6 +867,17 @@ FileSharingResponder::Lookup FileSharingManager::servedFileLookup(PsiAccount *ac
             }
             return {};
         };
+}
+
+bool FileSharingManager::serveOmemo(PsiAccount *account, const MediaSharing &media, const QString &path,
+                                    const QByteArray &id, const Jid &recipient)
+{
+    if (!recipient.isValid() || recipient.node().isEmpty() || id.size() != 16)
+        return false;
+    FileSharingCatalog::ServingPolicy policy;
+    policy.recipientBare = recipient.bare();
+    policy.encryption = Jingle::EncryptionPolicy::Required;
+    return d->catalog->serve(account->id(), account->jid(), media, path, id, policy);
 }
 
 bool FileSharingManager::serve(PsiAccount *account, const MediaSharing &media, const QString &localPath)

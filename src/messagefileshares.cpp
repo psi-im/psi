@@ -2,6 +2,7 @@
 #include "messagefileshares.h"
 
 #include "iris/xmpp_message.h"
+#include "iris/jingle-pub.h"
 #include "oobmediapolicy.h"
 
 #include <QCryptographicHash>
@@ -12,6 +13,12 @@
 
 namespace MessageFileShares {
 namespace {
+    bool omemoPublication(const QString &id)
+    {
+        return id.startsWith(QLatin1String("psi-omemo-")) && id.size() == 42
+            && QByteArray::fromHex(id.mid(10).toLatin1()).toHex() == id.mid(10).toLatin1();
+    }
+
     // The HTTP(S) sources a reference provides, in the form OOB URLs are compared in.
     QStringList httpSources(const XMPP::Reference &reference)
     {
@@ -67,7 +74,9 @@ namespace {
                 if (sharing.file().size() && sharing.file().hasComputedHashes())
                     sources.append(encryptedUrls(source.encrypted()));
             } else if (source.type() == Source::Type::JinglePub) {
-                sources.append(QStringLiteral("xmpp:%1?jingle-ft").arg(source.jinglePub().from().full()));
+                const auto pub = source.jinglePub();
+                sources.append(omemoPublication(pub.id()) ? pub.startUri()
+                    : QStringLiteral("xmpp:%1?jingle-ft").arg(pub.from().full()));
             }
         }
         if (!items.isEmpty() && sources.isEmpty())
@@ -144,6 +153,16 @@ XMPP::StatelessFileSharing::FileSharing encryptedSharing(const XMPP::Reference &
         return {};
     Sources sources;
     for (const auto &uri : media.sources) {
+        XMPP::Jid peer;
+        QString id;
+        if (XMPP::Jingle::JinglePub::parseStartUri(uri, &peer, &id) && omemoPublication(id)) {
+            XMPP::Jingle::JinglePub pub;
+            pub.setId(id);
+            pub.setFrom(peer);
+            pub.addDescription(XMPP::Jingle::FileTransfer::NS);
+            sources.add(Source::fromJinglePub(pub));
+            continue;
+        }
         const auto parsed = AesGcmUrl::parse(QUrl(uri));
         if (!parsed)
             continue;
@@ -168,7 +187,8 @@ XMPP::StatelessFileSharing::FileSharing encryptedSharing(const XMPP::Reference &
 bool requiresEncryption(const XMPP::Message &message)
 {
     const auto containsKey = [](const QString &text) {
-        return text.contains(QLatin1String("aesgcm://"), Qt::CaseInsensitive);
+        return text.contains(QLatin1String("aesgcm://"), Qt::CaseInsensitive)
+            || text.contains(QLatin1String("?jingle;id=psi-omemo-"), Qt::CaseInsensitive);
     };
     if (containsKey(message.body()))
         return true;
@@ -185,6 +205,8 @@ bool requiresEncryption(const XMPP::Message &message)
     for (const auto &sharing : message.fileSharings())
         for (const auto &source : sharing.sources().items())
             if (source.type() == XMPP::StatelessFileSharing::Source::Type::Encrypted
+                || (source.type() == XMPP::StatelessFileSharing::Source::Type::JinglePub
+                    && omemoPublication(source.jinglePub().id()))
                 || (source.type() == XMPP::StatelessFileSharing::Source::Type::UrlData
                     && containsKey(source.url().toString(QUrl::FullyEncoded))))
                 return true;

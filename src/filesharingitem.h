@@ -93,7 +93,8 @@ public:
     // An encrypted attempt returns its own reference. Its key material must
     // be delivered through an end-to-end encrypted message, never the unprotected source cache.
     void publish(const XMPP::Jid &myJid, PublicationMode mode, QObject *receiver,
-                 PublicationCompletion finished, std::function<void(size_t)> progress = {});
+                 PublicationCompletion finished, std::function<void(size_t)> progress = {},
+                 const XMPP::Jid &omemoRecipient = {});
 
     /**
      * Creates a download job from the current file metadata and sources.

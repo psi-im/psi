@@ -39,7 +39,8 @@ public:
     enum class Mode { Plain, Aes256Gcm, Aes256GcmWithExtension };
     FileSharingPublication(XMPP::Client *client, const XMPP::Jingle::FileTransfer::File &file, const QString &path,
                            const XMPP::Jid &selfJid, QObject *parent = nullptr, Mode mode = Mode::Plain);
-    void               start(const QStringList &cachedSources, const FileSharingResponder::Lookup &lookup = {});
+    void               start(const QStringList &cachedSources, const FileSharingResponder::Lookup &lookup = {},
+                             const QByteArray &omemoId = {});
     const QStringList &sources() const { return _sources; }
     XMPP::Reference reference() const { return fileSharingReference(_file, _sources); }
     QString errorString() const { return _errorString; }

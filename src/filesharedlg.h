@@ -54,6 +54,7 @@ public:
         bool selected;
         bool standaloneEncryptedUrls;
         bool legacyFileExtension = false;
+        bool omemoJingle = false;
         constexpr EncryptionOptions(bool available = false, bool selected = false, bool standaloneEncryptedUrls = false) :
             available(available), selected(selected), standaloneEncryptedUrls(standaloneEncryptedUrls) { }
     };

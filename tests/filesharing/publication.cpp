@@ -422,6 +422,29 @@ private slots:
         QTRY_COMPARE(finished.count(), 1);
         QCOMPARE(publication.sources(), QStringList { "xmpp:alice@example.test/device?jingle-ft" });
     }
+    void omemoPublicationWithoutUpload()
+    {
+        PublicationFixture f;
+        QVERIFY(f.init());
+        if (!StatelessFileSharing::cipherSupported(StatelessFileSharing::Cipher::Aes256Gcm))
+            QSKIP("AES-GCM unavailable");
+        FileSharingPublication publication(&f.client, f.file, f.path(), f.jid, nullptr,
+                                           FileSharingPublication::Mode::Aes256Gcm);
+        QSignalSpy finished(&publication, &FileSharingPublication::finished);
+        const QByteArray id(16, 'a');
+        publication.start({ "https://example.test/old" }, f.lookup(), id);
+        uploadSlot(f, false);
+        QTRY_COMPARE(finished.count(), 1);
+        QCOMPARE(publication.sources().size(), 1);
+        Jid publisher;
+        QString publicationId;
+        QVERIFY(Jingle::JinglePub::parseStartUri(publication.sources().first(), &publisher, &publicationId));
+        QCOMPARE(publisher.full(), f.jid.full());
+        QCOMPARE(publicationId, QStringLiteral("psi-omemo-") + QString::fromLatin1(id.toHex()));
+        QVERIFY(f.client.jingleManager()->publishedSession(publicationId).isValid());
+        QVERIFY(f.request("pubsub").isNull());
+        QVERIFY(f.nam.requests.isEmpty());
+    }
     void encryptedHttp_data()
     {
         QTest::addColumn<bool>("httpAvailable");

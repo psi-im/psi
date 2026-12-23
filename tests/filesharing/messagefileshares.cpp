@@ -47,6 +47,19 @@ class MessageFileSharesTest : public QObject {
     }
 
 private slots:
+    void privateJingleSourceRoundTrip()
+    {
+        const QString uri = "xmpp:alice@example.org/desktop?jingle;id=psi-omemo-0123456789abcdef0123456789abcdef";
+        const auto sharing = MessageFileShares::encryptedSharing(share(uri));
+        QVERIFY(sharing.isValid());
+        Message message;
+        message.addFileSharing(sharing);
+        QVERIFY(MessageFileShares::requiresEncryption(message));
+        const auto files = MessageFileShares::collect(message).files;
+        QCOMPARE(files.size(), 1);
+        QCOMPARE(files.first().reference.mediaSharing().sources, QStringList { uri });
+    }
+
     void standaloneEncryptedUrlKeepsDecryptionMaterialAndUsesNormalFilePath()
     {
         const QString address = "aesgcm://files.example.org/photo.png#" + QString(88, 'a');
