@@ -8,9 +8,14 @@
 
 namespace XMPP {
 class Task;
+namespace VCard4 {
+    class VCard;
+}
 }
 
 namespace VCardPublication {
+
+XMPP::VCard4::VCard profileWithName(const QString &fullName);
 
 // Report exactly one completion, after every requested store has replied.
 void watchWrites(QObject *context, const QList<XMPP::Task *> &writes,

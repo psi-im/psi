@@ -881,8 +881,6 @@ void InfoWidget::publish()
     }
 
     auto card = makeVCard();
-    if (!card)
-        card.setPhoto(VCard4::PAdvUris {}); // Initialize an otherwise empty profile before toVCardTemp().
     const bool room = d->type == MucAdm;
     auto *info = account()->serverInfoManager();
     const auto targets = VCardPublication::targets(room, info->hasPEP(), info->accountFeatures().hasAvatarConversion());
@@ -964,15 +962,9 @@ void InfoWidget::doClearBirthDate()
 
 VCard4::VCard InfoWidget::makeVCard()
 {
-    VCard4::VCard v;
-
     using namespace VCard4;
 
-    // Full Name
-    QString fullName = m_ui.le_fullname->text();
-    if (!fullName.isEmpty()) {
-        v.setFullName({ { PString { Parameters(), fullName } } });
-    }
+    auto v = VCardPublication::profileWithName(m_ui.le_fullname->text());
 
     // Given Name
     PNames  names;
