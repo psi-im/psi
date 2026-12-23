@@ -7,7 +7,7 @@ import sys
 from deploy import Deployment, copy_binary, commands, LOAD_DYLIB
 
 
-GST = Path("/src/gst-sdk")
+GST = Path("/Library/Frameworks/GStreamer.framework/Versions/1.0")
 SRTP = Path("/src/srtp-sdk")
 # mac/gstreamer-elements.txt is exercised by the optional native runtime test.
 # Linux cannot execute the SDK's gst-inspect to select providers dynamically.

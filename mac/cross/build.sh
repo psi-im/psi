@@ -6,7 +6,7 @@ target=$MACOSX_DEPLOYMENT_TARGET
 qca=$PWD/qca-sdk
 openssl=$PWD/openssl-sdk
 srtp=$PWD/srtp-sdk
-gst=$PWD/gst-sdk
+gst=/Library/Frameworks/GStreamer.framework/Versions/1.0
 ccache --zero-stats
 trap 'ccache --show-stats || true' EXIT
 
@@ -28,6 +28,8 @@ if [[ $PACKAGE == true ]]; then
         bash "$driver/configure.sh" "$ARCH" "$target" \
         -DCMAKE_INSTALL_PREFIX="$srtp" -DCMAKE_INSTALL_NAME_DIR=@rpath \
         -DOPENSSL_ROOT_DIR="$openssl" -DOPENSSL_USE_STATIC_LIBS=OFF \
+        -DOPENSSL_CRYPTO_LIBRARY="$openssl/lib/libcrypto.3.dylib" \
+        -DOPENSSL_SSL_LIBRARY="$openssl/lib/libssl.3.dylib" -DOPENSSL_INCLUDE_DIR="$openssl/include" \
         -DBUILD_SHARED_LIBS=ON -DENABLE_OPENSSL=ON -DENABLE_NSS=OFF \
         -DENABLE_MBEDTLS=OFF -DLIBSRTP_TEST_APPS=OFF
     cmake --build build-srtp --parallel 3
@@ -45,6 +47,7 @@ fi
 export OSXCROSS_SOURCE_DIR=$source_dir OSXCROSS_BUILD_DIR=build-cross
 bash "$driver/configure.sh" "$ARCH" "$target" \
     -DCMAKE_INSTALL_PREFIX="$PWD/stage" -DOPENSSL_ROOT_DIR="$openssl" \
+    -DPKG_CONFIG_EXECUTABLE=/usr/bin/pkg-config -DPKG_CONFIG_USE_CMAKE_PREFIX_PATH=FALSE \
     -DQca3-qt6_DIR="$qca/lib/cmake/Qca3-qt6" -DUSE_CCACHE=OFF \
     -DUSE_QT6=ON -DQT_DEFAULT_MAJOR_VERSION=6 -DBUNDLED_IRIS=ON \
     -DIRIS_BUNDLED_QCA=OFF -DIRIS_SYSTEM_QCA=3 -DIRIS_BUNDLED_USRSCTP=ON \

@@ -101,9 +101,26 @@ jobs:
           python3 packaging/source/create_archive.py --version "$VERSION" --output-dir "$RUNNER_TEMP/source-archive"
           mkdir archive
           tar -xJf "$RUNNER_TEMP/source-archive/psi-$VERSION-all-in-one.tar.xz" --strip-components=1 -C archive
-          sudo apt-get update -qq
-          sudo apt-get install -y libarchive-tools
-          bash mac/cross/prepare-media.sh
+          ref=$(jq -er .macos_sdks.libsrtp.commit dependencies.lock.json)
+          repo=$(jq -er .macos_sdks.libsrtp.repository dependencies.lock.json)
+          [[ "$ref" =~ ^[0-9a-f]{40}$ && "$repo" == https://github.com/cisco/libsrtp.git ]]
+          git init -q libsrtp
+          git -C libsrtp fetch --depth 1 "$repo" "$ref"
+          test "$(git -C libsrtp rev-parse FETCH_HEAD)" = "$ref"
+          git -C libsrtp checkout --detach FETCH_HEAD
+      - name: Resolve locked GStreamer packages
+        if: inputs.package
+        id: gst
+        run: |
+          jq -er '.macos_sdks.gstreamer | "version=\(.version)\nruntime=\(.sha256["gstreamer-1.0"])\ndevel=\(.sha256["gstreamer-1.0-devel"])"' dependencies.lock.json >> "$GITHUB_OUTPUT"
+      - name: Extract the full universal SDK without running target binaries
+        if: inputs.package
+        uses: Ri0n/ci-toolkit/actions/prepare-macos-gstreamer@9151b49cc30a4231d0108f57cf496ec0a1c6f40a
+        with:
+          version: ${{ steps.gst.outputs.version }}
+          runtime-sha256: ${{ steps.gst.outputs.runtime }}
+          devel-sha256: ${{ steps.gst.outputs.devel }}
+          profile: full
       - uses: actions/cache/restore@v4
         id: ccache
         with:
@@ -117,9 +134,11 @@ jobs:
           IMAGE: ${{ steps.cross.outputs.image }}
         run: |
           mkdir -p .ccache
+          mkdir -p .macos-gstreamer/GStreamer.framework
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
             -e CCACHE_DIR=/src/.ccache -e CCACHE_MAXSIZE=2G -e CCACHE_COMPILERCHECK=content \
             -e ARCH -e MACOSX_DEPLOYMENT_TARGET -e VERSION -e PACKAGE \
+            -v "$PWD/.macos-gstreamer/GStreamer.framework:/Library/Frameworks/GStreamer.framework:ro" \
             -v "$PWD:/src" -w /src "$IMAGE" bash mac/cross/build.sh
       - uses: actions/cache/save@v4
         if: always() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.ccache.outputs.cache-hit != 'true'

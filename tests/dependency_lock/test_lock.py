@@ -1,6 +1,7 @@
 """Regression tests for Psi's dependency lock and CI integration."""
 import importlib.util
 import json
+import re
 from pathlib import Path
 import tempfile
 import unittest
@@ -141,6 +142,21 @@ class DependencyLockTests(unittest.TestCase):
         self.assertNotIn("contents: write", package)
         self.assertIn("gh release upload", wrapper)
 
+    def test_native_macos_runners_are_opt_in(self):
+        root = ROOT / ".github/workflows"
+        for path in root.glob("*.y*ml"):
+            workflow = path.read_text()
+            if not re.search(r"\bmacos-(?:latest|[0-9]+)", workflow):
+                continue
+            if path.name == "macos-packaging.yml":
+                self.assertIn("if: github.event_name == 'workflow_dispatch' && inputs.native_smoke", workflow)
+                self.assertEqual(workflow.count("runs-on:"), 1)
+            elif path.name == "screen-sharing.yml":
+                self.assertIn("github.event_name == 'workflow_dispatch' && inputs.native_macos", workflow)
+                self.assertIn("""|| '["windows-2022"]'""", workflow)
+            else:
+                self.fail(f"Unexpected native macOS runner in {path.name}")
+
     def test_five_heavy_ci_platforms_no_automatic_installers(self):
         root = ROOT / ".github/workflows"
         ubuntu = (root / "ubuntu.yml").read_text()
@@ -167,7 +183,11 @@ class DependencyLockTests(unittest.TestCase):
             self.assertIn("ccache", workflow)
             self.assertIn("USE_QT6=ON", workflow)
             self.assertNotIn("matrix:", workflow)
+        for workflow in (ubuntu + linux_build, fedora + linux_build, mac_ci):
             self.assertNotIn("cmake --install build", workflow)
+        self.assertLess(mac_script.index('[[ $PACKAGE == true ]] || exit 0'),
+                        mac_script.index('cmake --install build-cross'))
+        self.assertIn("if [[ $PACKAGE == true ]]; then", mac_script)
         linux_selector = (ROOT / ".github/scripts/select-linux-iris.sh").read_text()
         for distro, workflow in (("ubuntu", ubuntu), ("fedora", fedora)):
             self.assertIn("build-linux-qt6.sh", workflow, distro)
