@@ -28,9 +28,9 @@ XMPP::Reference fileSharingReference(const XMPP::Jingle::FileTransfer::File &fil
 
 XMPP::Jingle::TransportFeatures fileShareTransportFeatures();
 
-// An empty peer list represents a room or unavailable discovery information.
-bool fileShareReachable(const QStringList &sources, const QList<XMPP::Features> &peers,
-                        const QList<XMPP::Jingle::TransportProfile> &profiles);
+// Advisory only. A different resource may still be able to download the file.
+bool fileShareNeedsConfirmation(const XMPP::Jid &recipient, const QStringList &sources,
+                                const XMPP::Features &peer, const QList<XMPP::Jingle::TransportProfile> &profiles);
 
 // One attempt gathers all usable sources before the caller sends a SIMS message.
 class FileSharingPublication : public QObject {

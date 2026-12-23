@@ -28,7 +28,6 @@
 #include "fileutil.h"
 #include "iris/httpfileupload.h"
 #include "iris/xmpp_caps.h"
-#include "userlist.h"
 #include "iris/xmpp_client.h"
 #include "iris/xmpp_message.h"
 #include "iris/xmpp_file-sharing.h"
@@ -50,6 +49,7 @@
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMessageBox>
 #include <QMimeData>
 #include <QPainter>
 #include <QStyle>
@@ -162,22 +162,19 @@ void FileShareDlg::showImage(const QImage &img)
     resize(qMax(360, preferred.width()), preferred.height());
 }
 
-bool FileShareDlg::reachable(const QStringList &sources) const
+bool FileShareDlg::needsConfirmation() const
 {
-    // Rooms have no single recipient. Protected shares currently use HTTPS only.
-    if (!recipient_.isValid() || !account || !account->client() || encryptedUpload_)
-        return !sources.isEmpty();
+    // Only an explicitly addressed resource can warrant a warning.
+    if (recipient_.resource().isEmpty() || readyReferences.isEmpty() || encryptedUpload_ || !account || !account->client())
+        return false;
     auto *client = account->client();
-    auto *caps = client->capsManager();
-    QList<XMPP::Features> peers;
-    if (!recipient_.resource().isEmpty()) {
-        peers.append(caps->features(recipient_));
-    } else if (auto *contact = account->findFirstRelevant(recipient_)) {
-        const auto &resources = contact->userResourceList();
-        for (const auto &resource : resources)
-            peers.append(caps->features(recipient_.withResource(resource.name())));
+    const auto peer = client->capsManager()->features(recipient_);
+    const auto profiles = client->jingleManager()->availableTransportProfiles(fileShareTransportFeatures());
+    for (const auto &reference : readyReferences) {
+        if (fileShareNeedsConfirmation(recipient_, reference.mediaSharing().sources, peer, profiles))
+            return true;
     }
-    return fileShareReachable(sources, peers, client->jingleManager()->availableTransportProfiles(fileShareTransportFeatures()));
+    return false;
 }
 
 void FileShareDlg::updateSources(bool failed)
@@ -199,8 +196,6 @@ void FileShareDlg::updateSources(bool failed)
     draw(httpIcon_, QStyle::SP_DriveNetIcon, true, failed);
     draw(jingleIcon_, QStyle::SP_ComputerIcon, !protectedShare, failed && !protectedShare);
     jingleLabel_->setText(protectedShare ? tr("Jingle unavailable for encrypted sharing") : QStringLiteral("Jingle"));
-    if (peerUnsupported_)
-        jingleLabel_->setText(tr("Jingle incompatible with recipient"));
     jingleLabel_->setEnabled(!protectedShare);
 }
 
@@ -214,7 +209,6 @@ void FileShareDlg::publish()
     failure_->hide();
     failure_->clear();
     ++attempts_;
-    peerUnsupported_ = false;
     updateSources(false);
     ui->buttonBox->button(QDialogButtonBox::Apply)->setDisabled(true);
     ui->cb_encrypt->setDisabled(true); // Retry must use the same transfer security mode.
@@ -244,15 +238,10 @@ void FileShareDlg::publish()
             return;
         const auto publisher = entry.first;
         const auto item = entry.second;
-        auto done = [this, item](const XMPP::Reference &reference, QString error) {
+        auto done = [this, item](const XMPP::Reference &reference, const QString &error) {
             if (closed_)
                 return;
-            bool success = reference.isValid() && reference.mediaSharing().isValid();
-            if (success && !reachable(reference.mediaSharing().sources)) {
-                success = false;
-                peerUnsupported_ = true;
-                error = tr("Only Jingle is available. The recipient has no compatible file transfer transport.");
-            }
+            const bool success = reference.isValid() && reference.mediaSharing().isValid();
             if (success)
                 readyReferences.append(reference);
             else {
@@ -325,8 +314,31 @@ void FileShareDlg::done(int result)
     QDialog::done(result);
 }
 
-void FileShareDlg::finish()
+void FileShareDlg::finish(bool confirmed)
 {
+    if (!confirmed && needsConfirmation()) {
+        // Keep the prepared references and caption until the user decides.
+        // Confirm the entire batch once, without starting another upload.
+        auto *box = new QMessageBox(QMessageBox::Warning, tr("Share Files"),
+                                    tr("Some files are available only via Jingle. The current client of %1 may "
+                                       "not be able to download them. Another client may still work.")
+                                        .arg(recipient_.full()),
+                                    QMessageBox::Cancel, this);
+        box->setAttribute(Qt::WA_DeleteOnClose);
+        box->setTextFormat(Qt::PlainText);
+        auto *share = box->addButton(tr("Share anyway"), QMessageBox::AcceptRole);
+        box->setDefaultButton(QMessageBox::Cancel);
+        connect(box, &QDialog::finished, this, [this, box, share](int) {
+            if (closed_)
+                return;
+            if (box->clickedButton() == share)
+                finish(true);
+            else
+                reject();
+        });
+        box->open();
+        return;
+    }
     QList<Reference> references;
     const auto caption = ui->composer->chatEdit()->getTextToSend();
     QString desc = caption;
@@ -413,7 +425,7 @@ void FileShareDlg::finish()
         updateSources(true);
         // Server diagnostics can include private URLs. Keep those in the dialog.
         const char *reason = encryptedUpload_ ? "encrypted HTTP upload, Jingle unavailable"
-            : peerUnsupported_ ? "incompatible Jingle peer" : "no usable HTTP or Jingle source";
+            : "no usable HTTP or Jingle source";
         qWarning("File sharing failed on attempt %d (%s)", attempts_, reason);
         if (attempts_ > 1)
             failure_->setText(tr("Attempt %1 failed. %2").arg(attempts_).arg(failure_->text()));

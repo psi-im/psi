@@ -205,7 +205,7 @@ class PublicationTest : public QObject {
     }
 
 private slots:
-    void reachabilityUsesOneCompletePeerProfile()
+    void onlyWarnForKnownIncompatibleFullJidWithJingleOnly()
     {
         using namespace XMPP::Jingle;
         const QStringList jingle { QStringLiteral("xmpp:alice@example.test/pc?jingle-ft") };
@@ -217,16 +217,19 @@ private slots:
         const QList<TransportProfile> profiles { { ice, ft, { dtls, data } }, { ibb, ft, {} } };
         const QStringList base { XMPP::Jingle::NS, XMPP::Jingle::FileTransfer::NS };
         const Features iceOnly(base + QStringList { ice, dtls });
-        const Features dataOnly(base + QStringList { data });
-        QVERIFY(!fileShareReachable({}, {}, profiles));
-        QVERIFY(fileShareReachable(jingle, {}, profiles)); // room
-        QVERIFY(fileShareReachable(jingle, { Features() }, profiles));
-        QVERIFY(!fileShareReachable(jingle, { iceOnly, dataOnly }, profiles));
-        QVERIFY(fileShareReachable(jingle, { iceOnly, Features(base + QStringList { ice, dtls, data }) }, profiles));
-        QVERIFY(fileShareReachable(jingle, { iceOnly, Features(base + QStringList { ibb }) }, profiles));
-        QVERIFY(!fileShareReachable(jingle, { Features(QStringList { XMPP::Jingle::NS, ibb }) }, profiles));
-        QVERIFY(fileShareReachable(jingle + QStringList { QStringLiteral("https://example.test/file") },
-                                   { iceOnly }, profiles));
+        const Jid full(QStringLiteral("bob@example.test/phone"));
+        const Jid bare(QStringLiteral("bob@example.test"));
+        QVERIFY(!fileShareNeedsConfirmation({}, jingle, iceOnly, profiles)); // room
+        QVERIFY(!fileShareNeedsConfirmation(bare, jingle, iceOnly, profiles));
+        QVERIFY(!fileShareNeedsConfirmation(full, jingle, Features(), profiles));
+        QVERIFY(fileShareNeedsConfirmation(full, jingle, iceOnly, profiles));
+        const Features dataChannel(base + QStringList { ice, dtls, data });
+        QVERIFY(!fileShareNeedsConfirmation(full, jingle, dataChannel, profiles));
+        QVERIFY(!fileShareNeedsConfirmation(full, jingle, Features(base + QStringList { ibb }), profiles));
+        const Features noFileTransfer(QStringList { XMPP::Jingle::NS, ibb });
+        QVERIFY(fileShareNeedsConfirmation(full, jingle, noFileTransfer, profiles));
+        const auto mixed = jingle + QStringList { QStringLiteral("https://example.test/file") };
+        QVERIFY(!fileShareNeedsConfirmation(full, mixed, noFileTransfer, profiles));
     }
 
     void allMethods_data()

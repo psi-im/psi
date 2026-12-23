@@ -104,28 +104,23 @@ XMPP::Jingle::TransportFeatures fileShareTransportFeatures()
     return TransportFeature::Reliable | TransportFeature::Ordered | TransportFeature::DataOriented;
 }
 
-bool fileShareReachable(const QStringList &sources, const QList<XMPP::Features> &peers,
-                        const QList<XMPP::Jingle::TransportProfile> &profiles)
+bool fileShareNeedsConfirmation(const XMPP::Jid &recipient, const QStringList &sources,
+                                const XMPP::Features &peer, const QList<XMPP::Jingle::TransportProfile> &profiles)
 {
-    if (sources.isEmpty())
+    if (recipient.resource().isEmpty() || sources.isEmpty() || peer.isEmpty())
         return false;
-    // Only a Jingle-only publication depends on the recipient's transports.
     for (const auto &source : sources) {
         if (QUrl(source).scheme() != QLatin1String("xmpp"))
-            return true;
+            return false;
     }
-    const auto fileFeatures = fileShareTransportFeatures();
-    for (const auto &peer : peers) {
-        if (peer.isEmpty())
-            return true; // Unknown caps are not a negative answer.
-        if (!peer.hasJingleFT() || !peer.test(XMPP::Jingle::NS))
-            continue;
-        for (const auto &profile : profiles) {
-            if (profile.matches(fileFeatures) && peer.test(profile.ns) && peer.test(profile.requiredCaps))
-                return true;
-        }
+    if (!peer.hasJingleFT() || !peer.test(XMPP::Jingle::NS))
+        return true;
+    const auto required = fileShareTransportFeatures();
+    for (const auto &profile : profiles) {
+        if (profile.matches(required) && peer.test(profile.ns) && peer.test(profile.requiredCaps))
+            return false;
     }
-    return peers.isEmpty();
+    return true;
 }
 
 FileSharingPublication::FileSharingPublication(XMPP::Client *client, const XMPP::Jingle::FileTransfer::File &file,

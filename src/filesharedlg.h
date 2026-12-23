@@ -75,8 +75,8 @@ private slots:
 
 private:
     void showImage(const QImage &img);
-    void finish();
-    bool reachable(const QStringList &sources) const;
+    void finish(bool confirmed = false);
+    bool needsConfirmation() const;
     void updateSources(bool failed);
 
     QLabel *httpIcon_;
@@ -90,7 +90,6 @@ private:
     QPointer<PsiAccount>     account;
     XMPP::Jid                myJid;
     XMPP::Jid                recipient_;
-    bool                     peerUnsupported_ = false;
     QImage                   image;
     MultiFileTransferModel  *filesModel;
     QList<XMPP::Reference> readyReferences;
