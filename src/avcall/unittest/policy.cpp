@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "../avcallpolicy.h"
 
+#include <QDomDocument>
 #include <QSet>
 #include <cstdio>
 #include <cstdlib>
@@ -45,6 +46,38 @@ int main()
             issued.insert(name);
         }
     }
+
+    QDomDocument doc;
+    const auto   id      = QStringLiteral("test-call");
+    const auto   retract = Policy::endProposal(id, Origin::Initiator).toXml(&doc);
+    check(retract.tagName() == QLatin1String("retract") && retract.attribute(QStringLiteral("id")) == id,
+          "the caller did not retract its original proposal");
+    check(!retract.firstChildElement(QStringLiteral("reason")).firstChildElement(QStringLiteral("cancel")).isNull(),
+          "the caller did not include the cancel reason");
+    const auto reject = Policy::endProposal(id, Origin::Responder).toXml(&doc);
+    check(reject.tagName() == QLatin1String("reject") && reject.attribute(QStringLiteral("id")) == id,
+          "the callee did not reject the incoming proposal");
+    check(!reject.firstChildElement(QStringLiteral("reason")).firstChildElement(QStringLiteral("busy")).isNull(),
+          "the callee did not include the busy reason");
+
+    struct Device {
+        QString name;
+        bool    preferred;
+        QString id() const { return name; }
+        bool    isDefault() const { return preferred; }
+    };
+    const auto    speaker = QStringLiteral("speaker");
+    const auto    headset = QStringLiteral("headset");
+    QList<Device> outputs { { speaker, false }, { headset, true } };
+    check(Policy::selectedOrDefaultDevice(outputs, {}) == headset, "fresh profile did not use the default speaker");
+    check(Policy::selectedOrDefaultDevice(outputs, speaker) == speaker, "explicit speaker selection was lost");
+    outputs.removeLast();
+    check(Policy::selectedOrDefaultDevice(outputs) == speaker, "no fallback when the provider marks no default");
+    check(Policy::selectedOrDefaultDevice(outputs, headset) == headset, "redirected a configured headset to speakers");
+    outputs.clear();
+    check(Policy::selectedOrDefaultDevice(outputs).isEmpty(), "invented a device without a playback sink");
+    outputs = { { {}, true }, { speaker, false } };
+    check(Policy::selectedOrDefaultDevice(outputs) == speaker, "an empty device ID disabled playback");
 
     using Reason = XMPP::Jingle::Reason;
     check(Policy::hangupReason(true, false) == Reason::Success, "active outgoing call did not finish successfully");
