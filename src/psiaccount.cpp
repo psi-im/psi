@@ -2823,6 +2823,33 @@ void PsiAccount::cs_error(int err)
         d->currentConnectionErrorCondition = d->stream->errorCondition();
     }
 
+#ifdef IRIS_CLIENTSTREAM_UNACKNOWLEDGED_STANZAS
+    // The server may have handled these even though we never received its ACK.
+    // Do not replay them into a new session or present them as definitely lost.
+    if (d->stream) {
+        const auto peers = unconfirmedMessageRecipients(d->stream->unacknowledgedStanzas());
+        if (!peers.isEmpty()) {
+            QTimer::singleShot(0, this, [this, peers] {
+                const auto text = tr("The connection was lost before the server confirmed all outgoing messages. "
+                                     "Check delivery before sending them again.");
+                bool missingChat = false;
+                for (const auto &peer : peers) {
+                    const Jid jid(peer);
+                    if (auto *room = findDialog<GCMainDlg *>(jid))
+                        room->appendSysMsg(text, true);
+                    else if (auto *chat = findChatDialogEx(jid))
+                        chat->appendSysMsg(text);
+                    else
+                        missingChat = true;
+                }
+                if (missingChat)
+                    psi()->alertManager()->raiseMessageBox(AlertManager::ConnectionError, QMessageBox::Warning,
+                                                           tr("Unconfirmed messages — %1").arg(name()), text);
+            });
+        }
+    }
+#endif
+
     // Closing the client emits signals too. Do not allow those handlers to
     // start a replacement until this attempt has been fully cleaned up.
     isDisconnecting = true;
