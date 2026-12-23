@@ -91,11 +91,11 @@ class DependencyLockTests(unittest.TestCase):
         self.assertEqual(values["PLUGINS_REF"], "a" * 40)
         self.assertEqual(values["PLUGINS_RELEASE_TAG"], "1.6")
 
-    def test_release_only_stages_external_extensions(self):
+    def test_packages_stage_external_extensions(self):
         profile = (ROOT / ".github/workflows/windows-msvc-qt6-profile.yml").read_text()
         builder = (ROOT / "packaging/windows/build_profile_msvc.ps1").read_text()
         self.assertIn("if: inputs.package", profile)
-        self.assertIn("if ($ReleaseVersion) {\n    Invoke-Checked python @('packaging/windows/stage_released_extensions.py',", builder)
+        self.assertIn("if ($ReleaseVersion -or $PsiPlus) {\n    Invoke-Checked python @('packaging/windows/stage_released_extensions.py',", builder)
 
     def test_windows_ci_and_release_share_explicit_packaging_entry_point(self):
         workflow_root = ROOT / ".github/workflows"
@@ -425,7 +425,11 @@ class DependencyLockTests(unittest.TestCase):
         self.assertIn("Chat rendering: Native", smoke)
         workflow_dir = ROOT / ".github/workflows"
         artifact = "psi-windows-msvc-qt612-x64"
-        self.assertIn(f"name: {artifact}", profile)
+        self.assertIn(f"inputs.release_version && '{artifact}' || 'psi-plus-windows-msvc-qt612-x64'", profile)
+        self.assertIn("Psi+ nightlies cannot publish", packaging)
+        self.assertIn("-DPSI_PLUS=ON", builder)
+        self.assertIn("-DPSI_WINDOWS_AUTO_UPDATE=OFF", builder)
+        self.assertIn("steps.deps.outputs.plugins_ref", profile)
         self.assertIn("name: psi-windows-msvc-qt612-diagnostics", profile)
         for workflow in ("windows-msvc-qt6-packaging.yml", "psi-release.yml",
                          "psi-1.6-beta1-release.yml", "psi-1.6-beta2-release.yml"):

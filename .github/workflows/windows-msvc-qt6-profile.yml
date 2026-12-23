@@ -200,11 +200,37 @@ jobs:
             throw 'Shared QCA package missing from SDK'
           }
 
-      - name: Download released plugins and PsiMedia (all-in-one release only)
+      - name: Check out locked nightly plugins
+        if: inputs.package && !inputs.release_version
+        uses: actions/checkout@v4
+        with:
+          repository: psi-im/plugins
+          ref: ${{ steps.deps.outputs.plugins_ref }}
+          path: nightly-plugins
+          persist-credentials: false
+
+      - name: Build Psi+ plugins against the current API and shared SDK
+        if: inputs.package && !inputs.release_version
+        shell: bash
+        run: |
+          set -euo pipefail
+          source nightly-plugins/.github/scripts/plugin-profile.sh
+          plugin_profile 6 OFF "$PWD/plugins"
+          cmake -S nightly-plugins -B build-nightly-plugins -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release "-DCMAKE_INSTALL_PREFIX=$PWD/released-plugins" \
+            "-DPLUGINS_INSTALL_PATH=$PWD/released-plugins/plugins" \
+            "-DCMAKE_PREFIX_PATH=$PWD/sdk;$QT_ROOT_DIR" \
+            "-DQca3-qt6_DIR=$PWD/sdk/lib/cmake/Qca3-qt6" "${PLUGIN_PROFILE_ARGS[@]}"
+          cmake --build build-nightly-plugins --parallel 3
+          cmake --install build-nightly-plugins
+          python packaging/windows/nightly_plugins.py
+
+      - name: Download released PsiMedia and stable plugins
         if: inputs.package
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ inputs.release_version }}
           PLUGINS_RELEASE_TAG: ${{ steps.deps.outputs.plugins_release_tag }}
           PSIMEDIA_RELEASE_TAG: ${{ steps.deps.outputs.psimedia_release_tag }}
           PSIMEDIA_SOURCE_SHA: ${{ steps.deps.outputs.psimedia_ref }}
@@ -238,23 +264,21 @@ jobs:
           $mediaAsset = 'psimedia-windows-msvc-modern.zip'
           New-Item -ItemType Directory -Force released-plugins, released-media, release-downloads | Out-Null
 
-          gh release download $env:PLUGINS_RELEASE_TAG --repo psi-im/plugins `
-            --pattern $pluginsAsset --dir release-downloads
-          if ($LASTEXITCODE -ne 0) { throw "Could not download $pluginsAsset" }
+          if ($env:RELEASE_VERSION) {
+              gh release download $env:PLUGINS_RELEASE_TAG --repo psi-im/plugins `
+                --pattern $pluginsAsset --dir release-downloads
+              if ($LASTEXITCODE -ne 0) { throw "Could not download $pluginsAsset" }
+              Expand-Archive "release-downloads/$pluginsAsset" released-plugins -Force
+          }
+
           gh release download $env:PSIMEDIA_RELEASE_TAG --repo psi-im/psimedia `
             --pattern $mediaAsset --dir release-downloads
           if ($LASTEXITCODE -ne 0) { throw "Could not download $mediaAsset" }
-          if (-not (Test-Path "release-downloads/$pluginsAsset") -or
-              -not (Test-Path "release-downloads/$mediaAsset")) {
-            throw 'Required released extensions are missing'
-          }
-          Expand-Archive "release-downloads/$pluginsAsset" released-plugins -Force
           Expand-Archive "release-downloads/$mediaAsset" released-media -Force
-          if (-not (Test-Path released-plugins/PLUGINS-MANIFEST.json)) {
-            throw 'Published plugins lack their integrity manifest'
+          if ($env:RELEASE_VERSION) {
+            $pluginManifest = Get-Content released-plugins/PLUGINS-MANIFEST.json -Raw | ConvertFrom-Json
+            Confirm-PinnedTag psi-im/plugins $env:PLUGINS_RELEASE_TAG $pluginManifest.plugins_commit
           }
-          $pluginManifest = Get-Content released-plugins/PLUGINS-MANIFEST.json -Raw | ConvertFrom-Json
-          Confirm-PinnedTag psi-im/plugins $env:PLUGINS_RELEASE_TAG $pluginManifest.plugins_commit
           if (-not (Test-Path released-media/stage-msvc-modern)) {
             throw 'Published PsiMedia artifact lacks the modern Windows stage'
           }
@@ -274,8 +298,11 @@ jobs:
               OutputDir = "$pwd\artifacts"
             }
             if ($env:PACKAGE_BUILD -eq 'true') {
-              if (-not $env:RELEASE_VERSION) { throw 'All-in-one packaging requires an explicit release version' }
-              $arguments['ReleaseVersion'] = $env:RELEASE_VERSION
+              if ($env:RELEASE_VERSION) {
+                $arguments['ReleaseVersion'] = $env:RELEASE_VERSION
+              } else {
+                $arguments['PsiPlus'] = $true
+              }
             } else {
               $arguments['BuildOnly'] = $true
               $arguments['RunTests'] = $true
@@ -290,10 +317,12 @@ jobs:
 
       - name: Smoke test installed NSIS package
         if: inputs.package
+        env:
+          RELEASE_VERSION: ${{ inputs.release_version }}
         run: |
           $installer = Get-ChildItem artifacts -Filter '*-setup.exe' -File | Select-Object -First 1
           if (-not $installer) { throw 'Missing built NSIS installer' }
-          & packaging\windows\smoke_installer.ps1 -Installer $installer.FullName
+          & packaging\windows\smoke_installer.ps1 -Installer $installer.FullName -PsiPlus:($env:RELEASE_VERSION -eq '')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Show compiler cache statistics
@@ -305,7 +334,7 @@ jobs:
         if: inputs.package
         uses: actions/upload-artifact@v4
         with:
-          name: psi-windows-msvc-qt612-x64
+          name: ${{ inputs.release_version && 'psi-windows-msvc-qt612-x64' || 'psi-plus-windows-msvc-qt612-x64' }}
           path: |
             artifacts/*.zip
             artifacts/*-setup.exe

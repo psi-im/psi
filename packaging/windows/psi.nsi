@@ -38,15 +38,21 @@ SetCompressor /SOLID lzma
   !error "LICENSE_FILE must point to the Psi license text"
 !endif
 
-!define APP_NAME "Psi"
+!ifdef PSI_PLUS
+  !define APP_NAME "Psi+"
+  !define APP_EXE "psi-plus.exe"
+!else
+  !define APP_NAME "Psi"
+  !define APP_EXE "psi.exe"
+!endif
 !define APP_PUBLISHER "Psi Team"
 !define APP_URL "https://psi-im.org/"
-!define APP_REGKEY "Software\psi-im.org\Psi"
-!define APP_UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Psi"
+!define APP_REGKEY "Software\psi-im.org\${APP_NAME}"
+!define APP_UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}"
 
 Name "${APP_NAME} ${APP_VERSION}"
 OutFile "${OUTPUT_FILE}"
-InstallDir "$PROGRAMFILES64\Psi"
+InstallDir "$PROGRAMFILES64\${APP_NAME}"
 InstallDirRegKey HKLM "${APP_REGKEY}" "InstallLocation"
 BrandingText "${APP_NAME} XMPP Client"
 
@@ -62,8 +68,8 @@ VIAddVersionKey /LANG=1033 "LegalCopyright" "GNU GPL v2 or later"
 !define MUI_ABORTWARNING
 !define MUI_ICON "${APP_ICON}"
 !define MUI_UNICON "${APP_ICON}"
-!define MUI_FINISHPAGE_RUN "$INSTDIR\psi.exe"
-!define MUI_FINISHPAGE_LINK "Visit the Psi website"
+!define MUI_FINISHPAGE_RUN "$INSTDIR\${APP_EXE}"
+!define MUI_FINISHPAGE_LINK "Visit the ${APP_NAME} website"
 !define MUI_FINISHPAGE_LINK_LOCATION "${APP_URL}"
 
 !insertmacro MUI_PAGE_WELCOME
@@ -79,7 +85,7 @@ VIAddVersionKey /LANG=1033 "LegalCopyright" "GNU GPL v2 or later"
 
 !insertmacro MUI_LANGUAGE "English"
 
-Section "Psi" SecPsi
+Section "${APP_NAME}" SecPsi
   SectionIn RO
   SetShellVarContext all
   SetRegView 64
@@ -108,25 +114,25 @@ Section "Psi" SecPsi
   WriteRegStr HKLM "${APP_UNINSTALL_KEY}" "Publisher" "${APP_PUBLISHER}"
   WriteRegStr HKLM "${APP_UNINSTALL_KEY}" "URLInfoAbout" "${APP_URL}"
   WriteRegStr HKLM "${APP_UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
-  WriteRegStr HKLM "${APP_UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\psi.exe"
+  WriteRegStr HKLM "${APP_UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\${APP_EXE}"
   WriteRegStr HKLM "${APP_UNINSTALL_KEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
   WriteRegStr HKLM "${APP_UNINSTALL_KEY}" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'
   WriteRegDWORD HKLM "${APP_UNINSTALL_KEY}" "NoModify" 1
   WriteRegDWORD HKLM "${APP_UNINSTALL_KEY}" "NoRepair" 1
 
-  CreateDirectory "$SMPROGRAMS\Psi"
-  CreateShortcut "$SMPROGRAMS\Psi\Psi.lnk" "$INSTDIR\psi.exe"
-  CreateShortcut "$SMPROGRAMS\Psi\Uninstall Psi.lnk" "$INSTDIR\uninstall.exe"
+  CreateDirectory "$SMPROGRAMS\${APP_NAME}"
+  CreateShortcut "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}"
+  CreateShortcut "$SMPROGRAMS\${APP_NAME}\Uninstall ${APP_NAME}.lnk" "$INSTDIR\uninstall.exe"
 SectionEnd
 
 Section /o "Desktop shortcut" SecDesktop
   SetShellVarContext all
-  CreateShortcut "$DESKTOP\Psi.lnk" "$INSTDIR\psi.exe"
+  CreateShortcut "$DESKTOP\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}"
 SectionEnd
 
-Section /o "Start Psi with Windows" SecAutostart
+Section /o "Start ${APP_NAME} with Windows" SecAutostart
   SetShellVarContext current
-  CreateShortcut "$SMSTARTUP\Psi.lnk" "$INSTDIR\psi.exe"
+  CreateShortcut "$SMSTARTUP\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}"
   SetShellVarContext all
 SectionEnd
 
@@ -134,14 +140,14 @@ Section "Uninstall"
   SetShellVarContext all
   SetRegView 64
 
-  Delete "$DESKTOP\Psi.lnk"
+  Delete "$DESKTOP\${APP_NAME}.lnk"
   SetShellVarContext current
-  Delete "$SMSTARTUP\Psi.lnk"
+  Delete "$SMSTARTUP\${APP_NAME}.lnk"
   SetShellVarContext all
 
-  Delete "$SMPROGRAMS\Psi\Psi.lnk"
-  Delete "$SMPROGRAMS\Psi\Uninstall Psi.lnk"
-  RMDir "$SMPROGRAMS\Psi"
+  Delete "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk"
+  Delete "$SMPROGRAMS\${APP_NAME}\Uninstall ${APP_NAME}.lnk"
+  RMDir "$SMPROGRAMS\${APP_NAME}"
 
   !include "${UNINSTALL_MANIFEST}"
 
@@ -156,12 +162,12 @@ Function CheckPsiNotRunning
   Push $0
   Push $1
 check_again:
-  nsExec::ExecToStack 'cmd /C tasklist /FI "IMAGENAME eq psi.exe" /NH | find /I "psi.exe" >NUL'
+  nsExec::ExecToStack 'cmd /C tasklist /FI "IMAGENAME eq ${APP_EXE}" /NH | find /I "${APP_EXE}" >NUL'
   Pop $0
   Pop $1
   ${If} $0 == 0
     MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION \
-      "Psi is running. Exit Psi before continuing." \
+      "${APP_NAME} is running. Exit ${APP_NAME} before continuing." \
       IDRETRY check_again IDCANCEL cancel_install
   ${EndIf}
   Pop $1
@@ -193,18 +199,18 @@ FunctionEnd
 
 Function .onInit
   ${IfNot} ${RunningX64}
-    MessageBox MB_OK|MB_ICONSTOP "This package contains only the 64-bit build of Psi."
+    MessageBox MB_OK|MB_ICONSTOP "This package contains only the 64-bit build of ${APP_NAME}."
     Abort
   ${EndIf}
 
 !ifdef LEGACY_WIN7
   ${IfNot} ${AtLeastWin7}
-    MessageBox MB_OK|MB_ICONSTOP "This Psi package requires ${REQUIRED_OS}."
+    MessageBox MB_OK|MB_ICONSTOP "This ${APP_NAME} package requires ${REQUIRED_OS}."
     Abort
   ${EndIf}
 !else
   ${IfNot} ${AtLeastWin10}
-    MessageBox MB_OK|MB_ICONSTOP "This Psi package requires ${REQUIRED_OS}. Use the legacy Windows 7 package on older systems."
+    MessageBox MB_OK|MB_ICONSTOP "This ${APP_NAME} package requires ${REQUIRED_OS}. Use the legacy Windows 7 package on older systems."
     Abort
   ${EndIf}
 !endif
@@ -216,12 +222,12 @@ Function .onInit
 
   IfFileExists "$INSTDIR\uninstall.exe" 0 no_previous_install
   MessageBox MB_YESNO|MB_ICONQUESTION \
-    "An existing Psi installation was found. Remove it before installing ${APP_VERSION}?" \
+    "An existing ${APP_NAME} installation was found. Remove it before installing ${APP_VERSION}?" \
     IDYES remove_previous IDNO cancel_upgrade
 remove_previous:
   ExecWait '"$INSTDIR\uninstall.exe" /S _?=$INSTDIR' $0
   ${If} $0 != 0
-    MessageBox MB_OK|MB_ICONSTOP "The previous Psi installation could not be removed (exit code $0)."
+    MessageBox MB_OK|MB_ICONSTOP "The previous ${APP_NAME} installation could not be removed (exit code $0)."
     Abort
   ${EndIf}
   Goto no_previous_install
@@ -240,12 +246,12 @@ Function un.CheckPsiNotRunning
   Push $0
   Push $1
 un_check_again:
-  nsExec::ExecToStack 'cmd /C tasklist /FI "IMAGENAME eq psi.exe" /NH | find /I "psi.exe" >NUL'
+  nsExec::ExecToStack 'cmd /C tasklist /FI "IMAGENAME eq ${APP_EXE}" /NH | find /I "${APP_EXE}" >NUL'
   Pop $0
   Pop $1
   ${If} $0 == 0
     MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION \
-      "Psi is running. Exit Psi before uninstalling." \
+      "${APP_NAME} is running. Exit ${APP_NAME} before uninstalling." \
       IDRETRY un_check_again IDCANCEL un_cancel
   ${EndIf}
   Pop $1

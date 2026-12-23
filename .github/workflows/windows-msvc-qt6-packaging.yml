@@ -16,8 +16,8 @@ on:
   workflow_dispatch:
     inputs:
       release_version:
-        description: Psi version embedded in the all-in-one package
-        required: true
+        description: Release version (leave empty for a build-only Psi+ nightly)
+        required: false
         type: string
       publish:
         description: Publish verified Windows packages to an existing release
@@ -63,10 +63,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            VERSION="$(python3 packaging/source/release_version.py HEAD)"
-            # Exercise the first supported update identity before its release.
-            if [[ "${VERSION%%.*}" -lt 2 ]]; then VERSION=2.0; fi
+          if [[ -z "$VERSION" ]]; then
+            if [[ "$PUBLISH" == true || "$REPLACE" == true ]]; then
+              echo "::error::Psi+ nightlies cannot publish or replace release assets"
+              exit 1
+            fi
+            # Leave the version unset so CMake derives the rolling version from Git.
+            echo "version=" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           cmake "-DPSI_RELEASE_VERSION=$VERSION" -P cmake/modules/psi-release-version.cmake
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"

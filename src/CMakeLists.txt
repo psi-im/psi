@@ -386,7 +386,7 @@ add_custom_target(build_ui_files DEPENDS "${UI_FORMS}")
 
 #Prepare and comiple win rc file
 if(WIN32)
-    set(APP_NAME "Psi")
+    set(APP_NAME "${CLIENT_NAME}")
     set(APP_COPYRIGHT "GNU GPL v2")
     set(APP_DESCRIPTION "${APP_NAME} XMPP client")
     set(APP_COMMENTS "${APP_NAME} : A cross-platform XMPP client designed for experienced users.")
