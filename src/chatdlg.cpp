@@ -809,6 +809,10 @@ void ChatDlg::sendComposedMessage(Message m)
     if (!chatEdit()->isEnabled() || !account()->loggedIn() || rttCommitting_)
         return;
 
+    if (!account()->isAvailable()) {
+        appendSysMsg(tr("Message not sent. Wait for the connection to recover and try again."));
+        return;
+    }
     const auto rttDestination = rttController_ ? rttController_->finalPeer() : QString();
     const QScopedValueRollback<bool> committing(rttCommitting_, true);
 

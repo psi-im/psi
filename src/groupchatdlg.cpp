@@ -1826,6 +1826,10 @@ void GCMainDlg::mle_returnPressed()
 
     if (d->state != Private::Connected)
         return;
+    if (!account()->isAvailable()) {
+        appendSysMsg(tr("Message not sent. Wait for the connection to recover and try again."), true);
+        return;
+    }
 
     Message m(jid());
     m.setType(Message::Type::Groupchat);

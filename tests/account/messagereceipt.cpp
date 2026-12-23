@@ -273,6 +273,23 @@ struct Fixture {
 class MessageReceiptTest : public QObject {
     Q_OBJECT
 private slots:
+    void unconfirmedMessagesExcludeStreamNoise()
+    {
+        QDomDocument doc;
+        QVERIFY(doc.setContent(QStringLiteral(
+            "<queue><presence to='presence'/><iq to='server'><body/></iq>"
+            "<message to='typing'><composing/></message><message to='peer'><body>hi</body></message>"
+            "<message to='receipt'><received/></message><message to='peer'><body>again</body></message>"
+            "<message to='peer2'><encrypted xmlns='urn:xmpp:omemo:2'/></message>"
+            "<message to='room' type='groupchat'><file-sharing xmlns='urn:xmpp:sfs:0'/></message></queue>")));
+        QList<QDomElement> stanzas;
+        for (auto e = doc.documentElement().firstChildElement(); !e.isNull(); e = e.nextSiblingElement())
+            stanzas.append(e);
+        const QSet<QString> expected { QStringLiteral("peer"), QStringLiteral("peer2"), QStringLiteral("room") };
+        QCOMPARE(unconfirmedMessageRecipients(stanzas), expected);
+        QVERIFY(unconfirmedMessageRecipients({}).isEmpty());
+    }
+
     void pluginRttRoundTrip()
     {
         if (!QCA::isSupported(QStringList { QCA::Cipher::withAlgorithms(QStringLiteral("aes256"),

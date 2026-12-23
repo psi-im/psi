@@ -799,7 +799,7 @@ public slots:
     void finishLogout()
     {
         logoutTimer->stop();
-        account->cleanupStream();
+        account->cleanupStream(false);
         account->isDisconnecting = false;
         emit account->disconnected();
     }
@@ -1622,7 +1622,7 @@ PsiAccount::~PsiAccount()
     delete d->wbManager;
 #endif
     delete d->bookmarkManager;
-    cleanupStream();
+    cleanupStream(false);
     delete d->displayedSync;
     delete d->client;
     delete d->httpAuthManager;
@@ -1640,7 +1640,7 @@ PsiAccount::~PsiAccount()
     // printf("PsiAccount: [%s] unloaded\n", str.latin1());
 }
 
-void PsiAccount::cleanupStream()
+void PsiAccount::cleanupStream(bool warnIfUnconfirmed)
 {
     if (d->serverless) {
         d->serverless->disconnect(this);
@@ -1656,7 +1656,36 @@ void PsiAccount::cleanupStream()
     d->reconnectTimeoutTimer_->stop();
     d->reconnectScheduledAt_ = QDateTime();
     doReconnect              = false;
-    // GSOC: Get SM state out of stream
+
+#ifdef IRIS_CLIENTSTREAM_UNACKNOWLEDGED_STANZAS
+    // The server may have handled these even though we never received its ACK.
+    // Do not replay them into a new session or present them as definitely lost.
+    if (warnIfUnconfirmed && d->stream) {
+        const auto peers = unconfirmedMessageRecipients(d->stream->unacknowledgedStanzas());
+        if (!peers.isEmpty()) {
+            QTimer::singleShot(0, this, [this, peers] {
+                const auto text = tr("The connection was lost before the server confirmed all outgoing messages. "
+                                     "Check delivery before sending them again.");
+                bool missingChat = false;
+                for (const auto &peer : peers) {
+                    const Jid jid(peer);
+                    if (auto *room = findDialog<GCMainDlg *>(jid))
+                        room->appendSysMsg(text, true);
+                    else if (auto *chat = findChatDialogEx(jid))
+                        chat->appendSysMsg(text);
+                    else
+                        missingChat = true;
+                }
+                if (missingChat)
+                    psi()->alertManager()->raiseMessageBox(AlertManager::ConnectionError, QMessageBox::Warning,
+                                                           tr("Unconfirmed messages — %1").arg(name()), text);
+            });
+        }
+    }
+#else
+    Q_UNUSED(warnIfUnconfirmed)
+#endif
+
     delete d->stream;
 
     delete d->tls;
