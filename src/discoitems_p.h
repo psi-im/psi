@@ -28,6 +28,7 @@
 
 using namespace XMPP;
 class TaskList;
+class QComboBox;
 constexpr int MoreItemsType = QTreeWidgetItem::UserType;
 
 class DiscoListItem;
@@ -98,13 +99,14 @@ class DiscoListItem : public DiscoBaseItem {
     Q_OBJECT
 public:
     DiscoListItem(DiscoItem it, DiscoData *d, QTreeWidget *parent);
-    DiscoListItem(DiscoItem it, DiscoData *d, QTreeWidgetItem *parent, bool isDeifinitelyLeaf = false);
+    DiscoListItem(DiscoItem it, DiscoData *d, QTreeWidgetItem *parent);
     ~DiscoListItem();
 
     static DiscoListItem *fromItem(QTreeWidgetItem *item);
     void                  setExpanded(bool expand);
 
     const DiscoItem &item() const;
+    bool             isCycleLink() const { return cycleLink; }
 
     void itemSelected();
 
@@ -124,7 +126,7 @@ private:
     bool                     alreadyItems, alreadyInfo;
     bool                     autoItems; // used in updateItemsFinished
     bool                     autoInfo;
-    bool                     isDefinitelyLeaf = false;
+    bool                     cycleLink = false;
     QString                  errorInfo;
     QPointer<DiscoExtraItem> moreItem;
     QPointer<JT_DiscoItems>  itemsTask;
@@ -149,6 +151,12 @@ private:
     int  itemsPerPage() const;
 };
 
-QString discoItemToolTip(const DiscoItem &item, const QString &errorInfo, const QStringList &identityIcons = { });
+// Keep the input baseline synchronized with programmatic navigation, without
+// disconnecting and reconnecting signals or treating a reset as a user edit.
+void resetDiscoInput(QComboBox *combo, const QStringList &entries, const QString &value, QString &lastText);
+void connectDiscoInput(QComboBox *combo, QString &lastText, QObject *context, std::function<void()> browse);
+
+QString discoItemToolTip(const DiscoItem &item, const QString &errorInfo, const QStringList &identityIcons = { },
+                         bool cycleLink = false);
 
 #endif // DISCOITEMS_P_H

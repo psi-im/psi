@@ -19,10 +19,12 @@
 
 #include "discoitems_p.h"
 #include "tasklist.h"
+#include <QComboBox>
 #include <QCoreApplication>
 #include <QHash>
 #include <QHeaderView>
-#include <algorithm>
+#include <QLineEdit>
+#include <QSignalBlocker>
 #include <utility>
 
 DiscoBaseItem::DiscoBaseItem(QTreeWidget *parent, int type) : QTreeWidgetItem(parent, type) { }
@@ -51,8 +53,8 @@ DiscoListItem::DiscoListItem(DiscoItem it, DiscoData *_d, QTreeWidget *parent) :
     init(it, _d);
 }
 
-DiscoListItem::DiscoListItem(DiscoItem it, DiscoData *_d, QTreeWidgetItem *parent, bool isDeifinitelyLeaf) :
-    DiscoBaseItem(parent), isRoot(false), isDefinitelyLeaf(isDeifinitelyLeaf)
+DiscoListItem::DiscoListItem(DiscoItem it, DiscoData *_d, QTreeWidgetItem *parent) :
+    DiscoBaseItem(parent), isRoot(false)
 {
     init(it, _d);
 }
@@ -85,33 +87,40 @@ DiscoListItem::~DiscoListItem()
     delete moreItem;
 }
 
+static auto discoTarget(const DiscoItem &item) { return qMakePair(item.jid().full(), item.node()); }
+
 void DiscoListItem::init(DiscoItem _item, DiscoData *_d)
 {
     d  = _d;
     di = _item;
-    copyItem(_item);
-
     alreadyItems = alreadyInfo = false;
+    autoItems = autoInfo = false;
 
-    if (!autoItemsEnabled())
+    // Discovery describes a graph, not necessarily a tree. Keep a reference
+    // to an ancestor visible, but never recursively query its items again.
+    // Compare the full JID and the exact node, not merely the service JID.
+    for (auto *ancestor = QTreeWidgetItem::parent(); ancestor; ancestor = ancestor->parent()) {
+        auto *item = fromItem(ancestor);
+        if (item && discoTarget(item->item()) == discoTarget(di)) {
+            cycleLink = true;
+            break;
+        }
+    }
+
+    copyItem(_item);
+    if (cycleLink)
+        hideChildIndicator();
+    else if (!autoItemsEnabled())
         setChildIndicatorPolicy(ShowIndicator);
 
-    autoInfo = false;
-    if (autoInfoEnabled() || isRoot) {
+    if (isRoot || (!cycleLink && autoInfoEnabled()))
         updateInfo(!isRoot);
-    }
-    if (isDefinitelyLeaf) {
-        hideChildIndicator();
-    }
-    moreItem = nullptr;
 }
 
 void DiscoListItem::copyItem(const DiscoItem &it)
 {
-    if (!(!di.jid().full().isEmpty() && it.jid().full().isEmpty()))
-        di.setJid(it.jid());
-    if (!(!di.node().isEmpty() && it.node().isEmpty()))
-        di.setNode(it.node());
+    // The traversal target was fixed at construction. Info replies and
+    // repeated item listings update metadata, not the item's address.
     if (!(!di.name().isEmpty() && it.name().isEmpty()))
         di.setName(it.name());
 
@@ -174,10 +183,20 @@ int DiscoListItem::itemsPerPage() const { return d->itemsPerPage(); }
 void DiscoListItem::setExpanded(bool expand)
 {
     if (expand) {
-        if (!alreadyItems)
-            updateItems();
-        else
+        if (cycleLink)
+            return;
+        if (!alreadyItems) {
+            if (itemsTask) {
+                // Expansion adopts an outstanding prefetch rather than
+                // cancelling and repeating the same request.
+                interactiveItems = true;
+                autoItems        = autoItemsEnabled();
+            } else {
+                updateItems();
+            }
+        } else {
             autoItemsChildren();
+        }
     }
 
     QTreeWidgetItem::setExpanded(expand);
@@ -191,7 +210,7 @@ void DiscoListItem::itemSelected()
 
 void DiscoListItem::updateItems(bool parentAutoItems, bool more)
 {
-    if (isDefinitelyLeaf || !d->rootTask)
+    if (cycleLink || !d->rootTask)
         return;
     if (more && (itemsTask || !hasMoreItems))
         return;
@@ -272,21 +291,18 @@ void DiscoListItem::updateItemsFinished(const DiscoList &list)
     QTreeWidgetItem                      *child = QTreeWidgetItem::child(0);
     for (int i = 1; child; ++i) {
         if (auto *item = fromItem(child))
-            children.insert(qMakePair(item->item().jid().full(), item->item().node()), { item, false });
+            children.insert(discoTarget(item->item()), { item, false });
         child = QTreeWidgetItem::child(i);
     }
 
-    const auto &identities = di.identities();
-    const bool  canPubsub  = std::any_of(identities.begin(), identities.end(),
-                                         [](const auto &id) { return id.category == QLatin1String("pubsub"); });
     for (const auto &a : list) {
-        const auto key = qMakePair(a.jid().full(), a.node());
+        const auto key = discoTarget(a);
         auto       it  = children.find(key);
         if (it != children.end()) {
             it->item->copyItem(a);
             it->seen = true;
         } else {
-            auto *item = new DiscoListItem(a, d, this, !isRoot && canPubsub && a.node().isEmpty());
+            auto *item = new DiscoListItem(a, d, this);
             children.insert(key, { item, true });
         }
     }
@@ -342,7 +358,7 @@ void DiscoListItem::updateInfo(bool automatic)
     if (infoTask)
         return;
     autoInfo = automatic;
-    if (isDefinitelyLeaf || !d->rootTask) {
+    if (!d->rootTask) {
         return;
     }
     JT_DiscoInfo *jt = new JT_DiscoInfo(d->rootTask);
@@ -422,7 +438,29 @@ void DiscoExtraItem::init(const QString &text)
     setFont(0, f);
 }
 
-QString discoItemToolTip(const DiscoItem &item, const QString &errorInfo, const QStringList &identityIcons)
+void resetDiscoInput(QComboBox *combo, const QStringList &entries, const QString &value, QString &lastText)
+{
+    const QSignalBlocker comboBlocker(combo);
+    const QSignalBlocker editBlocker(combo->lineEdit());
+    combo->clear();
+    combo->addItems(entries);
+    combo->setCurrentIndex(combo->findText(value, Qt::MatchExactly | Qt::MatchCaseSensitive));
+    combo->setEditText(value);
+    lastText = combo->currentText();
+}
+
+void connectDiscoInput(QComboBox *combo, QString &lastText, QObject *context, std::function<void()> browse)
+{
+    const auto changed = [combo, &lastText, browse = std::move(browse)] {
+        if (combo->currentText() != lastText)
+            browse();
+    };
+    QObject::connect(combo->lineEdit(), &QLineEdit::editingFinished, context, changed);
+    QObject::connect(combo, qOverload<int>(&QComboBox::currentIndexChanged), context, changed);
+}
+
+QString discoItemToolTip(const DiscoItem &item, const QString &errorInfo, const QStringList &identityIcons,
+                         bool cycleLink)
 {
     // NAME <JID> (Node "NODE")
     //
@@ -491,6 +529,11 @@ QString discoItemToolTip(const DiscoItem &item, const QString &errorInfo, const 
     if (!errorInfo.isEmpty()) {
         text += "<br>\n<br>\n<b>" + QCoreApplication::translate("DiscoListView", "Error:") + "</b>\n";
         text += errorInfo.toHtmlEscaped().replace('\n', "<br>");
+    }
+
+    if (cycleLink) {
+        text += "<br><br>" + QCoreApplication::translate(
+            "DiscoListView", "This item links to an ancestor. Use Browse to open it as a new root.");
     }
 
     text += "</qt>";

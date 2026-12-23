@@ -2,7 +2,9 @@
 // Exercise the real tree items and Iris IQ dispatcher without a server or profile.
 #include "discoitems_p.h"
 #include "tasklist.h"
+#include <QComboBox>
 #include <QHeaderView>
+#include <QLineEdit>
 #include <QSignalSpy>
 #include <QTest>
 #include <QTextDocument>
@@ -97,6 +99,8 @@ struct Fixture {
         if (!payload.setContent(xml, true))
 #endif
             qFatal("Invalid discovery fixture XML");
+        if (!error && request.firstChildElement("query").hasAttribute("node"))
+            payload.documentElement().setAttribute("node", request.firstChildElement("query").attribute("node"));
         iq.appendChild(doc.importNode(payload.documentElement(), true));
         return client.rootTask()->take(iq);
     }
@@ -105,15 +109,16 @@ struct Fixture {
         root->updateItems();
         return reply(requests(itemsNs).constLast(), body);
     }
-    DiscoListItem *item(const QString &jid) const
+    static DiscoListItem *childItem(QTreeWidgetItem *parent, const QString &jid, const QString &node = {})
     {
-        for (int i = 0; i < root->childCount(); ++i) {
-            auto *child = DiscoListItem::fromItem(root->child(i));
-            if (child && child->item().jid().full() == jid)
+        for (int i = 0; i < parent->childCount(); ++i) {
+            auto *child = DiscoListItem::fromItem(parent->child(i));
+            if (child && child->item().jid().full() == jid && child->item().node() == node)
                 return child;
         }
         return nullptr;
     }
+    DiscoListItem *item(const QString &jid, const QString &node = {}) const { return childItem(root, jid, node); }
     Task *task(const QDomElement &request) const
     {
         for (auto *pending : tasks) {
@@ -191,6 +196,152 @@ private slots:
             QStringLiteral("<item jid='a.example.test' name='First'/><item jid='a.example.test' name='Last'/>")));
         QCOMPARE(f.root->childCount(), 1);
         QCOMPARE(f.item(QStringLiteral("a.example.test"))->item().name(), QStringLiteral("Last"));
+    }
+    void cyclesTerminateTraversal_data()
+    {
+        QTest::addColumn<bool>("automatic");
+        QTest::newRow("manual") << false;
+        QTest::newRow("automatic") << true;
+    }
+    void cyclesTerminateTraversal()
+    {
+        QFETCH(bool, automatic);
+        Fixture f;
+        f.autoItems = automatic;
+        f.autoInfo  = automatic;
+        f.root->setExpanded(true);
+        const QString jid = QStringLiteral("services.example.test");
+        QVERIFY(f.reply(f.requests(itemsNs).constLast(),
+                        QStringLiteral("<item jid='services.example.test' name='Self'/>"
+                                       "<item jid='services.example.test' node='alpha'/>")));
+        auto *self = f.item(jid);
+        auto *a    = f.item(jid, QStringLiteral("alpha"));
+        QVERIFY(self && a);
+        QVERIFY(self->isCycleLink());
+        QVERIFY(!a->isCycleLink());
+        QCOMPARE(self->childIndicatorPolicy(), QTreeWidgetItem::DontShowIndicator);
+        QCOMPARE(f.requests(itemsNs).size(), automatic ? 2 : 1);
+        QCOMPARE(f.requests(infoNs).size(), automatic ? 1 : 0);
+
+        const auto count = f.requests(itemsNs).size();
+        self->setExpanded(true);
+        self->updateItems();
+        self->updateItems(true);
+        QCOMPARE(f.requests(itemsNs).size(), count);
+
+        // The same JID with a different node is valid. A later edge back to
+        // that node, or to the root, is a link rather than another subtree.
+        a->setExpanded(true);
+        QCOMPARE(f.requests(itemsNs).size(), 2);
+        QVERIFY(f.reply(f.requests(itemsNs).constLast(),
+                        QStringLiteral("<item jid='services.example.test' node='beta'/>")));
+        auto *b = Fixture::childItem(a, jid, QStringLiteral("beta"));
+        QVERIFY(b && !b->isCycleLink());
+        b->setExpanded(true);
+        QCOMPARE(f.requests(itemsNs).size(), 3);
+        QVERIFY(f.reply(f.requests(itemsNs).constLast(),
+                        QStringLiteral("<item jid='services.example.test' node='alpha'/>"
+                                       "<item jid='services.example.test'/>")));
+        auto *backToA    = Fixture::childItem(b, jid, QStringLiteral("alpha"));
+        auto *backToRoot = Fixture::childItem(b, jid);
+        QVERIFY(backToA && backToA->isCycleLink());
+        QVERIFY(backToRoot && backToRoot->isCycleLink());
+        backToA->setExpanded(true);
+        backToRoot->updateItems();
+        QCOMPARE(f.requests(itemsNs).size(), 3);
+
+        // Users may still look up the linked item's info on selection.
+        const auto infoCount = f.requests(infoNs).size();
+        self->itemSelected();
+        QCOMPARE(f.requests(infoNs).size(), infoCount + 1);
+        QVERIFY(f.reply(f.requests(infoNs).constLast(), {}));
+        QVERIFY(discoItemToolTip(self->item(), {}, {}, self->isCycleLink())
+                    .contains(QStringLiteral("links to an ancestor")));
+    }
+    void sharedTargetsInSeparateBranchesAreNotCycles()
+    {
+        Fixture f;
+        QVERIFY(f.page(QStringLiteral("<item jid='a.example.test'/><item jid='b.example.test'/>")));
+        auto *a = f.item(QStringLiteral("a.example.test"));
+        auto *b = f.item(QStringLiteral("b.example.test"));
+        QVERIFY(a && b);
+        for (auto *branch : {a, b}) {
+            branch->setExpanded(true);
+            QVERIFY(f.reply(f.requests(itemsNs).constLast(), QStringLiteral("<item jid='shared.example.test'/>")));
+            auto *shared = Fixture::childItem(branch, QStringLiteral("shared.example.test"));
+            QVERIFY(shared && !shared->isCycleLink());
+            shared->setExpanded(true);
+            QVERIFY(f.reply(f.requests(itemsNs).constLast(),
+                            QStringLiteral("<item jid='%1'/>").arg(branch->item().jid().full())));
+            auto *back = Fixture::childItem(shared, branch->item().jid().full());
+            QVERIFY(back && back->isCycleLink());
+        }
+        QCOMPARE(f.requests(itemsNs).size(), 5);
+    }
+    void pubsubCanReferenceAnotherService()
+    {
+        Fixture f;
+        QVERIFY(f.page(QStringLiteral("<item jid='pubsub.example.test'/>")));
+        auto *pubsub = f.item(QStringLiteral("pubsub.example.test"));
+        QVERIFY(pubsub);
+        pubsub->itemSelected();
+        QVERIFY(f.reply(f.requests(infoNs).constLast(),
+                        QStringLiteral("<identity category='pubsub' type='service'/>")));
+        f.autoItems = true;
+        pubsub->setExpanded(true);
+        QVERIFY(f.reply(f.requests(itemsNs).constLast(), QStringLiteral("<item jid='other.example.test'/>")));
+        auto *other = Fixture::childItem(pubsub, QStringLiteral("other.example.test"));
+        QVERIFY(other && !other->isCycleLink());
+        QCOMPARE(f.requests(itemsNs).size(), 3);
+        other->setExpanded(true);
+        QCOMPARE(f.requests(itemsNs).size(), 3);
+        QVERIFY(f.reply(f.requests(itemsNs).constLast(), QStringLiteral("<item jid='pubsub.example.test'/>")));
+        auto *back = Fixture::childItem(other, QStringLiteral("pubsub.example.test"));
+        QVERIFY(back && back->isCycleLink());
+        QCOMPARE(f.requests(itemsNs).size(), 3);
+    }
+    void programmaticNavigationDoesNotBrowseAgainOnFocusLoss()
+    {
+        QComboBox address, node;
+        address.setEditable(true);
+        node.setEditable(true);
+        QString lastAddress, lastNode;
+        int browses = 0;
+        QObject context;
+        const auto browse = [&] {
+            ++browses;
+            lastAddress = address.currentText();
+            lastNode    = node.currentText();
+        };
+        connectDiscoInput(&address, lastAddress, &context, browse);
+        connectDiscoInput(&node, lastNode, &context, browse);
+        resetDiscoInput(&address, {QStringLiteral("previous.example.test")}, QStringLiteral("current.example.test"),
+                        lastAddress);
+        resetDiscoInput(&node, {}, QStringLiteral(" node "), lastNode);
+        QCOMPARE(node.currentText(), QStringLiteral(" node "));
+        QCOMPARE(address.currentIndex(), -1);
+        QCOMPARE(browses, 0);
+        QVERIFY(QMetaObject::invokeMethod(address.lineEdit(), "editingFinished"));
+        QVERIFY(QMetaObject::invokeMethod(node.lineEdit(), "editingFinished"));
+        QCOMPARE(browses, 0);
+        node.setEditText(QStringLiteral("new node"));
+        QVERIFY(QMetaObject::invokeMethod(node.lineEdit(), "editingFinished"));
+        QVERIFY(QMetaObject::invokeMethod(node.lineEdit(), "editingFinished"));
+        QCOMPARE(browses, 1);
+
+        // Selecting the first history entry must work even when the initial
+        // target wasn't in the history.
+        address.setCurrentIndex(0);
+        QCOMPARE(browses, 2);
+        QCOMPARE(lastAddress, QStringLiteral("previous.example.test"));
+
+        // Back/Forward (or Browse from the tree) sets a new baseline.
+        resetDiscoInput(&address, {QStringLiteral("previous.example.test")}, QStringLiteral("previous.example.test"),
+                        lastAddress);
+        resetDiscoInput(&node, {}, QString(), lastNode);
+        QVERIFY(QMetaObject::invokeMethod(address.lineEdit(), "editingFinished"));
+        QVERIFY(QMetaObject::invokeMethod(node.lineEdit(), "editingFinished"));
+        QCOMPARE(browses, 2);
     }
     void automaticRequests_data()
     {
