@@ -852,10 +852,14 @@ static int appendTextHelper(QTextDocument *doc, QString text, QTextCursor &curso
             }
         }
         if (replace.isEmpty()) {
-            text.remove(match.capturedStart(), match.capturedLength());
+            pos = match.capturedStart();
+            text.remove(pos, match.capturedLength());
         } else {
+            // Continue after the rewritten tag, not at an offset from the
+            // previous search position. Otherwise a generated srcdata name
+            // can be visited again and rejected as an untrusted local path.
+            pos = match.capturedEnd() + replace.size() - imgSrc.size();
             text.replace(match.capturedStart(1) + 1, imgSrc.size(), replace);
-            pos += replace.size() + 1;
         }
     }
 
