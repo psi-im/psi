@@ -124,15 +124,7 @@ QStringList FileUtil::getOpenFileNames(QWidget *parent, const QString &caption, 
 QString FileUtil::getSaveFileName(QWidget *parent, const QString &caption, const QString &defaultFileName,
                                   const QString &filter, QString *selectedFilter)
 {
-    if (lastUsedSavePath().isEmpty()) {
-        if (!lastUsedOpenPath().isEmpty()) {
-            setLastUsedSavePath(lastUsedOpenPath());
-        } else {
-            setLastUsedSavePath(QDir::homePath());
-        }
-    }
-
-    QString dir      = QDir(lastUsedSavePath()).filePath(defaultFileName);
+    QString dir      = QDir(saveDialogDirectory(false)).filePath(defaultFileName);
     QString fileName = QFileDialog::getSaveFileName(parent, caption, dir, filter, selectedFilter);
     if (!fileName.isEmpty()) {
         QFileInfo fi(fileName);
@@ -145,26 +137,15 @@ QString FileUtil::getSaveFileName(QWidget *parent, const QString &caption, const
     return QString();
 }
 
-QString FileUtil::getSaveDirName(QWidget *parent, const QString &caption)
+QString FileUtil::saveDialogDirectory(bool directoryOnly)
 {
-    if (lastUsedSavePath().isEmpty()) {
-        if (!lastUsedOpenPath().isEmpty()) {
-            setLastUsedSavePath(lastUsedOpenPath());
-        } else {
-            setLastUsedSavePath(QStandardPaths::writableLocation(QStandardPaths::DownloadLocation));
-        }
-    }
-
-    QString dirName = QFileDialog::getExistingDirectory(parent, caption, lastUsedSavePath());
-
-    if (!dirName.isEmpty()) {
-        if (QDir(dirName).exists()) {
-            setLastUsedSavePath(dirName);
-            return dirName;
-        }
-    }
-
-    return QString();
+    const auto saved = lastUsedSavePath();
+    if (!saved.isEmpty())
+        return saved;
+    const auto opened = lastUsedOpenPath();
+    if (!opened.isEmpty())
+        return opened;
+    return directoryOnly ? QStandardPaths::writableLocation(QStandardPaths::DownloadLocation) : QDir::homePath();
 }
 
 QString FileUtil::getImageFileName(QWidget *parent, QString caption)

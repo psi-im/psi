@@ -43,7 +43,7 @@ public:
     static QString     getSaveFileName(QWidget *parent = nullptr, const QString &caption = QString(),
                                        const QString &defaultFileName = QString(), const QString &filter = QString(),
                                        QString *selectedFilter = nullptr);
-    static QString     getSaveDirName(QWidget *parent, const QString &caption);
+    static QString     saveDialogDirectory(bool directoryOnly);
 
     static QString mimeToFileExt(const QString &mime);
     static QString cleanFileName(const QString &s);

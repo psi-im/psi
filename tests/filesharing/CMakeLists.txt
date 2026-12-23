@@ -174,9 +174,10 @@ if(TARGET iris)
     set_target_properties(filesharing_responder_test PROPERTIES AUTOMOC ON)
     target_include_directories(filesharing_responder_test PRIVATE ../../src)
     target_link_libraries(filesharing_responder_test PRIVATE iris
-        Qt${QT_DEFAULT_MAJOR_VERSION}::Core Qt${QT_DEFAULT_MAJOR_VERSION}::Sql)
+        Qt${QT_DEFAULT_MAJOR_VERSION}::Widgets Qt${QT_DEFAULT_MAJOR_VERSION}::Sql)
     add_test(NAME filesharing_responder COMMAND filesharing_responder_test)
-    set_tests_properties(filesharing_responder PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77)
+    set_tests_properties(filesharing_responder PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
     find_package(Qt${QT_DEFAULT_MAJOR_VERSION} REQUIRED COMPONENTS Gui Xml)
     add_executable(filesharing_bob_cache_test bobcache.cpp ../../src/bobfilecache.cpp ../../src/filecache.cpp ../../src/mediachunkstore.cpp
