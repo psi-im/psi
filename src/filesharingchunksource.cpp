@@ -1,5 +1,7 @@
 #include "filesharingchunksource.h"
 #include "fileidentity.h"
+#include "filedownload.h"
+#include "mediadownloadpolicy.h"
 #include "filesharingdownloader.h"
 #include "filesharingitem.h"
 #include "filesharingmanager.h"
@@ -19,7 +21,7 @@
 #include <memory>
 #include <utility>
 
-// Servers without Range support use one shared sequential transfer. Its bytes
+// Whole Jingle downloads and HTTP servers without ranges share one stream. Its bytes
 // still enter the same result file, with the same metadata and hash validation.
 class FileSharingChunkSource::SequentialDownload : public QObject {
     struct Waiter {
@@ -35,7 +37,15 @@ public:
         download_ = item->download(FileShareDownloader::Range { 0, 0 }, source);
         download_->setParent(this);
         stall_.setSingleShot(true);
-        stall_.setInterval(60000);
+        const bool jingle = FileSourceSelector::type(source) == FileSourceSelector::Type::Jingle;
+        if (jingle) {
+            download_->setJingleSessionPool(item->account()->psi()->fileSharingManager()->jingleMediaSessions(item->account()));
+            connect(download_, &FileShareDownloader::activity, this, [this] {
+                if (!stopped_ && !position_)
+                    stall_.start();
+            });
+        }
+        stall_.setInterval(jingle ? 120000 : 60000);
         connect(&stall_, &QTimer::timeout, this, [this] { finish(QStringLiteral("Shared file transfer stalled")); });
         connect(download_, &FileShareDownloader::readyRead, this, [this] { pump(); });
         connect(download_, &FileShareDownloader::metaDataChanged, this, [this] {
@@ -588,6 +598,20 @@ MediaChunkAbort FileSharingChunkSource::fetch(FileSharingItem *item, quint64 off
                                 : MediaChunkError(QStringLiteral("Incomplete authenticated media")));
                 });
             return;
+        }
+
+        if (FileSourceSelector::type(source) == FileSourceSelector::Type::Jingle) {
+            auto *manager = resource->account()->psi()->fileSharingManager();
+            const auto *controller = manager->currentDownload(resource);
+            // Subsequent cache tickets share the pending stream, including after
+            // the first disk write. A resumed transfer only fetches its holes.
+            const bool streaming = providerGuard->sequential_ && !providerGuard->sequential_->stopped();
+            if (streaming || (controller && controller->hasFullDownloadGoal() && !offset
+                              && MediaDownloadPolicy::preferWholeJingle(resource->mimeType(),
+                                  manager->mediaChunkCache()->cachedRanges(identity(resource), *resource->fileSize()).isEmpty()))) {
+                current->active = sequential(resource, source, offset, length, deliver);
+                return;
+            }
         }
 
         auto download = resource->download(FileShareDownloader::Range { offset, length }, source);

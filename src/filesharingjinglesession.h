@@ -16,8 +16,7 @@ namespace Jingle {
 }
 }
 
-// Account-scoped queue of bounded media requests. Only negotiated BUNDLE
-// transports are reused. Ordinary downloads do not enter this queue.
+// Account-scoped Jingle downloads. Only negotiated BUNDLE transports are reused.
 class FileSharingJingleSession : public QObject {
 public:
     using Ready = std::function<void(XMPP::Jingle::FileTransfer::Application *)>;
@@ -28,6 +27,9 @@ public:
     // streaming callbacks. Cancellation never cancels another queued request.
     MediaChunkAbort request(const XMPP::Jid &peer, const XMPP::Jingle::FileTransfer::File &file, QObject *consumer,
                             Ready ready);
+
+    // Storage has validated the entire file, possibly after an out-of-order read.
+    void fileCompleted(const XMPP::Jingle::FileTransfer::File &file);
 
 private:
     class Private;

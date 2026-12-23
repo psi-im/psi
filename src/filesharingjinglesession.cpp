@@ -171,7 +171,7 @@ public:
             }
             if (!current->accepted || !current->verified)
                 return;
-            if (peer->queue.isEmpty() && grouped(current, peer->session)) {
+            if (peer->queue.isEmpty() && !current->retireNow && grouped(current, peer->session)) {
                 // The media reader enqueues its next range only after the previous
                 // one has been stored. Keep a verified BUNDLE transport briefly
                 // so a later range can use content-add instead of another ICE/DTLS setup.
@@ -182,8 +182,7 @@ public:
                         schedule();
                     });
                 }
-                if (!current->retireNow)
-                    return;
+                return;
             }
             if (peer->queue.isEmpty() || !grouped(current, peer->session)) {
                 close(current);
@@ -370,6 +369,20 @@ FileSharingJingleSession::~FileSharingJingleSession()
     }
 }
 
+void FileSharingJingleSession::fileCompleted(const FT::File &file)
+{
+    for (const auto &peer : std::as_const(d->peers)) {
+        const auto &part = peer->current;
+        if (!part || part->retireNow || part->file.size() != file.size())
+            continue;
+        const auto key = Private::affinityKey(peer->jid, file);
+        if (!key.isEmpty() && key == Private::affinityKey(peer->jid, part->file)) {
+            part->retireNow = true;
+            d->schedule(); // plan() still requires payload verification and BUNDLE handover.
+        }
+    }
+}
+
 MediaChunkAbort FileSharingJingleSession::request(const XMPP::Jid &jid, const FT::File &file, QObject *consumer,
                                                   Ready ready)
 {
@@ -380,6 +393,8 @@ MediaChunkAbort FileSharingJingleSession::request(const XMPP::Jid &jid, const FT
     }
     auto part      = std::make_shared<Private::Request>();
     part->file     = file;
+    const auto range = file.range();
+    part->retireNow = !range.isValid() || (!range.offset && (!range.length || (file.size() && range.length == *file.size())));
     part->consumer = consumer;
     part->ready    = std::move(ready);
     peer->queue.append(part);

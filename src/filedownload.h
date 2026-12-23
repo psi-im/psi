@@ -28,6 +28,7 @@ public:
     // Jingle ranges have an IQ negotiation per request, even with a shared BUNDLE transport.
     void           setSignaledRanges(bool enabled) { signaledRanges_ = enabled; }
     quint64        size() const { return size_; }
+    bool           hasFullDownloadGoal() const { return !goals_.isEmpty(); }
     bool           hasActiveRequests() const { return !reads_.isEmpty() || !pending_.isEmpty(); }
     void           setPlayhead(quint64 offset);
     // Discard stale timing when the player pauses or seeks away.

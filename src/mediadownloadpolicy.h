@@ -2,6 +2,7 @@
 #pragma once
 
 #include <QList>
+#include <QString>
 #include <QtGlobal>
 
 // How much of a shared file Psi downloads without being asked. As in
@@ -29,6 +30,14 @@ inline quint64 limit(const Settings &settings, bool groupchat, bool trustedSende
     if (groupchat)
         return settings.groupchatLimit;
     return trustedSender ? settings.chatLimit : 0;
+}
+
+// A fresh save needs one Jingle request. Keep seekable playback and partial
+// downloads on the range scheduler even when the requested span starts at zero.
+inline bool preferWholeJingle(const QString &mime, bool emptyCache)
+{
+    return emptyCache && !mime.startsWith(QLatin1String("audio/"), Qt::CaseInsensitive)
+        && !mime.startsWith(QLatin1String("video/"), Qt::CaseInsensitive);
 }
 
 // The limits offered in the options, in bytes; 0 means only when asked.
