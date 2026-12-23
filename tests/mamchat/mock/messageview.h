@@ -133,6 +133,8 @@ public:
     void preserveHistoryPayload() { reloadableHistoryPayload_ = false; }
     QString          formattedText() const { return body_; }
     QString          formattedUserText() const { return userText_; }
+    const QString &thread() const { return thread_; }
+    void setThread(const QString &thread) { thread_ = thread; }
     const ChatReply &reply() const { return reply_; }
     void setReply(const ChatReply &reply, const QString &body = {}, bool fallback = false)
     { reply_ = reply; replyBody_ = body; hasReplyFallback_ = fallback; }
@@ -144,6 +146,7 @@ public:
 private:
     QList<FileSharingItem *> references_;
     ChatReply reply_;
+    QString thread_;
     QString replyBody_;
     bool hasReplyFallback_ = false;
     QDateTime     revisionTime_;

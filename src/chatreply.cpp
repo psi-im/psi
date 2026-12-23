@@ -72,6 +72,8 @@ void applyMessageReply(XMPP::Message &message, const ChatReply &reply)
         message.setReply(reference);
     else if (reply.hasReference())
         return;
+    // Explicit replies override the current conversation, including an unthreaded target.
+    message.setThread(reply.thread, true);
     // Do not shift existing body-relative media references or fallback ranges
     // when adding the compatibility quote. An attachment-only message is the
     // exception: it has no body offsets to shift, and unpositioned references

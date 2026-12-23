@@ -1177,6 +1177,7 @@ private slots:
         chat.resize(550, 350);
         chat.setHistoryLoading(true);
         auto original = message("client", "First <b>message</b>");
+        original.setThread("topic-1");
         original.setReactionTargetId("origin");
         original.setUserId("peer@example.org/phone");
         chat.appendMessage(original);
@@ -1235,6 +1236,7 @@ private slots:
         QCOMPARE(reply.id, QString("origin"));
         QCOMPARE(reply.to, QString("peer@example.org/phone"));
         QCOMPARE(reply.text, QString("First message"));
+        QCOMPARE(reply.thread, QString("topic-1"));
         QCOMPARE(quoteText.size(), 1);
         QSignalSpy forwarded(&chat, &MamChatWidget::forwardMessageRequested);
         menu->findChild<QAction *>("mamForwardMessage")->trigger();

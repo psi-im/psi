@@ -358,6 +358,8 @@ public:
     using ErrorPtr = std::unique_ptr<XMPP::Stanza::Error>;
     VCard4::VCard vcard;
     ErrorPtr      error;
+    bool          modernRead = false;
+    bool          legacyRead = false;
     QString       statusString;
 
     Private(PsiAccount *pa, const Jid &jid, VCardFactory::Flags flags) :
@@ -395,10 +397,12 @@ void VCardRequest::executeVCardTemp(PsiAccount *pa)
         if (task->success()) {
             VCard4::VCard legacy;
             legacy.fromVCardTemp(task->vcard());
+            d->legacyRead = true;
             VCardFactory::supplementFromLegacy(d->vcard, legacy);
             d->error.reset();
             d->statusString.clear();
         } else if (task->error().condition == Stanza::Error::ErrorCond::ItemNotFound) {
+            d->legacyRead = true;
             d->error.reset();
             d->statusString.clear();
         } else if (!d->vcard) {
@@ -425,14 +429,19 @@ void VCardRequest::executePubSub(PsiAccount *pa)
                                                       { QStringLiteral("current") });
     connect(task, &Task::finished, this, [this, task, ppa = QPointer<PsiAccount>(pa)] {
         if (task->success()) {
+            if (task->items().empty())
+                d->modernRead = true;
             for (const auto &item : task->items()) {
                 if (item.id() == QLatin1String("current")
                     && VCardFactory::isVCard4Item(QLatin1String(PEP_VCARD4_NODE), item.payload())) {
                     d->vcard = VCard4::VCard(item.payload());
+                    d->modernRead = bool(d->vcard);
                     break;
                 }
             }
-        } else if (task->error().condition != Stanza::Error::ErrorCond::ItemNotFound) {
+        } else if (task->error().condition == Stanza::Error::ErrorCond::ItemNotFound) {
+            d->modernRead = true;
+        } else {
             d->error.reset(new Stanza::Error(task->error()));
             d->statusString = task->statusString();
         }
@@ -457,6 +466,12 @@ void VCardRequest::merge(PsiAccount *account, const Jid &, VCardFactory::Flags f
     if (!std::any_of(d->accounts.begin(), d->accounts.end(), [account](auto const &p) { return p == account; })) {
         d->accounts << QPointer(account);
     }
+}
+
+// Fallback data can be displayed even if a store we would overwrite was unreadable.
+bool VCardRequest::readForPublication(bool pep, bool legacy) const
+{
+    return (!pep || d->modernRead) && (!legacy || d->legacyRead);
 }
 
 bool VCardRequest::success() const { return d->error == nullptr; }

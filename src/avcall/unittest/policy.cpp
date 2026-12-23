@@ -60,6 +60,34 @@ int main()
     check(!reject.firstChildElement(QStringLiteral("reason")).firstChildElement(QStringLiteral("busy")).isNull(),
           "the callee did not include the busy reason");
 
+    QObject owner;
+    Policy::JmiCompletion session;
+    QList<QDomElement> sent;
+    auto record = [&](const XMPP::Jingle::MessageInitiation &m) {
+        sent.append(m.toXml(&doc));
+        return true;
+    };
+    session.finish(&owner, false, record);
+    check(sent.isEmpty(), "an unanswered proposal also emitted finish");
+    session.proceed(id);
+    session.finish(&owner, true, [&](const XMPP::Jingle::MessageInitiation &m) {
+        session.finish(&owner, false, record); // synchronous termination while sending
+        return record(m);
+    });
+    check(sent.size() == 1, "hangup must finish before the call dialog can disappear");
+    session.finish(&owner, false, record); // late Session::terminated
+    check(sent.size() == 1 && sent.first().tagName() == QLatin1String("finish")
+              && sent.first().attribute(QStringLiteral("id")) == id
+              && !sent.first().firstChildElement("reason").firstChildElement("success").isNull(),
+          "duplicate finish or incorrect session id/reason on local hangup");
+
+    Policy::JmiCompletion pending;
+    pending.proceed(id);
+    pending.finish(&owner, false, [](const auto &) { return false; });
+    pending.finish(&owner, false, record);
+    check(sent.size() == 2 && !sent.last().firstChildElement("reason").firstChildElement("expired").isNull(),
+          "failed handoff prevented retry for a session that never activated");
+
     struct Device {
         QString name;
         bool    preferred;

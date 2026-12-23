@@ -273,6 +273,45 @@ struct Fixture {
 class MessageReceiptTest : public QObject {
     Q_OBJECT
 private slots:
+    void bodylessInvitationDeclineComesFromRoom()
+    {
+        Fixture f;
+        auto stanza = f.stream.createStanza(Stanza::Kind::Message, {}, QString());
+        auto element = stanza.element();
+        element.removeAttribute(QStringLiteral("type"));
+        element.setAttribute(QStringLiteral("from"), QStringLiteral("room@conference.example"));
+        auto doc = element.ownerDocument();
+        const auto ns = QStringLiteral("http://jabber.org/protocol/muc#user");
+        auto x = doc.createElementNS(ns, QStringLiteral("x"));
+        auto decline = doc.createElementNS(ns, QStringLiteral("decline"));
+        decline.setAttribute(QStringLiteral("from"), QStringLiteral("guest@example/phone"));
+        x.appendChild(decline);
+        element.appendChild(x);
+        Message bare;
+        QVERIFY(bare.fromStanza(stanza));
+        QVERIFY(AccountIncomingMessage(bare).content().normal);
+        QVERIFY(AccountIncomingMessage(bare).isRoomDecline());
+
+        auto reason = doc.createElementNS(ns, QStringLiteral("reason"));
+        reason.appendChild(doc.createTextNode(QStringLiteral("Unavailable")));
+        decline.appendChild(reason);
+        Message message;
+        QVERIFY(message.fromStanza(stanza));
+        QVERIFY(AccountIncomingMessage(message).isRoomDecline());
+        QCOMPARE(message.mucDecline().reason(), QStringLiteral("Unavailable"));
+        Message outer(f.client.jid());
+        Forwarding forwarded;
+        forwarded.setType(Forwarding::ForwardedCarbonsReceived);
+        forwarded.setMessage(message);
+        outer.setForwarded(forwarded);
+        QVERIFY(!AccountIncomingMessage(outer).isRoomDecline());
+        message.setSpooled(true);
+        QVERIFY(!AccountIncomingMessage(message).isRoomDecline());
+        message.setSpooled(false);
+        message.setFrom(XMPP::Jid(QStringLiteral("room@conference.example/nick")));
+        QVERIFY(!AccountIncomingMessage(message).isRoomDecline());
+    }
+
     void unconfirmedMessagesExcludeStreamNoise()
     {
         QDomDocument doc;

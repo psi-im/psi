@@ -1324,7 +1324,7 @@ void EventDlg::doSend()
     m.setSubject(d->le_subj->text());
     m.setUrlList(d->attachView->urlList());
     m.setTimeStamp(QDateTime::currentDateTime());
-    m.setThread(d->thread);
+    m.setThread(d->thread, true);
     d->m = m;
 
     if (list.count() > 1 && !d->pa->serverInfoManager()->multicastService().isEmpty()

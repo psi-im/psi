@@ -26,6 +26,19 @@ class FileSharingFileJobTest final : public QObject {
     QCA::Initializer crypto;
 
 private slots:
+    void publicationHashesCoverAllChunks()
+    {
+        QBuffer source;
+        QVERIFY(FileSharingFileJob::publicationHashes(source).isEmpty());
+        source.setData(QByteArray(512 * 1024 + 17, 'x'));
+        QVERIFY(source.open(QIODevice::ReadOnly));
+        const auto hashes = FileSharingFileJob::publicationHashes(source);
+        QCOMPARE(hashes.size(), 2);
+        QVERIFY(hashes.first() == XMPP::Hash::from(XMPP::Hash::Sha256, source.data()));
+        QVERIFY(hashes.last() == XMPP::Hash::from(XMPP::Hash::Sha1, source.data()));
+        QVERIFY(source.atEnd());
+    }
+
     void encryptedUrlKeepsKeyLocalAndRejectsMalformedMaterial()
     {
         const QString material = QString(24, 'a') + QString(64, 'b');

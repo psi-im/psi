@@ -256,18 +256,13 @@ public:
         if (jmiClosed)
             return;
         jmiClosed = true;
-        if (!jmiId.isEmpty() && !jmiProceedSent)
+        if (!jmiId.isEmpty() && !jmiCompletion.proceeded())
             sendJmi(AvCallPolicy::endProposal(jmiId, incoming ? Jingle::Origin::Responder : Jingle::Origin::Initiator));
     }
 
-    void sendJmiFinish(const QString &condition, const QString &text)
+    void finishNegotiatedCall(bool wasActive)
     {
-        if (!jmiProceedSent || jmiFinishSent)
-            return;
-        Jingle::MessageInitiation finish(Jingle::MessageInitiation::Action::Finish, jmiId);
-        finish.setReason(condition, text);
-        if (sendJmi(finish))
-            jmiFinishSent = true;
+        jmiCompletion.finish(this, wasActive, [this](const auto &message) { return sendJmi(message); });
     }
 
     void cancelJmiUi(const QString &message)
@@ -311,7 +306,7 @@ public:
         requestedVideo      = video;
         captureAudioConsent = false;
         captureVideoConsent = false;
-        if (!jmiProceedSent)
+        if (!jmiCompletion.proceeded())
             mode = audio && video ? AvCall::Both : (audio ? AvCall::Audio : AvCall::Video);
         return true;
     }
@@ -407,8 +402,7 @@ public:
                                   : manager->jingleManager->newSession(peer, jmiId);
         configureEncryption(manager->pa, session);
         if (!session) {
-            if (!jmiId.isEmpty() && jmiProceedSent)
-                sendJmiFinish(QStringLiteral("expired"), QString());
+            finishNegotiatedCall(false);
             fail(tr("Unable to create a Jingle call session."));
             return;
         }
@@ -477,12 +471,12 @@ public:
         // XEP-0353 acceptance is a user-confirmation boundary. The UI calls
         // accept(), so proceed is never emitted merely because a proposal was
         // received.
-        if (!jmiId.isEmpty() && !jmiProceedSent) {
+        if (!jmiId.isEmpty() && !jmiCompletion.proceeded()) {
             if (!sendJmi({ Jingle::MessageInitiation::Action::Proceed, jmiId })) {
                 fail(tr("Unable to accept the incoming call proposal."));
                 return;
             }
-            jmiProceedSent = true;
+            jmiCompletion.proceed(jmiId);
             if (!session)
                 return;
         }
@@ -542,13 +536,18 @@ public:
         closeProposal();
 
         if (!session) {
-            if (!jmiId.isEmpty() && jmiProceedSent)
-                sendJmiFinish(QStringLiteral("expired"), QStringLiteral("Cancelled before session start"));
+            finishNegotiatedCall(false);
             return;
         }
 
+        // The dialog may destroy the call before Session::terminated arrives.
+        const bool wasActive = active;
+        QPointer<AvCallPrivate> guard(this);
         stopPsiMediaJingleTransmit(session);
-        session->terminate(AvCallPolicy::hangupReason(active, incoming));
+        if (guard && session)
+            session->terminate(AvCallPolicy::hangupReason(wasActive, incoming));
+        if (guard)
+            finishNegotiatedCall(wasActive);
     }
 
     bool configureBackend()
@@ -957,17 +956,20 @@ private slots:
         if (!session)
             return;
         const bool wasActive = active;
+        QPointer<AvCallPrivate> guard(this);
         stopPsiMediaJingleTransmit(session);
-        if (!jmiId.isEmpty() && jmiProceedSent)
-            sendJmiFinish(wasActive ? QStringLiteral("success") : QStringLiteral("expired"),
-                          wasActive ? QStringLiteral("Success") : QStringLiteral("Session ended before activation"));
+        if (!guard)
+            return;
+        finishNegotiatedCall(wasActive);
+        if (!guard)
+            return;
+        signalingActive = false;
+        active          = false;
+        jmiClosed       = true;
         if (!localTermination && !joined) {
             errorString = wasActive ? tr("Call was terminated.") : tr("Call was rejected or negotiation failed.");
             emit q->error();
         }
-        signalingActive = false;
-        active          = false;
-        jmiClosed       = true;
     }
 
 public:
@@ -1008,8 +1010,7 @@ public:
     // Other applications proposed with the call (XEP-0353 descriptions), offered or received.
     QList<Jingle::MessageInitiation::Description> proposalCompanions;
     QStringList                                   proposedCompanions;
-    bool                                          jmiProceedSent = false;
-    bool                                          jmiFinishSent  = false;
+    AvCallPolicy::JmiCompletion                   jmiCompletion;
     bool                                          jmiClosed      = false;
     AvCallAudioDirection                          audioDirection;
     AvCallAudioDirection                          cameraDirection;
@@ -1213,7 +1214,7 @@ void AvCallManagerPrivate::incomingSession(Jingle::Session *incoming)
             proposed->d->cancelJmiUi(tr("The Jingle offer did not match the incoming call proposal."));
             return;
         }
-        if (proposed->d->jmiProceedSent)
+        if (proposed->d->jmiCompletion.proceeded())
             proposed->d->accept();
         return;
     }
@@ -1310,15 +1311,15 @@ void AvCallManagerPrivate::incomingMessageInitiation(const XMPP::Message        
         // A carbon from another local resource means that device accepted the
         // incoming call. Stop this resource from ringing; never auto-proceed.
         if (ownMessage) {
-            if (call->d->incoming && !call->d->jmiProceedSent)
+            if (call->d->incoming && !call->d->jmiCompletion.proceeded())
                 call->d->cancelJmiUi(tr("Call answered on another device."));
             return;
         }
         // For an outgoing proposal, the resource that sends <proceed/> is the
         // resource selected for the actual Jingle session.
-        if (!call->d->incoming && !call->d->jmiProceedSent && message.from().compare(call->d->peer, false)) {
+        if (!call->d->incoming && !call->d->jmiCompletion.proceeded() && message.from().compare(call->d->peer, false)) {
             call->d->peer           = message.from();
-            call->d->jmiProceedSent = true;
+            call->d->jmiCompletion.proceed(call->d->jmiId);
             call->d->startOutgoingSession();
         }
         return;
@@ -1344,9 +1345,11 @@ void AvCallManagerPrivate::incomingMessageInitiation(const XMPP::Message        
     case Jingle::MessageInitiation::Action::Finish:
         if (call && call->d && (ownMessage || message.from().compare(call->d->peer, false))) {
             if (!call->d->session) {
-                if (!ownMessage && call->d->jmiProceedSent)
-                    call->d->sendJmiFinish(QStringLiteral("success"), QStringLiteral("Success"));
-                call->d->cancelJmiUi(tr("Call was finished."));
+                QPointer<AvCallPrivate> guard(call->d);
+                if (!ownMessage)
+                    guard->finishNegotiatedCall(true);
+                if (guard)
+                    guard->cancelJmiUi(tr("Call was finished."));
             }
         }
         return;

@@ -587,8 +587,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0172.html'/>
-        <xmpp:status>complete</xmpp:status>
+        <xmpp:status>partial</xmpp:status>
         <xmpp:version>1.1</xmpp:version>
+        <xmpp:note xml:lang='en'>Nicknames in messages and subscription requests are supported. Publishing and following the PEP nickname node is not implemented.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
 

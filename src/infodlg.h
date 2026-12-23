@@ -42,6 +42,7 @@ public:
     InfoWidget(int type, const XMPP::Jid &, const XMPP::VCard4::VCard &, PsiAccount *, QWidget *parent = nullptr);
     ~InfoWidget();
     bool        aboutToClose(); /* call this when you are going to close parent dialog */
+    bool        canPublish() const;
     PsiAccount *account() const;
     const Jid  &jid() const;
 

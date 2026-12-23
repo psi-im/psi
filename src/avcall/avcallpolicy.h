@@ -2,6 +2,7 @@
 #ifndef AVCALLPOLICY_H
 #define AVCALLPOLICY_H
 
+#include <QPointer>
 #include <iris/jingle-session.h>
 #include <iris/jingle.h>
 #include <iris/xmpp-im/jingle-rtp.h>
@@ -79,6 +80,33 @@ inline XMPP::Jingle::MessageInitiation endProposal(const QString &id, Origin rol
                      outgoing ? QStringLiteral("Cancelled") : QStringLiteral("Busy"));
     return result;
 }
+
+// XEP-0353: only the resource that proceeded has a session to finish.
+// Local hangup and Session::terminated can arrive in either order.
+class JmiCompletion {
+public:
+    void proceed(const QString &id) { id_ = id; }
+    bool proceeded() const { return !id_.isEmpty(); }
+
+    template<typename Send> void finish(QObject *owner, bool active, Send send)
+    {
+        if (!proceeded() || sent_)
+            return;
+        using Jmi = XMPP::Jingle::MessageInitiation;
+        Jmi message(Jmi::Action::Finish, id_);
+        message.setReason(active ? QStringLiteral("success") : QStringLiteral("expired"),
+                          active ? QStringLiteral("Success") : QStringLiteral("Session ended before activation"));
+        // Sending can reenter the termination handler or destroy the call.
+        QPointer<QObject> guard(owner);
+        sent_ = true;
+        if (!send(message) && guard)
+            sent_ = false;
+    }
+
+private:
+    QString id_;
+    bool    sent_ = false;
+};
 
 // XEP-0166: normal hangup is success; only an unanswered request is declined/cancelled.
 inline XMPP::Jingle::Reason::Condition hangupReason(bool active, bool incoming)

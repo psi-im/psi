@@ -5024,7 +5024,7 @@ QString MamChatWidget::richMessage(const Row &row) const
     // has already stripped "/me " but retains isEmote(); restore the sender
     // prefix for the native widget log, just as the legacy ChatView did.
     if (message.isEmote()) {
-        const QString actor = message.nick().isEmpty() ? tr("Contact") : message.nick();
+        const QString actor = message.nick().isEmpty() ? (message.isLocal() ? tr("Me") : tr("Contact")) : message.nick();
         rich                = QStringLiteral("*") + actor.toHtmlEscaped() + QStringLiteral(" ") + rich;
     }
     if (!message.formattedUserText().isEmpty())
@@ -5394,7 +5394,7 @@ QMenu *MamChatWidget::createMessageContextMenu(const QString &key, QWidget *targ
             }
             const auto &message = items_.at(at).message;
             emit replyRequested({reactionTarget(message), message.userId(), message.nick(), plainMessage(items_.at(at)),
-                                 message.dateTime()});
+                                 message.dateTime(), message.thread()});
         });
         if (items_.at(at).message.isLocal() && !items_.at(at).message.messageId().isEmpty()
             && !isRetracted(items_.at(at))) {

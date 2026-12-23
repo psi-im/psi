@@ -2043,7 +2043,8 @@ void PsiAccount::updateFeatures()
     features << QLatin1String("jabber:x:conference"); // allow direct invites
     if (PsiOptions::instance()->getOption("options.ui.chat.legacy-formatting").toBool())
         features << QLatin1String("urn:xmpp:styling:0");
-    features << QLatin1String("urn:xmpp:reply:0");
+    features << QLatin1String("urn:xmpp:reply:0") << QStringLiteral("urn:xmpp:message-retract:1")
+             << QStringLiteral("urn:xmpp:reactions:0") << QStringLiteral("urn:xmpp:sfs:0");
     if (!isServerless())
         features << PsiDisplayedSync::notificationFeature();
 
@@ -2477,7 +2478,7 @@ void PsiAccount::cs_needAuthParams(bool user, bool pass, bool realm)
                             this, jid(), IconsetFactory::iconPtr("psi/cancel"), tr("Keychain failure"), QPixmap(),
                             nullptr,
                             tr("Psi switched to the internal password storage because system "
-                               "password manager is unavailable (%s).")
+                               "password manager is unavailable (%1).")
                                 .arg(job->errorString()),
                             false, PopupManager::AlertNone);
                         qWarning("KeyChain error=%d: %s", job->error(), qPrintable(job->errorString()));
@@ -3524,6 +3525,22 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
         return;
     }
 
+#ifdef GROUPCHAT
+    if (incoming.isRoomDecline()) {
+        if (auto *room = findDialog<GCMainDlg *>(dm.from())) {
+            const auto decline = dm.mucDecline();
+            const auto contact = decline.from().bare();
+            room->appendSysMsg(decline.reason().isEmpty()
+                                   ? tr("%1 declined your invitation.").arg(contact)
+                                   : tr("%1 declined your invitation. Reason: %2").arg(contact, decline.reason()),
+                               true);
+            return;
+        }
+        if (dm.body().isEmpty())
+            return;
+    }
+#endif
+
     // skip headlines?
     if (dm.type() == Message::Type::Headline
         && PsiOptions::instance()->getOption("options.messages.ignore-headlines").toBool())
@@ -4438,7 +4455,7 @@ void PsiAccount::actionJoin(const ConferenceBookmark &bookmark, bool connectImme
         || !PsiOptions::instance()->getOption("options.ui.muc.hide-on-autojoin").toBool())
         w->show();
     w->setJid(bookmark.jid());
-    w->setNick(bookmark.nick().isEmpty() ? JIDUtil::nickOrJid(this->nick(), d->jid.node()) : bookmark.nick());
+    w->setNick(bookmark.nick().isEmpty() ? this->nick() : bookmark.nick());
     w->setPassword(bookmark.password());
     if (connectImmediately) {
         w->doJoin(reason);
@@ -5319,8 +5336,8 @@ void PsiAccount::actionInfo(const Jid &_j, bool showStatusInfo)
         w->infoWidget()->setStatusVisibility(showStatusInfo);
         w->show();
 
-        // automatically retrieve info if it doesn't exist
-        if (!vcard && loggedIn())
+        // The local cache can predate profile changes made on another device.
+        if ((isSelf || !vcard) && loggedIn())
             w->infoWidget()->doRefresh();
     }
 }
@@ -7120,7 +7137,7 @@ void PsiAccount::setNick(const QString &nick)
     emit nickChanged();
 }
 
-QString PsiAccount::nick() const { return d->self.name(); }
+QString PsiAccount::nick() const { return JIDUtil::nickOrJid(d->self.name(), d->jid.node()); }
 
 const Activity &PsiAccount::activity() const { return d->self.activity(); }
 

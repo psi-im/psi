@@ -130,6 +130,7 @@ public:
     VCardFactory::Flags flags() const;
 
     bool execute();
+    bool readForPublication(bool pep, bool legacy) const;
     void merge(PsiAccount *account, const Jid &, VCardFactory::Flags flags);
 
     // result stuff

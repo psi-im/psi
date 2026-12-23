@@ -21,7 +21,8 @@ AccountIncomingMessage::Content classifyContent(const XMPP::Message &message)
     const bool normal = display.type() == Message::Type::Error || !body.isEmpty() || display.containsHTML()
         || MessageFileShares::hasFileShares(display)
         || !display.invite().isEmpty() || display.containsEvents() || display.chatState() != StateNone
-        || !display.subject().isNull() || !display.rosterExchangeItems().isEmpty() || !display.mucInvites().isEmpty()
+        || !display.mucDecline().isNull() || !display.subject().isNull() || !display.rosterExchangeItems().isEmpty()
+        || !display.mucInvites().isEmpty()
         || !display.getForm().fields().empty() || display.messageReceipt() != ReceiptNone
         || !display.displayedMarkerId().isEmpty() || !display.getMUCStatuses().isEmpty()
         || !display.reactions().targetId.isEmpty() || !display.retraction().isEmpty() || display.reply().isValid();
@@ -93,6 +94,15 @@ RttDelivery AccountIncomingMessage::classifyRttDelivery() const
     if (!display.body().isEmpty())
         return RttDelivery::Final;
     return (chat && display.rtt()) || !display.body().isNull() ? RttDelivery::Plain : RttDelivery::None;
+}
+
+bool AccountIncomingMessage::isRoomDecline() const
+{
+    const auto dm = message.displayMessage();
+    return message.forwarded().type() == XMPP::Forwarding::ForwardedNone && !message.mamResult().isValid()
+        && !dm.spooled() && !dm.from().node().isEmpty()
+        && dm.type() == XMPP::Message::Type::Normal && dm.from().isValid() && dm.from().resource().isEmpty()
+        && !dm.mucDecline().from().isEmpty() && dm.mucDecline().from().isValid();
 }
 
 bool AccountIncomingMessage::isLiveDirectMessage() const
