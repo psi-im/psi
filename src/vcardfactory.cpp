@@ -18,6 +18,7 @@
  */
 
 #include "vcardfactory.h"
+#include "vcardpublication.h"
 #include <utility>
 
 #include "applicationinfo.h"
@@ -358,8 +359,7 @@ public:
     using ErrorPtr = std::unique_ptr<XMPP::Stanza::Error>;
     VCard4::VCard vcard;
     ErrorPtr      error;
-    bool          modernRead = false;
-    bool          legacyRead = false;
+    VCardPublication::Snapshot snapshot;
     QString       statusString;
 
     Private(PsiAccount *pa, const Jid &jid, VCardFactory::Flags flags) :
@@ -394,14 +394,15 @@ void VCardRequest::executeVCardTemp(PsiAccount *pa)
 {
     JT_VCard *task = new JT_VCard(pa->client()->rootTask());
     task->connect(task, &JT_VCard::finished, this, [this, task]() {
-        d->legacyRead = task->success() || task->error().condition == Stanza::Error::ErrorCond::ItemNotFound;
         if (task->success()) {
             VCard4::VCard legacy;
             legacy.fromVCardTemp(task->vcard());
+            d->snapshot.legacy = legacy;
             VCardFactory::supplementFromLegacy(d->vcard, legacy);
             d->error.reset();
             d->statusString.clear();
         } else if (task->error().condition == Stanza::Error::ErrorCond::ItemNotFound) {
+            d->snapshot.legacy.emplace();
             d->error.reset();
             d->statusString.clear();
         } else if (!d->vcard) {
@@ -428,17 +429,19 @@ void VCardRequest::executePubSub(PsiAccount *pa)
                                                       { QStringLiteral("current") });
     connect(task, &Task::finished, this, [this, task, ppa = QPointer<PsiAccount>(pa)] {
         if (task->success()) {
-            d->modernRead = task->items().empty();
+            if (task->items().empty())
+                d->snapshot.pep.emplace();
             for (const auto &item : task->items()) {
                 if (item.id() == QLatin1String("current")
                     && VCardFactory::isVCard4Item(QLatin1String(PEP_VCARD4_NODE), item.payload())) {
                     d->vcard = VCard4::VCard(item.payload());
-                    d->modernRead = bool(d->vcard);
+                    if (d->vcard)
+                        d->snapshot.pep = d->vcard;
                     break;
                 }
             }
         } else if (task->error().condition == Stanza::Error::ErrorCond::ItemNotFound) {
-            d->modernRead = true;
+            d->snapshot.pep.emplace();
         } else {
             d->error.reset(new Stanza::Error(task->error()));
             d->statusString = task->statusString();
@@ -466,11 +469,7 @@ void VCardRequest::merge(PsiAccount *account, const Jid &, VCardFactory::Flags f
     }
 }
 
-// A successful legacy fallback must not authorize replacing an unread PEP card.
-bool VCardRequest::readForPublication(bool pep, bool legacy) const
-{
-    return (!pep || d->modernRead) && (!legacy || d->legacyRead);
-}
+const VCardPublication::Snapshot &VCardRequest::snapshot() const { return d->snapshot; }
 
 bool VCardRequest::success() const { return d->error == nullptr; }
 

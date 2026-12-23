@@ -13,17 +13,49 @@
 class VCardRequestMergeTest final : public QObject {
     Q_OBJECT
 private slots:
-    void detectProfileChangesBeforePublication()
+    void publicationChecksBothStoresBeforeOverwriting()
     {
-        const auto baseline = VCardPublication::profileWithName(QStringLiteral("Name"));
-        auto otherDevice = baseline;
-        otherDevice.detach();
-        otherDevice.setNickName(QStringList { QStringLiteral("New nickname") });
-        QVERIFY(!VCardPublication::sameProfile(baseline, otherDevice));
-        QVERIFY(!VCardPublication::sameProfile(otherDevice, baseline));
-        QVERIFY(VCardPublication::sameProfile(baseline, baseline));
-        QVERIFY(VCardPublication::sameProfile({}, VCardPublication::profileWithName(QString())));
-        QVERIFY(!VCardPublication::sameProfile({}, otherDevice));
+        using namespace VCardPublication;
+        using Card = XMPP::VCard4::VCard;
+        const auto dual = targets(false, true, false);
+        const auto pepOnly = targets(false, true, true);
+        auto initial = profileWithName(QStringLiteral("Alice"));
+        initial.setNickName(QStringList { QStringLiteral("Desktop") });
+        const Snapshot opened { initial, Card {} };
+        auto current = opened;
+        auto check = [&](Targets stores) {
+            auto merged = current.pep.value_or(Card {});
+            VCardFactory::supplementFromLegacy(merged, current.legacy.value_or(Card {}));
+            return checkPublication(stores, opened, current, initial, merged);
+        };
+        QVERIFY(check(dual) == Check::Ready);
+
+        // A second device modifies just the legacy nickname. The PEP nickname
+        // still wins in the form, but publishing both would erase the change.
+        current.legacy = profileWithName(QStringLiteral("Alice"));
+        current.legacy->setNickName(QStringList { QStringLiteral("Mobile") });
+        QVERIFY(check(dual) == Check::Changed);
+        QVERIFY(check(pepOnly) == Check::Ready);
+
+        // A successful fallback can show exactly the old card after a read
+        // error. Never treat that as permission to replace the unread store.
+        current.legacy = initial;
+        current.pep.reset();
+        QVERIFY(check(dual) == Check::Unavailable);
+        current = opened;
+        current.legacy.reset();
+        QVERIFY(check(dual) == Check::Unavailable);
+        QVERIFY(check(pepOnly) == Check::Ready);
+        QVERIFY(checkPublication(dual, current, opened, initial, initial) == Check::Unavailable);
+
+        current = opened;
+        current.pep->detach();
+        current.pep->setNickName(QStringList { QStringLiteral("Mobile") });
+        QVERIFY(check(pepOnly) == Check::Changed);
+        current.pep.emplace(); // Another device removed the entire card.
+        QVERIFY(check(pepOnly) == Check::Changed);
+        const Snapshot empty { Card {}, Card {} };
+        QVERIFY(checkPublication(dual, empty, empty, profileWithName(QString()), {}) == Check::Ready);
     }
 
     void profileWaitsForActualWrites()

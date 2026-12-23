@@ -159,6 +159,7 @@ public:
     int                       type       = 0;
     Jid                       jid;
     VCard4::VCard             vcard;
+    VCardPublication::Snapshot opened;
     PsiAccount               *pa        = nullptr;
     QPointer<VCardRequest>    reading;
     bool                      busy      = false;
@@ -855,6 +856,8 @@ void InfoWidget::doRefresh()
         d->reading.clear();
         release();
         if (request->success()) {
+            if (d->type == Self)
+                d->opened = request->snapshot();
             auto vcard = request->vcard();
             if (vcard || d->type == Self) {
                 d->vcard = vcard ? vcard : VCardPublication::profileWithName(QString());
@@ -909,13 +912,15 @@ void InfoWidget::publish()
         d->reading.clear();
         auto *info = account()->serverInfoManager();
         const auto targets = VCardPublication::targets(false, info->hasPEP(), info->accountFeatures().hasAvatarConversion());
-        if (!d->pa->isConnected() || !request->readForPublication(targets.pep, targets.legacy)) {
+        const auto check = VCardPublication::checkPublication(targets, d->opened, request->snapshot(),
+                                                               d->vcard, request->vcard());
+        if (!d->pa->isConnected() || check == VCardPublication::Check::Unavailable) {
             release();
             QMessageBox::warning(this, tr("Profile not published"),
-                                 tr("Unable to check the current profile. Your edits are still here. Please try again."));
+                                 tr("Unable to verify the profile. Copy your edits and refresh before trying again."));
             return;
         }
-        if (!VCardPublication::sameProfile(d->vcard, request->vcard())) {
+        if (check == VCardPublication::Check::Changed) {
             release();
             QMessageBox::warning(this, tr("Profile not published"),
                                  tr("Your profile changed on another device. Copy your edits, refresh the profile "
@@ -968,6 +973,9 @@ void InfoWidget::writeProfile()
             d->photoEdited = false;
             setEdited(false);
             updateNick();
+            // Read both server representations back before allowing another edit.
+            if (!room && d->pa->isConnected())
+                doRefresh();
             QMessageBox::information(this, tr("Success"),
                                      room ? tr("Your conference information has been published.")
                                           : tr("Your account information has been published."));
