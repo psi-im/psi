@@ -1485,21 +1485,17 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
 #ifdef GROUPCHAT
     connect(d->bookmarkManager, &BookmarkManager::remoteConferenceChanged, this,
             [this](const Jid &room, bool autoJoin, bool removed) {
-                // PEP push is different from initial data loading: its autojoin
-                // transition should affect the room immediately, not just at login.
-                // Defer until the bookmark adapter has published its updated list.
-                QTimer::singleShot(0, this, [this, room, autoJoin, removed] {
-                    if (!isAvailable()
-                        || !PsiOptions::instance()->getOption("options.muc.bookmarks.auto-join").toBool())
+                // Keep active sessions independent of bookmark removal and autojoin changes
+                // on other devices, even when this client originally autojoined the room.
+                if (removed || !autoJoin)
+                    return;
+                // Recheck the updated bookmark and local join policy after the PEP push.
+                QTimer::singleShot(0, this, [this, room] {
+                    if (!isAvailable())
                         return;
-                    const Jid bare(room.bare());
-                    if (autoJoin && !removed) {
-                        const int index = d->bookmarkManager->indexOfConference(bare);
-                        if (index >= 0 && d->bookmarkManager->conferences().at(index).needJoin())
-                            bookmarksAvailabilityChanged(); // Checks existing MUC dialogs.
-                    } else if (findDialog<GCMainDlg *>(bare)) {
-                        groupChatLeave(bare.domain(), bare.node());
-                    }
+                    const int index = d->bookmarkManager->indexOfConference(Jid(room.bare()));
+                    if (index >= 0 && d->bookmarkManager->conferences().at(index).needJoin())
+                        bookmarksAvailabilityChanged();
                 });
             });
 #endif
