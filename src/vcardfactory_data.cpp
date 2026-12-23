@@ -129,6 +129,18 @@ bool VCardFactory::replacePhoto(XMPP::VCard4::VCard &cached, const QByteArray &p
     return true;
 }
 
+XMPP::VCard4::VCard VCardPublication::profileWithName(const QString &fullName)
+{
+    // A default-constructed card has no XML payload. Clearing the last field
+    // must publish a vCard element without adding an empty <fn/> property.
+    XMPP::VCard4::VCard card;
+    if (fullName.isEmpty())
+        card.setFullName(XMPP::VCard4::PStrings {});
+    else
+        card.setFullName(fullName);
+    return card;
+}
+
 void VCardPublication::watchWrites(QObject *context, const QList<XMPP::Task *> &writes,
                                    std::function<void(const QStringList &)> finished)
 {

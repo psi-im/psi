@@ -69,6 +69,24 @@ private slots:
         QVERIFY(converted.pep && !converted.legacy);
     }
 
+    void clearingLastProfileFieldPublishesAnEmptyCard()
+    {
+        QDomDocument doc;
+        const auto named = VCardPublication::profileWithName(QStringLiteral("Alice"));
+        const auto fn = named.toXmlElement(doc).firstChildElement(QStringLiteral("fn"));
+        QCOMPARE(fn.firstChildElement(QStringLiteral("text")).text(), QStringLiteral("Alice"));
+
+        const auto cleared = VCardPublication::profileWithName(QString());
+        QVERIFY(cleared && cleared.isEmpty());
+        const auto payload = cleared.toXmlElement(doc);
+        QCOMPARE(payload.localName(), QStringLiteral("vcard"));
+        QCOMPARE(payload.namespaceURI(), QStringLiteral("urn:ietf:params:xml:ns:vcard-4.0"));
+        QVERIFY(!payload.hasChildNodes());
+        const auto legacy = cleared.toVCardTemp();
+        QVERIFY(!legacy.isNull());
+        QVERIFY(legacy.fullName().isEmpty());
+    }
+
     void confirmedLegacyWritesShareOneCachePolicy()
     {
         XMPP::VCard4::VCard card;
