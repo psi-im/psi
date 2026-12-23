@@ -224,12 +224,19 @@ void MUCConfigDlg::apply()
 
 void MUCConfigDlg::destroy()
 {
-    int i = QMessageBox::warning(this, tr("Destroy room"),
-                                 tr("Are you absolutely certain you want to destroy this room?"),
-                                 QMessageBox::Yes | QMessageBox::No);
-    if (i == 0) {
+    auto *confirmation = new QMessageBox(QMessageBox::Warning, tr("Destroy room"),
+                                         tr("Are you absolutely certain you want to destroy this room?"),
+                                         QMessageBox::Yes | QMessageBox::No, this);
+    confirmation->setAttribute(Qt::WA_DeleteOnClose);
+    confirmation->setDefaultButton(QMessageBox::No);
+    connect(confirmation, &QMessageBox::buttonClicked, this, [this, confirmation](QAbstractButton *button) {
+        if (confirmation->standardButton(button) != QMessageBox::Yes || affiliation_ != MUCItem::Owner)
+            return;
+        ui_.pb_destroy->setEnabled(false);
+        ui_.busy->start();
         manager_->destroy();
-    }
+    });
+    confirmation->open();
 }
 
 void MUCConfigDlg::currentTabChanged(int)
@@ -345,6 +352,7 @@ void MUCConfigDlg::destroy_success()
 
 void MUCConfigDlg::destroy_error(int, const QString &)
 {
+    ui_.pb_destroy->setEnabled(true);
     if (ui_.tabs->currentWidget() == ui_.tab_general) {
         ui_.busy->stop();
         QMessageBox::critical(this, tr("Error"), tr("There was an error destroying the room."));
