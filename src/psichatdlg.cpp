@@ -65,6 +65,8 @@
 #include "widgets/OverlayScrollBarManager.h"
 #ifdef IRIS_ENABLE_OMEMO
 #include "iris/xmpp_omemo.h"
+#include "omemodevicedecision.h"
+#include "widgets/KeyTreeWidget.h"
 #endif
 #include "psiactionlist.h"
 #include "psicon.h"
@@ -90,6 +92,8 @@
 #include <QContextMenuEvent>
 #include <QCursor>
 #include <QDebug>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDragEnterEvent>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -98,6 +102,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QPixmap>
+#include <QPushButton>
 #include <QResizeEvent>
 #include <QScrollBar>
 #include <QScopedValueRollback>
@@ -1599,7 +1604,8 @@ void PsiChatDlg::buildEncryptionMenu()
     delete encryptionMenu_->findChild<QMenu *>(QStringLiteral("encryptionExtraMenu"), Qt::FindDirectChildrenOnly);
     encryptionMenu_->clear();
 
-    actions_->action("chat_pgp")->setChecked(!controller->selectedMethod(jid()).isEmpty());
+    const auto method = controller->selectedMethod(jid());
+    actions_->action("chat_pgp")->setChecked(!method.isEmpty());
 
     auto *extra = controller->populateMethodMenu(encryptionMenu_, jid(), XMPP::EncryptionMethod::XmppStanza,
         [this, controller](const QString &id) {
@@ -1607,9 +1613,12 @@ void PsiChatDlg::buildEncryptionMenu()
                 ? tr("This encryption method is not available for the selected resource.") : QString();
         },
         [this](const QString &id) { setEncryptionMethod(id, true); });
+    if (!extra)
+        return;
 
 #ifdef HAVE_PGPUTIL
-    if (controller->hasMethod(QStringLiteral("openpgp")) && account()->hasPgp() && PGPUtil::instance().pgpAvailable()) {
+    if ((method == QLatin1String("openpgp") || method == QLatin1String("openpgp-ox"))
+        && controller->hasMethod(method) && account()->hasPgp() && PGPUtil::instance().pgpAvailable()) {
         auto *pgpMenu = extra->addMenu(tr("OpenPGP"));
         pgpMenu->setObjectName(QStringLiteral("encryptionExtra-openpgp-management"));
         auto *pgpItem = account()->findFirstRelevant(jid());
@@ -1636,38 +1645,50 @@ void PsiChatDlg::buildEncryptionMenu()
 #endif
 
 #ifdef IRIS_ENABLE_OMEMO
-    if (controller->omemoEncryption()) {
+    if (method == XMPP::OmemoEncryption::methodId() && controller->omemoEncryption()) {
         auto *omemoMenu = extra->addMenu(tr("OMEMO"));
+        omemoMenu->setObjectName(QStringLiteral("encryptionExtra-omemo"));
         auto *showOmemoInfo = omemoMenu->addAction(tr("Devices and fingerprints…"));
         connect(showOmemoInfo, &QAction::triggered, this, [this, controller]() {
             auto *omemo = controller->omemoEncryption();
             if (!omemo)
                 return;
 
-            QStringList lines;
-            lines << tr("Own device: %1").arg(omemo->ownDeviceId());
-            lines << tr("Own fingerprint: %1").arg(QString::fromLatin1(omemo->ownIdentityKey().toHex(' ')));
-            lines << QString();
+            auto *dialog = new QDialog(this);
+            dialog->setObjectName(QStringLiteral("omemoDeviceList"));
+            dialog->setAttribute(Qt::WA_DeleteOnClose);
+            dialog->setWindowTitle(tr("OMEMO devices"));
+            auto *layout = new QVBoxLayout(dialog);
+            auto *keys = new KeyTreeWidget(dialog);
+            keys->setRootIsDecorated(false);
+            keys->setHeaderLabels({ tr("Device ID"), tr("Fingerprint"), tr("Trust") });
+            layout->addWidget(keys);
+            new QTreeWidgetItem(keys, { tr("Own device: %1").arg(omemo->ownDeviceId()),
+                                        PsiOmemo::formatFingerprint(omemo->ownIdentityKey()) });
             const auto devices = omemo->devices(jid().bare());
-            if (devices.isEmpty()) {
-                lines << tr("No remote OMEMO devices are known yet.");
-            } else {
-                lines << tr("Remote devices:");
-                for (const auto &device : devices) {
-                    const QString trust = device.trust == XMPP::EncryptionTrustLevel::Distrusted
-                        ? tr("distrusted")
-                        : (device.trust == XMPP::EncryptionTrustLevel::Undecided ? tr("undecided") : tr("trusted"));
-                    lines << QStringLiteral("%1  %2  [%3]")
-                                 .arg(device.id)
-                                 .arg(QString::fromLatin1(device.identityKey.toHex(' ')))
-                                 .arg(trust);
-                }
-            }
-            QMessageBox::information(this, tr("OMEMO devices"), lines.join(QLatin1Char('\n')));
+            if (devices.isEmpty())
+                layout->addWidget(new QLabel(tr("No remote OMEMO devices are known yet."), dialog));
+            for (const auto &device : devices)
+                new QTreeWidgetItem(keys, { QString::number(device.id), PsiOmemo::formatFingerprint(device.identityKey),
+                                            PsiOmemo::trustText(device.trust) });
+            auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, dialog);
+            auto *copy = buttons->addButton(tr("Copy fingerprint"), QDialogButtonBox::ActionRole);
+            connect(keys, &QTreeWidget::currentItemChanged, dialog, [copy](QTreeWidgetItem *item) {
+                copy->setEnabled(item && !item->text(1).isEmpty());
+            });
+            connect(copy, &QPushButton::clicked, dialog, [keys] {
+                if (auto *item = keys->currentItem())
+                    QApplication::clipboard()->setText(item->text(1));
+            });
+            keys->setCurrentItem(keys->topLevelItem(0));
+            connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+            layout->addWidget(buttons);
+            keys->fitDialog(this);
+            dialog->open();
         });
     }
 #endif
-    extra->setEnabled(!extra->isEmpty());
+    extra->menuAction()->setVisible(!extra->isEmpty());
 }
 
 void PsiChatDlg::doClearButton()

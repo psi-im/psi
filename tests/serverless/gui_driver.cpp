@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Test-only style plugin: exercises the real application without production test hooks.
 #include <QApplication>
+#include <QClipboard>
 #include <QAbstractScrollArea>
 #include <QScrollBar>
 #include <QAction>
@@ -208,7 +209,7 @@ public:
             else
                 return false; // In particular, no independent start/end actions.
         }
-        if (!authenticate || !sessionId || !fingerprint || !fingerprint->isEnabled()
+        if (extra->actions().size() != 1 || !authenticate || !sessionId || !fingerprint || !fingerprint->isEnabled()
             || authenticate->isEnabled() != secure || sessionId->isEnabled() != secure)
             return false;
         if (!changeSelection)
@@ -227,8 +228,8 @@ public:
                 break;
             }
         }
-        if (!hasEncryptionSelection(menu, {}) || authenticate->isEnabled() || sessionId->isEnabled()
-            || !fingerprint->isEnabled() || (dialog && dialog->isEnabled()))
+        if (!hasEncryptionSelection(menu, {}) || extra->menuAction()->isVisible() || authenticate->isEnabled()
+            || sessionId->isEnabled() || fingerprint->isEnabled() || (dialog && dialog->isEnabled()))
             return false;
         qInfo("UI-PROBE OTR EXTRA: method selection invalidated session actions and the authentication dialog");
         return true;
@@ -862,7 +863,7 @@ public:
             stage = 4;
             if (!QDesktopServices::openUrl(QUrl("xmpp:" + peer + "?message;type=chat")))
                 fail("Could not open new contact's chat");
-        } else if (stage == 4) {
+        } else if (stage == 4 || stage == 19) {
             for (auto *widget : QApplication::allWidgets()) {
                 if (!widget->inherits("ChatDlg"))
                     continue;
@@ -870,16 +871,30 @@ public:
                 auto *menu = encryptionMenu(chat);
                 if (!menu || !QMetaObject::invokeMethod(menu, "aboutToShow", Qt::DirectConnection))
                     return;
-                if (!hasEncryptionSelection(menu, {})) {
-                    fail("Fresh contact already has encryption selected");
+                auto *extra = menu->findChild<QMenu *>("encryptionExtraMenu", Qt::FindDirectChildrenOnly);
+                if (stage == 4) {
+                    if (!hasEncryptionSelection(menu, {}) || extra) {
+                        fail("Fresh plaintext chat has an encryption method or extras");
+                        return;
+                    }
+                    if (alice || pgp || otr) {
+                        for (auto *action : menu->actions()) {
+                            if (action->data().toString() == method && action->isEnabled()) {
+                                action->trigger();
+                                stage = 19; // Reopen the menu for the selected method.
+                                break;
+                            }
+                        }
+                        return;
+                    }
+                } else if (!hasEncryptionSelection(menu, method) || !extra || extra->actions().size() != 1) {
+                    fail("Expected extras for only the selected encryption method");
                     return;
-                }
-                if (pgp) {
+                } else if (pgp) {
                     // Only the real signed presence verification can assign
                     // the already imported peer key to this fresh contact.
-                    auto *extra = menu->findChild<QMenu *>("encryptionExtraMenu", Qt::FindDirectChildrenOnly);
-                    auto *pgpMenu = extra ? extra->findChild<QMenu *>("encryptionExtra-openpgp-management",
-                                                                     Qt::FindDirectChildrenOnly) : nullptr;
+                    auto *pgpMenu = extra->findChild<QMenu *>("encryptionExtra-openpgp-management",
+                                                              Qt::FindDirectChildrenOnly);
                     if (!pgpMenu) {
                         fail("OpenPGP management missing from the Extra menu");
                         return;
@@ -888,16 +903,29 @@ public:
                     if (!unassign || !unassign->isVisible())
                         return;
                     qInfo("UI-PROBE OPENPGP SIGNED PRESENCE");
-                }
-                if (alice || pgp || otr) {
-                    for (auto *action : menu->actions()) {
-                        if (action->data().toString() == method && action->isEnabled()) {
-                            action->trigger();
-                            break;
-                        }
-                    }
-                    if (!hasEncryptionSelection(menu, method))
+                } else if (!otr) {
+                    auto *omemo = extra->findChild<QMenu *>("encryptionExtra-omemo");
+                    if (!omemo || omemo->actions().isEmpty()) {
+                        fail("Missing OMEMO device list action");
                         return;
+                    }
+                    omemo->actions().first()->trigger();
+                    auto *devices = chat->findChild<QDialog *>("omemoDeviceList");
+                    auto *keys = devices ? devices->findChild<QTreeWidget *>() : nullptr;
+                    auto *buttons = devices ? devices->findChild<QDialogButtonBox *>() : nullptr;
+                    if (!keys || keys->wordWrap() || !keys->currentItem() || keys->currentItem()->text(1).isEmpty()
+                        || !buttons) {
+                        fail("Expected a single-line own OMEMO fingerprint");
+                        return;
+                    }
+                    for (auto *button : buttons->buttons())
+                        if (buttons->buttonRole(button) == QDialogButtonBox::ActionRole)
+                            button->click();
+                    if (QApplication::clipboard()->text() != keys->currentItem()->text(1)) {
+                        fail("Copy did not preserve the whole OMEMO fingerprint");
+                        return;
+                    }
+                    devices->reject();
                 }
                 if (pgp && !ox && !checkPausedRtt(chat)) {
                     fail("OpenPGP must pause live text instead of exposing an unencrypted draft");
@@ -1243,8 +1271,8 @@ public:
                         fail("New chat is missing its initial encryption menu selection");
                         return;
                     }
-                    if (!checkOtrExtraMenu(menu, false)) {
-                        fail("OTR Extra menu is missing or allows session actions without OTR");
+                    if (menu->findChild<QMenu *>("encryptionExtraMenu", Qt::FindDirectChildrenOnly)) {
+                        fail("Plaintext chat has an Extra menu");
                         return;
                     }
                     if (incoming) {
@@ -1266,6 +1294,11 @@ public:
                         }
                         if (!hasEncryptionSelection(menu, QStringLiteral("otr"))) {
                             fail("Selecting OTR did not update the checked encryption method");
+                            return;
+                        }
+                        if (!QMetaObject::invokeMethod(menu, "aboutToShow", Qt::DirectConnection)
+                            || !checkOtrExtraMenu(menu, false)) {
+                            fail("OTR extras are missing or allow session actions before negotiation");
                             return;
                         }
                         if (!checkPausedRtt(widget)) {
