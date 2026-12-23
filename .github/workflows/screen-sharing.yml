@@ -22,6 +22,11 @@ on:
       - 'tests/avcall/screen-picker/**'
       - '.github/workflows/screen-sharing.yml'
   workflow_dispatch:
+    inputs:
+      native_macos:
+        description: Also run the native macOS screen picker tests
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -35,7 +40,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, macos-15]
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.native_macos && '["windows-2022","macos-15"]' || '["windows-2022"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

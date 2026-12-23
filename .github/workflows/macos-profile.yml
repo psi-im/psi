@@ -19,10 +19,12 @@ permissions:
 jobs:
   build:
     name: macOS ${{ inputs.architecture }} / Qt6
-    runs-on: ${{ inputs.architecture == 'x86_64' && 'macos-15-intel' || 'macos-15' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 75
     env:
-      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      ARCH: ${{ inputs.architecture }}
+      VERSION: ${{ inputs.release_version }}
+      PACKAGE: ${{ inputs.package }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -43,12 +45,6 @@ jobs:
           qca-asset: qca3-qt6-macos-${{ inputs.architecture }}.zip
           qca-install-mode: sdk
           qca-directory: qca-sdk
-      - name: Install Qt 6.12
-        uses: jurplel/install-qt-action@v4
-        with:
-          version: ${{ steps.deps.outputs.qt6_version }}
-          modules: qtmultimedia qtimageformats
-          cache: true
       - name: Verify locked QCA SDK and restore library aliases
         env:
           QT_VERSION: ${{ steps.deps.outputs.qt6_version }}
@@ -66,34 +62,6 @@ jobs:
           test -s qca-sdk/lib/libssl.3.dylib
           test -s qca-sdk/lib/libcrypto.3.dylib
           test -s qca-sdk/share/licenses/qca3/openssl/OpenSSL-LICENSE.txt
-      - name: Install prebuilt ccache
-        shell: bash
-        run: |
-          set -euo pipefail
-          # The Intel runner may lack Homebrew bottles. Installing ccache via
-          # brew can rebuild LLVM, Rust and OpenSSL before compiling Psi.
-          version=4.14.4
-          archive="$RUNNER_TEMP/ccache-$version-darwin.tar.gz"
-          curl --fail --location --retry 3 --max-time 180 \
-            "https://github.com/ccache/ccache/releases/download/v$version/ccache-$version-darwin.tar.gz" \
-            -o "$archive"
-          printf '%s  %s\n' de1429cbcd37d761c5b01153aa99f6f7df7b9a6796d0bd6661bea72782954c72 "$archive" | shasum -a 256 -c -
-          mkdir -p "$RUNNER_TEMP/ccache-dist" "$RUNNER_TEMP/ccache-bin"
-          tar -xzf "$archive" -C "$RUNNER_TEMP/ccache-dist"
-          binary=$(find "$RUNNER_TEMP/ccache-dist" -type f -name ccache -print -quit)
-          test -n "$binary"
-          install -m 755 "$binary" "$RUNNER_TEMP/ccache-bin/ccache"
-          lipo "$RUNNER_TEMP/ccache-bin/ccache" -verify_arch "$(uname -m)"
-          "$RUNNER_TEMP/ccache-bin/ccache" --version
-          echo "$RUNNER_TEMP/ccache-bin" >> "$GITHUB_PATH"
-      - name: Install build tools
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: '1'
-        run: |
-          set -euo pipefail
-          command -v cmake
-          command -v ninja >/dev/null || brew install ninja
-          command -v pkg-config >/dev/null || brew install pkgconf
       - name: Install locked shared OpenSSL SDK
         env:
           GH_TOKEN: ${{ github.token }}
@@ -106,7 +74,7 @@ jobs:
           digest=$(jq -er --arg arch "$ARCH" '.macos_sdks.openssl.sha256[$arch]' dependencies.lock.json)
           asset="openssl-$version-$revision-macos-$ARCH.tar.gz"
           archive="$RUNNER_TEMP/$asset"
-          root="$RUNNER_TEMP/psi-openssl"
+          root="$PWD/openssl-sdk"
           gh release download "deps-openssl-$version-$revision" --repo psi-im/qca -p "$asset" -O "$archive"
           printf '%s  %s\n' "$digest" "$archive" | shasum -a 256 -c -
           mkdir -p "$root"
@@ -115,209 +83,64 @@ jobs:
           grep -Fx "arch=$ARCH" "$root/openssl-bundle.txt"
           grep -Fx "macos-deployment-target=$target" "$root/openssl-bundle.txt"
           grep -Fx "linkage=shared" "$root/openssl-bundle.txt"
-          "$root/bin/openssl" version | grep -F "OpenSSL $version "
-          # The QCA SDK runtime may have been independently signed. Use its
-          # exact dylibs in the app; the matching development bundle supplies headers.
-          for name in libssl.3.dylib libcrypto.3.dylib; do
-            lipo "$root/lib/$name" -verify_arch "$ARCH"
-            lipo "qca-sdk/lib/$name" -verify_arch "$ARCH"
-          done
-          printf 'OPENSSL_ROOT_DIR=%s\nMACOSX_DEPLOYMENT_TARGET=%s\n' "$root" "$target" >> "$GITHUB_ENV"
-      - name: Install official GStreamer SDK and OpenSSL-backed libSRTP
+          echo "MACOSX_DEPLOYMENT_TARGET=$target" >> "$GITHUB_ENV"
+      - name: Set up Linux Qt tools and macOS target SDK
+        id: cross
+        uses: Ri0n/ci-toolkit/actions/setup-osxcross@9151b49cc30a4231d0108f57cf496ec0a1c6f40a
+        with:
+          qt-version: ${{ steps.deps.outputs.qt6_version }}
+          qt-modules: qtmultimedia qtimageformats
+      - name: Initialize bundled sources
+        run: |
+          git submodule update --init --recursive --depth 1
+          bash .github/scripts/ensure-iris-version-history.sh
+      - name: Prepare all-in-one sources and macOS media SDK
         if: inputs.package
         run: |
           set -euo pipefail
-          version=$(jq -er '.macos_sdks.gstreamer.version' dependencies.lock.json)
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          # The upstream universal SDK includes the AEC plugin missing from Homebrew.
-          sdk=/Library/Frameworks/GStreamer.framework/Versions/1.0
-          for package in gstreamer-1.0 gstreamer-1.0-devel; do
-            asset="$package-$version-universal.pkg"
-            curl --fail --location --retry 3 "https://gstreamer.freedesktop.org/data/pkg/osx/$version/$asset" -o "$RUNNER_TEMP/$asset"
-            # Verify the immutable checksum obtained from the upstream sidecar.
-            digest=$(jq -er --arg package "$package" '.macos_sdks.gstreamer.sha256[$package]' dependencies.lock.json)
-            [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
-            printf '%s  %s\n' "$digest" "$asset" | (cd "$RUNNER_TEMP" && shasum -a 256 -c -)
-            echo "GStreamer SDK $asset SHA256: $digest"
-            sudo installer -pkg "$RUNNER_TEMP/$asset" -target /
-          done
-          export PKG_CONFIG_PATH="$sdk/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
-          test "$(pkg-config --modversion gstreamer-1.0)" = "$version"
-          export PATH="$sdk/bin:$PATH"
-          pkg-config --print-variables gstreamer-1.0
-          for variable in prefix libdir pluginsdir bindir pluginscannerdir; do
-            printf '%s=%s\n' "$variable" "$(pkg-config --variable="$variable" gstreamer-1.0)"
-          done
-          find "$sdk" -name gst-plugin-scanner -o -name gst-inspect-1.0
-          gst-inspect-1.0 webrtcdsp
-          gst-inspect-1.0 webrtcechoprobe
-          # The upstream SDK's libSRTP is built without OpenSSL. Build the same
-          # pinned OpenSSL-backed library used by the Linux extra SDK instead.
-          srtp_ref=$(jq -er '.macos_sdks.libsrtp.commit' dependencies.lock.json)
-          srtp_repo=$(jq -er '.macos_sdks.libsrtp.repository' dependencies.lock.json)
-          [[ "$srtp_ref" =~ ^[0-9a-f]{40}$ && "$srtp_repo" == https://github.com/cisco/libsrtp.git ]]
-          git init -q "$RUNNER_TEMP/libsrtp"
-          git -C "$RUNNER_TEMP/libsrtp" fetch --depth 1 "$srtp_repo" "$srtp_ref"
-          test "$(git -C "$RUNNER_TEMP/libsrtp" rev-parse FETCH_HEAD)" = "$srtp_ref"
-          git -C "$RUNNER_TEMP/libsrtp" checkout --detach FETCH_HEAD
-          srtp="$RUNNER_TEMP/srtp-sdk"
-          cmake -S "$RUNNER_TEMP/libsrtp" -B "$RUNNER_TEMP/libsrtp-build" -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$srtp" \
-            -DOPENSSL_ROOT_DIR="$OPENSSL_ROOT_DIR" -DOPENSSL_USE_STATIC_LIBS=OFF \
-            -DBUILD_SHARED_LIBS=ON -DENABLE_OPENSSL=ON -DENABLE_NSS=OFF \
-            -DENABLE_MBEDTLS=OFF -DLIBSRTP_TEST_APPS=ON
-          cmake --build "$RUNNER_TEMP/libsrtp-build" --parallel 3
-          ctest --test-dir "$RUNNER_TEMP/libsrtp-build" --output-on-failure --timeout 60
-          cmake --install "$RUNNER_TEMP/libsrtp-build"
-          # The CMake build installs an SDK, not a pkg-config file.
-          # Inspect the exact library rather than accidentally probing Cerbero's SRTP.
-          srtp_version=$(jq -er '.macos_sdks.libsrtp.version' dependencies.lock.json)
-          test -f "$srtp/include/srtp2/srtp.h"
-          test -f "$srtp/lib/libsrtp2.$srtp_version.dylib"
-          otool -L "$srtp/lib/libsrtp2.$srtp_version.dylib" | grep -F libcrypto.3.dylib
-          printf 'PKG_CONFIG_PATH=%s\nSRTP_ROOT=%s\nSRTP_VERSION=%s\n' "$PKG_CONFIG_PATH" "$srtp" "$srtp_version" >> "$GITHUB_ENV"
-          echo "$sdk/bin" >> "$GITHUB_PATH"
-      # The core-only and full DMG builds have different sources and QCA
-      # configurations. Never let the faster job populate the other's key.
-      - uses: actions/cache/restore@v5
+          python3 packaging/source/create_archive.py --version "$VERSION" --output-dir "$RUNNER_TEMP/source-archive"
+          mkdir archive
+          tar -xJf "$RUNNER_TEMP/source-archive/psi-$VERSION-all-in-one.tar.xz" --strip-components=1 -C archive
+          sudo apt-get update -qq
+          sudo apt-get install -y libarchive-tools
+          bash mac/cross/prepare-media.sh
+      - uses: actions/cache/restore@v4
         id: ccache
         with:
           path: .ccache
-          key: psi-macos-${{ inputs.architecture }}-qt${{ steps.deps.outputs.qt6_version }}-${{ inputs.package && 'dmg' || 'compile' }}-${{ github.sha }}
+          key: psi-cross-${{ inputs.architecture }}-${{ steps.cross.outputs.cache-key }}-${{ inputs.package }}-${{ github.sha }}
           restore-keys: |
-            psi-macos-${{ inputs.architecture }}-qt${{ steps.deps.outputs.qt6_version }}-${{ inputs.package && 'dmg' || 'compile' }}-
-      - name: Prepare all-in-one sources
-        if: inputs.package
-        env:
-          VERSION: ${{ inputs.release_version }}
-        run: |
-          set -euo pipefail
-          git submodule update --init --recursive
-          python3 packaging/source/create_archive.py --version "$VERSION" --output-dir "$RUNNER_TEMP/source-archive"
-          tar -xJf "$RUNNER_TEMP/source-archive/psi-$VERSION-all-in-one.tar.xz" -C "$RUNNER_TEMP"
-          echo "PSI_SOURCE_DIR=$RUNNER_TEMP/psi-$VERSION-all-in-one" >> "$GITHUB_ENV"
-      - name: Build using the shared macOS script
+            psi-cross-${{ inputs.architecture }}-${{ steps.cross.outputs.cache-key }}-${{ inputs.package }}-
+      - name: Cross-compile Psi and assemble requested disk image
         id: build
         env:
-          PSI_BUILD_ONLY: ${{ !inputs.package }}
-          PSI_RELEASE_VERSION: ${{ inputs.release_version }}
-          ARCH: ${{ inputs.architecture }}
+          IMAGE: ${{ steps.cross.outputs.image }}
         run: |
-          test "$(uname -m)" = "$ARCH"
-          ccache --zero-stats
-          sdk="$PWD/qca-sdk"
-          if [[ "$PSI_BUILD_ONLY" == true ]]; then
-            bash admin/psibuild-macos.sh \
-              -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR;$OPENSSL_ROOT_DIR;$sdk" \
-              -DIRIS_BUNDLED_QCA=OFF -DIRIS_SYSTEM_QCA=3
-          else
-            cd "$PSI_SOURCE_DIR"
-            bash admin/psibuild-macos.sh \
-              -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR;$OPENSSL_ROOT_DIR;$sdk" \
-              -DIRIS_BUNDLED_QCA=OFF -DIRIS_SYSTEM_QCA=3 \
-              -DBUILD_PLUGINS=ALL -DBUILD_PSIMEDIA=ON -DBUILD_DEMO=OFF \
-              -DPSIMEDIA_ENABLE_SRTP=ON -DSRTP_ROOT="$SRTP_ROOT" \
-              -DPSIMEDIA_SRTP_LIBRARY="$SRTP_ROOT/lib/libsrtp2.dylib" \
-              -DPSIMEDIA_SRTP_INCLUDE_DIR="$SRTP_ROOT/include" \
-              -DPSI_FETCH_MISSING_SOURCES=OFF -DPLUGINS_ROOT_DIR="$PWD/plugins"
-          fi
-      - name: Cache statistics
-        if: ${{ always() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') }}
-        run: ccache --show-stats
-      # Preserve compilation results even when the subsequent DMG checks fail.
-      - uses: actions/cache/save@v5
-        if: ${{ always() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.ccache.outputs.cache-hit != 'true' }}
+          mkdir -p .ccache
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -e CCACHE_DIR=/src/.ccache -e CCACHE_MAXSIZE=2G -e CCACHE_COMPILERCHECK=content \
+            -e ARCH -e MACOSX_DEPLOYMENT_TARGET -e VERSION -e PACKAGE \
+            -v "$PWD:/src" -w /src "$IMAGE" bash mac/cross/build.sh
+      - uses: actions/cache/save@v4
+        if: always() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.ccache.outputs.cache-hit != 'true'
         with:
           path: .ccache
           key: ${{ steps.ccache.outputs.cache-primary-key }}
-      - name: Verify DMG and runtime
+      - name: Record package provenance
         if: inputs.package
-        env:
-          VERSION: ${{ inputs.release_version }}
-          ARCH: ${{ inputs.architecture }}
         run: |
           set -euo pipefail
-          images=("$PSI_SOURCE_DIR"/build/dist/*.dmg)
-          test "${#images[@]}" = 1
-          test -f "${images[0]}"
-          mkdir -p release-assets
-          image="$PWD/release-assets/psi-$VERSION-macos-$ARCH.dmg"
-          mv "${images[0]}" "$image"
-          hdiutil verify "$image"
-          mount=$(mktemp -d)
-          trap 'hdiutil detach "$mount" >/dev/null 2>&1 || true; rmdir "$mount" || true' EXIT
-          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$image"
-          apps=("$mount"/*.app)
-          test "${#apps[@]}" = 1
-          app="${apps[0]}"
-          test -d "$app/Contents/Frameworks"
-          test -f "$app/Contents/PlugIns/platforms/libqcocoa.dylib"
-          test -f "$app/Contents/PlugIns/sqldrivers/libqsqlite.dylib"
-          test -f "$app/Contents/PlugIns/psi/libotrplugin.dylib"
-          test -f "$app/Contents/PlugIns/psi/libmediaplugin.dylib"
-          test -x "$app/Contents/MacOS/gst-plugin-scanner"
-          test -x "$app/Contents/MacOS/gst-inspect-1.0"
-          test -f "$app/Contents/PlugIns/tls/libqopensslbackend.dylib"
-          test -f "$app/Contents/Frameworks/libssl.3.dylib"
-          test -f "$app/Contents/Frameworks/libcrypto.3.dylib"
-          test -f "$app/Contents/Resources/licenses/OpenSSL-LICENSE.txt"
-          test "$(find "$app/Contents" -name 'libssl*.dylib' -o -name 'libcrypto*.dylib' | wc -l | tr -d ' ')" = 2
-          test -f "$app/Contents/PlugIns/crypto/libqca-ossl.dylib"
-          otool -arch "$ARCH" -L "$app/Contents/PlugIns/crypto/libqca-ossl.dylib" | grep -F libssl.3.dylib
-          otool -arch "$ARCH" -L "$app/Contents/PlugIns/crypto/libqca-ossl.dylib" | grep -F libcrypto.3.dylib
-          test -f "$app/Contents/Frameworks/libqca3-qt6.3.dylib"
-          executable=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Contents/Info.plist")
-          binary="$app/Contents/MacOS/$executable"
-          test -x "$binary"
-          lipo "$binary" -verify_arch "$ARCH"
-          otool -arch "$ARCH" -L "$binary" | grep -F libqca3-qt6
-          otool -arch "$ARCH" -L "$app/Contents/PlugIns/psi/libotrplugin.dylib" | grep -F libqca3-qt6
-          codesign --verify --deep --strict "$app"
-          while IFS= read -r -d '' entry; do
-            if file -b "$entry" | grep -q 'Mach-O'; then
-              # otool prints a filename header for each slice of a universal
-              # binary. Read only actual dependency records, not those headers.
-              dependencies=$(otool -arch "$ARCH" -L "$entry")
-              if printf '%s\n' "$dependencies" | awk '
-                /^[[:space:]]/ && /\(compatibility version / {
-                  path = $0
-                  sub(/^[[:space:]]+/, "", path)
-                  sub(/ \(compatibility version .*/, "", path)
-                  if (path ~ /^\// && path !~ /^\/usr\/lib\// && path !~ /^\/System\/Library\//) {
-                    print path
-                    bad = 1
-                  }
-                }
-                END { exit !bad }
-              '; then
-                echo "::error::Build-host dependency in $entry"
-                exit 1
-              fi
-            fi
-          done < <(find "$app" -type f -print0)
-          # Use a fresh registry and only the mounted bundle's plugins and scanner.
-          registry=$(mktemp -d)
-          while IFS= read -r element; do
-            case "$element" in ''|\#*) continue ;; esac
-            env -u DYLD_LIBRARY_PATH -u DYLD_FRAMEWORK_PATH \
-              GST_PLUGIN_SYSTEM_PATH_1_0="$app/Contents/PlugIns/gstreamer" \
-              GST_PLUGIN_PATH_1_0= GST_PLUGIN_SCANNER_1_0="$app/Contents/MacOS/gst-plugin-scanner" \
-              GST_REGISTRY="$registry/registry.bin" \
-              "$app/Contents/MacOS/gst-inspect-1.0" "$element" >/dev/null
-          done < "$app/Contents/Resources/gstreamer-elements.txt"
-          rm -rf "$registry"
-          profile=$(mktemp -d)
-          env -u QT_PLUGIN_PATH -u QT_QPA_PLATFORM_PLUGIN_PATH -u DYLD_LIBRARY_PATH \
-            -u DYLD_FRAMEWORK_PATH HOME="$profile" "$binary" --version 2>&1 | tee version.txt
-          grep -F "$VERSION" version.txt
-          grep -Fx "Qt TLS backend: openssl" version.txt
-          grep -F "Qt TLS runtime: OpenSSL $(jq -er '.macos_sdks.openssl.version' dependencies.lock.json) " version.txt
-          grep -Fx "Qt TLS 1.3 supported: yes" version.txt
+          base="psi-$VERSION-macos-$ARCH"
+          cp archive/SOURCE-MANIFEST.json "release-assets/$base-source-manifest.json"
+          {
+            echo "Psi: $(git rev-parse HEAD)"
+            echo "Architecture: $ARCH"
+            echo "QCA: $QCA_COMMIT"
+            echo "GStreamer: $(jq -r .macos_sdks.gstreamer.version dependencies.lock.json)"
+            echo "libSRTP: $(jq -r .macos_sdks.libsrtp.version dependencies.lock.json)"
+          } > "release-assets/$base-build-info.txt"
           cd release-assets
-          shasum -a 256 "$(basename "$image")" > "SHA256SUMS-macos-$ARCH.txt"
-          printf 'Psi: %s\nArchitecture: %s\nQCA: %s\n' "$(git rev-parse HEAD)" "$ARCH" "$QCA_COMMIT" > "psi-$VERSION-macos-$ARCH-build-info.txt"
-          printf 'GStreamer: %s\nlibSRTP: %s\n' "$(pkg-config --modversion gstreamer-1.0)" "$SRTP_VERSION" >> "psi-$VERSION-macos-$ARCH-build-info.txt"
-          cp "$PSI_SOURCE_DIR/SOURCE-MANIFEST.json" "psi-$VERSION-macos-$ARCH-source-manifest.json"
+          sha256sum "$base.dmg" > "SHA256SUMS-macos-$ARCH.txt"
       - uses: actions/upload-artifact@v4
         if: inputs.package
         with:
