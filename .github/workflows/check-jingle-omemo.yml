@@ -1,0 +1,33 @@
+name: Jingle OMEMO file transfer check
+on:
+  push:
+    branches: [ai/check-jingle-omemo-1334]
+permissions:
+  contents: read
+jobs:
+  transfer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build zlib1g-dev libusrsctp-dev qt6-base-dev libomemo-c-dev libssl-dev
+          git submodule update --init --depth 1 iris
+          git -C iris rev-parse HEAD
+      - uses: ./.github/actions/load-dependencies
+        with:
+          require-iris: 'true'
+          qca-asset: qca3-deb-ubuntu-24.04.zip
+          qca-install-mode: apt
+      - name: Build file transfer tests
+        run: |
+          cmake -S iris -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DUSE_QT6=ON -DIRIS_SYSTEM_QCA=3 -DIRIS_BUNDLED_QCA=OFF -DIRIS_ENABLE_OMEMO=ON -DIRIS_BUNDLED_OMEMO_C=OFF -DIRIS_BUNDLED_USRSCTP=OFF -DIRIS_ENABLE_JINGLE_SCTP=ON -DIRIS_BUILD_TESTS=ON
+          cmake --build build --parallel 4 --target omemo_jet_test omemo_dtls_test
+      - name: Transfer and verify files on both transports
+        run: |
+          set -eo pipefail
+          ctest --test-dir build -V --no-tests=error -R '^omemo_(jet|dtls)$' | tee result.log
+          grep -F 'JET-OMEMO tests passed' result.log
+          grep -F 'OMEMO DTLS verification tests passed' result.log
