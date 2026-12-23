@@ -7,6 +7,7 @@ param(
 
     [string]$ReleaseVersion = '',
 
+    [switch]$PsiPlus,
     [switch]$BuildOnly,
 
     [switch]$RunTests
@@ -17,6 +18,9 @@ Set-StrictMode -Version Latest
 
 . (Join-Path $PSScriptRoot 'invoke_checked.ps1')
 
+if ($PsiPlus -and ($ReleaseVersion -or $BuildOnly)) {
+    throw 'Psi+ packaging cannot override the Git version or use build-only mode'
+}
 if ($ReleaseVersion) {
     Invoke-Checked cmake @("-DPSI_RELEASE_VERSION=$ReleaseVersion", '-P', 'cmake/modules/psi-release-version.cmake')
 }
@@ -96,8 +100,6 @@ $configureArgs = @(
     '-DCMAKE_CXX_FLAGS=/D_WIN32_WINNT=0x0A00 /DWINVER=0x0A00',
     '-DQT_DEFAULT_MAJOR_VERSION=6',
     '-DUSE_QT6=ON',
-    '-DPSI_WINDOWS_AUTO_UPDATE=ON',
-    "-DPSI_UPDATE_VERIFY_KEY_FILE=$updatePublicKey",
     '-DUSE_MXE=OFF',
     '-DUSE_CCACHE=OFF',
     '-DCMAKE_C_COMPILER_LAUNCHER=ccache',
@@ -124,6 +126,12 @@ $configureArgs = @(
     '-DINSTALL_EXTRA_FILES=ON'
 )
 
+if ($PsiPlus) {
+    $configureArgs += @('-DPSI_PLUS=ON', '-DPSI_WINDOWS_AUTO_UPDATE=OFF')
+} else {
+    $configureArgs += @('-DPSI_PLUS=OFF', '-DPSI_WINDOWS_AUTO_UPDATE=ON', "-DPSI_UPDATE_VERIFY_KEY_FILE=$updatePublicKey")
+}
+
 # This profile builds directly from Git, not a source export. A requested
 # release may not be tagged yet, so pass its validated explicit version.
 if ($ReleaseVersion) {
@@ -135,12 +143,15 @@ if ($LASTEXITCODE -ne 0) {
     throw "CMake configure failed with exit code $LASTEXITCODE"
 }
 
-$trustHeader = Join-Path $buildDir 'src/UpdateTrustConfig.h'
-$trustText = (Get-Content -LiteralPath $trustHeader -Raw).Replace("`r`n", "`n")
-$keyText = (Get-Content -LiteralPath $updatePublicKey -Raw).Replace("`r`n", "`n").Trim()
-if (-not $trustText.Contains('signaturesRequired = 1 != 0;') -or -not $trustText.Contains($keyText)) {
-    throw 'Official Windows build does not require the pinned update signature'
+if (-not $PsiPlus) {
+    $trustHeader = Join-Path $buildDir 'src/UpdateTrustConfig.h'
+    $trustText = (Get-Content -LiteralPath $trustHeader -Raw).Replace("`r`n", "`n")
+    $keyText = (Get-Content -LiteralPath $updatePublicKey -Raw).Replace("`r`n", "`n").Trim()
+    if (-not $trustText.Contains('signaturesRequired = 1 != 0;') -or -not $trustText.Contains($keyText)) {
+        throw 'Official Windows build does not require the pinned update signature'
+    }
 }
+
 $configureText = Get-Content $configureLog -Raw
 foreach ($required in @(
     'QCA: selected system QCA 3',
@@ -163,34 +174,36 @@ foreach ($required in @(
 }
 
 Invoke-Checked cmake @('--build', $buildDir, '--parallel', '4')
-Invoke-Checked cmake @('--build', $buildDir, '--target', 'PsiUpdateProbe', 'PsiUpdateArchiveTest', 'PsiSignedUpdateProbe', 'PsiUpdateBannerTest', '--parallel', '4')
-$launcher = Get-ChildItem $buildDir -Recurse -Filter 'PsiLauncher.exe' -File | Select-Object -First 1
-$updater = Get-ChildItem $buildDir -Recurse -Filter 'PsiUpdater.exe' -File | Select-Object -First 1
-$probe = Get-ChildItem $buildDir -Recurse -Filter 'PsiUpdateProbe.exe' -File | Select-Object -First 1
-$archiveTest = Get-ChildItem $buildDir -Recurse -Filter 'PsiUpdateArchiveTest.exe' -File | Select-Object -First 1
-$signedProbe = Get-ChildItem $buildDir -Recurse -Filter 'PsiSignedUpdateProbe.exe' -File | Select-Object -First 1
-$bannerTest = Get-ChildItem $buildDir -Recurse -Filter 'PsiUpdateBannerTest.exe' -File | Select-Object -First 1
-if (-not $launcher -or -not $updater -or -not $probe -or -not $archiveTest -or -not $signedProbe -or -not $bannerTest) {
-    throw 'Windows updater smoke binaries are missing'
-}
-& tests/windows-update/smoke.ps1 -Launcher $launcher.FullName -Updater $updater.FullName -Probe $probe.FullName
-$fixtures = Join-Path $buildDir 'update-fixtures'
-Invoke-Checked python @('tests/windows-update/make-fixtures.py', $fixtures)
-$testOldPath = $env:PATH
-$oldQcaPluginPath = $env:QCA_PLUGIN_PATH
-$oldQpa = $env:QT_QPA_PLATFORM
-try {
-    $env:PATH = "$(Join-Path $env:QT_ROOT_DIR 'bin');$(Join-Path $sdkDir 'bin');$env:PATH"
-    $env:QCA_PLUGIN_PATH = $qcaPluginPath
-    $env:QT_QPA_PLATFORM = 'offscreen'
-    Invoke-Checked $archiveTest.FullName @($fixtures)
-    Invoke-Checked $bannerTest.FullName @('-v1')
-    Invoke-Checked python @('tests/windows-update/signed_https_smoke.py', '--probe', $signedProbe.FullName,
-        '--launcher', $launcher.FullName, '--updater', $updater.FullName, '--stub', $probe.FullName)
-} finally {
-    $env:PATH = $testOldPath
-    $env:QCA_PLUGIN_PATH = $oldQcaPluginPath
-    $env:QT_QPA_PLATFORM = $oldQpa
+if (-not $PsiPlus) {
+    Invoke-Checked cmake @('--build', $buildDir, '--target', 'PsiUpdateProbe', 'PsiUpdateArchiveTest', 'PsiSignedUpdateProbe', 'PsiUpdateBannerTest', '--parallel', '4')
+    $launcher = Get-ChildItem $buildDir -Recurse -Filter 'PsiLauncher.exe' -File | Select-Object -First 1
+    $updater = Get-ChildItem $buildDir -Recurse -Filter 'PsiUpdater.exe' -File | Select-Object -First 1
+    $probe = Get-ChildItem $buildDir -Recurse -Filter 'PsiUpdateProbe.exe' -File | Select-Object -First 1
+    $archiveTest = Get-ChildItem $buildDir -Recurse -Filter 'PsiUpdateArchiveTest.exe' -File | Select-Object -First 1
+    $signedProbe = Get-ChildItem $buildDir -Recurse -Filter 'PsiSignedUpdateProbe.exe' -File | Select-Object -First 1
+    $bannerTest = Get-ChildItem $buildDir -Recurse -Filter 'PsiUpdateBannerTest.exe' -File | Select-Object -First 1
+    if (-not $launcher -or -not $updater -or -not $probe -or -not $archiveTest -or -not $signedProbe -or -not $bannerTest) {
+        throw 'Windows updater smoke binaries are missing'
+    }
+    & tests/windows-update/smoke.ps1 -Launcher $launcher.FullName -Updater $updater.FullName -Probe $probe.FullName
+    $fixtures = Join-Path $buildDir 'update-fixtures'
+    Invoke-Checked python @('tests/windows-update/make-fixtures.py', $fixtures)
+    $testOldPath = $env:PATH
+    $oldQcaPluginPath = $env:QCA_PLUGIN_PATH
+    $oldQpa = $env:QT_QPA_PLATFORM
+    try {
+        $env:PATH = "$(Join-Path $env:QT_ROOT_DIR 'bin');$(Join-Path $sdkDir 'bin');$env:PATH"
+        $env:QCA_PLUGIN_PATH = $qcaPluginPath
+        $env:QT_QPA_PLATFORM = 'offscreen'
+        Invoke-Checked $archiveTest.FullName @($fixtures)
+        Invoke-Checked $bannerTest.FullName @('-v1')
+        Invoke-Checked python @('tests/windows-update/signed_https_smoke.py', '--probe', $signedProbe.FullName,
+            '--launcher', $launcher.FullName, '--updater', $updater.FullName, '--stub', $probe.FullName)
+    } finally {
+        $env:PATH = $testOldPath
+        $env:QCA_PLUGIN_PATH = $oldQcaPluginPath
+        $env:QT_QPA_PLATFORM = $oldQpa
+    }
 }
 
 if ($RunTests) {
@@ -255,14 +268,12 @@ if ($BuildOnly) {
     return
 }
 
-if (-not $ReleaseVersion) {
+if (-not $ReleaseVersion -and -not $PsiPlus) {
     throw 'All-in-one packaging requires an explicit release version'
 }
 Invoke-Checked cmake @('--install', $buildDir)
 
-# Only an explicit all-in-one Psi release includes externally released
-# plugins and PsiMedia. Ordinary CI/branch builds package Psi alone.
-if ($ReleaseVersion) {
+if ($ReleaseVersion -or $PsiPlus) {
     Invoke-Checked python @('packaging/windows/stage_released_extensions.py',
         '--root', $stageDir,
         '--plugins', (Join-Path $sourceDir 'released-plugins'),
@@ -270,7 +281,9 @@ if ($ReleaseVersion) {
         '--lock', (Join-Path $sourceDir 'dependencies.lock.json'))
 }
 
-$psiExe = Join-Path $stageDir 'psi.exe'
+$clientName = if ($PsiPlus) { 'Psi+' } else { 'Psi' }
+$binary = if ($PsiPlus) { 'psi-plus.exe' } else { 'psi.exe' }
+$psiExe = Join-Path $stageDir $binary
 if (-not (Test-Path $psiExe)) {
     throw "Installed Psi executable is missing: $psiExe"
 }
@@ -284,7 +297,7 @@ if (-not $translation) {
 Copy-Item (Join-Path $sourceDir 'COPYING') (Join-Path $stageDir 'COPYING')
 Copy-Item (Join-Path $sourceDir 'README.html') (Join-Path $stageDir 'README.html')
 
-Invoke-Checked python @('packaging/windows/prepare_package_msvc.py',
+Invoke-Checked python @('packaging/windows/prepare_package_msvc.py', '--executable', $binary,
     '--root', $stageDir,
     '--sdk', $sdkDir,
     '--qt-root', $env:QT_ROOT_DIR,
@@ -296,6 +309,12 @@ Invoke-Checked python @('packaging/windows/prepare_package_msvc.py',
 # and numeric fields as the actual executable, not a second parser.
 $versionInfo = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($psiExe)
 $appVersion = $ReleaseVersion
+if ($PsiPlus) {
+    if ($versionInfo.ProductName -cne 'Psi+' -or $configureText -notmatch 'Psi\+ version set: ([0-9.]+) \(') {
+        throw 'Missing Psi+ branding or Git snapshot version'
+    }
+    $appVersion = $Matches[1]
+}
 if ($versionInfo.ProductVersion -cne $appVersion) {
     throw "Psi executable version '$($versionInfo.ProductVersion)' differs from '$appVersion'"
 }
@@ -305,10 +324,10 @@ $numericVersion = @($versionInfo.FileMajorPart, $versionInfo.FileMinorPart,
 $psiRevision = (git rev-parse HEAD).Trim()
 $qtVersion = (& "$env:QT_ROOT_DIR\bin\qmake.exe" -query QT_VERSION).Trim()
 @"
-Psi Windows package
+$clientName Windows package
 ===================
-Psi version: $appVersion
-Psi revision: $psiRevision
+$clientName version: $appVersion
+$clientName revision: $psiRevision
 Windows profile: modern
 Compiler: MSVC $env:VCToolsVersion
 Target baseline: Windows 10 (_WIN32_WINNT=0x0A00, WINVER=0x0A00)
@@ -317,16 +336,22 @@ Chat rendering: Native
 Translations: psi-im/psi-l10n $l10nRevision
 "@ | Set-Content (Join-Path $stageDir 'BUILD-INFO.txt') -Encoding utf8
 
-$packageBase = "psi-$appVersion-win10-x64"
+$packageBase = if ($PsiPlus) { "psi-plus-$appVersion-$($psiRevision.Substring(0,8))-win10-x64" } else { "psi-$appVersion-win10-x64" }
 $zipFile = Join-Path $outputDir "$packageBase.zip"
 $setupFile = Join-Path $outputDir "$packageBase-setup.exe"
 $manifest = Join-Path $outputDir 'uninstall-modern.nsh'
 $versionedStage = Join-Path $sourceDir 'package-msvc-versioned'
 Remove-Item $versionedStage -Recurse -Force -ErrorAction SilentlyContinue
-Invoke-Checked python @('packaging/windows/stage_versioned.py',
-    '--runtime', $stageDir, '--destination', (Join-Path $versionedStage 'Psi'),
-    '--version', $appVersion)
-$stageDir = Join-Path $versionedStage 'Psi'
+if ($PsiPlus) {
+    $stageDir = Join-Path $versionedStage $clientName
+    New-Item -ItemType Directory -Path $versionedStage | Out-Null
+    Move-Item -LiteralPath (Join-Path $sourceDir 'package-msvc-modern') -Destination $stageDir
+} else {
+    Invoke-Checked python @('packaging/windows/stage_versioned.py',
+        '--runtime', $stageDir, '--destination', (Join-Path $versionedStage 'Psi'),
+        '--version', $appVersion)
+    $stageDir = Join-Path $versionedStage 'Psi'
+}
 
 Invoke-Checked python @('packaging/windows/generate_nsis_manifest.py',
     '--root', $stageDir, '--output', $manifest)
@@ -334,24 +359,27 @@ Invoke-Checked python @('packaging/windows/generate_nsis_manifest.py',
 Remove-Item $zipFile, $setupFile -Force -ErrorAction SilentlyContinue
 Push-Location $versionedStage
 try {
-    Invoke-Checked cmake @('-E', 'tar', 'cf', $zipFile, '--format=zip', 'Psi')
+    Invoke-Checked cmake @('-E', 'tar', 'cf', $zipFile, '--format=zip', $clientName)
 } finally {
     Pop-Location
 }
 Invoke-Checked cmake @('-E', 'tar', 'tf', $zipFile)
 
 $makensis = (Get-Command makensis.exe -ErrorAction Stop).Source
+$icon = if ($PsiPlus) { 'win32/app-plus.ico' } else { 'win32/app.ico' }
+$scriptPath = if ($PsiPlus) { 'packaging/windows/psi.nsi' } else { 'packaging/windows/psi-versioned.nsi' }
 $nsisArgs = @(
     "-DAPP_VERSION=$appVersion",
     "-DAPP_VERSION_NUMERIC=$numericVersion",
     "-DSOURCE_DIR=$stageDir",
     "-DUNINSTALL_MANIFEST=$manifest",
     "-DOUTPUT_FILE=$setupFile",
-    "-DAPP_ICON=$(Join-Path $sourceDir 'win32\app.ico')",
+    "-DAPP_ICON=$(Join-Path $sourceDir $icon)",
     "-DLICENSE_FILE=$(Join-Path $sourceDir 'COPYING')",
-    (Join-Path $sourceDir 'packaging\windows\psi-versioned.nsi')
+    (Join-Path $sourceDir $scriptPath)
 )
 
+if ($PsiPlus) { $nsisArgs = @('-DPSI_PLUS') + $nsisArgs }
 Invoke-Checked $makensis $nsisArgs
 
 if (-not (Test-Path $setupFile) -or (Get-Item $setupFile).Length -eq 0) {

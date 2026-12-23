@@ -158,6 +158,7 @@ def main() -> int:
     parser.add_argument("--source-root", type=Path, required=True)
     parser.add_argument("--qt-conf", type=Path, required=True)
     parser.add_argument("--report", type=Path, required=True)
+    parser.add_argument("--executable", choices=("psi.exe", "psi-plus.exe"), default="psi.exe")
     args = parser.parse_args()
 
     root = args.root.resolve()
@@ -167,7 +168,7 @@ def main() -> int:
     qt_conf = args.qt_conf.resolve()
     report = args.report.resolve()
 
-    psi_exe = root / "psi.exe"
+    psi_exe = root / args.executable
     if not psi_exe.is_file():
         raise SystemExit(f"Installed Psi executable is missing: {psi_exe}")
 
