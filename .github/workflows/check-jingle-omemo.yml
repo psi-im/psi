@@ -31,3 +31,7 @@ jobs:
           ctest --test-dir build -V --no-tests=error -R '^omemo_(jet|dtls)$' | tee result.log
           grep -F 'JET-OMEMO tests passed' result.log
           grep -F 'OMEMO DTLS verification tests passed' result.log
+          grep -F 'JET-OMEMO legacy passed' result.log
+          grep -F 'JET-OMEMO 2 passed' result.log
+          grep -F 'OMEMO legacy DTLS verification passed' result.log
+          grep -F 'OMEMO 2 DTLS verification passed' result.log
