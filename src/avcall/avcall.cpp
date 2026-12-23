@@ -260,6 +260,11 @@ public:
             sendJmi(AvCallPolicy::endProposal(jmiId, incoming ? Jingle::Origin::Responder : Jingle::Origin::Initiator));
     }
 
+    void finishNegotiatedCall(bool wasActive)
+    {
+        jmiCompletion.finish(this, wasActive, [this](const auto &message) { return sendJmi(message); });
+    }
+
     void cancelJmiUi(const QString &message)
     {
         if (jmiClosed)
@@ -944,11 +949,6 @@ private slots:
             syncActiveTransmit();
         else
             maybeActivateMedia();
-    }
-
-    void finishNegotiatedCall(bool wasActive)
-    {
-        jmiCompletion.finish(this, wasActive, [this](const auto &message) { return sendJmi(message); });
     }
 
     void sessionTerminated()
