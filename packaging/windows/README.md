@@ -54,3 +54,5 @@ TLS and embed it in NSIS:
 
 No checksum is pinned for these Microsoft redirect URLs; their purpose is to
 track Microsoft's serviced redistributable for the selected runtime line.
+
+<!-- Temporary build-only validation of master e56c096; do not merge. -->
