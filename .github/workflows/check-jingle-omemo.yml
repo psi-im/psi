@@ -1,38 +1,306 @@
-name: Jingle OMEMO file transfer check
+name: Psi OMEMO sharing without HTTP Upload
 on:
   push:
     branches: [ai/check-jingle-omemo-1334]
+
 permissions:
   contents: read
+
+concurrency:
+  group: encryption-prosody-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
 jobs:
-  transfer:
+  build:
+    name: Qt6 / bundled QCA / real Psi encryption
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 75
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      ENCRYPTION_SUITE: omemo
+      REQUIRE_PROVIDER_EXTENSIONS: ${{ github.event_name != 'workflow_dispatch' || inputs.require_provider_extensions }}
     steps:
       - uses: actions/checkout@v4
-      - name: Install dependencies
+        with:
+          fetch-depth: 0
+          submodules: false
+      - name: Restore compiler cache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: psi-ubuntu2404-qt6-gcc-${{ github.sha }}
+          restore-keys: |
+            psi-ubuntu2404-qt6-gcc-
+      - name: Install Qt6 and build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends cmake ninja-build zlib1g-dev libusrsctp-dev qt6-base-dev libomemo-c-dev libssl-dev
-          git submodule update --init iris
-          git -C iris fetch --tags
-          git -C iris rev-parse HEAD
-      - uses: ./.github/actions/load-dependencies
+          sudo apt-get install -y --no-install-recommends \
+            ccache cmake ninja-build g++ pkg-config dbus gdb gnupg \
+            qt6-base-dev qt6-multimedia-dev qt6-svg-dev libqt6sql6-sqlite \
+            gstreamer1.0-plugins-good gstreamer1.0-libav \
+            libhttp-parser-dev libhunspell-dev libminizip-dev libomemo-c-dev \
+            libotr5-dev libprotobuf-c-dev libsm-dev libssl-dev \
+            libsrtp2-dev libtidy-dev libusrsctp-dev libxss-dev zlib1g-dev
+      - name: Initialize pinned sources
+        run: |
+          git submodule update --init --depth 1 \
+            3rdparty/http-parser 3rdparty/qhttp 3rdparty/qite 3rdparty/qsourcehighlite
+          git submodule update --init --depth 1 iris
+      - name: Validate dependency locks
+        uses: ./.github/actions/load-dependencies
         with:
           require-iris: 'true'
-          qca-asset: qca3-deb-ubuntu-24.04.zip
-          qca-install-mode: apt
-      - name: Build file transfer tests
+      - uses: actions/checkout@v4
+        if: env.ENCRYPTION_SUITE != 'omemo'
+        with:
+          repository: psi-im/plugins
+          # Use the released plugin revision from the dependency lock by default.
+          ref: ${{ inputs.plugins_ref || env.PLUGINS_REF }}
+          path: encryption-plugins
+      - name: Probe missing upload in both sharing dialogs
         run: |
-          cmake -S iris -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DUSE_QT6=ON -DIRIS_SYSTEM_QCA=3 -DIRIS_BUNDLED_QCA=OFF -DIRIS_ENABLE_OMEMO=ON -DIRIS_BUNDLED_OMEMO_C=OFF -DIRIS_BUNDLED_USRSCTP=OFF -DIRIS_ENABLE_JINGLE_SCTP=ON -DIRIS_BUILD_TESTS=ON
-          cmake --build build --parallel 4 --target omemo_jet_test omemo_dtls_test
-      - name: Transfer and verify files on both transports
+          python3 - <<'PY'
+          from pathlib import Path
+          base = Path("tests/serverless")
+          p = base / "omemo-prosody.cfg.lua"
+          p.write_text(p.read_text().split('Component "upload.localhost"')[0])
+          p = base / "omemo-modules/mod_omemo_ui_test.lua"
+          with p.open("a") as f:
+              f.write("""
+          for _, target in ipairs({"full","bare","host"}) do
+              module:hook("pre-iq/" .. target, function(event)
+                  if event.stanza:get_child("jingle", "urn:xmpp:jingle:1") then
+                      module:log("error", "UNEXPECTED_JINGLE_IQ")
+                  end
+              end, 1000)
+          end
+          """)
+          p = base / "gui_driver.cpp"
+          s = p.read_text()
+          a = s.index('            if (fileShareDialog() || !otrRenderedMessages().contains(caption))')
+          b = s.index('            stage = 36;', a)
+          s = '#include <QAbstractItemView>\n' + s[:a] + '''
+                      auto *dialog = fileShareDialog();
+                      if (!dialog) { fail("Unexpected publication without HTTP Upload"); return; }
+                      auto *buttons = dialog->findChild<QDialogButtonBox *>("buttonBox");
+                      if (!buttons || !buttons->button(QDialogButtonBox::Apply)->isEnabled()) return;
+                      auto *view = dialog->findChild<QAbstractItemView *>("lv_files");
+                      if (!view || !view->model() || !view->model()->rowCount()) { fail("Missing file row"); return; }
+                      const auto tip = view->model()->index(0, 0).data(Qt::ToolTipRole).toString();
+                      qInfo("UI-PROBE OMEMO FAILURE TOOLTIP: %s", qPrintable(tip));
+                      if (!tip.contains(QStringLiteral("HTTP upload service is unavailable"))) {
+                          fail("Unexpected reason for failure");
+                          return;
+                      }
+                      qInfo("UI-PROBE OMEMO SHARE BLOCKED");
+                      buttons->button(QDialogButtonBox::Cancel)->click();
+          ''' + s[b:]
+          p.write_text(s)
+          p = base / "omemo_prosody.py"
+          s = p.read_text()
+          a = s.index('            wait_for(lambda: marker("UI-PROBE OMEMO FILE SENT")')
+          b = s.index('        (barriers / "finish").touch()', a)
+          p.write_text(s[:a] + '''            wait_for(lambda: marker("UI-PROBE OMEMO SHARE BLOCKED"), "missing HTTP Upload in both clients", processes, 90)
+                      if not marker("UI-PROBE OMEMO FILE CANCELLED"):
+                          raise RuntimeError("Missing cancellation")
+                      print("EXPECTED_NO_UPLOAD_REPRODUCED", flush=True)
+          ''' + s[b:])
+          PY
+      - name: Configure compiler cache
         run: |
-          set -eo pipefail
-          ctest --test-dir build -V --no-tests=error -R '^omemo_(jet|dtls)$' | tee result.log
-          grep -F 'JET-OMEMO tests passed' result.log
-          grep -F 'OMEMO DTLS verification tests passed' result.log
-          grep -F 'JET-OMEMO legacy passed' result.log
-          grep -F 'JET-OMEMO 2 passed' result.log
-          grep -F 'OMEMO legacy DTLS verification passed' result.log
-          grep -F 'OMEMO 2 DTLS verification passed' result.log
+          ccache --max-size=1G
+          ccache --zero-stats
+      # Reproduce the reported configuration: Iris builds its locked QCA
+      # statically from source, rather than consuming the shared QCA SDK.
+      - name: Configure and build Psi with bundled QCA
+        run: |
+          echo "Testing bundled QCA $QCA_TAG ($QCA_COMMIT) from Iris dependency lock"
+          targets=(psi serverless_ui_probe account_message_receipt_test)
+          extra=()
+          if [[ "$ENCRYPTION_SUITE" == all || "$ENCRYPTION_SUITE" == otr ]]; then
+            extra+=(-DPSI_ENABLE_OTR_PROSODY_TEST=ON
+                    "-DPSI_TEST_OTR_SOURCE=$GITHUB_WORKSPACE/encryption-plugins/generic/otrplugin")
+            targets+=(otr_prosody_peer)
+          fi
+          if [[ "$ENCRYPTION_SUITE" == all || "$ENCRYPTION_SUITE" == openpgp ]]; then
+            extra+=("-DPSI_TEST_OPENPGP_SOURCE=$GITHUB_WORKSPACE/encryption-plugins/generic/openpgpplugin")
+            targets+=(openpgpplugin)
+          fi
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DPSI_RC_MUC_RUNTIME_TEST=ON \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DUSE_QT6=ON -DQT_DEFAULT_MAJOR_VERSION=6 \
+            -DBUNDLED_IRIS=ON \
+            -DIRIS_BUNDLED_QCA=ON -DIRIS_SYSTEM_QCA=3 \
+            -DIRIS_BUNDLED_USRSCTP=OFF -DIRIS_BUNDLED_OMEMO_C=OFF \
+            -DENABLE_PLUGINS=OFF -DBUILD_PSIMEDIA=OFF \
+            -DUSE_KEYCHAIN=OFF -DUSE_HUNSPELL=ON \
+            -DENABLE_OMEMO=ON -DBUILD_TESTING=ON -DPSI_ENABLE_SERVERLESS_UI_TEST=ON \
+            "${extra[@]}"
+          cmake --build build --target "${targets[@]}" --parallel 4
+          ctest --test-dir build --output-on-failure -R '^account_message_receipt$'
+      - name: Verify bundled QCA linkage
+        id: linkage
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fx 'BUNDLED_IRIS:BOOL=ON' build/CMakeCache.txt
+          grep -Fx 'IRIS_BUNDLED_QCA:BOOL=ON' build/CMakeCache.txt
+          for archive in libqca3-qt6.a libqca-ossl.a libqca-ossl-provider.a; do
+            test -n "$(find build/_deps/qca/install -name "$archive" -type f -print -quit)"
+          done
+          binaries=(build/psi/psi)
+          if [[ "$ENCRYPTION_SUITE" == all || "$ENCRYPTION_SUITE" == otr ]]; then
+            plugin="$(find build -name 'libotrplugin.so' -print -quit)"
+            test -f "$plugin"
+            echo "OTR plugin dynamic exports:"
+            nm -D --defined-only "$plugin" | c++filt | head -n 40 || true
+            binaries+=(build/psi/otr_prosody_peer "$plugin")
+          fi
+          if [[ "$ENCRYPTION_SUITE" == all || "$ENCRYPTION_SUITE" == openpgp ]]; then
+            plugin="$(find build -name 'libopenpgpplugin.so' -print -quit)"
+            test -f "$plugin"
+            binaries+=("$plugin")
+          fi
+          for binary in "${binaries[@]}"; do
+            echo "Checking $binary"
+            dependencies="$(ldd "$binary")"
+            printf '%s\n' "$dependencies"
+            if grep -E 'libqca|not found' <<< "$dependencies"; then
+              echo "::error::Unexpected shared QCA or unresolved dependency in $binary"
+              exit 1
+            fi
+          done
+      - name: OTR runtime (QCA and libotr, both directions)
+        if: steps.linkage.outcome == 'success' && (env.ENCRYPTION_SUITE == 'all' || env.ENCRYPTION_SUITE == 'otr')
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$REQUIRE_PROVIDER_EXTENSIONS" == "true" ]]; then
+            export PSI_UI_REQUIRE_OTR_EXTRAS=1
+            export PSI_UI_REQUIRE_OTR_DISCOVERY=1
+          fi
+          plugin="$(find build -name 'libotrplugin.so' -print -quit)"
+          test -f "$plugin"
+          test -x build/psi/psi
+          test -x build/psi/otr_prosody_peer
+          test -f build/tests/serverless/styles/libserverless_ui_probe.so
+          failed=0
+          for mode in qca libotr; do
+            for direction in outgoing incoming; do
+              docker run -d --name otr-prosody -p 127.0.0.1:55323:5222 \
+                -v "$GITHUB_WORKSPACE/qa/integration/mam-live/muc-prosody.cfg.lua:/etc/prosody/prosody.cfg.lua:ro" \
+                prosodyim/prosody:13.0
+              trap 'docker logs otr-prosody || true; docker rm -f otr-prosody || true' EXIT
+              docker exec otr-prosody prosodyctl register user01 localhost ci-pass-01
+              docker exec otr-prosody prosodyctl register user02 localhost ci-pass-02
+              flags=()
+              if [[ "$direction" == incoming ]]; then flags+=(--incoming); fi
+              python3 tests/serverless/otr_prosody.py --psi build/psi/psi \
+                --peer build/psi/otr_prosody_peer --probe build/tests/serverless \
+                --plugin "$plugin" --output "$RUNNER_TEMP/otr-prosody" --mode "$mode" --gdb "${flags[@]}" || failed=1
+              mkdir -p "$RUNNER_TEMP/otr-prosody/$mode-$direction"
+              docker logs otr-prosody > "$RUNNER_TEMP/otr-prosody/$mode-$direction/prosody.log" 2>&1
+              cat "$RUNNER_TEMP/otr-prosody/$mode-$direction/prosody.log"
+              docker rm -f otr-prosody
+              trap - EXIT
+            done
+          done
+          exit "$failed"
+      - name: Generate disposable trusted HTTPS upload certificate
+        if: ${{ !cancelled() && steps.linkage.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tls="$RUNNER_TEMP/omemo-http-tls"
+          mkdir -p "$tls"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=Psi CI temporary upload CA' \
+            -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' \
+            -keyout "$tls/ca.key" -out "$tls/ca.crt"
+          openssl req -new -newkey rsa:2048 -nodes -subj '/CN=localhost' \
+            -keyout "$tls/server.key" -out "$tls/server.csr"
+          printf 'subjectAltName=DNS:localhost\nextendedKeyUsage=serverAuth\nbasicConstraints=critical,CA:FALSE\n' > "$tls/server.ext"
+          openssl x509 -req -in "$tls/server.csr" -CA "$tls/ca.crt" -CAkey "$tls/ca.key" \
+            -CAcreateserial -days 1 -extfile "$tls/server.ext" -out "$tls/server.crt"
+          # The container has a different UID; only the ephemeral leaf key
+          # and certificate are exposed to it, not the CA private key.
+          chmod 644 "$tls/server.key" "$tls/server.crt"
+          sudo install -m 644 "$tls/ca.crt" /usr/local/share/ca-certificates/psi-ci-upload.crt
+          sudo update-ca-certificates
+      - name: Two-client encryption and RTT runtime against fresh Prosody servers
+        if: ${{ !cancelled() && steps.linkage.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -x build/psi/psi
+          test -f build/tests/serverless/styles/libserverless_ui_probe.so
+          failed=0
+          if [[ "$REQUIRE_PROVIDER_EXTENSIONS" == "true" ]]; then
+            export PSI_UI_REQUIRE_OPENPGP_FILTER=1
+          fi
+          cases=()
+          if [[ "$ENCRYPTION_SUITE" == all || "$ENCRYPTION_SUITE" == omemo ]]; then
+            # Independent fresh server/profiles: a failing retention scenario
+            # must not hide an upload failure or session-only regression.
+            cases+=(legacy:files omemo2:files)
+          fi
+          if [[ "$ENCRYPTION_SUITE" == all || "$ENCRYPTION_SUITE" == openpgp ]]; then
+            cases+=(openpgp:roundtrip openpgp-ox:roundtrip)
+          fi
+          if [[ "$ENCRYPTION_SUITE" == all || "$ENCRYPTION_SUITE" == otr ]]; then
+            cases+=(otr:roundtrip)
+          fi
+          for test_case in "${cases[@]}"; do
+            profile="${test_case%%:*}"
+            scenario="${test_case#*:}"
+            output="$RUNNER_TEMP/encryption-ui/$profile-$scenario"
+            mkdir -p "$output"
+            docker run -d --name omemo-ui-prosody -p 127.0.0.1:55323:5222 -p 127.0.0.1:55324:5281 \
+              -v "$RUNNER_TEMP/omemo-http-tls/server.crt:/opt/omemo-tls/server.crt:ro" \
+              -v "$RUNNER_TEMP/omemo-http-tls/server.key:/opt/omemo-tls/server.key:ro" \
+              -e OMEMO_TEST_PROFILE="$profile" \
+              -v "$GITHUB_WORKSPACE/tests/serverless/omemo-prosody.cfg.lua:/etc/prosody/prosody.cfg.lua:ro" \
+              -v "$GITHUB_WORKSPACE/tests/serverless/omemo-modules:/opt/omemo-test:ro" \
+              prosodyim/prosody:13.0
+            trap 'docker logs omemo-ui-prosody || true; docker rm -f omemo-ui-prosody || true' EXIT
+            docker exec omemo-ui-prosody prosodyctl register user01 localhost ci-pass-01
+            docker exec omemo-ui-prosody prosodyctl register user02 localhost ci-pass-02
+            flags=()
+            if [[ "$profile" == openpgp* ]]; then
+              plugin="$(find build -name 'libopenpgpplugin.so' -print -quit)"
+              test -f "$plugin"
+              flags+=(--plugin "$plugin")
+            elif [[ "$profile" == otr ]]; then
+              plugin="$(find build -name 'libotrplugin.so' -print -quit)"
+              test -f "$plugin"
+              flags+=(--plugin "$plugin")
+            else
+              flags+=("--$scenario")
+            fi
+            python3 tests/serverless/omemo_prosody.py --psi build/psi/psi \
+              --probe build/tests/serverless --output "$output" --profile "$profile" "${flags[@]}" || failed=1
+            docker logs omemo-ui-prosody > "$output/prosody.log" 2>&1
+            grep -rhF 'UI-PROBE OMEMO FAILURE TOOLTIP' "$output" || failed=1
+            ns=urn:xmpp:omemo:2
+            if [[ "$profile" == legacy ]]; then ns=eu.siacs.conversations.axolotl; fi
+            if [[ "$profile" == openpgp ]]; then ns=jabber:x:encrypted; fi
+            if [[ "$profile" == openpgp-ox ]]; then ns=urn:xmpp:openpgp:0; fi
+            if [[ "$profile" == otr ]]; then ns=urn:xmpp:otr:0; fi
+            grep -F "OMEMO_UI_WIRE user01@localhost user02@localhost $ns" "$output/prosody.log" || failed=1
+            grep -F "OMEMO_UI_WIRE user02@localhost user01@localhost $ns" "$output/prosody.log" || failed=1
+            if [[ "$profile" == openpgp-ox ]]; then
+              grep -F "OX_BODYLESS_WIRE user01@localhost user02@localhost" "$output/prosody.log" || failed=1
+              grep -F "OX_BODYLESS_WIRE user02@localhost user01@localhost" "$output/prosody.log" || failed=1
+            fi
+            if [[ "$profile" == otr ]]; then
+              for direction in "user01@localhost user02@localhost" "user02@localhost user01@localhost"; do
+                count=$(grep -Fc "OTR_RTT_WIRE $direction" "$output/prosody.log" || true)
+                if [[ "$count" -lt 3 ]]; then failed=1; fi # init, new, edit
+              done
+            fi
+            if grep -E 'UNEXPECTED_JINGLE_IQ|OMEMO_UI_(PLAINTEXT|WRONG_PROFILE)' "$output/prosody.log"; then failed=1; fi
+            docker rm -f omemo-ui-prosody
+            trap - EXIT
+          done
+          exit "$failed"
