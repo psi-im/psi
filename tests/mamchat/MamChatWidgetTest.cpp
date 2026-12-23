@@ -2143,6 +2143,15 @@ private slots:
         QVERIFY(download);
         download->click();
         QVERIFY(bool(opener.saveAsFinished));
+        QVERIFY(bool(opener.saveAsProgress));
+        auto *pending = card->findChild<QLabel *>(QStringLiteral("mamFileStatus"));
+        QVERIFY(pending);
+        opener.saveAsProgress(1);
+        QCOMPARE(pending->text(), QStringLiteral("Saving…"));
+        opener.saveAsFinished({}, QStringLiteral("Commit failed"));
+        QCOMPARE(pending->text(), QStringLiteral("Commit failed"));
+        QVERIFY(download->isEnabled());
+        download->click();
         opener.saveAsFinished(saved, {});
 
         // Save As makes Copy file path available in the same materialized row,
@@ -2151,7 +2160,7 @@ private slots:
         QVERIFY(card);
         auto *status = card->findChild<QLabel *>(QStringLiteral("mamFileStatus"));
         QVERIFY(status);
-        QCOMPARE(status->text(), saved);
+        QCOMPARE(status->text(), QStringLiteral("Saved to %1").arg(saved));
         {
             auto menu = openMenu(status);
             QVERIFY(menu);

@@ -470,7 +470,7 @@ void ChatDlg::dropEvent(QDropEvent *event)
         return;
     }
     FileShareDlg::shareFiles(
-        account(), account()->client()->jid(), event->mimeData(),
+        account(), account()->client()->jid(), jid(), event->mimeData(),
         [this](const QList<XMPP::Message> &messages, bool encrypted) {
             if (!encrypted)
                 for (const auto &message : messages)

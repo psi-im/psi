@@ -5,7 +5,9 @@
 #include <QPointer>
 #include <QFile>
 #include <functional>
+#include <iris/jingle.h>
 #include <iris/jingle-ft.h>
+#include <iris/xmpp_features.h>
 #include <iris/xmpp_file-sharing.h>
 #include <iris/xmpp_reference.h>
 #include <iris/xmpp_url.h>
@@ -23,6 +25,12 @@ bool publishSharedFile(XMPP::Client *client, const XMPP::Jingle::FileTransfer::F
 // Construct a SIMS reference from an attempt's own sources, not a merged
 // file-cache entry. The caller is responsible for protected key delivery.
 XMPP::Reference fileSharingReference(const XMPP::Jingle::FileTransfer::File &file, const QStringList &sources);
+
+XMPP::Jingle::TransportFeatures fileShareTransportFeatures();
+
+// Advisory only. A different resource may still be able to download the file.
+bool fileShareNeedsConfirmation(const XMPP::Jid &recipient, const QStringList &sources,
+                                const XMPP::Features &peer, const QList<XMPP::Jingle::TransportProfile> &profiles);
 
 // One attempt gathers all usable sources before the caller sends a SIMS message.
 class FileSharingPublication : public QObject {

@@ -629,9 +629,9 @@ void PsiChatDlg::shareFiles(const QMimeData *data)
         }
     };
     if (data)
-        FileShareDlg::shareFiles(account(), account()->selfContact()->jid(), data, finished, this, security, ui_.mle);
+        FileShareDlg::shareFiles(account(), account()->selfContact()->jid(), jid(), data, finished, this, security, ui_.mle);
     else
-        FileShareDlg::shareFiles(account(), account()->selfContact()->jid(), finished, this, security, ui_.mle);
+        FileShareDlg::shareFiles(account(), account()->selfContact()->jid(), jid(), finished, this, security, ui_.mle);
 }
 
 void PsiChatDlg::setEncryptionMethod(const QString &methodId, bool persist)

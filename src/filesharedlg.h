@@ -31,6 +31,7 @@ class ChatEditProxy;
 class FileSharingItem;
 class MultiFileTransferModel;
 class PsiAccount;
+class QLabel;
 class QMimeData;
 
 namespace Ui {
@@ -57,14 +58,14 @@ public:
             available(available), selected(selected), standaloneEncryptedUrls(standaloneEncryptedUrls) { }
     };
 
-    explicit FileShareDlg(PsiAccount *acc, const XMPP::Jid &myJid, const QList<FileSharingItem *> &items,
+    explicit FileShareDlg(PsiAccount *acc, const XMPP::Jid &myJid, const XMPP::Jid &recipient, const QList<FileSharingItem *> &items,
                           const Callback &callback, QWidget *parent = nullptr,
                           EncryptionOptions encryption = {}, ChatEditProxy *composer = nullptr);
     ~FileShareDlg();
 
-    static void shareFiles(PsiAccount *acc, const XMPP::Jid &myJid, const Callback &callback, QWidget *parent,
+    static void shareFiles(PsiAccount *acc, const XMPP::Jid &myJid, const XMPP::Jid &recipient, const Callback &callback, QWidget *parent,
                            EncryptionOptions encryption = {}, ChatEditProxy *composer = nullptr);
-    static void shareFiles(PsiAccount *acc, const XMPP::Jid &myJid, const QMimeData *data, const Callback &callback,
+    static void shareFiles(PsiAccount *acc, const XMPP::Jid &myJid, const XMPP::Jid &recipient, const QMimeData *data, const Callback &callback,
                            QWidget *parent, EncryptionOptions encryption = {}, ChatEditProxy *composer = nullptr);
 protected:
     void done(int result) override;
@@ -74,12 +75,21 @@ private slots:
 
 private:
     void showImage(const QImage &img);
-    void finish();
+    void finish(bool confirmed = false);
+    bool needsConfirmation() const;
+    void updateSources(bool failed);
+
+    QLabel *httpIcon_;
+    QLabel *jingleIcon_;
+    QLabel *jingleLabel_;
+    QLabel *failure_;
+    int attempts_ = 0;
 
     QPointer<ChatEditProxy> originComposer_;
     Ui::FileShareDlg        *ui;
-    PsiAccount              *account;
+    QPointer<PsiAccount>     account;
     XMPP::Jid                myJid;
+    XMPP::Jid                recipient_;
     QImage                   image;
     MultiFileTransferModel  *filesModel;
     QList<XMPP::Reference> readyReferences;

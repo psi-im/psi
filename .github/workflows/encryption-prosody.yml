@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - 'src/psiencryptioncontroller.*'
+      - 'src/filesharedlg.*'
+      - 'src/filesharingpublication.*'
+      - 'tests/filesharing/publication.cpp'
       - 'src/accountincomingmessage.*'
       - 'src/pluginmethodadapter.h'
       - 'plugins/include/encryptionmethod*.h'
@@ -105,7 +108,7 @@ jobs:
       - name: Configure and build Psi with bundled QCA
         run: |
           echo "Testing bundled QCA $QCA_TAG ($QCA_COMMIT) from Iris dependency lock"
-          targets=(psi serverless_ui_probe account_message_receipt_test)
+          targets=(psi serverless_ui_probe account_message_receipt_test filesharing_publication_test)
           extra=()
           if [[ "$ENCRYPTION_SUITE" == all || "$ENCRYPTION_SUITE" == otr ]]; then
             extra+=(-DPSI_ENABLE_OTR_PROSODY_TEST=ON
@@ -130,6 +133,7 @@ jobs:
             "${extra[@]}"
           cmake --build build --target "${targets[@]}" --parallel 4
           ctest --test-dir build --output-on-failure -R '^account_message_receipt$'
+          ctest --test-dir build --no-tests=error --output-on-failure -R '^filesharing_publication$'
       - name: Verify bundled QCA linkage
         id: linkage
         shell: bash
@@ -234,7 +238,7 @@ jobs:
             # Independent fresh server/profiles: a failing retention scenario
             # must not hide an upload failure or session-only regression.
             cases+=(legacy:history legacy:session-only legacy:files
-                    omemo2:history omemo2:session-only omemo2:files)
+                    omemo2:history omemo2:session-only omemo2:files omemo2:no-upload)
           fi
           if [[ "$ENCRYPTION_SUITE" == all || "$ENCRYPTION_SUITE" == openpgp ]]; then
             cases+=(openpgp:roundtrip openpgp-ox:roundtrip)
@@ -247,11 +251,16 @@ jobs:
             scenario="${test_case#*:}"
             output="$RUNNER_TEMP/encryption-ui/$profile-$scenario"
             mkdir -p "$output"
+            config="$GITHUB_WORKSPACE/tests/serverless/omemo-prosody.cfg.lua"
+            if [[ "$scenario" == no-upload ]]; then
+              sed '/^Component "upload.localhost"/,$d' "$config" > "$output/no-upload.cfg.lua"
+              config="$output/no-upload.cfg.lua"
+            fi
             docker run -d --name omemo-ui-prosody -p 127.0.0.1:55323:5222 -p 127.0.0.1:55324:5281 \
               -v "$RUNNER_TEMP/omemo-http-tls/server.crt:/opt/omemo-tls/server.crt:ro" \
               -v "$RUNNER_TEMP/omemo-http-tls/server.key:/opt/omemo-tls/server.key:ro" \
               -e OMEMO_TEST_PROFILE="$profile" \
-              -v "$GITHUB_WORKSPACE/tests/serverless/omemo-prosody.cfg.lua:/etc/prosody/prosody.cfg.lua:ro" \
+              -v "$config:/etc/prosody/prosody.cfg.lua:ro" \
               -v "$GITHUB_WORKSPACE/tests/serverless/omemo-modules:/opt/omemo-test:ro" \
               prosodyim/prosody:13.0
             trap 'docker logs omemo-ui-prosody || true; docker rm -f omemo-ui-prosody || true' EXIT

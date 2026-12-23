@@ -98,6 +98,31 @@ static bool isHttpUrl(const QString &source)
     return url.isValid() && (url.scheme() == QLatin1String("http") || url.scheme() == QLatin1String("https"));
 }
 
+XMPP::Jingle::TransportFeatures fileShareTransportFeatures()
+{
+    using XMPP::Jingle::TransportFeature;
+    return TransportFeature::Reliable | TransportFeature::Ordered | TransportFeature::DataOriented;
+}
+
+bool fileShareNeedsConfirmation(const XMPP::Jid &recipient, const QStringList &sources,
+                                const XMPP::Features &peer, const QList<XMPP::Jingle::TransportProfile> &profiles)
+{
+    if (recipient.resource().isEmpty() || sources.isEmpty() || peer.isEmpty())
+        return false;
+    for (const auto &source : sources) {
+        if (QUrl(source).scheme() != QLatin1String("xmpp"))
+            return false;
+    }
+    if (!peer.hasJingleFT() || !peer.test(XMPP::Jingle::NS))
+        return true;
+    const auto required = fileShareTransportFeatures();
+    for (const auto &profile : profiles) {
+        if (profile.matches(required) && peer.test(profile.ns) && peer.test(profile.requiredCaps))
+            return false;
+    }
+    return true;
+}
+
 FileSharingPublication::FileSharingPublication(XMPP::Client *client, const XMPP::Jingle::FileTransfer::File &file,
                                                const QString &path, const XMPP::Jid &selfJid, QObject *parent,
                                                Mode mode) :

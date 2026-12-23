@@ -27,6 +27,7 @@
 #include "messagefileshares.h"
 #include "fileutil.h"
 #include "iris/httpfileupload.h"
+#include "iris/xmpp_caps.h"
 #include "iris/xmpp_client.h"
 #include "iris/xmpp_message.h"
 #include "iris/xmpp_file-sharing.h"
@@ -46,7 +47,12 @@
 #include <QCheckBox>
 #include <QFileIconProvider>
 #include <QFileInfo>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QMessageBox>
 #include <QMimeData>
+#include <QPainter>
+#include <QStyle>
 #include <QPointer>
 #include <QPushButton>
 #include <QScreen>
@@ -54,10 +60,10 @@
 #include <QTextDocumentFragment>
 
 
-FileShareDlg::FileShareDlg(PsiAccount *acc, const XMPP::Jid &myJid, const QList<FileSharingItem *> &items,
+FileShareDlg::FileShareDlg(PsiAccount *acc, const XMPP::Jid &myJid, const XMPP::Jid &recipient, const QList<FileSharingItem *> &items,
                            const Callback &callback, QWidget *parent, EncryptionOptions encryption, ChatEditProxy *composer) :
-    QDialog(parent), originComposer_(composer), ui(new Ui::FileShareDlg), account(acc), myJid(myJid), publishedCallback(callback),
-    encryptionOptions_(encryption)
+    QDialog(parent), originComposer_(composer), ui(new Ui::FileShareDlg), account(acc), myJid(myJid),
+    recipient_(recipient), encryptionOptions_(encryption), publishedCallback(callback)
 {
     setAttribute(Qt::WA_DeleteOnClose);
     ui->setupUi(this);
@@ -76,6 +82,26 @@ FileShareDlg::FileShareDlg(PsiAccount *acc, const XMPP::Jid &myJid, const QList<
     // and accidentally route the file through the plaintext publisher.
     ui->cb_encrypt->setVisible(encryptionOptions_.available || encryptionOptions_.selected);
     ui->cb_encrypt->setChecked(encryptionOptions_.selected);
+    auto *sources = new QHBoxLayout;
+    httpIcon_ = new QLabel(this);
+    jingleIcon_ = new QLabel(this);
+    jingleLabel_ = new QLabel(this);
+    sources->addWidget(httpIcon_);
+    sources->addWidget(new QLabel(QStringLiteral("HTTP Upload"), this));
+    sources->addSpacing(12);
+    sources->addWidget(jingleIcon_);
+    sources->addWidget(jingleLabel_);
+    sources->addStretch();
+    auto *layout = ui->verticalLayout_2;
+    layout->insertLayout(layout->indexOf(ui->buttonBox), sources);
+    failure_ = new QLabel(this);
+    failure_->setObjectName(QStringLiteral("shareFailure"));
+    failure_->setTextFormat(Qt::PlainText);
+    failure_->setWordWrap(true);
+    failure_->hide();
+    layout->insertWidget(layout->indexOf(ui->buttonBox), failure_);
+    connect(ui->cb_encrypt, &QCheckBox::toggled, this, [this] { updateSources(false); });
+    updateSources(false);
     ui->pixmapRatioLabel->hide();
     ui->lv_files->hide();
     filesModel = new MultiFileTransferModel(this);
@@ -136,6 +162,43 @@ void FileShareDlg::showImage(const QImage &img)
     resize(qMax(360, preferred.width()), preferred.height());
 }
 
+bool FileShareDlg::needsConfirmation() const
+{
+    // Only an explicitly addressed resource can warrant a warning.
+    if (recipient_.resource().isEmpty() || readyReferences.isEmpty() || encryptedUpload_ || !account || !account->client())
+        return false;
+    auto *client = account->client();
+    const auto peer = client->capsManager()->features(recipient_);
+    const auto profiles = client->jingleManager()->availableTransportProfiles(fileShareTransportFeatures());
+    for (const auto &reference : readyReferences) {
+        if (fileShareNeedsConfirmation(recipient_, reference.mediaSharing().sources, peer, profiles))
+            return true;
+    }
+    return false;
+}
+
+void FileShareDlg::updateSources(bool failed)
+{
+    const bool protectedShare = encryptionOptions_.selected
+        || (encryptionOptions_.available && ui->cb_encrypt->isChecked());
+    const auto draw = [this](QLabel *label, QStyle::StandardPixmap icon, bool available, bool crossed) {
+        const int size = style()->pixelMetric(QStyle::PM_SmallIconSize);
+        auto pixmap = style()->standardIcon(icon).pixmap(size, size, available ? QIcon::Normal : QIcon::Disabled);
+        if (crossed && !pixmap.isNull()) {
+            QPainter painter(&pixmap);
+            painter.setRenderHint(QPainter::Antialiasing);
+            painter.setPen(QPen(QColor(220, 45, 45), 2, Qt::SolidLine, Qt::RoundCap));
+            painter.drawLine(1, int(pixmap.height() / pixmap.devicePixelRatio()) - 1,
+                             int(pixmap.width() / pixmap.devicePixelRatio()) - 1, 1);
+        }
+        label->setPixmap(pixmap);
+    };
+    draw(httpIcon_, QStyle::SP_DriveNetIcon, true, failed);
+    draw(jingleIcon_, QStyle::SP_ComputerIcon, !protectedShare, failed && !protectedShare);
+    jingleLabel_->setText(protectedShare ? tr("Jingle unavailable for encrypted sharing") : QStringLiteral("Jingle"));
+    jingleLabel_->setEnabled(!protectedShare);
+}
+
 void FileShareDlg::publish()
 {
     // The checkbox requires protection; clearing it is not a request for plaintext.
@@ -143,6 +206,10 @@ void FileShareDlg::publish()
     // Protected publications cannot use legacy unscoped Jingle sources yet.
     encryptedUpload_ = encryptionOptions_.selected
         || (encryptionOptions_.available && ui->cb_encrypt->isChecked());
+    failure_->hide();
+    failure_->clear();
+    ++attempts_;
+    updateSources(false);
     ui->buttonBox->button(QDialogButtonBox::Apply)->setDisabled(true);
     ui->cb_encrypt->setDisabled(true); // Retry must use the same transfer security mode.
     QList<QPair<QPointer<FileSharingItem>, QPointer<MultiFileTransferItem>>> pending;
@@ -177,16 +244,20 @@ void FileShareDlg::publish()
             const bool success = reference.isValid() && reference.mediaSharing().isValid();
             if (success)
                 readyReferences.append(reference);
-            else
+            else {
                 hasFailures = true;
+                if (failure_->text().isEmpty())
+                    failure_->setText(error.isEmpty() ? tr("No usable file source") : error);
+            }
             if (item) {
-                item->setState(success ? MultiFileTransferModel::Done : MultiFileTransferModel::Failed);
                 if (success) {
+                    item->setSuccess();
                     item->setProperty("shared", true);
                     if (item->fullSize())
                         item->setCurrentSize(*item->fullSize());
                 } else {
                     item->setInfo(TextUtil::plain2rich(error));
+                    item->setFailure(error);
                 }
             }
             if (!--inProgressCount)
@@ -243,8 +314,31 @@ void FileShareDlg::done(int result)
     QDialog::done(result);
 }
 
-void FileShareDlg::finish()
+void FileShareDlg::finish(bool confirmed)
 {
+    if (!confirmed && needsConfirmation()) {
+        // Keep the prepared references and caption until the user decides.
+        // Confirm the entire batch once, without starting another upload.
+        auto *box = new QMessageBox(QMessageBox::Warning, tr("Share Files"),
+                                    tr("Some files are available only via Jingle. The current client of %1 may "
+                                       "not be able to download them. Another client may still work.")
+                                        .arg(recipient_.full()),
+                                    QMessageBox::Cancel, this);
+        box->setAttribute(Qt::WA_DeleteOnClose);
+        box->setTextFormat(Qt::PlainText);
+        auto *share = box->addButton(tr("Share anyway"), QMessageBox::AcceptRole);
+        box->setDefaultButton(QMessageBox::Cancel);
+        connect(box, &QDialog::finished, this, [this, box, share](int) {
+            if (closed_)
+                return;
+            if (box->clickedButton() == share)
+                finish(true);
+            else
+                reject();
+        });
+        box->open();
+        return;
+    }
     QList<Reference> references;
     const auto caption = ui->composer->chatEdit()->getTextToSend();
     QString desc = caption;
@@ -328,12 +422,22 @@ void FileShareDlg::finish()
     if (!hasFailures)
         accept();
     else {
-        ui->buttonBox->button(QDialogButtonBox::Apply)->setEnabled(true);
+        updateSources(true);
+        // Server diagnostics can include private URLs. Keep those in the dialog.
+        const char *reason = encryptedUpload_ ? "encrypted HTTP upload, Jingle unavailable"
+            : "no usable HTTP or Jingle source";
+        qWarning("File sharing failed on attempt %d (%s)", attempts_, reason);
+        if (attempts_ > 1)
+            failure_->setText(tr("Attempt %1 failed. %2").arg(attempts_).arg(failure_->text()));
+        failure_->show();
+        auto *retry = ui->buttonBox->button(QDialogButtonBox::Apply);
+        retry->setText(tr("Retry"));
+        retry->setEnabled(true);
         hasFailures = false;
     }
 }
 
-void FileShareDlg::shareFiles(PsiAccount *acc, const XMPP::Jid &myJid, const Callback &callback, QWidget *parent,
+void FileShareDlg::shareFiles(PsiAccount *acc, const XMPP::Jid &myJid, const XMPP::Jid &recipient, const Callback &callback, QWidget *parent,
                              EncryptionOptions encryption, ChatEditProxy *composer)
 {
     QStringList files  = FileUtil::getOpenFileNames(parent, QObject::tr("Open Files For Sharing"));
@@ -341,16 +445,16 @@ void FileShareDlg::shareFiles(PsiAccount *acc, const XMPP::Jid &myJid, const Cal
     if (!itList.count())
         return;
 
-    auto dlg = new FileShareDlg(acc, myJid, itList, callback, parent, encryption, composer);
+    auto dlg = new FileShareDlg(acc, myJid, recipient, itList, callback, parent, encryption, composer);
     dlg->show();
 }
 
-void FileShareDlg::shareFiles(PsiAccount *acc, const Jid &myJid, const QMimeData *data, const Callback &callback,
+void FileShareDlg::shareFiles(PsiAccount *acc, const XMPP::Jid &myJid, const XMPP::Jid &recipient, const QMimeData *data, const Callback &callback,
                               QWidget *parent, EncryptionOptions encryption, ChatEditProxy *composer)
 {
     auto items = acc->psi()->fileSharingManager()->createFromMimeData(data, acc);
     if (items.isEmpty())
         return;
-    auto dlg = new FileShareDlg(acc, myJid, items, callback, parent, encryption, composer);
+    auto dlg = new FileShareDlg(acc, myJid, recipient, items, callback, parent, encryption, composer);
     dlg->show();
 }

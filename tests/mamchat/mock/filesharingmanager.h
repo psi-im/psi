@@ -58,9 +58,11 @@ public:
     using SaveCallback = std::function<void(const QString &, const QString &)>;
     using ProgressCallback = std::function<void(qreal)>;
     SaveCallback saveAsFinished;
-    bool             saveAs(const QUrl &, QWidget *, const SaveCallback &finished = {}, const ProgressCallback & = {})
+    ProgressCallback saveAsProgress;
+    bool             saveAs(const QUrl &, QWidget *, const SaveCallback &finished = {}, const ProgressCallback &progress = {})
     {
         ++saves;
+        saveAsProgress = progress;
         saveAsFinished = finished;
         return true;
     }

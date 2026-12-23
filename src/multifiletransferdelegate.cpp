@@ -197,7 +197,7 @@ void MultiFileTransferDelegate::paint(QPainter *painter, const QStyleOptionViewI
             break;
         }
         case MultiFileTransferModel::Failed:
-            s += (space + tr("[Failed]") + index.data(MultiFileTransferModel::ErrorStringRole).toString());
+            s += (space + tr("[Failed]") + space + index.data(MultiFileTransferModel::ErrorStringRole).toString());
             break;
         case MultiFileTransferModel::Done:
             s += (space + tr("[Done]"));

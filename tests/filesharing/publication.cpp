@@ -205,6 +205,33 @@ class PublicationTest : public QObject {
     }
 
 private slots:
+    void onlyWarnForKnownIncompatibleFullJidWithJingleOnly()
+    {
+        using namespace XMPP::Jingle;
+        const QStringList jingle { QStringLiteral("xmpp:alice@example.test/pc?jingle-ft") };
+        const auto ft = TransportFeature::Reliable | TransportFeature::Ordered | TransportFeature::DataOriented;
+        const QString ice = QStringLiteral("urn:xmpp:jingle:transports:ice-udp:1");
+        const QString data = QStringLiteral("urn:xmpp:jingle:transports:dtls-sctp:1");
+        const QString dtls = QStringLiteral("urn:xmpp:jingle:apps:dtls:0");
+        const QString ibb = QStringLiteral("urn:xmpp:jingle:transports:ibb:1");
+        const QList<TransportProfile> profiles { { ice, ft, { dtls, data } }, { ibb, ft, {} } };
+        const QStringList base { XMPP::Jingle::NS, XMPP::Jingle::FileTransfer::NS };
+        const Features iceOnly(base + QStringList { ice, dtls });
+        const Jid full(QStringLiteral("bob@example.test/phone"));
+        const Jid bare(QStringLiteral("bob@example.test"));
+        QVERIFY(!fileShareNeedsConfirmation({}, jingle, iceOnly, profiles)); // room
+        QVERIFY(!fileShareNeedsConfirmation(bare, jingle, iceOnly, profiles));
+        QVERIFY(!fileShareNeedsConfirmation(full, jingle, Features(), profiles));
+        QVERIFY(fileShareNeedsConfirmation(full, jingle, iceOnly, profiles));
+        const Features dataChannel(base + QStringList { ice, dtls, data });
+        QVERIFY(!fileShareNeedsConfirmation(full, jingle, dataChannel, profiles));
+        QVERIFY(!fileShareNeedsConfirmation(full, jingle, Features(base + QStringList { ibb }), profiles));
+        const Features noFileTransfer(QStringList { XMPP::Jingle::NS, ibb });
+        QVERIFY(fileShareNeedsConfirmation(full, jingle, noFileTransfer, profiles));
+        const auto mixed = jingle + QStringList { QStringLiteral("https://example.test/file") };
+        QVERIFY(!fileShareNeedsConfirmation(full, mixed, noFileTransfer, profiles));
+    }
+
     void allMethods_data()
     {
         QTest::addColumn<bool>("httpFirst");
