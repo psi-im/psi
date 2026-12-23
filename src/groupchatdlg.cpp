@@ -3520,7 +3520,8 @@ void GCMainDlg::buildEncryptionMenu()
             controller->setSelectedMethod(jid(), id);
         updateEncryptionAction();
     });
-    extra->setEnabled(!extra->isEmpty());
+    if (extra)
+        extra->menuAction()->setVisible(!extra->isEmpty());
 }
 
 void GCMainDlg::sendMessage(Message &message)

@@ -20,6 +20,7 @@ class OptionsTabXmppAccounts : public OptionsTab {
 public:
     explicit OptionsTabXmppAccounts(QObject *parent);
     QWidget *widget() override;
+    bool     stretchable() const override { return true; }
     void     setData(PsiCon *psi, QWidget *) override;
 
 private:

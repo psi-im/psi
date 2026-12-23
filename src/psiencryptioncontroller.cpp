@@ -137,7 +137,6 @@ public:
         connect(distrust_, &QPushButton::clicked, this, [this] { action_ = Action::Distrust; accept(); });
         connect(later, &QPushButton::clicked, this, &QDialog::reject);
         layout->addWidget(buttons);
-        resize(900, 360);
         auto *omemo = controller_->omemoEncryption();
         connect(omemo, &XMPP::OmemoEncryption::deviceChanged, this, [this] { refresh(); });
         connect(omemo, &XMPP::OmemoEncryption::deviceRemoved, this, [this] { refresh(); });
@@ -149,6 +148,8 @@ public:
         requests_.append(std::move(request));
         refresh();
     }
+
+    void fitDialog(QWidget *anchor) { tree_->fitDialog(anchor); }
 
     void refresh()
     {
@@ -616,8 +617,9 @@ QMenu *PsiEncryptionController::populateMethodMenu(
     plain->setCheckable(true);
     plain->setChecked(current.isEmpty());
 
+    const auto availableMethods = methods(capabilities);
     bool found = current.isEmpty();
-    for (const auto &info : methods(capabilities)) {
+    for (const auto &info : availableMethods) {
         auto *action = menu->addAction(info.icon, info.name);
         choices->addAction(action);
         action->setCheckable(true);
@@ -649,14 +651,23 @@ QMenu *PsiEncryptionController::populateMethodMenu(
                     }
                 }
             });
+    if (current.isEmpty())
+        return nullptr;
     menu->addSeparator();
     auto *extra = menu->addMenu(tr("Extra"));
     extra->setObjectName(QStringLiteral("encryptionExtraMenu"));
+    connect(this, &PsiEncryptionController::selectedMethodChanged, extra,
+            [extra, bare = jid.bare(), current](const XMPP::Jid &changed, const QString &id) {
+                if (changed.bare() == bare && id != current)
+                    extra->menuAction()->setVisible(false);
+            });
     const auto peer = groupchat ? jid : capabilityJid(jid);
     const auto selected = [this, jid, groupchat](const QString &id) {
         return (groupchat ? explicitlySelectedMethod(jid) : selectedMethod(jid)) == id;
     };
-    for (const auto &info : methods(capabilities)) {
+    for (const auto &info : availableMethods) {
+        if (info.id != current)
+            continue;
         auto *provider = pluginProvider(info.id);
         auto *registration = pluginMethods_.value(provider);
         if (!registration || !registration->providerObject || !registration->extraActions)
@@ -667,9 +678,9 @@ QMenu *PsiEncryptionController::populateMethodMenu(
         const auto guard = registration->providerObject;
         const auto descriptors = [this, guard, accountId, jid, peer, groupchat, selected, methodId] {
             const auto *current = pluginMethods_.value(pluginProvider(methodId));
-            if (guard && current && current->providerObject == guard && current->extraActions
+            if (guard && current && current->providerObject == guard && current->extraActions && selected(methodId)
                 && (groupchat || capabilityJid(jid) == peer))
-                return current->extraActions->encryptionExtraActions(accountId, peer.full(), selected(methodId));
+                return current->extraActions->encryptionExtraActions(accountId, peer.full(), true);
             return QVariantList {};
         };
         const auto entries = descriptors();
@@ -677,9 +688,8 @@ QMenu *PsiEncryptionController::populateMethodMenu(
             continue;
         auto *methodMenu = extra->addMenu(info.name);
         methodMenu->setObjectName(QStringLiteral("encryptionExtra-") + methodId);
-        const auto enabled = [selected, methodId](const QVariantMap &value) {
-            return value.value(QStringLiteral("enabled"), true).toBool()
-                && (!value.value(QStringLiteral("requiresSelected")).toBool() || selected(methodId));
+        const auto enabled = [](const QVariantMap &value) {
+            return value.value(QStringLiteral("enabled"), true).toBool();
         };
         const auto currentEntry = [descriptors](const QString &id) {
             for (const auto &entry : descriptors()) {
@@ -801,9 +811,8 @@ bool PsiEncryptionController::enqueueTrustReview(std::function<QList<XMPP::Omemo
             dialog->resolve();
             dialog->deleteLater();
         });
-        if (parent)
-            dialog->move(parent->window()->geometry().center() - dialog->rect().center());
         dialog->add({ std::move(collect), purpose, std::move(completion) });
+        dialog->fitDialog(parent);
         dialog->show();
     } else {
         trustReview_->add({ std::move(collect), purpose, std::move(completion) });

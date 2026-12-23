@@ -72,6 +72,7 @@ public:
     XMPP::EncryptionMethod::GroupchatRequirements groupchatRequirements(const QString &methodId) const;
     QString groupchatAvailabilityError(const QString &methodId, bool roomInfoKnown, bool membersOnly,
                                        bool nonAnonymous) const;
+    // Returns the selected method's Extra submenu, or nullptr for plaintext.
     QMenu *populateMethodMenu(QMenu *menu, const XMPP::Jid &jid, XMPP::EncryptionMethod::Capabilities capabilities,
                             const std::function<QString(const QString &)> &unavailableReason,
                             const std::function<void(const QString &)> &select) const;
