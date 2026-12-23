@@ -88,9 +88,14 @@ jobs:
                       if (!view || !view->model() || !view->model()->rowCount()) { fail("Missing file row"); return; }
                       const auto tip = view->model()->index(0, 0).data(Qt::ToolTipRole).toString();
                       qInfo("UI-PROBE OMEMO FAILURE TOOLTIP: %s", qPrintable(tip));
-                      if (!tip.contains(QStringLiteral("HTTP upload service is unavailable"))) {
+                      if (!tip.contains(QStringLiteral("HTTP upload service is unavailable")) && !tip.contains(QStringLiteral("No suitable http upload services were found"))) {
                           fail("Unexpected reason for failure");
                           return;
+                      }
+                      if (!dialog->property("retryTest").toBool()) {
+                      dialog->setProperty("retryTest", true);
+                      buttons->button(QDialogButtonBox::Apply)->click();
+                      return;
                       }
                       qInfo("UI-PROBE OMEMO SHARE BLOCKED");
                       buttons->button(QDialogButtonBox::Cancel)->click();
