@@ -496,6 +496,8 @@ void ChatDlg::dragEnterEvent(QDragEnterEvent *event)
 void ChatDlg::setJid(const Jid &j)
 {
     if (!j.compare(jid())) {
+        if (!j.compare(jid(), false) || account()->groupchats().contains(jid().bare()))
+            currentThread_.clear();
         if (rttController_) rttController_->peerChanged(j.full());
         account()->dialogUnregister(this);
         TabbableWidget::setJid(j);

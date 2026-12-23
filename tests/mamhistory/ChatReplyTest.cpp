@@ -32,6 +32,10 @@ private slots:
         Message received;
         QVERIFY(received.fromStanza(message.toStanza(&stream)));
         QCOMPARE(received.thread(), reply.thread);
+        Message restored;
+        restored.setBody(received.body());
+        HistoryMessageExtras::restore(HistoryMessageExtras::encode(received), restored);
+        QCOMPARE(restored.thread(), reply.thread);
 
         reply.thread.clear();
         applyMessageReply(message, reply);
