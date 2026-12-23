@@ -21,24 +21,6 @@
 
 #include <QMouseEvent>
 #include <QScrollBar>
-#ifdef Q_OS_WIN
-#include <QLibrary>
-#include <windows.h>
-#endif
-
-#ifdef Q_OS_WIN
-// taken from qapplication_win.cpp
-#if (_WIN32_WINNT < 0x0400)
-// This struct is defined in winuser.h if the _WIN32_WINNT >= 0x0400 -- in the
-// other cases we have to define it on our own.
-typedef struct tagTRACKMOUSEEVENT {
-    DWORD cbSize;
-    DWORD dwFlags;
-    HWND  hwndTrack;
-    DWORD dwHoverTime;
-} TRACKMOUSEEVENT, *LPTRACKMOUSEEVENT;
-#endif
-#endif
 
 //----------------------------------------------------------------------------
 // HoverableStyleOptionViewItem
@@ -118,27 +100,6 @@ void HoverableTreeView::drawRow(QPainter *painter, const QStyleOptionViewItem &o
         opt.hoveredPosition = QPoint(offset.x(), offset.y());
     }
     QTreeView::drawRow(painter, opt, index);
-}
-
-void HoverableTreeView::repairMouseTracking()
-{
-#ifdef Q_OS_WIN
-    // work-around for broken mouse event tracking after context menu gets hidden on Qt 4.3.5
-
-    // copied from qapplication_win.cpp
-    typedef BOOL(WINAPI * PtrTrackMouseEvent)(LPTRACKMOUSEEVENT);
-    static PtrTrackMouseEvent ptrTrackMouseEvent = 0;
-    ptrTrackMouseEvent = (PtrTrackMouseEvent)QLibrary::resolve(QLatin1String("comctl32"), "_TrackMouseEvent");
-
-    if (ptrTrackMouseEvent) {
-        TRACKMOUSEEVENT tme;
-        tme.cbSize      = sizeof(TRACKMOUSEEVENT);
-        tme.dwFlags     = 0x00000002;                // TME_LEAVE
-        tme.hwndTrack   = (HWND)viewport()->winId(); // Track on window receiving msgs
-        tme.dwHoverTime = (DWORD)-1;                 // HOVER_DEFAULT
-        ptrTrackMouseEvent(&tme);
-    }
-#endif
 }
 
 QPoint HoverableTreeView::mousePosition() const { return mousePosition_; }

@@ -57,8 +57,6 @@ public:
 
     enum HoverableItemFeature { Hovered = 0x8000 };
 
-    void repairMouseTracking();
-
 protected:
     // reimplemented
     void mouseMoveEvent(QMouseEvent *event);

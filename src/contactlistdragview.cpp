@@ -792,8 +792,6 @@ void ContactListDragView::contextMenuEvent(QContextMenuEvent *e)
     if (!e->isAccepted() && viewportMenu_) {
         viewportMenu_->exec(e->globalPos());
     }
-
-    repairMouseTracking();
 }
 
 bool ContactListDragView::drawSelectionBackground() const
