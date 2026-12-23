@@ -58,14 +58,14 @@ public:
             available(available), selected(selected), standaloneEncryptedUrls(standaloneEncryptedUrls) { }
     };
 
-    explicit FileShareDlg(PsiAccount *acc, const XMPP::Jid &myJid, const QList<FileSharingItem *> &items,
+    explicit FileShareDlg(PsiAccount *acc, const XMPP::Jid &myJid, const XMPP::Jid &recipient, const QList<FileSharingItem *> &items,
                           const Callback &callback, QWidget *parent = nullptr,
                           EncryptionOptions encryption = {}, ChatEditProxy *composer = nullptr);
     ~FileShareDlg();
 
-    static void shareFiles(PsiAccount *acc, const XMPP::Jid &myJid, const Callback &callback, QWidget *parent,
+    static void shareFiles(PsiAccount *acc, const XMPP::Jid &myJid, const XMPP::Jid &recipient, const Callback &callback, QWidget *parent,
                            EncryptionOptions encryption = {}, ChatEditProxy *composer = nullptr);
-    static void shareFiles(PsiAccount *acc, const XMPP::Jid &myJid, const QMimeData *data, const Callback &callback,
+    static void shareFiles(PsiAccount *acc, const XMPP::Jid &myJid, const XMPP::Jid &recipient, const QMimeData *data, const Callback &callback,
                            QWidget *parent, EncryptionOptions encryption = {}, ChatEditProxy *composer = nullptr);
 protected:
     void done(int result) override;
@@ -76,6 +76,7 @@ private slots:
 private:
     void showImage(const QImage &img);
     void finish();
+    bool reachable(const QStringList &sources) const;
     void updateSources(bool failed);
 
     QLabel *httpIcon_;
@@ -86,8 +87,10 @@ private:
 
     QPointer<ChatEditProxy> originComposer_;
     Ui::FileShareDlg        *ui;
-    PsiAccount              *account;
+    QPointer<PsiAccount>     account;
     XMPP::Jid                myJid;
+    XMPP::Jid                recipient_;
+    bool                     peerUnsupported_ = false;
     QImage                   image;
     MultiFileTransferModel  *filesModel;
     QList<XMPP::Reference> readyReferences;

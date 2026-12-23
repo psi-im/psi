@@ -205,6 +205,30 @@ class PublicationTest : public QObject {
     }
 
 private slots:
+    void reachabilityUsesOneCompletePeerProfile()
+    {
+        using namespace XMPP::Jingle;
+        const QStringList jingle { QStringLiteral("xmpp:alice@example.test/pc?jingle-ft") };
+        const auto ft = TransportFeature::Reliable | TransportFeature::Ordered | TransportFeature::DataOriented;
+        const QString ice = QStringLiteral("urn:xmpp:jingle:transports:ice-udp:1");
+        const QString data = QStringLiteral("urn:xmpp:jingle:transports:dtls-sctp:1");
+        const QString dtls = QStringLiteral("urn:xmpp:jingle:apps:dtls:0");
+        const QString ibb = QStringLiteral("urn:xmpp:jingle:transports:ibb:1");
+        const QList<TransportProfile> profiles { { ice, ft, { dtls, data } }, { ibb, ft, {} } };
+        const QStringList base { XMPP::Jingle::NS, XMPP::Jingle::FileTransfer::NS };
+        const Features iceOnly(base + QStringList { ice, dtls });
+        const Features dataOnly(base + QStringList { data });
+        QVERIFY(!fileShareReachable({}, {}, profiles));
+        QVERIFY(fileShareReachable(jingle, {}, profiles)); // room
+        QVERIFY(fileShareReachable(jingle, { Features() }, profiles));
+        QVERIFY(!fileShareReachable(jingle, { iceOnly, dataOnly }, profiles));
+        QVERIFY(fileShareReachable(jingle, { iceOnly, Features(base + QStringList { ice, dtls, data }) }, profiles));
+        QVERIFY(fileShareReachable(jingle, { iceOnly, Features(base + QStringList { ibb }) }, profiles));
+        QVERIFY(!fileShareReachable(jingle, { Features(QStringList { XMPP::Jingle::NS, ibb }) }, profiles));
+        QVERIFY(fileShareReachable(jingle + QStringList { QStringLiteral("https://example.test/file") },
+                                   { iceOnly }, profiles));
+    }
+
     void allMethods_data()
     {
         QTest::addColumn<bool>("httpFirst");
