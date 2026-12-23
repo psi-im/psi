@@ -1485,18 +1485,13 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
 #ifdef GROUPCHAT
     connect(d->bookmarkManager, &BookmarkManager::remoteConferenceChanged, this,
             [this](const Jid &room, bool autoJoin, bool removed) {
-                // Keep active sessions independent of bookmark removal and autojoin changes
-                // on other devices, even when this client originally autojoined the room.
-                if (removed || !autoJoin)
-                    return;
-                // Recheck the updated bookmark and local join policy after the PEP push.
-                QTimer::singleShot(0, this, [this, room] {
-                    if (!isAvailable())
-                        return;
-                    const int index = d->bookmarkManager->indexOfConference(Jid(room.bare()));
-                    if (index >= 0 && d->bookmarkManager->conferences().at(index).needJoin())
-                        bookmarksAvailabilityChanged();
-                });
+                scheduleBookmarkAutoJoin(this, room, autoJoin, removed,
+                    [this] { return d->bookmarkManager->conferences(); },
+                    [this](const ConferenceBookmark &bookmark) {
+                        if (isAvailable() && d->bookmarkManager->isAvailable()
+                            && PsiOptions::instance()->getOption("options.muc.bookmarks.auto-join").toBool())
+                            autoJoinBookmark(bookmark);
+                    });
             });
 #endif
 
@@ -3019,18 +3014,23 @@ void PsiAccount::bookmarksAvailabilityChanged()
     }
 
 #ifdef GROUPCHAT
-    for (const ConferenceBookmark &c : d->bookmarkManager->conferences()) {
-        Jid cj = c.jid().withResource(QString());
-        if (!findDialog<GCMainDlg *>(cj) && c.needJoin()) {
-            auto ul = findRelevant(Jid(QString(), cj.domain()));
-            if (ul.isEmpty() || !ul[0]->isTransport()
-                || !ul[0]->resourceList().isEmpty()) { // don't join to MUCs on disconnected transports
-                actionJoin(c, true, false);
-            }
-        }
-    }
+    const auto bookmarks = d->bookmarkManager->conferences();
+    for (const auto &bookmark : bookmarks)
+        autoJoinBookmark(bookmark);
 #endif
 }
+
+#ifdef GROUPCHAT
+void PsiAccount::autoJoinBookmark(const ConferenceBookmark &bookmark)
+{
+    const Jid room(bookmark.jid().bare());
+    if (!bookmark.needJoin() || findDialog<GCMainDlg *>(room))
+        return;
+    const auto contacts = findRelevant(Jid(QString(), room.domain()));
+    if (contacts.isEmpty() || !contacts[0]->isTransport() || !contacts[0]->resourceList().isEmpty())
+        actionJoin(bookmark, true, false);
+}
+#endif
 
 void PsiAccount::incomingHttpAuthRequest(const PsiHttpAuthRequest &req)
 {

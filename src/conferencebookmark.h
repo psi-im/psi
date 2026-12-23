@@ -23,7 +23,10 @@
 #include "iris/xmpp_jid.h"
 
 #include <QString>
+#include <QList>
+#include <functional>
 
+class QObject;
 class QDomDocument;
 class QDomElement;
 
@@ -63,5 +66,10 @@ private:
     // Local presentation preference; deliberately excluded from bookmark XML.
     bool      storeHistory_ = false;
 };
+
+// The adapter publishes the updated list after the PEP notification.
+void scheduleBookmarkAutoJoin(QObject *context, const XMPP::Jid &room, bool autoJoin, bool removed,
+                              std::function<QList<ConferenceBookmark>()> current,
+                              std::function<void(const ConferenceBookmark &)> join);
 
 #endif // CONFERENCEBOOKMARK_H

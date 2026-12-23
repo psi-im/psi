@@ -551,6 +551,9 @@ private slots:
     void simulateContactOffline(const XMPP::Jid &contact);
 
 private:
+#ifdef GROUPCHAT
+    void autoJoinBookmark(const ConferenceBookmark &bookmark);
+#endif
     class Private;
     friend class Private;
     Private *d;
