@@ -1,6 +1,7 @@
 """Regression tests for Psi's dependency lock and CI integration."""
 import importlib.util
 import json
+import re
 from pathlib import Path
 import tempfile
 import unittest
@@ -141,25 +142,40 @@ class DependencyLockTests(unittest.TestCase):
         self.assertNotIn("contents: write", package)
         self.assertIn("gh release upload", wrapper)
 
+    def test_native_macos_runners_are_opt_in(self):
+        root = ROOT / ".github/workflows"
+        for path in root.glob("*.y*ml"):
+            workflow = path.read_text()
+            if not re.search(r"\bmacos-(?:latest|[0-9]+)", workflow):
+                continue
+            if path.name == "macos-packaging.yml":
+                self.assertIn("if: github.event_name == 'workflow_dispatch' && inputs.native_smoke", workflow)
+                self.assertEqual(workflow.count("runs-on:"), 1)
+            elif path.name == "screen-sharing.yml":
+                self.assertIn("github.event_name == 'workflow_dispatch' && inputs.native_macos", workflow)
+                self.assertIn("""|| '["windows-2022"]'""", workflow)
+            else:
+                self.fail(f"Unexpected native macOS runner in {path.name}")
+
     def test_five_heavy_ci_platforms_no_automatic_installers(self):
         root = ROOT / ".github/workflows"
         ubuntu = (root / "ubuntu.yml").read_text()
         fedora = (root / "fedora.yml").read_text()
         mac_ci = (root / "macos-intel.yml").read_text()
         mac = (root / "macos-profile.yml").read_text()
-        mac_script = (ROOT / "admin/psibuild-macos.sh").read_text()
+        mac_script = (ROOT / "mac/cross/build.sh").read_text()
         self.assertIn("package: false", mac_ci)
         self.assertIn("architecture: x86_64", mac_ci)
         self.assertNotIn("architecture: arm64", mac_ci)
         self.assertFalse((root / "macos-arm64.yml").exists())
-        self.assertIn("macos-15-intel", mac)
+        self.assertIn("runs-on: ubuntu-24.04", mac)
         release = (root / "psi-release.yml").read_text()
         self.assertIn("arch: [arm64, x86_64]", release)
         for gate in (release, (root / "psi-1.6-beta2-release.yml").read_text()):
             self.assertIn("macos-intel.yml", gate)
             self.assertNotIn("macos-arm64.yml", gate)
         self.assertIn("macos-profile.yml", mac_ci)
-        self.assertIn("bash admin/psibuild-macos.sh", mac)
+        self.assertIn("bash mac/cross/build.sh", mac)
         win5 = (root / "windows-msys2-qt5.yml").read_text()
         win6 = (root / "windows-msvc-qt6.yml").read_text()
         linux_build = (ROOT / ".github/scripts/build-linux-qt6.sh").read_text()
@@ -167,7 +183,11 @@ class DependencyLockTests(unittest.TestCase):
             self.assertIn("ccache", workflow)
             self.assertIn("USE_QT6=ON", workflow)
             self.assertNotIn("matrix:", workflow)
+        for workflow in (ubuntu + linux_build, fedora + linux_build, mac_ci):
             self.assertNotIn("cmake --install build", workflow)
+        self.assertLess(mac_script.index('[[ $PACKAGE == true ]] || exit 0'),
+                        mac_script.index('cmake --install build-cross'))
+        self.assertIn("if [[ $PACKAGE == true ]]; then", mac_script)
         linux_selector = (ROOT / ".github/scripts/select-linux-iris.sh").read_text()
         for distro, workflow in (("ubuntu", ubuntu), ("fedora", fedora)):
             self.assertIn("build-linux-qt6.sh", workflow, distro)
@@ -187,9 +207,12 @@ class DependencyLockTests(unittest.TestCase):
         self.assertFalse((ROOT / ".github/scripts/build-system-iris.sh").exists())
         self.assertIn("runs-on: ubuntu-24.04", ubuntu)
         self.assertIn("container: fedora:latest", fedora)
-        self.assertIn("macos-15", mac)
+        self.assertNotIn("macos-15", mac)
+        self.assertIn("Ri0n/ci-toolkit/actions/setup-osxcross@", mac)
+        self.assertIn("inputs.native_smoke", (root / "macos-packaging.yml").read_text())
+        self.assertIn("inputs.native_macos", (root / "screen-sharing.yml").read_text())
         self.assertIn("BUNDLED_IRIS=ON", mac_script)
-        self.assertIn("IRIS_BUNDLED_QCA=ON", mac_script)
+        self.assertIn("IRIS_BUNDLED_QCA=OFF", mac_script)
         self.assertIn("modules: qtmultimedia qtimageformats", mac)
         self.assertNotIn("modules: qtmultimedia qtsvg", mac)
         self.assertIn("git submodule update --init --depth 1 iris", mac)
