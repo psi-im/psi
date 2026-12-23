@@ -186,6 +186,7 @@ list(APPEND HEADERS
     htmltextcontroller.h
     httpauthmanager.h
     httputil.h
+    incomingfileoffer.h
     infodlg.h
     invitetogroupchatmenu.h
     jidutil.h

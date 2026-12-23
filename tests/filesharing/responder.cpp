@@ -5,7 +5,8 @@
 #include "filesharingcatalog.h"
 #include "filesharingjinglesession.h"
 #include "filesharingresponder.h"
-#include <QCoreApplication>
+#include "incomingfileoffer.h"
+#include <QApplication>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QHostAddress>
@@ -188,22 +189,61 @@ Answer request(Endpoint &peer, Endpoint &account, const FileSharingResponder::Lo
 void offerIsLeftToTheUser(Endpoint &peer, Endpoint &account, const FileSharingResponder::Lookup &lookup,
                           const FT::File &file)
 {
-    bool       handled = false, answered = true;
+    QPointer<J::Session> received;
     const auto incoming = QObject::connect(account.client.jingleManager(), &J::Manager::incomingSession,
                                            &account.client, [&](J::Session *session) {
-                                               handled  = true;
-                                               answered = FileSharingResponder::answer(session, lookup);
-                                               session->terminate(J::Reason::Decline);
-                                           });
-    auto      *session  = peer.client.jingleManager()->newSession(account.jid);
-    auto      *transfer = static_cast<FT::Application *>(session->newContent(FT::NS, session->role()));
-    check(transfer, "offer setup failed");
-    transfer->setFile(file);
-    session->addContent(transfer);
-    session->initiate();
-    check(pumpUntil(peer, account, [&] { return handled; }), "the offer did not arrive");
-    check(!answered, "a file offer was taken for a request");
-    pumpUntil(peer, account, [] { return false; }, 100);
+        check(!FileSharingResponder::answer(session, lookup), "a file offer was taken for a request");
+        received = session;
+    });
+    QTemporaryDir dir;
+    check(dir.isValid(), "no directory for the save picker");
+    using Result = IncomingFileOffer::Result;
+    for (int count : { 1, 2 }) {
+        auto *session = peer.client.jingleManager()->newSession(account.jid);
+        for (int i = 0; i < count; ++i) {
+            auto *transfer = static_cast<FT::Application *>(session->newContent(FT::NS, session->role()));
+            check(transfer, "offer setup failed");
+            transfer->setFile(file);
+            session->addContent(transfer);
+        }
+        session->initiate();
+        check(pumpUntil(peer, account, [&] { return !received.isNull(); }), "the offer did not arrive");
+        const IncomingFileOffer offer(received);
+        check(offer.pending() && offer.files().size() == count, "incorrect pending offer");
+
+        QWidget owner;
+        QList<Result> results;
+        auto choose = [&] {
+            auto *picker = new QFileDialog(&owner);
+            picker->setOption(QFileDialog::DontUseNativeDialog);
+            picker->setDirectory(dir.path());
+            if (count > 1) {
+                picker->setFileMode(QFileDialog::Directory);
+            } else {
+                picker->setAcceptMode(QFileDialog::AcceptSave);
+                picker->selectFile(file.name());
+            }
+            offer.open(picker, &owner, [&](Result result, const QString &path) {
+                check((result == Result::Selected) == !path.isEmpty(), "unexpected destination");
+                results.append(result);
+            });
+            check(picker->isVisible(), "save picker did not open");
+            return picker;
+        };
+        choose()->reject();
+        check(results == QList<Result>{ Result::Cancelled } && offer.pending(), "cancel consumed the offer");
+        // Verify a real destination can be selected without writing to disk.
+        static_cast<QDialog *>(choose())->accept();
+        check(results.size() == 2 && results.last() == Result::Selected, "destination selection failed");
+
+        QPointer<QFileDialog> openPicker = choose();
+        session->terminate(J::Reason::Cancel);
+        check(pumpUntil(peer, account, [&] { return results.size() == 3; }), "withdrawal left the picker open");
+        check(results.last() == Result::Withdrawn && !offer.pending(), "withdrawn offer still available");
+        check(!openPicker || !openPicker->isVisible(), "picker visible after withdrawal");
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        check(!received && !offer.pending() && results.size() == 3, "stale or duplicate completion");
+    }
     QObject::disconnect(incoming);
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 }
@@ -211,7 +251,7 @@ void offerIsLeftToTheUser(Endpoint &peer, Endpoint &account, const FileSharingRe
 
 int main(int argc, char **argv)
 {
-    QCoreApplication app(argc, argv);
+    QApplication     app(argc, argv);
     QCA::Initializer qca;
     Client           probe;
     // Advertised only when the DTLS and SCTP stack is available.

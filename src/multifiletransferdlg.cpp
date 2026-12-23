@@ -22,6 +22,7 @@
 #include "avatars.h"
 #include "fileutil.h"
 #include "iconset.h"
+#include "incomingfileoffer.h"
 #include "iris/jid/jid.h"
 #include "iris/jingle-ft.h"
 #include "iris/jingle-session.h"
@@ -229,13 +230,13 @@ void MultiFileTransferDlg::initOutgoing(const XMPP::Jid &jid, const QStringList 
 
 void MultiFileTransferDlg::setupCommonSignals(Jingle::FileTransfer::Application *app, MultiFileTransferItem *item)
 {
-    item->setProperty("jingle", QVariant::fromValue<Jingle::FileTransfer::Application *>(app));
-    app->setProperty("mftitem", QVariant::fromValue<MultiFileTransferItem *>(item));
     connect(app, &Jingle::FileTransfer::Application::stateChanged, item, [this, app, item](Jingle::State state) {
         if (state == Jingle::State::Accepted) {
             item->setOffset(quint64(app->acceptFile().range().offset));
         }
         setMFTItemStateFromJingleState(item, app);
+        if (!d->session)
+            return;
         if (state == Jingle::State::Finished && app->senders() == Jingle::negateOrigin(d->session->role())
             && app->lastReason().condition() == Jingle::Reason::Condition::SecurityError
             && app->isTransportEncrypted() && !item->filePath().isEmpty()) {
@@ -275,93 +276,77 @@ void MultiFileTransferDlg::initIncoming(XMPP::Jingle::Session *session)
     setupSessionSignals();
     d->peer = session->peer();
     updatePeerVisuals();
-    ui->buttonBox->button(QDialogButtonBox::Apply)->setText(tr("Receive"));
-    for (const auto &c : session->contentList()) {
-        if (c->creator() == Jingle::Origin::Initiator && c->pad()->ns() == Jingle::FileTransfer::NS) {
-            auto app  = static_cast<Jingle::FileTransfer::Application *>(c);
-            auto file = app->file();
-            auto item = d->model->addTransfer(MultiFileTransferModel::Incoming, file.name(),
-                                              file.size()); // FIXME ranges?
-            setupCommonSignals(app, item);
+    auto *receive = ui->buttonBox->button(QDialogButtonBox::Apply);
+    receive->setText(tr("Receive"));
+    const IncomingFileOffer offer(session);
+    QList<QPointer<MultiFileTransferItem>> items;
+    for (const auto &app : offer.files()) {
+        const auto file = app->file();
+        auto *item = d->model->addTransfer(MultiFileTransferModel::Incoming, file.name(), file.size());
+        items.append(item);
+        setupCommonSignals(app, item);
 
-            auto thumb = file.thumbnail();
-            if (!thumb.uri.isEmpty()) {
-                auto loader = new BinaryUriLoader(d->account, d->peer, thumb.uri);
-                connect(loader, &BinaryUriLoader::ready, item, [item](const QByteArray &ba) {
-                    if (ba.isEmpty())
-                        return;
-                    QPixmap p;
-                    p.loadFromData(ba);
-                    item->setThumbnail(QIcon(p));
-                });
-            }
+        const auto thumb = file.thumbnail();
+        if (!thumb.uri.isEmpty()) {
+            auto *loader = new BinaryUriLoader(d->account, d->peer, thumb.uri);
+            connect(loader, &BinaryUriLoader::ready, item, [item](const QByteArray &ba) {
+                if (ba.isEmpty())
+                    return;
+                QPixmap p;
+                p.loadFromData(ba);
+                item->setThumbnail(QIcon(p));
+            });
         }
     }
-    connect(ui->buttonBox->button(QDialogButtonBox::Apply), &QPushButton::pressed, this, [this]() {
-        ui->buttonBox->button(QDialogButtonBox::Apply)->setEnabled(false);
-        auto                                       cl = d->session->contentList();
-        QList<Jingle::FileTransfer::Application *> appToAccept;
-        for (auto it = cl.constBegin(); it != cl.constEnd(); ++it) {
-            if (it.key().second == Jingle::Origin::Initiator) {
-                appToAccept.append(static_cast<Jingle::FileTransfer::Application *>(it.value()));
-            }
+
+    connect(receive, &QPushButton::clicked, this, [this, receive, offer, items] {
+        receive->setEnabled(false);
+        const bool multiple = items.size() > 1;
+        auto *picker = new QFileDialog(this, multiple ? tr("Directory to save files") : tr("Save As"),
+                                       FileUtil::saveDialogDirectory(multiple));
+        if (multiple) {
+            picker->setFileMode(QFileDialog::Directory);
+            picker->setOption(QFileDialog::ShowDirsOnly);
+        } else {
+            picker->setAcceptMode(QFileDialog::AcceptSave);
+            picker->setNameFilter(tr("All files (*)"));
+            if (offer.pending())
+                picker->selectFile(FileUtil::cleanFileName(offer.files().first()->file().name()));
         }
-        if (appToAccept.size() > 1) {
-            auto dirName = FileUtil::getSaveDirName(this, tr("Directory to save files"));
-            if (!dirName.isEmpty()) {
-                QDir d(dirName);
-                for (auto app : appToAccept) {
-                    auto      fn = d.absoluteFilePath(FileUtil::cleanFileName(app->file().name()));
-                    QFileInfo fi(fn);
-                    if (fi.dir() != d) { // in case it has .. or something like this
-                        fn = d.absoluteFilePath(fi.fileName());
-                        fi = QFileInfo(fn);
-                    }
-                    if (fi.exists()) {
-                        // TODO suggest overwrite
-                    }
-                    auto item = app->property("mftitem").value<MultiFileTransferItem *>();
-                    if (item)
-                        item->setFileName(fn);
-                    connect(app, &Jingle::FileTransfer::Application::deviceRequested, this,
-                            [fn, app](quint64 offset, std::optional<quint64> size) {
-                                auto f = new QFile(fn, app);
-                                if (f->open(QIODevice::WriteOnly)) {
-                                    f->seek(qint64(offset));
-                                    Q_UNUSED(size)
-                                    app->setDevice(f);
-                                } else {
-                                    qWarning("failed to open %s", qPrintable(f->errorString()));
-                                }
-                            });
-                }
+
+        offer.open(picker, this, [this, receive, offer, items, multiple](IncomingFileOffer::Result result,
+                                                                       const QString &path) {
+            if (result == IncomingFileOffer::Result::Withdrawn) {
+                ui->lblStatus->setText(tr("This file offer is no longer available."));
+                return;
             }
-        } else if (appToAccept.size()) {
-            auto app = appToAccept.first();
-            auto fn  = FileUtil::getSaveFileName(this, tr("Save As"), FileUtil::cleanFileName(app->file().name()),
-                                                 tr("All files (*)"));
-            if (!fn.isEmpty()) {
-                QFileInfo fi(fn);
-                if (fi.exists()) {
-                    // TODO suggest overwrite
-                }
-                auto item = app->property("mftitem").value<MultiFileTransferItem *>();
-                if (item)
-                    item->setFileName(fn);
+            if (result == IncomingFileOffer::Result::Cancelled) {
+                receive->setEnabled(true);
+                return;
+            }
+            const QDir directory(multiple ? path : QFileInfo(path).absolutePath());
+            for (int i = 0; i < items.size(); ++i) {
+                auto *app = offer.files().at(i).data();
+                const auto name = FileUtil::cleanFileName(app->file().name());
+                const auto fn = multiple ? directory.absoluteFilePath(QFileInfo(name).fileName()) : path;
+                if (items.at(i))
+                    items.at(i)->setFileName(fn);
                 connect(app, &Jingle::FileTransfer::Application::deviceRequested, this,
-                        [fn, app](quint64 offset, std::optional<quint64> size) {
-                            auto f = new QFile(fn, app);
-                            if (f->open(QIODevice::WriteOnly)) {
-                                f->seek(qint64(offset));
-                                Q_UNUSED(size);
-                                app->setDevice(f);
+                        [fn, app](quint64 offset, std::optional<quint64>) {
+                            auto *file = new QFile(fn, app);
+                            if (file->open(QIODevice::WriteOnly) && file->seek(qint64(offset))) {
+                                app->setDevice(file);
                             } else {
-                                qWarning("failed to open %s", qPrintable(f->errorString()));
+                                qWarning("failed to open %s", qPrintable(file->errorString()));
+                                delete file;
+                                app->setDevice(nullptr);
                             }
                         });
             }
-        }
-        d->session->accept();
+            if (offer.pending())
+                d->session->accept();
+            FileUtil::setLastUsedSavePath(directory.absolutePath());
+        });
     });
 
     updateComonVisuals();
