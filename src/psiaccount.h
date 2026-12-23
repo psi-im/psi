@@ -600,7 +600,7 @@ private:
     friend class PsiCon;
 
     bool isDisconnecting, notifyOnlineOk, doReconnect, rosterDone, presenceSent, v_isActive;
-    void cleanupStream();
+    void cleanupStream(bool warnIfUnconfirmed = true);
 
     QWidget *findDialog(const QMetaObject &mo, const Jid &jid, bool compareResource) const;
     void     findDialogs(const QMetaObject &mo, const Jid &jid, bool compareResource, QList<void *> *list) const;
