@@ -4459,7 +4459,7 @@ void PsiAccount::actionJoin(const ConferenceBookmark &bookmark, bool connectImme
         || !PsiOptions::instance()->getOption("options.ui.muc.hide-on-autojoin").toBool())
         w->show();
     w->setJid(bookmark.jid());
-    w->setNick(bookmark.nick().isEmpty() ? JIDUtil::nickOrJid(this->nick(), d->jid.node()) : bookmark.nick());
+    w->setNick(bookmark.nick().isEmpty() ? this->nick() : bookmark.nick());
     w->setPassword(bookmark.password());
     if (connectImmediately) {
         w->doJoin(reason);
@@ -7141,7 +7141,7 @@ void PsiAccount::setNick(const QString &nick)
     emit nickChanged();
 }
 
-QString PsiAccount::nick() const { return d->self.name(); }
+QString PsiAccount::nick() const { return JIDUtil::nickOrJid(d->self.name(), d->jid.node()); }
 
 const Activity &PsiAccount::activity() const { return d->self.activity(); }
 

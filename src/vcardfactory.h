@@ -42,7 +42,6 @@ namespace VCard4 {
 }
 using namespace XMPP;
 
-namespace VCardPublication { struct Snapshot; }
 class VCardRequest;
 
 class VCardFactory : public QObject {
@@ -131,7 +130,7 @@ public:
     VCardFactory::Flags flags() const;
 
     bool execute();
-    const VCardPublication::Snapshot &snapshot() const;
+    bool readForPublication(bool pep, bool legacy) const;
     void merge(PsiAccount *account, const Jid &, VCardFactory::Flags flags);
 
     // result stuff

@@ -141,30 +141,6 @@ XMPP::VCard4::VCard VCardPublication::profileWithName(const QString &fullName)
     return card;
 }
 
-bool VCardPublication::sameProfile(const XMPP::VCard4::VCard &baseline, const XMPP::VCard4::VCard &current)
-{
-    auto snapshot = [](const XMPP::VCard4::VCard &card) {
-        QDomDocument doc;
-        if (card && !card.isEmpty())
-            doc.appendChild(card.toXmlElement(doc));
-        return doc.toByteArray(-1);
-    };
-    return snapshot(baseline) == snapshot(current);
-}
-
-VCardPublication::Check VCardPublication::checkPublication(Targets targets, const Snapshot &opened,
-                                                          const Snapshot &current, const VCard4::VCard &shown,
-                                                          const VCard4::VCard &merged)
-{
-    if ((targets.pep && (!opened.pep || !current.pep)) || (targets.legacy && (!opened.legacy || !current.legacy)))
-        return Check::Unavailable;
-    // A modern field can mask an independent edit in vcard-temp, or vice versa.
-    if (!sameProfile(shown, merged) || (targets.pep && !sameProfile(*opened.pep, *current.pep))
-        || (targets.legacy && !sameProfile(*opened.legacy, *current.legacy)))
-        return Check::Changed;
-    return Check::Ready;
-}
-
 void VCardPublication::watchWrites(QObject *context, const QList<XMPP::Task *> &writes,
                                    std::function<void(const QStringList &)> finished)
 {

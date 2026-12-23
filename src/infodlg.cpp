@@ -159,7 +159,7 @@ public:
     int                       type       = 0;
     Jid                       jid;
     VCard4::VCard             vcard;
-    VCardPublication::Snapshot opened;
+    bool                      profileLoaded = false;
     PsiAccount               *pa        = nullptr;
     QPointer<VCardRequest>    reading;
     bool                      busy      = false;
@@ -391,6 +391,8 @@ InfoWidget::InfoWidget(int type, const Jid &j, const VCard4::VCard &vcard, PsiAc
     }
 
     setData(d->vcard);
+    if (type == Self)
+        fieldsEnable(false);
 #ifdef IRIS_ENABLE_OMEMO
     // A room/occupant JID is not an OMEMO account identity.
     if ((type == Contact || type == Self) && !gcc && !j.node().isEmpty()) {
@@ -816,8 +818,8 @@ void InfoWidget::setReadOnly(bool x)
 void InfoWidget::release()
 {
     d->busy = false;
+    fieldsEnable(d->type != Self || d->profileLoaded);
     emit released();
-    fieldsEnable(true);
 }
 
 void InfoWidget::updateNick()
@@ -841,6 +843,7 @@ void InfoWidget::doRefresh()
     fieldsEnable(false);
     emit busy();
 
+    d->profileLoaded = false;
     VCardFactory::Flags flags;
     if (d->type == MucContact) {
         flags |= VCardFactory::MucUser;
@@ -854,21 +857,26 @@ void InfoWidget::doRefresh()
         if (d->reading != request)
             return;
         d->reading.clear();
-        release();
-        if (request->success()) {
-            if (d->type == Self)
-                d->opened = request->snapshot();
+        if (d->type == Self && request->success()) {
+            auto *info = account()->serverInfoManager();
+            const auto stores
+                = VCardPublication::targets(false, info->hasPEP(), info->accountFeatures().hasAvatarConversion());
+            d->profileLoaded = request->readForPublication(stores.pep, stores.legacy);
+        }
+        if (request->success() && (d->type != Self || d->profileLoaded)) {
             auto vcard = request->vcard();
             if (vcard || d->type == Self) {
                 d->vcard = vcard ? vcard : VCardPublication::profileWithName(QString());
                 setData(d->vcard);
             }
             updateNick();
+            release();
         } else {
+            release();
             if (d->type == Self)
                 QMessageBox::critical(
                     this, tr("Error"),
-                    tr("Unable to retrieve your account information.  Perhaps you haven't entered any yet."));
+                    tr("Unable to load your profile. Refresh it before editing."));
             else if (d->type == MucAdm || d->type == MucView)
                 QMessageBox::critical(this, tr("Error"),
                                       tr("Unable to retrieve information about this conference.\nReason: %1")
@@ -881,68 +889,24 @@ void InfoWidget::doRefresh()
     });
 }
 
-void InfoWidget::publish()
+bool InfoWidget::canPublish() const
 {
-    if (!d->pa->checkConnected(this)) {
-        return;
-    }
-    if (!(d->type == Self || d->type == MucAdm)) {
-        return;
-    }
-    if (d->busy) {
-        return;
-    }
-
-    d->busy = true;
-    fieldsEnable(false);
-    emit busy();
-    if (d->type == MucAdm) {
-        writeProfile();
-        return;
-    }
-
-    // Read only through this account. A queued lookup may have started before
-    // the edit, or may be shared with another account viewing the same JID.
-    auto *request = new VCardRequest(d->pa, d->jid.withResource({}), {});
-    request->setParent(this);
-    d->reading = request;
-    connect(request, &VCardRequest::finished, this, [this, request] {
-        if (d->reading != request)
-            return;
-        d->reading.clear();
-        auto *info = account()->serverInfoManager();
-        const auto targets = VCardPublication::targets(false, info->hasPEP(), info->accountFeatures().hasAvatarConversion());
-        const auto check = VCardPublication::checkPublication(targets, d->opened, request->snapshot(),
-                                                               d->vcard, request->vcard());
-        if (!d->pa->isConnected() || check == VCardPublication::Check::Unavailable) {
-            release();
-            QMessageBox::warning(this, tr("Profile not published"),
-                                 tr("Unable to verify the profile. Copy your edits and refresh before trying again."));
-            return;
-        }
-        if (check == VCardPublication::Check::Changed) {
-            release();
-            QMessageBox::warning(this, tr("Profile not published"),
-                                 tr("Your profile changed on another device. Copy your edits, refresh the profile "
-                                    "and reapply your changes."));
-            return;
-        }
-        writeProfile();
-    });
-    if (!request->execute()) {
-        d->reading.clear();
-        request->deleteLater();
-        release();
-        QMessageBox::warning(this, tr("Profile not published"), tr("Unable to check the current profile."));
-    }
+    return !d->busy && (d->type == MucAdm || (d->type == Self && d->profileLoaded));
 }
 
-void InfoWidget::writeProfile()
+void InfoWidget::publish()
 {
+    if (!canPublish() || !d->pa->checkConnected(this))
+        return;
+
     auto card = makeVCard();
     const bool room = d->type == MucAdm;
     auto *info = account()->serverInfoManager();
     const auto targets = VCardPublication::targets(room, info->hasPEP(), info->accountFeatures().hasAvatarConversion());
+
+    d->busy = true;
+    fieldsEnable(false);
+    emit busy();
 
     auto *factory = VCardFactory::instance();
     QList<Task *> writes;
@@ -973,9 +937,6 @@ void InfoWidget::writeProfile()
             d->photoEdited = false;
             setEdited(false);
             updateNick();
-            // Read both server representations back before allowing another edit.
-            if (!room && d->pa->isConnected())
-                doRefresh();
             QMessageBox::information(this, tr("Success"),
                                      room ? tr("Your conference information has been published.")
                                           : tr("Your account information has been published."));
@@ -1428,6 +1389,7 @@ InfoDlg::InfoDlg(int type, const Jid &j, const VCard4::VCard &vc, PsiAccount *pa
 
     if (type == InfoWidget::Self) {
         m_ui.pb_disco->hide();
+        m_ui.pb_submit->setEnabled(false);
     } else {
         m_ui.pb_submit->hide();
     }
@@ -1476,7 +1438,7 @@ void InfoDlg::doBusy()
 void InfoDlg::release()
 {
     m_ui.pb_refresh->setEnabled(true);
-    m_ui.pb_submit->setEnabled(true);
+    m_ui.pb_submit->setEnabled(m_iw->canPublish());
     m_ui.pb_close->setEnabled(true);
     m_ui.busy->stop();
 }
