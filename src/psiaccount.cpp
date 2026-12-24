@@ -143,6 +143,7 @@
 #ifdef GROUPCHAT
 #include "groupchatdlg.h"
 #include "mucjoindlg.h"
+#include "mucjoinhistory.h"
 #endif
 #ifdef HAVE_PGPUTIL
 #include "multifiletransferdlg.h"
@@ -6886,17 +6887,16 @@ void PsiAccount::logEvent(const Jid &j, const PsiEvent::Ptr &e, int type, const 
 }
 
 bool PsiAccount::groupChatJoin(const QString &host, const QString &room, const QString &nick, const QString &pass,
-                               bool nohistory)
+                               bool nohistory, const QDateTime &localHistoryTime)
 {
     Status s = d->ownAvatar.forPresence(d->loginStatus);
     s.setXSigned("");
     if (nohistory)
         return d->client->groupChatJoin(host, room, nick, pass, 0, -1, -1, {}, s);
     else {
-        QDateTime  since;
-        GCMainDlg *w = findDialog<GCMainDlg *>(Jid(room, host));
-        if (w)
-            since = w->lastMsgTime();
+        const auto *w = findDialog<GCMainDlg *>(Jid(room, host));
+        const auto last = w && w->lastMsgTime().isValid() ? w->lastMsgTime() : localHistoryTime;
+        const auto since = MucJoinHistory::irisSince(last, QDateTime::currentDateTimeUtc());
 
         return d->client->groupChatJoin(
             host, room, nick, pass, PsiOptions::instance()->getOption("options.muc.context.maxchars").toInt(),

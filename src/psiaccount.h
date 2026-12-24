@@ -227,7 +227,7 @@ public:
     void        openAddUserDlg();
     void        openAddUserDlg(const XMPP::Jid &jid, const QString &nick, const QString &group);
     bool        groupChatJoin(const QString &host, const QString &room, const QString &nick, const QString &pass,
-                              bool nohistory = false);
+                              bool nohistory = false, const QDateTime &localHistoryTime = {});
     void        groupChatSetStatus(const QString &host, const QString &room, const Status &);
     void        groupChatChangeNick(const QString &host, const QString &room, const QString &nick, const Status &);
     void        groupChatLeave(const QString &host, const QString &room);

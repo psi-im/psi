@@ -1332,6 +1332,7 @@ bool MamChatWidget::canMergeDelivery(const Row &row, const MessageView &incoming
         return false;
     const bool sameRecord = previous.historyId() > 0 && previous.historyId() == incoming.historyId();
     const bool sameArchive = !previous.archiveId().isEmpty() && previous.archiveId() == incoming.archiveId();
+    const bool sameRoomId = !previous.roomStanzaId().isEmpty() && previous.roomStanzaId() == incoming.roomStanzaId();
     // A verified SQL root can already project the newest revision instead
     // of the original body. Only the stored flag proves the link here.
     if ((sameRecord || sameArchive) && incoming.historyId() > 0 && !incoming.mucAuthor().isEmpty()
@@ -1339,8 +1340,22 @@ bool MamChatWidget::canMergeDelivery(const Row &row, const MessageView &incoming
         return true;
     if (previous.messageId() != incoming.messageId() || previous.replaceId() != incoming.replaceId())
         return false;
-    if (!sameRecord && !sameArchive && previous.mucAuthor() != incoming.mucAuthor())
-        return false;
+    if (!sameRecord && !sameArchive && !sameRoomId && previous.mucAuthor() != incoming.mucAuthor()) {
+        // A delayed replay from a legacy room can carry the client ID
+        // without the original visit. Require a saved or live counterpart
+        // and allow a few seconds for receipt time vs. server delay stamps.
+        // This is display deduplication only, never revision authorization.
+        const auto &replay = previous.mucAuthor().isEmpty() ? previous : incoming;
+        if (!replay.isSpooled() || incoming.messageId().isEmpty()
+            || (previous.isSpooled() && incoming.isSpooled() && previous.historyId() <= 0 && incoming.historyId() <= 0)
+            || !incoming.replaceId().isEmpty() || previous.isEdited() || incoming.isEdited()
+            || !previous.roomStanzaId().isEmpty() || !incoming.roomStanzaId().isEmpty()
+            || !previous.archiveId().isEmpty() || !incoming.archiveId().isEmpty()
+            || incoming.userId().isEmpty() || previous.userId() != incoming.userId()
+            || !previous.dateTime().isValid() || !incoming.dateTime().isValid()
+            || qAbs(previous.dateTime().msecsTo(incoming.dateTime())) > 5000)
+            return false;
+    }
     if (!previous.archiveId().isEmpty() && !incoming.archiveId().isEmpty() && !sameArchive)
         return false;
     return row.payloadEvicted ? historyTextHash(incoming.text()) == row.evictedTextHash
@@ -1368,6 +1383,20 @@ int MamChatWidget::findRelatedMessage(const MessageView &incoming, bool allowHis
         if (at >= 0 && canMergeDelivery(items_.at(at), incoming))
             found = qMax(found, at);
     }
+    // An EDB delivery can already have a room-issued stanza ID before it
+    // has a MAM mapping. Match that ID in either arrival order, separately
+    // from the untrusted client IDs in the same index. Never use it to
+    // authorize a correction or retraction.
+    if (groupChat_ && !incoming.roomStanzaId().isEmpty()) {
+        const auto matches = messageIdRows_.equal_range(incoming.roomStanzaId());
+        for (auto it = matches.first; it != matches.second; ++it) {
+            const auto &row = items_.at(*it);
+            if (*it > found && row.message.roomStanzaId() == incoming.roomStanzaId()
+                && row.message.messageId() == incoming.messageId() && row.message.replaceId() == incoming.replaceId()
+                && canMergeDelivery(row, incoming))
+                found = *it;
+        }
+    }
     const auto correction = messageIdRows_.equal_range(incoming.replaceId());
     for (auto it = correction.first; it != correction.second; ++it) {
         const auto &row = items_.at(*it);
@@ -1384,6 +1413,9 @@ int MamChatWidget::findRelatedMessage(const MessageView &incoming, bool allowHis
             found = *it; // Already known as another revision of this row.
             continue;
         }
+        if (groupChat_ && !previous.roomStanzaId().isEmpty() && !incoming.roomStanzaId().isEmpty()
+            && previous.roomStanzaId() != incoming.roomStanzaId())
+            continue; // Distinct room deliveries can reuse the same client ID.
         const auto &time = incoming.dateTime();
         const auto &oldTime = previous.dateTime();
         if (!time.isValid() || !oldTime.isValid() || qAbs(oldTime.secsTo(time)) > 300)
