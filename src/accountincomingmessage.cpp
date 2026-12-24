@@ -153,7 +153,9 @@ std::optional<QString> AccountIncomingMessage::directReplyMethod(bool followPeer
         return std::nullopt;
     if (const auto *metadata = liveEncryption(); metadata && !metadata->methodId.isEmpty())
         return metadata->methodId;
-    if (isPlaintextDirectMessage())
+    // A file announcement can carry a compatibility URL or caption in the
+    // clear even while the contact continues using encrypted chat.
+    if (isPlaintextDirectMessage() && !MessageFileShares::hasFileShares(message.displayMessage()))
         return QString();
     return std::nullopt;
 }
