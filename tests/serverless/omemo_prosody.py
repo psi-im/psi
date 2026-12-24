@@ -168,12 +168,16 @@ def run(args, base):
     jingle = args.no_upload or args.over_limit
     files = not pgp and not otr and (args.files or jingle)
     file_inputs = {}
+    renamed_inputs = {}
     if files:
         inputs = base / "file-inputs"
         inputs.mkdir()
         for role in roles:
             file_inputs[role] = inputs / f"omemo-test-{role}.png"
             file_inputs[role].write_bytes(test_png(role))
+            if args.profile == "omemo2" and not jingle:
+                renamed_inputs[role] = inputs / f"omemo-test-{role}-renamed.png"
+                renamed_inputs[role].write_bytes(file_inputs[role].read_bytes())
     try:
         if (pgp or otr) and not args.plugin:
             raise RuntimeError(f"{args.profile} requires the real plugin library")
@@ -250,6 +254,8 @@ def run(args, base):
                 env["QT_LOGGING_RULES"] += ";psi.media.source.info=true"
             if files:
                 env["PSI_UI_OMEMO_FILE"] = str(file_inputs[role])
+            if renamed_inputs:
+                env["PSI_UI_OMEMO_RENAMED_FILE"] = str(renamed_inputs[role])
             if otr:
                 env["QT_LOGGING_RULES"] += ";psi.rtt.delivery.debug=true"
             if pgp:
@@ -520,24 +526,26 @@ def run(args, base):
             if not marker("UI-PROBE OMEMO FILE CANCELLED"):
                 raise RuntimeError("File sharing cancellation was not exercised")
 
-            def received_share(role):
+            def received_share(role, renamed=False):
+                suffix = "-renamed" if renamed else ""
                 other = "bob" if role == "alice" else "alice"
                 database = base / role / "profiles/default/history/history.db"
                 try:
                     with sqlite3.connect(f"file:{database.resolve()}?mode=ro", uri=True, timeout=.25) as db:
                         caption = db.execute("SELECT extra_data FROM events WHERE m_text=? AND direction=?",
-                                             (f"omemo-ui-file-caption-{other}", EDB_INCOMING)).fetchall()
+                                             (f"omemo-ui-file-caption-{other}{suffix}", EDB_INCOMING)).fetchall()
                         cancelled = db.execute("SELECT count(*) FROM events WHERE m_text LIKE 'omemo-ui-file-%-cancelled'").fetchone()[0]
                         links = db.execute("SELECT m_text,extra_data FROM events WHERE direction=? "
-                                           "AND m_text LIKE ?", (EDB_INCOMING,
+                                           "AND m_text LIKE ? ORDER BY rowid", (EDB_INCOMING,
                                            "xmpp:%?jingle;id=psi-omemo-%" if jingle else "aesgcm://%")).fetchall()
                 except sqlite3.OperationalError:
                     return None
-                if cancelled or len(caption) > 1 or len(links) > 1:
+                expected = 2 if renamed else 1
+                if cancelled or len(caption) > 1 or len(links) > expected:
                     raise RuntimeError(f"{role}: cancelled or duplicate encrypted file delivery")
-                if not caption or not links:
+                if not caption or len(links) < expected:
                     return None
-                url, extras = links[0]
+                url, extras = links[-1]
                 extra = json.loads(extras)
                 if not json.loads(caption[0][0]).get("psi:encrypted") or not extra.get("psi:encrypted"):
                     raise RuntimeError(f"{role}: plaintext caption or attachment")
@@ -552,6 +560,11 @@ def run(args, base):
                     # Full-stanza encryption must preserve the actual SFS MIME
                     # rather than the HTTP upload's application/octet-stream.
                     sfs = extra.get("urn:xmpp:sfs:0", [])
+                    selected = (renamed_inputs if renamed else file_inputs)[other]
+                    names = [element.text for sharing in sfs for element in ET.fromstring(sharing).iter()
+                             if element.tag.endswith("}name")]
+                    if names != [selected.name]:
+                        raise RuntimeError(f"{role}: expected {selected.name}, received {names}")
                     if not any(element.tag.endswith("}media-type") and element.text == "image/png"
                                for sharing in sfs for element in ET.fromstring(sharing).iter()):
                         raise RuntimeError(f"{role}: OMEMO 2 lost original image MIME")
@@ -587,6 +600,14 @@ def run(args, base):
                          "both clients verified encrypted Jingle file contents", processes, 30)
                 scenario = "over-limit" if args.over_limit else "no-upload"
                 print(f"OMEMO_UI_JINGLE_PASS profile={args.profile} scenario={scenario}", flush=True)
+            if renamed_inputs:
+                # Both originals have been published and cached before the second drop.
+                (barriers / "file-rename").touch()
+                wait_for(lambda: marker("UI-PROBE OMEMO RENAMED FILE SENT"),
+                         "renamed copies sent through the file dialogs", processes, 90)
+                for role in roles:
+                    wait_for(lambda: received_share(role, renamed=True),
+                             f"{role} renamed encrypted attachment in EDB", processes, 30)
             print("OMEMO_UI_FILE_PASS", flush=True)
 
         (barriers / "finish").touch()

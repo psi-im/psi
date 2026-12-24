@@ -130,7 +130,7 @@ FileShareDlg::FileShareDlg(PsiAccount *acc, const XMPP::Jid &myJid, const XMPP::
 
     for (auto const &pi : items) {
         QFileInfo fi(pi->fileName());
-        auto      tr = filesModel->addTransfer(MultiFileTransferModel::Outgoing, fi.fileName(), quint64(fi.size()));
+        auto      tr = filesModel->addTransfer(MultiFileTransferModel::Outgoing, pi->displayName(), quint64(fi.size()));
         tr->setThumbnail(pi->thumbnail(QSize(64, 64)));
         tr->setProperty("publisher", QVariant::fromValue<FileSharingItem *>(pi));
     }

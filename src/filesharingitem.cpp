@@ -163,7 +163,8 @@ FileSharingItem::FileSharingItem(const QImage &image, PsiAccount *acc, FileShari
 }
 
 FileSharingItem::FileSharingItem(const QString &fileName, PsiAccount *acc, FileSharingManager *manager) :
-    QObject(manager), _acc(acc), _manager(manager), _fileType(FileType::ExternalFile), _fileName(fileName)
+    QObject(manager), _acc(acc), _manager(manager), _fileType(FileType::ExternalFile), _fileName(fileName),
+    _displayName(QFileInfo(fileName).fileName())
 {
     QFile file(fileName);
     if (!file.open(QIODevice::ReadOnly))
