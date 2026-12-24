@@ -882,6 +882,7 @@ QLineEdit#le_status_text {
             <otr type="bool">true</otr>
             <omemo type="bool">true</omemo>
             <openpgp type="bool">true</openpgp>
+            <seasonalsnow type="bool">true</seasonalsnow>
         </auto-load>
     </plugins>
 </psi>
