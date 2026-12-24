@@ -33,15 +33,21 @@ ManifestSupportedOS Win10
   !error "LICENSE_FILE must point to the Psi license text"
 !endif
 
-!define APP_NAME "Psi"
+!ifdef PSI_PLUS
+  !define APP_NAME "Psi+"
+  !define APP_EXE "psi-plus.exe"
+!else
+  !define APP_NAME "Psi"
+  !define APP_EXE "psi.exe"
+!endif
 !define APP_PUBLISHER "Psi Team"
 !define APP_URL "https://psi-im.org/"
-!define APP_REGKEY "Software\psi-im.org\Psi"
-!define APP_UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Psi"
+!define APP_REGKEY "Software\psi-im.org\${APP_NAME}"
+!define APP_UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}"
 
 Name "${APP_NAME} ${APP_VERSION}"
 OutFile "${OUTPUT_FILE}"
-InstallDir "$LOCALAPPDATA\Programs\Psi"
+InstallDir "$LOCALAPPDATA\Programs\${APP_NAME}"
 BrandingText "${APP_NAME} XMPP Client"
 
 VIProductVersion "${APP_VERSION_NUMERIC}"
@@ -73,7 +79,7 @@ VIAddVersionKey /LANG=1033 "LegalCopyright" "GNU GPL v2 or later"
 
 !insertmacro MUI_LANGUAGE "English"
 
-Section "Psi" SecPsi
+Section "${APP_NAME}" SecPsi
   SectionIn RO
   SetShellVarContext current
   SetRegView 64
@@ -100,30 +106,30 @@ versioned_install:
   WriteRegDWORD HKCU "${APP_UNINSTALL_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${APP_UNINSTALL_KEY}" "NoRepair" 1
 
-  CreateDirectory "$SMPROGRAMS\Psi"
-  CreateShortcut "$SMPROGRAMS\Psi\Psi.lnk" "$INSTDIR\PsiLauncher.exe"
-  ExecWait '"$INSTDIR\PsiLauncher.exe" --set-shortcut-app-id "$SMPROGRAMS\Psi\Psi.lnk"' $0
+  CreateDirectory "$SMPROGRAMS\${APP_NAME}"
+  CreateShortcut "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk" "$INSTDIR\PsiLauncher.exe"
+  ExecWait '"$INSTDIR\PsiLauncher.exe" --set-shortcut-app-id "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk"' $0
   ${If} $0 != 0
     MessageBox MB_OK|MB_ICONSTOP "Cannot set Psi Start menu shortcut identity."
     Abort
   ${EndIf}
-  CreateShortcut "$SMPROGRAMS\Psi\Uninstall Psi.lnk" "$INSTDIR\uninstall.exe"
+  CreateShortcut "$SMPROGRAMS\${APP_NAME}\Uninstall ${APP_NAME}.lnk" "$INSTDIR\uninstall.exe"
 SectionEnd
 
 Section /o "Desktop shortcut" SecDesktop
   SetShellVarContext current
-  CreateShortcut "$DESKTOP\Psi.lnk" "$INSTDIR\PsiLauncher.exe"
-  ExecWait '"$INSTDIR\PsiLauncher.exe" --set-shortcut-app-id "$DESKTOP\Psi.lnk"' $0
+  CreateShortcut "$DESKTOP\${APP_NAME}.lnk" "$INSTDIR\PsiLauncher.exe"
+  ExecWait '"$INSTDIR\PsiLauncher.exe" --set-shortcut-app-id "$DESKTOP\${APP_NAME}.lnk"' $0
   ${If} $0 != 0
     MessageBox MB_OK|MB_ICONSTOP "Cannot set Psi shortcut identity."
     Abort
   ${EndIf}
 SectionEnd
 
-Section /o "Start Psi with Windows" SecAutostart
+Section /o "Start ${APP_NAME} with Windows" SecAutostart
   SetShellVarContext current
-  CreateShortcut "$SMSTARTUP\Psi.lnk" "$INSTDIR\PsiLauncher.exe"
-  ExecWait '"$INSTDIR\PsiLauncher.exe" --set-shortcut-app-id "$SMSTARTUP\Psi.lnk"' $0
+  CreateShortcut "$SMSTARTUP\${APP_NAME}.lnk" "$INSTDIR\PsiLauncher.exe"
+  ExecWait '"$INSTDIR\PsiLauncher.exe" --set-shortcut-app-id "$SMSTARTUP\${APP_NAME}.lnk"' $0
   ${If} $0 != 0
     MessageBox MB_OK|MB_ICONSTOP "Cannot set Psi shortcut identity."
     Abort
@@ -135,20 +141,21 @@ Section "Uninstall"
   SetShellVarContext current
   SetRegView 64
 
-  Delete "$DESKTOP\Psi.lnk"
+  Delete "$DESKTOP\${APP_NAME}.lnk"
   SetShellVarContext current
-  Delete "$SMSTARTUP\Psi.lnk"
+  Delete "$SMSTARTUP\${APP_NAME}.lnk"
   SetShellVarContext current
 
-  Delete "$SMPROGRAMS\Psi\Psi.lnk"
-  Delete "$SMPROGRAMS\Psi\Uninstall Psi.lnk"
-  RMDir "$SMPROGRAMS\Psi"
+  Delete "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk"
+  Delete "$SMPROGRAMS\${APP_NAME}\Uninstall ${APP_NAME}.lnk"
+  RMDir "$SMPROGRAMS\${APP_NAME}"
 
   !include "${UNINSTALL_MANIFEST}"
   RMDir /r "$INSTDIR\versions"
   RMDir /r "$INSTDIR\staging"
   Delete "$INSTDIR\current.version"
   Delete "$INSTDIR\previous.version"
+  Delete "$INSTDIR\skipped.version"
   Delete "$INSTDIR\failed.version"
   Delete "$INSTDIR\update.lock"
   Delete "$INSTDIR\switch.lock"
@@ -169,7 +176,7 @@ Function CheckPsiNotRunning
   Push $0
   Push $1
 check_again:
-  nsExec::ExecToStack 'cmd /C tasklist /NH | findstr /I /R /C:"^psi.exe " /C:"^PsiUpdater.exe " >NUL'
+  nsExec::ExecToStack 'cmd /C tasklist /NH | findstr /I /R /C:"^${APP_EXE} " /C:"^PsiUpdater.exe " >NUL'
   Pop $0
   Pop $1
   ${If} $0 == 0
@@ -235,7 +242,7 @@ Function un.CheckPsiNotRunning
   Push $0
   Push $1
 un_check_again:
-  nsExec::ExecToStack 'cmd /C tasklist /NH | findstr /I /R /C:"^psi.exe " /C:"^PsiUpdater.exe " >NUL'
+  nsExec::ExecToStack 'cmd /C tasklist /NH | findstr /I /R /C:"^${APP_EXE} " /C:"^PsiUpdater.exe " >NUL'
   Pop $0
   Pop $1
   ${If} $0 == 0

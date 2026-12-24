@@ -1,0 +1,53 @@
+name: Psi+ Windows nightly
+on:
+  schedule:
+    - cron: '19 0,6,12,18 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: psi-plus-windows-nightly
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: github.repository == 'psi-im/psi' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/windows-nightly.sh plan
+  package:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    uses: ./.github/workflows/windows-msvc-qt6-profile.yml
+    with:
+      package: true
+  publish:
+    needs: package
+    if: github.repository == 'psi-im/psi' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: psi-plus-windows-msvc-qt612-x64
+          path: artifacts
+      - name: Sign and publish verified Psi+ packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PSI_UPDATE_SIGNING_PRIVATE_KEY_PEM: ${{ secrets.PSI_UPDATE_SIGNING_PRIVATE_KEY_PEM }}
+        run: bash .github/scripts/windows-nightly.sh publish

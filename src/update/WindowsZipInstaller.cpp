@@ -23,6 +23,13 @@
 
 namespace PsiUpdater {
 namespace {
+#ifdef PSI_NIGHTLY_UPDATE
+const auto archiveRoot = QStringLiteral("Psi+");
+const auto executable = QStringLiteral("bin/psi-plus.exe");
+#else
+const auto archiveRoot = QStringLiteral("Psi");
+const auto executable = QStringLiteral("bin/psi.exe");
+#endif
 constexpr qint64 MaxPackageBytes = 900LL * 1024 * 1024;
 constexpr quint64 MaxUnpackedBytes = 3ULL * 1024 * 1024 * 1024;
 constexpr int MaxFiles = 30000;
@@ -132,8 +139,8 @@ bool auditZip(const QString& filename, QString* error)
         const bool directoryEntry = name.endsWith(QLatin1Char('/'));
         const QString trimmed = directoryEntry ? name.left(name.size() - 1) : name;
         const QStringList parts = trimmed.split(QLatin1Char('/'), Qt::KeepEmptyParts);
-        if (parts.isEmpty() || parts.first() != QLatin1String("Psi")) {
-            *error = QStringLiteral("ZIP entries must reside under Psi/");
+        if (parts.isEmpty() || parts.first() != archiveRoot) {
+            *error = QStringLiteral("Unexpected package root");
             return false;
         }
         for (const QString& part : parts) {
@@ -153,8 +160,8 @@ bool auditZip(const QString& filename, QString* error)
             *error = QStringLiteral("ZIP extraction size limit exceeded");
             return false;
         }
-        if (name == QLatin1String("Psi/PsiLauncher.exe")) launcher = true;
-        if (name.endsWith(QLatin1String("/Psi/bin/psi.exe"))) application = true;
+        if (name == archiveRoot + QStringLiteral("/PsiLauncher.exe")) launcher = true;
+        if (name.endsWith(QStringLiteral("/Psi/") + executable)) application = true;
         if (name.endsWith(QLatin1String("/Psi/bin/PsiUpdater.exe"))) updater = true;
         pos += 46 + nameSize + extraSize + commentSize;
     }
@@ -231,7 +238,7 @@ bool extractAuditedZip(const QString& zipPath, const QString& stage, QString* er
         const QString path = directory ? name.chopped(1) : name;
         const QStringList parts = path.split(QLatin1Char('/'), Qt::KeepEmptyParts);
         const quint32 type = (info.external_fa >> 16) & 0170000;
-        if (parts.isEmpty() || parts.first() != QLatin1String("Psi")
+        if (parts.isEmpty() || parts.first() != archiveRoot
             || name.contains(QChar::ReplacementCharacter) || raw.contains('\0')
             || (info.flag & 1) || (type && type != 0100000 && type != 0040000)
             || (info.compression_method != 0 && info.compression_method != 8)
@@ -341,14 +348,14 @@ bool prepareWindowsUpdateZip(const QString& zipPath, const QString& root,
     }
 #endif
 
-    const QString versions = QDir(stage).filePath(QStringLiteral("Psi/versions"));
+    const QString versions = QDir(stage).filePath(archiveRoot + QStringLiteral("/versions"));
     const QStringList dirs = QDir(versions).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
     if (dirs.size() != 1 || dirs.first() != identity) {
         QDir(stage).removeRecursively();
         return fail(QStringLiteral("Update ZIP does not contain exactly one version"));
     }
     const QString runtime = QDir(versions).filePath(dirs.first() + QStringLiteral("/Psi"));
-    if (!QFileInfo::exists(QDir(runtime).filePath(QStringLiteral("bin/psi.exe")))
+    if (!QFileInfo::exists(QDir(runtime).filePath(executable))
         || !QFileInfo::exists(QDir(runtime).filePath(QStringLiteral("bin/PsiUpdater.exe")))
         || !QFileInfo::exists(QDir(runtime).filePath(QStringLiteral("bin/Qt6Core.dll")))) {
         QDir(stage).removeRecursively();

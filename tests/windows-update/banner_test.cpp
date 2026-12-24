@@ -3,6 +3,8 @@
 
 #include "../../src/update/SidebarUpdateBanner.h"
 
+#include <QMenu>
+#include <QContextMenuEvent>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QSignalSpy>
@@ -55,6 +57,32 @@ private slots:
         QVERIFY(!progress->isVisible());
         QTest::mouseClick(button, Qt::LeftButton);
         QCOMPARE(activated.size(), 2);
+    }
+
+    void sameMenuForArrowAndContextClick()
+    {
+        SidebarUpdateBanner banner;
+        banner.showUpdate(SidebarUpdateBanner::Phase::Available, QStringLiteral("2.1"));
+        auto* button = banner.findChild<QPushButton*>(QStringLiteral("sidebarUpdateButton"));
+        auto* arrow = banner.findChild<QPushButton*>(QStringLiteral("sidebarUpdateMenuButton"));
+        auto* menu = banner.findChild<QMenu*>();
+        QVERIFY(button && arrow && menu);
+        QSignalSpy later(&banner, &SidebarUpdateBanner::laterRequested);
+        QSignalSpy skip(&banner, &SidebarUpdateBanner::skipRequested);
+        QSignalSpy restart(&banner, &SidebarUpdateBanner::activated);
+        arrow->click();
+        QVERIFY(menu->isVisible());
+        menu->actions().at(2)->trigger();
+        menu->close();
+        QCOMPARE(later.size(), 1);
+        QContextMenuEvent event(QContextMenuEvent::Mouse, QPoint(1, 1), button->mapToGlobal(QPoint(1, 1)));
+        QApplication::sendEvent(button, &event);
+        QVERIFY(menu->isVisible());
+        menu->actions().last()->trigger();
+        QCOMPARE(skip.size(), 1);
+        QCOMPARE(restart.size(), 0);
+        banner.clearUpdate();
+        QVERIFY(!menu->isVisible());
     }
 
     void failedUpdateRemainsRetryable()

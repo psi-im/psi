@@ -18,8 +18,9 @@ int main(int argc, char** argv)
     QCoreApplication::setApplicationVersion(QStringLiteral("2.0"));
     QCA::Initializer qca;
     using Controller = PsiUpdater::WindowsUpdateController;
-    Controller updater([] { return false; }, [] { return QStringLiteral("Synthetic"); });
     const QString expected = qEnvironmentVariable("PSI_SIGNED_SMOKE_EXPECT");
+    Controller updater([] { return false; }, [] { return QStringLiteral("Synthetic"); }, nullptr,
+                       [&] { return expected != QLatin1String("skip"); });
     if (expected == QLatin1String("unavailable")) {
         int errors = 0, started = 0;
         QObject::connect(&updater, &Controller::errorOccurred, &app, [&](const QString& error) {
@@ -42,6 +43,15 @@ int main(int argc, char** argv)
     QSslConfiguration::setDefaultConfiguration(ssl);
 
     bool downloaded = false;
+    int offers = 0;
+    QObject::connect(&updater, &Controller::stateChanged, &app, [&](Controller::State state) {
+        if (state != Controller::State::Available) return;
+        if (expected != QLatin1String("skip") || downloaded) { app.exit(16); return; }
+        // Manual checks must surface even a previously skipped build.
+        updater.dismiss(++offers == 1);
+        if (offers == 1) QTimer::singleShot(0, &updater, &Controller::checkNow);
+        else app.exit(0);
+    });
     QObject::connect(&updater, &Controller::progressChanged, &app,
                      [&](qint64 count, qint64) { if (count > 0) downloaded = true; });
     QObject::connect(&updater, &Controller::restartRequested, &app, &QCoreApplication::quit);

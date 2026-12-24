@@ -68,6 +68,11 @@ QWidget *OptionsTabApplication::widget()
     d->ck_auto_load->hide();
 #endif
 
+#ifdef PSI_WINDOWS_AUTO_UPDATE
+    d->ck_autoDownload->setVisible(haveAutoUpdater_);
+#else
+    d->ck_autoDownload->hide();
+#endif
     if (!haveAutoUpdater_) {
         d->ck_autoUpdate->hide();
     }
@@ -126,6 +131,9 @@ void OptionsTabApplication::applyOptions()
     }
 
     // Auto-update
+#ifdef PSI_WINDOWS_AUTO_UPDATE
+    PsiOptions::instance()->setOption("options.auto-update.download", d->ck_autoDownload->isChecked());
+#endif
     PsiOptions::instance()->setOption("options.auto-update.check-on-startup", d->ck_autoUpdate->isChecked());
 
     // docklet
@@ -194,6 +202,7 @@ void OptionsTabApplication::restoreOptions()
 
     OptApplicationUI *d = static_cast<OptApplicationUI *>(w);
 
+    d->ck_autoDownload->setChecked(PsiOptions::instance()->getOption("options.auto-update.download").toBool());
     d->ck_autoUpdate->setChecked(PsiOptions::instance()->getOption("options.auto-update.check-on-startup").toBool());
     d->ck_quitOnClose->setChecked(PsiOptions::instance()->getOption("options.ui.contactlist.quit-on-close").toBool());
     if (!ApplicationInfo::isPortable()) {

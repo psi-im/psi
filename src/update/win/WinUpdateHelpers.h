@@ -60,7 +60,11 @@ inline std::wstring appDir(const std::wstring& root, const std::wstring& version
 
 inline std::wstring appExe(const std::wstring& root, const std::wstring& version)
 {
+#ifdef PSI_NIGHTLY_UPDATE
+    return join(join(appDir(root, version), L"bin"), L"psi-plus.exe");
+#else
     return join(join(appDir(root, version), L"bin"), L"psi.exe");
+#endif
 }
 
 inline std::wstring updaterExe(const std::wstring& root, const std::wstring& version)

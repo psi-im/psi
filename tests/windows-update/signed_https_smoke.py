@@ -50,6 +50,7 @@ def fixture_zip(launcher, updater, stub):
 
 CASES = (
     ("valid", "apply", 1),
+    ("notify-only", "skip", 0),
     ("tampered", "signature", 0),
     ("bad-signature", "signature", 0),
     ("missing-signature", "metadata", 0),
@@ -156,6 +157,8 @@ def test_case(root, scenario, expected, expected_gets, args, cert, pubkey, port,
                             errors="replace", timeout=100)
     print(f"{scenario}: exit={result.returncode}\n{result.stdout}\n{result.stderr}", flush=True)
     result.check_returncode()
+    if expected == "skip":
+        assert (install / "skipped.version").read_text() == NEW
     count = hits.count(f"/{scenario}/package.zip")
     if count != expected_gets:
         raise AssertionError(f"{scenario}: ZIP GET count {count}, expected {expected_gets}")

@@ -4,8 +4,20 @@ The official Windows 10+ x64 MSVC/Qt6 all-in-one installer and ZIP use
 MatterLeast's version-switching updater, ported with the author's permission
 from Ri0n/matterleast (master d9b22df21953f918923d39f748cffac5d027618b).
 The old Windows updater and its obsolete build integration are removed.
-Optional macOS Sparkle and the Windows 7 Qt5 profile are unaffected. Psi+, portable-suffix and ordinary
+Optional macOS Sparkle and the Windows 7 Qt5 profile are unaffected. Portable-suffix and ordinary
 unversioned builds cannot consume the modern update payload.
+
+## Psi+ nightlies
+
+The Windows 10+ x64 Psi+ installer uses %LOCALAPPDATA%\Programs\Psi+,
+its own PsiLauncher.exe, HKCU entries and org.psi-im.PsiPlus taskbar ID.
+Replace an old Program Files installation manually once. Launch through the new shortcut.
+The Windows nightly workflow checks master every six hours. It publishes at most
+once per 24 hours and only for a new revision after installer smoke tests.
+The updates-nightly prerelease contains psi-plus-nightly-setup.exe, the signed
+manifest and digest-addressed ZIPs. The build ID combines the full Git history
+commit count with the complete SHA. Stable and nightly clients reject each other's
+manifests and layouts. Ordinary PR and manual packaging jobs do not publish.
 
 ## Install and restart
 
@@ -35,6 +47,11 @@ Checks run in the background after startup and every six hours, respecting
 the existing Application "Check for updates on startup" option. Help has a
 manual check. A non-modal banner below the roster displays download progress
 and prompts for a restart; clicking it during staging queues the restart.
+Use the adjacent arrow or right-click the banner to restart, hide the offer
+until next launch, or skip this build across launches. Manual checks bypass
+both dismissals. Disable automatic downloads in Application settings to see
+offers before transferring a package. Clicking the offer then downloads,
+verifies and restarts. Signing, verification and rollback apply to both channels.
 The controller belongs to the current PsiCon, with one installer lock across
 profiles. The restart goes through PsiCon's normal graceful shutdown and
 preserves the selected profile. The native switcher waits for the old

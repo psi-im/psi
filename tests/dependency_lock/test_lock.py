@@ -428,7 +428,9 @@ class DependencyLockTests(unittest.TestCase):
         self.assertIn(f"inputs.release_version && '{artifact}' || 'psi-plus-windows-msvc-qt612-x64'", profile)
         self.assertIn("Psi+ nightlies cannot publish", packaging)
         self.assertIn("-DPSI_PLUS=ON", builder)
-        self.assertIn("-DPSI_WINDOWS_AUTO_UPDATE=OFF", builder)
+        self.assertNotIn("-DPSI_WINDOWS_AUTO_UPDATE=OFF", builder)
+        self.assertIn("-DPSI_WINDOWS_AUTO_UPDATE=ON", builder)
+        self.assertNotIn("packaging/windows/psi.nsi", builder)
         self.assertIn("steps.deps.outputs.plugins_ref", profile)
         self.assertIn("name: psi-windows-msvc-qt612-diagnostics", profile)
         for workflow in ("windows-msvc-qt6-packaging.yml", "psi-release.yml",

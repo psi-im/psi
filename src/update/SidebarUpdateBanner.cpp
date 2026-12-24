@@ -1,6 +1,8 @@
 // Ported from MatterLeast Windows auto-update (with author permission).
 #include "SidebarUpdateBanner.h"
 
+#include <QMenu>
+#include <QAction>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QVBoxLayout>
@@ -27,11 +29,39 @@ SidebarUpdateBanner::SidebarUpdateBanner(QWidget* parent)
     _button->setStyleSheet(QStringLiteral(
         "QPushButton#sidebarUpdateButton {"
         " background-color: #218b52; color: white; border: 0;"
-        " border-radius: 7px; padding: 7px 10px; font-weight: 600;"
+        " border-top-left-radius: 7px; border-bottom-left-radius: 7px; padding: 7px 5px; font-weight: 600;"
         " text-align: center; }"
         "QPushButton#sidebarUpdateButton:hover { background-color: #187443; }"
         "QPushButton#sidebarUpdateButton:pressed { background-color: #126038; }"));
-    layout->addWidget(_button);
+    auto* row = new QHBoxLayout;
+    row->setSpacing(0);
+    row->addWidget(_button, 1);
+    auto* more = new QPushButton(QStringLiteral("\u25BE"), this);
+    more->setObjectName(QStringLiteral("sidebarUpdateMenuButton"));
+    more->setAccessibleName(tr("Update options"));
+    more->setCursor(Qt::PointingHandCursor);
+    more->setFixedWidth(28);
+    more->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
+    more->setStyleSheet(QStringLiteral(
+        "QPushButton { background-color: #218b52; color: white; border: 0;"
+        " border-left: 1px solid #52a679; border-top-right-radius: 7px; border-bottom-right-radius: 7px; }"
+        "QPushButton:hover { background-color: #187443; }"
+        "QPushButton:pressed { background-color: #126038; }"));
+    row->addWidget(more);
+    layout->addLayout(row);
+    _menu = new QMenu(this);
+    _primary = _menu->addAction(tr("Restart to install"), this, &SidebarUpdateBanner::activated);
+    _menu->addSeparator();
+    _menu->addAction(tr("Later"), this, &SidebarUpdateBanner::laterRequested);
+    _menu->addAction(tr("Skip this build"), this, &SidebarUpdateBanner::skipRequested);
+    connect(more, &QPushButton::clicked, this, [this, more] {
+        _menu->popup(more->mapToGlobal(QPoint(more->width() - _menu->sizeHint().width(), more->height())));
+    });
+    for (QWidget* child : { _button, more })
+        child->setContextMenuPolicy(Qt::NoContextMenu);
+    setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(this, &QWidget::customContextMenuRequested, this,
+            [this](const QPoint& pos) { _menu->popup(mapToGlobal(pos)); });
 
     _progress = new QProgressBar(this);
     _progress->setObjectName(QStringLiteral("sidebarUpdateProgress"));
@@ -53,6 +83,10 @@ void SidebarUpdateBanner::showUpdate(Phase phase, const QString& buildId,
 {
     QString caption;
     switch (phase) {
+    case Phase::Available:
+        caption = tr("Update available\nDownload and restart");
+        _progress->hide();
+        break;
     case Phase::Downloading:
         caption = restartQueued ? tr("Restart after download")
                                 : tr("Update available");
@@ -81,6 +115,8 @@ void SidebarUpdateBanner::showUpdate(Phase phase, const QString& buildId,
         _progress->hide();
         break;
     }
+    _primary->setText(phase == Phase::Failed ? tr("Retry download")
+                      : phase == Phase::Ready ? tr("Restart to install") : tr("Download and restart"));
     _button->setText(caption);
     _button->setAccessibleName(caption.replace(QLatin1Char('\n'), QLatin1Char(' ')));
     _button->setToolTip(error.isEmpty()
@@ -91,6 +127,7 @@ void SidebarUpdateBanner::showUpdate(Phase phase, const QString& buildId,
 
 void SidebarUpdateBanner::clearUpdate()
 {
+    _menu->hide();
     _progress->hide();
     hide();
 }

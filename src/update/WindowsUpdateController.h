@@ -28,12 +28,13 @@ class WindowsUpdateController final : public QObject
 {
     Q_OBJECT
 public:
-    enum class State { Unavailable, Idle, Checking, Downloading, Preparing, Ready, Failed };
+    enum class State { Unavailable, Idle, Checking, Available, Downloading, Preparing, Ready, Failed };
     Q_ENUM(State)
 
     explicit WindowsUpdateController(std::function<bool()> autoCheckEnabled,
                                      std::function<QString()> activeProfile,
-                                     QObject* parent = nullptr);
+                                     QObject* parent = nullptr,
+                                     std::function<bool()> autoDownload = [] { return true; });
     ~WindowsUpdateController() override;
 
     State state() const { return _state; }
@@ -51,6 +52,8 @@ public:
 
 public slots:
     void checkNow();
+    void dismiss(bool skip);
+    void downloadOffer();
     void startUpdateAndRestart();
 
 signals:
@@ -75,6 +78,9 @@ private:
     QString currentIdentity() const;
     bool installedLayout() const;
 
+    std::function<bool()> _autoDownload;
+    QString _later;
+    QString skippedBuild() const;
     std::function<bool()> _autoCheckEnabled;
     std::function<QString()> _activeProfile;
     std::unique_ptr<QLockFile> _installLock;

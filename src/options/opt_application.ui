@@ -87,6 +87,13 @@
     </widget>
    </item>
    <item>
+    <widget class="QCheckBox" name="ck_autoDownload">
+     <property name="text">
+      <string>Download updates automatically</string>
+     </property>
+    </widget>
+   </item>
+   <item>
     <widget class="QCheckBox" name="ck_quitOnClose">
      <property name="text">
       <string>Quit when closing the roster window</string>

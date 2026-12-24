@@ -30,19 +30,15 @@ try {
         throw "NSIS installer failed with exit code $($install.ExitCode)"
     }
 
+    $launcher = Join-Path $installDir 'PsiLauncher.exe'
+    $identity = (Get-Content (Join-Path $installDir 'current.version') -Raw).Trim()
+    $runtime = Join-Path $installDir "versions/$identity/Psi/bin"
+    $processName = if ($PsiPlus) { 'psi-plus' } else { 'psi' }
+    $exe = Join-Path $runtime "$processName.exe"
+    $required = @("$processName.exe", 'Qt6Core.dll', 'PsiUpdater.exe')
     if ($PsiPlus) {
-        $runtime = $installDir
-        $exe = Join-Path $runtime 'psi-plus.exe'
-        $required = @('psi-plus.exe', 'Qt6Core.dll', 'PLUGINS-MANIFEST.json', 'plugins/mediaplugin.dll')
-    } else {
-        $launcher = Join-Path $installDir 'PsiLauncher.exe'
-        $identity = (Get-Content (Join-Path $installDir 'current.version') -Raw).Trim()
-        $runtime = Join-Path $installDir "versions/$identity/Psi/bin"
-        $exe = Join-Path $runtime 'psi.exe'
-        foreach ($file in @($launcher, (Join-Path $runtime 'PsiUpdater.exe'))) {
-            if (-not (Test-Path $file -PathType Leaf)) { throw "Missing versioned executable: $file" }
-        }
-        $required = @('psi.exe', 'Qt6Core.dll')
+        if ($identity -cne "$(git rev-list --count HEAD)-$(git rev-parse HEAD)") { throw 'Wrong nightly identity' }
+        $required += @('PLUGINS-MANIFEST.json', 'plugins/mediaplugin.dll')
     }
 
     foreach ($name in $required) {
@@ -73,15 +69,11 @@ try {
     try {
         # Avoid accidentally resolving DLLs against the runner's Qt and SDK paths.
         $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
-        if ($PsiPlus) {
-            $psi = Start-Process -FilePath $exe -WorkingDirectory $runtime -PassThru
-        } else {
-            $launch = Start-Process -FilePath $launcher -WorkingDirectory $installDir -PassThru
-            if (-not $launch.WaitForExit(15000)) { throw "Launcher timed out" }
-            if ($launch.ExitCode -ne 0) { throw "Launcher failed: $($launch.ExitCode)" }
-            $psi = Get-Process psi -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | Select-Object -First 1
-            if (-not $psi) { throw "Launcher did not start the expected runtime: $exe" }
-        }
+        $launch = Start-Process -FilePath $launcher -WorkingDirectory $installDir -PassThru
+        if (-not $launch.WaitForExit(15000)) { throw "Launcher timed out" }
+        if ($launch.ExitCode -ne 0) { throw "Launcher failed: $($launch.ExitCode)" }
+        $psi = Get-Process $processName -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | Select-Object -First 1
+        if (-not $psi) { throw "Launcher did not start the expected runtime: $exe" }
 
         if ($psi.WaitForExit(12000)) {
             $status = [int64]$psi.ExitCode

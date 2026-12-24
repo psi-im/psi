@@ -10,9 +10,15 @@
 
 namespace PsiUpdate {
 
-// One identity for the launcher, all installed versions and both channels.
+// One identity for the launcher, all installed versions within each channel.
 // Keep the version/build ID and installation path out of this value.
+#ifdef PSI_NIGHTLY_UPDATE
+inline constexpr wchar_t AppUserModelId[] = L"org.psi-im.PsiPlus";
+inline constexpr wchar_t ProductName[] = L"Psi+";
+#else
 inline constexpr wchar_t AppUserModelId[] = L"org.psi-im.Psi";
+inline constexpr wchar_t ProductName[] = L"Psi";
+#endif
 
 struct ComRelease {
     template<class T> void operator()(T* value) const { if (value) value->Release(); }
@@ -51,7 +57,7 @@ inline HRESULT setWindowShellIdentity(HWND window, const std::wstring& launcher)
     // visible to the Shell. The product name is an invariant brand string.
     result = setShellString(store.get(), PKEY_AppUserModel_RelaunchCommand, quote(launcher));
     if (SUCCEEDED(result))
-        result = setShellString(store.get(), PKEY_AppUserModel_RelaunchDisplayNameResource, L"Psi");
+        result = setShellString(store.get(), PKEY_AppUserModel_RelaunchDisplayNameResource, ProductName);
     if (SUCCEEDED(result))
         result = setShellString(store.get(), PKEY_AppUserModel_RelaunchIconResource, launcher + L",0");
     if (SUCCEEDED(result))
