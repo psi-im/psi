@@ -43,7 +43,7 @@ local function audit_message(event)
         module:log("error", "OMEMO_UI_PLAINTEXT %s %s", from, to)
     end
     local outer = tostring(stanza)
-    if outer:find("aesgcm://", 1, true) or outer:find("omemo-test-alice.png", 1, true)
+    if outer:find("aesgcm://", 1, true) or outer:find("psi-omemo-", 1, true) or outer:find("omemo-test-alice.png", 1, true)
         or outer:find("omemo-test-bob.png", 1, true) then
         module:log("error", "OMEMO_UI_PLAINTEXT_FILE %s %s", from, to)
     end

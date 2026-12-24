@@ -165,7 +165,7 @@ void FileShareDlg::showImage(const QImage &img)
 bool FileShareDlg::needsConfirmation() const
 {
     // Only an explicitly addressed resource can warrant a warning.
-    if (recipient_.resource().isEmpty() || readyReferences.isEmpty() || encryptedUpload_ || !account || !account->client())
+    if (recipient_.resource().isEmpty() || readyReferences.isEmpty() || !account || !account->client())
         return false;
     auto *client = account->client();
     const auto peer = client->capsManager()->features(recipient_);
@@ -194,16 +194,17 @@ void FileShareDlg::updateSources(bool failed)
         label->setPixmap(pixmap);
     };
     draw(httpIcon_, QStyle::SP_DriveNetIcon, true, failed);
-    draw(jingleIcon_, QStyle::SP_ComputerIcon, !protectedShare, failed && !protectedShare);
-    jingleLabel_->setText(protectedShare ? tr("Jingle unavailable for encrypted sharing") : QStringLiteral("Jingle"));
-    jingleLabel_->setEnabled(!protectedShare);
+    const bool available = !protectedShare || encryptionOptions_.omemoJingle;
+    draw(jingleIcon_, QStyle::SP_ComputerIcon, available, failed && available);
+    jingleLabel_->setText(!available ? tr("Jingle unavailable for encrypted sharing") : QStringLiteral("Jingle"));
+    jingleLabel_->setEnabled(available);
 }
 
 void FileShareDlg::publish()
 {
     // The checkbox requires protection; clearing it is not a request for plaintext.
     // HTTP chooses its key delivery from the chat context at publication time.
-    // Protected publications cannot use legacy unscoped Jingle sources yet.
+    // Only private OMEMO chats can issue a recipient-bound Jingle grant.
     encryptedUpload_ = encryptionOptions_.selected
         || (encryptionOptions_.available && ui->cb_encrypt->isChecked());
     failure_->hide();
@@ -275,7 +276,7 @@ void FileShareDlg::publish()
             publisher->publish(jid, mode, guard, done, [item](size_t bytes) {
                 if (item && item->fullSize())
                     item->setCurrentSize(qMin<quint64>(bytes, *item->fullSize()));
-            });
+            }, guard->encryptionOptions_.omemoJingle ? guard->recipient_ : XMPP::Jid());
         };
         // BoB is a plaintext source; encrypted attempts do not publish it.
         if (!encryptedUpload_ && publisher && publisher->mimeType().startsWith(QLatin1String("video/"))
@@ -382,7 +383,8 @@ void FileShareDlg::finish(bool confirmed)
             }
             for (auto ref : std::as_const(references)) {
                 Message file;
-                const auto url = ref.uri();
+                const auto fallback = MessageFileShares::jingleFallback(ref);
+                const auto url = fallback.isEmpty() ? ref.uri() : fallback;
                 ref.setRange(0, url.size() - 1);
                 file.setBody(url);
                 file.setReferences({ ref });
@@ -424,7 +426,7 @@ void FileShareDlg::finish(bool confirmed)
     else {
         updateSources(true);
         // Server diagnostics can include private URLs. Keep those in the dialog.
-        const char *reason = encryptedUpload_ ? "encrypted HTTP upload, Jingle unavailable"
+        const char *reason = encryptedUpload_ ? "no usable encrypted source"
             : "no usable HTTP or Jingle source";
         qWarning("File sharing failed on attempt %d (%s)", attempts_, reason);
         if (attempts_ > 1)

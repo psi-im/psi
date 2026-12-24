@@ -585,6 +585,19 @@ private slots:
         using Encryption = Jingle::EncryptionPolicy;
         const auto media = mediaOf("payload", { "https://example.org/private" });
         const auto hashes = media.file.computedHashes();
+        const auto direct = newId();
+        FileSharingCatalog::ServingPolicy restricted;
+        restricted.recipientBare = alice.bare();
+        QVERIFY(!catalog->serve(corporate, self, media, {}, direct, restricted));
+        restricted.encryption = Encryption::Required;
+        QVERIFY(!catalog->serve(corporate, self, media, {}, {}, restricted));
+        QVERIFY(catalog->serve(corporate, self, media, {}, direct, restricted));
+        QVERIFY(!catalog->servedRecord(corporate, hashes, direct, Jid("other@example.org/pc")));
+        QVERIFY(!catalog->servedRecord(corporate, hashes, direct, {}));
+        QVERIFY(catalog->servedRecord(corporate, hashes, direct, alice.withResource("second")));
+        QVERIFY(!catalog->servedRecord(corporate, hashes));
+        catalog->stopServing(corporate, direct);
+        QVERIFY(!catalog->servedRecord(corporate, hashes, direct, alice));
         const auto sameServer = newId(), publicId = newId(), linkOnly = newId();
         const Jid outsider("other@foreign.example/device");
         QVERIFY(catalog->serve(corporate, self, media, {}, sameServer, { Access::SameServer, Encryption::Required }));
@@ -711,7 +724,7 @@ private slots:
         QCOMPARE(query.value(0).toInt(), 1);
         QVERIFY(query.exec("PRAGMA user_version"));
         QVERIFY(query.next());
-        QCOMPARE(query.value(0).toInt(), 8);
+        QCOMPARE(query.value(0).toInt(), 9);
         QVERIFY(catalog->serve(corporate, self, mediaOf("payload", {}), {}));
     }
 

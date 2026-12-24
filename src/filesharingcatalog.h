@@ -27,7 +27,8 @@ public:
     struct ServingPolicy {
         AccessScope access;
         XMPP::Jingle::EncryptionPolicy encryption;
-        constexpr ServingPolicy(AccessScope access = AccessScope::Public,
+        QString recipientBare;
+        ServingPolicy(AccessScope access = AccessScope::Public,
                                 XMPP::Jingle::EncryptionPolicy encryption = XMPP::Jingle::EncryptionPolicy::Disabled) :
             access(access), encryption(encryption) { }
     };

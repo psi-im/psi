@@ -569,6 +569,7 @@ void PsiChatDlg::shareFiles(const QMimeData *data)
     };
     FileShareDlg::EncryptionOptions security;
     security.standaloneEncryptedUrls = true;
+    security.omemoJingle = initialMethod == QStringLiteral("omemo") && !isRoomOccupantChat();
     security.legacyFileExtension = controller->fileExtensionFallbackNeeded(jid(), initialMethod);
     security.selected = !initialMethod.isEmpty();
     for (const auto &info : controller->methods(Method::XmppStanza))

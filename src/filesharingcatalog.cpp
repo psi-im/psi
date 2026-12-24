@@ -62,8 +62,8 @@ bool insert(QSqlDatabase db, const FileSharingCatalog::PublicationId &id, const 
     QSqlQuery query(db);
     query.prepare(QStringLiteral(
         "INSERT OR IGNORE INTO publications(id,account,announcer,serving,url_key,descriptor,local_path,local_size,"
-        "local_modified,legacy_hash,access_scope,encryption_policy) "
-        "VALUES(:id,:account,:announcer,:serving,:url_key,:descriptor,:path,:size,:modified,:legacy,:access,:encryption)"));
+        "local_modified,legacy_hash,access_scope,encryption_policy,recipient_bare) "
+        "VALUES(:id,:account,:announcer,:serving,:url_key,:descriptor,:path,:size,:modified,:legacy,:access,:encryption,:recipient)"));
     query.bindValue(QStringLiteral(":id"), id);
     query.bindValue(QStringLiteral(":account"), account);
     query.bindValue(QStringLiteral(":announcer"), announcer.full());
@@ -75,6 +75,7 @@ bool insert(QSqlDatabase db, const FileSharingCatalog::PublicationId &id, const 
     query.bindValue(QStringLiteral(":modified"), local.modified);
     query.bindValue(QStringLiteral(":legacy"), legacyHash);
     query.bindValue(QStringLiteral(":access"), int(policy.access));
+    query.bindValue(QStringLiteral(":recipient"), policy.recipientBare);
     // Map explicitly: the Iris enum is an API, not a database format.
     using Encryption = XMPP::Jingle::EncryptionPolicy;
     query.bindValue(QStringLiteral(":encryption"), policy.encryption == Encryption::Required ? 2
@@ -449,6 +450,12 @@ bool FileSharingCatalog::serve(const QString &account, const XMPP::Jid &self, co
 {
     using Encryption = XMPP::Jingle::EncryptionPolicy;
     const bool legacy = id.isEmpty();
+    if (!policy.recipientBare.isEmpty()) {
+        const XMPP::Jid recipient(policy.recipientBare);
+        if (legacy || !recipient.isValid() || recipient.node().isEmpty() || recipient.bare() != policy.recipientBare
+            || policy.encryption != Encryption::Required)
+            return false;
+    }
     if (legacy && (policy.access != AccessScope::Public || policy.encryption != Encryption::Disabled))
         return false;
     if (!legacy && (id.size() != 16 || !self.isValid()))
@@ -513,7 +520,7 @@ FileSharingCatalog::servedRecord(const QString &account, const QList<XMPP::Hash>
     QSqlQuery query(db);
     query.prepare(
         QStringLiteral("SELECT p.id,p.descriptor,p.local_path,p.local_size,p.local_modified,"
-                       "p.announcer,p.access_scope,p.encryption_policy FROM publication_hashes h "
+                       "p.announcer,p.access_scope,p.encryption_policy,p.recipient_bare FROM publication_hashes h "
                        "JOIN publications p ON p.id=h.publication_id "
                        "WHERE h.algorithm=:algorithm AND h.digest=:digest AND p.account=:account "
                        "AND p.serving=1 AND ")
@@ -563,6 +570,11 @@ FileSharingCatalog::servedRecord(const QString &account, const QList<XMPP::Hash>
                     continue;
                 record.policy.encryption = encryption == 2 ? Encryption::Required
                     : encryption == 1 ? Encryption::Preferred : Encryption::Disabled;
+                record.policy.recipientBare = query.value(8).toString();
+                if (!record.policy.recipientBare.isEmpty()
+                    && (publicationId.isEmpty() || peer.bare() != record.policy.recipientBare
+                        || record.policy.encryption != Encryption::Required))
+                    continue;
                 record.media.file    = file;
                 record.localPath     = query.value(2).toString();
                 record.localSize     = query.value(3).toLongLong();

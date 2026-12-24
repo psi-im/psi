@@ -31,8 +31,16 @@ public:
     // sender's order within each transport. Unsupported schemes are omitted.
     static QStringList prioritized(const QStringList &uris)
     {
+        // History can merge publications of the same bytes. A private
+        // Jingle download must never retry an unrelated plaintext source.
+        const bool scoped = std::any_of(uris.cbegin(), uris.cend(), [](const QString &uri) {
+            return uri.startsWith(QLatin1String("xmpp:")) && uri.contains(QLatin1String("?jingle;id=psi-omemo-"));
+        });
         QMultiMap<int, QString> sorted;
         for (const auto &uri : uris) {
+            if (scoped && !AesGcmUrl::parse(QUrl(uri))
+                && !(uri.startsWith(QLatin1String("xmpp:")) && uri.contains(QLatin1String("?jingle;id=psi-omemo-"))))
+                continue;
             const auto sourceType = type(uri);
             if (sourceType != Type::None)
                 sorted.insert(int(sourceType), uri);

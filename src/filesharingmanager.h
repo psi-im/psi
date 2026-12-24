@@ -120,7 +120,9 @@ public:
     // the session is not a request, such as a file offer for the user to accept.
     bool answerFileRequest(XMPP::Jingle::Session *session, PsiAccount *account);
     // The same account-bound lookup is used by JinglePub and direct requests.
-    FileSharingResponder::Lookup servedFileLookup(PsiAccount *account);
+    FileSharingResponder::Lookup servedFileLookup(PsiAccount *account, const QByteArray &id = {});
+    bool serveOmemo(PsiAccount *account, const XMPP::MediaSharing &media, const QString &path,
+                    const QByteArray &id, const XMPP::Jid &recipient);
     // The account answers remote requests for the file from now on, or no longer does.
     bool serve(PsiAccount *account, const XMPP::MediaSharing &media, const QString &localPath);
     void stopServing(PsiAccount *account, const QList<XMPP::Hash> &hashes);
@@ -133,6 +135,7 @@ public:
     void followHistory(EDBSqLite *history);
 
 signals:
+    void incomingFileOffer(PsiAccount *account, XMPP::Jingle::Session *session, bool *claimed);
     void chatMediaChanged();
     void downloadCreated(FileSharingItem *item);
 

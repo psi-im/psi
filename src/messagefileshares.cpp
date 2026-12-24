@@ -2,6 +2,8 @@
 #include "messagefileshares.h"
 
 #include "iris/xmpp_message.h"
+#include "iris/jingle-pub.h"
+#include "iris/jingle-ft.h"
 #include "oobmediapolicy.h"
 
 #include <QCryptographicHash>
@@ -12,6 +14,12 @@
 
 namespace MessageFileShares {
 namespace {
+    bool omemoPublication(const QString &id)
+    {
+        return id.startsWith(QLatin1String("psi-omemo-")) && id.size() == 42
+            && QByteArray::fromHex(id.mid(10).toLatin1()).toHex() == id.mid(10).toLatin1();
+    }
+
     // The HTTP(S) sources a reference provides, in the form OOB URLs are compared in.
     QStringList httpSources(const XMPP::Reference &reference)
     {
@@ -67,7 +75,9 @@ namespace {
                 if (sharing.file().size() && sharing.file().hasComputedHashes())
                     sources.append(encryptedUrls(source.encrypted()));
             } else if (source.type() == Source::Type::JinglePub) {
-                sources.append(QStringLiteral("xmpp:%1?jingle-ft").arg(source.jinglePub().from().full()));
+                const auto pub = source.jinglePub();
+                sources.append(omemoPublication(pub.id()) ? pub.startUri()
+                    : QStringLiteral("xmpp:%1?jingle-ft").arg(pub.from().full()));
             }
         }
         if (!items.isEmpty() && sources.isEmpty())
@@ -136,6 +146,57 @@ namespace {
     }
 } // namespace
 
+QString jingleFallback(const XMPP::Reference &reference)
+{
+    XMPP::Jid publisher;
+    QString id;
+    if (!XMPP::Jingle::JinglePub::parseStartUri(reference.uri(), &publisher, &id) || !omemoPublication(id))
+        return {};
+    const auto file = reference.mediaSharing().file;
+    const auto digest = file.hash(XMPP::Hash::Sha256).toHex();
+    if (!file.size() || digest.size() != 64)
+        return {};
+    return reference.uri() + QStringLiteral(";size=") + QString::number(*file.size())
+        + QStringLiteral(";sha256=") + QString::fromLatin1(digest)
+        + QStringLiteral(";name=") + QString::fromLatin1(QUrl::toPercentEncoding(file.name()))
+        + QStringLiteral(";type=") + QString::fromLatin1(QUrl::toPercentEncoding(file.mediaType()));
+}
+
+bool hasJingleFallback(const XMPP::Message &message)
+{
+    const auto refs = message.references();
+    return refs.size() == 1 && !message.body().isEmpty() && message.body() == jingleFallback(refs.first());
+}
+
+static XMPP::Reference parseJingleFallback(const QString &body)
+{
+    if (body.size() > 8192 || !body.contains(QLatin1String("?jingle;id=psi-omemo-")))
+        return {};
+    const auto split = body.indexOf(QLatin1String(";size="));
+    if (split < 0)
+        return {};
+    const auto fields = body.mid(split + 1).split(QLatin1Char(';'));
+    if (fields.size() != 4)
+        return {};
+    bool ok = false;
+    const auto size = fields.at(0).mid(5).toLongLong(&ok);
+    const auto digest = QByteArray::fromHex(fields.at(1).mid(7).toLatin1());
+    if (!ok || size < 0 || digest.size() != 32)
+        return {};
+    XMPP::MediaSharing media;
+    media.file.setSize(quint64(size));
+    media.file.addHash(XMPP::Hash(XMPP::Hash::Sha256, digest));
+    media.file.setName(QUrl::fromPercentEncoding(fields.at(2).mid(5).toLatin1()));
+    media.file.setMediaType(QUrl::fromPercentEncoding(fields.at(3).mid(5).toLatin1()));
+    media.sources.append(body.left(split));
+    XMPP::Reference ref(XMPP::Reference::Data, media.sources.first());
+    ref.setMediaSharing(media);
+    if (jingleFallback(ref) != body)
+        return {};
+    ref.setRange(0, body.size() - 1);
+    return ref;
+}
+
 XMPP::StatelessFileSharing::FileSharing encryptedSharing(const XMPP::Reference &reference)
 {
     using namespace XMPP::StatelessFileSharing;
@@ -144,6 +205,16 @@ XMPP::StatelessFileSharing::FileSharing encryptedSharing(const XMPP::Reference &
         return {};
     Sources sources;
     for (const auto &uri : media.sources) {
+        XMPP::Jid peer;
+        QString id;
+        if (XMPP::Jingle::JinglePub::parseStartUri(uri, &peer, &id) && omemoPublication(id)) {
+            XMPP::Jingle::JinglePub pub;
+            pub.setId(id);
+            pub.setFrom(peer);
+            pub.addDescription(XMPP::Jingle::FileTransfer::NS);
+            sources.add(Source::fromJinglePub(pub));
+            continue;
+        }
         const auto parsed = AesGcmUrl::parse(QUrl(uri));
         if (!parsed)
             continue;
@@ -168,7 +239,8 @@ XMPP::StatelessFileSharing::FileSharing encryptedSharing(const XMPP::Reference &
 bool requiresEncryption(const XMPP::Message &message)
 {
     const auto containsKey = [](const QString &text) {
-        return text.contains(QLatin1String("aesgcm://"), Qt::CaseInsensitive);
+        return text.contains(QLatin1String("aesgcm://"), Qt::CaseInsensitive)
+            || text.contains(QLatin1String("?jingle;id=psi-omemo-"), Qt::CaseInsensitive);
     };
     if (containsKey(message.body()))
         return true;
@@ -185,6 +257,8 @@ bool requiresEncryption(const XMPP::Message &message)
     for (const auto &sharing : message.fileSharings())
         for (const auto &source : sharing.sources().items())
             if (source.type() == XMPP::StatelessFileSharing::Source::Type::Encrypted
+                || (source.type() == XMPP::StatelessFileSharing::Source::Type::JinglePub
+                    && omemoPublication(source.jinglePub().id()))
                 || (source.type() == XMPP::StatelessFileSharing::Source::Type::UrlData
                     && containsKey(source.url().toString(QUrl::FullyEncoded))))
                 return true;
@@ -292,6 +366,11 @@ Result collect(const XMPP::Message &message)
     // keep their ordinal: synthesize this fallback only without other files.
     if (result.files.isEmpty()) {
         const auto body = message.body().trimmed();
+        if (message.wasEncrypted()) {
+            const auto ref = parseJingleFallback(body);
+            if (ref.isValid())
+                result.files.append({ ref, {}, false, false });
+        }
         if (AesGcmUrl::parse(QUrl(body))) {
             const auto url = OobMediaPolicy::normalizedHttpSource(body);
             result.files.append(

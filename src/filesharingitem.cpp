@@ -19,6 +19,7 @@
 
 #include "filesharingitem.h"
 #include "aesgcmurl.h"
+#include <QUuid>
 #include "filecache.h"
 #include "filedownload.h"
 #include "filereader.h"
@@ -456,7 +457,8 @@ bool FileSharingItem::savePublishedFile()
 }
 
 void FileSharingItem::publish(const XMPP::Jid &myJid, PublicationMode mode, QObject *receiver,
-                              PublicationCompletion finished, std::function<void(size_t)> progress)
+                              PublicationCompletion finished, std::function<void(size_t)> progress,
+                              const XMPP::Jid &omemoRecipient)
 {
     if (!receiver || !finished)
         return;
@@ -485,6 +487,12 @@ void FileSharingItem::publish(const XMPP::Jid &myJid, PublicationMode mode, QObj
         auto cache = _manager->mediaChunkCache();
         if (cache->isCompleteFile(localFilePath()))
             cache->configure(FileSharingChunkSource::identity(this), *_fileSize, {}, { { "published", true } });
+    }
+
+    QByteArray id;
+    if (!legacySourcesAllowed && omemoRecipient.isValid() && savePublishedFile()) {
+        id = QUuid::createUuid().toRfc4122();
+        serveLocally = _manager->serveOmemo(_acc, { file, {} }, localFilePath(), id, omemoRecipient);
     }
 
     // The client owns a running attempt so that closing the dialog cannot
@@ -527,8 +535,8 @@ void FileSharingItem::publish(const XMPP::Jid &myJid, PublicationMode mode, QObj
                     finished(reference, reference.isValid() || !error.isEmpty() ? error
                                                                                 : tr("No usable file source"));
             });
-    publication->start(knownSources, serveLocally ? _manager->servedFileLookup(_acc)
-                                                 : FileSharingResponder::Lookup {});
+    publication->start(knownSources, serveLocally ? _manager->servedFileLookup(_acc, id)
+                                                 : FileSharingResponder::Lookup {}, id);
 }
 
 PsiAccount *FileSharingItem::account() const { return _acc; }

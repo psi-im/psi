@@ -18,33 +18,42 @@
 #include <iris/xmpp_client.h>
 #include <iris/xmpp_pubsub.h>
 
-bool publishSharedFile(XMPP::Client *client, const XMPP::Jingle::FileTransfer::File &file,
+static XMPP::Jingle::JinglePub registerFile(XMPP::Client *client, const XMPP::Jingle::FileTransfer::File &file,
                        const FileSharingResponder::Lookup &lookup,
-                       QObject *context, std::function<void(bool, const QString &)> announced)
+                       const QByteArray &omemoId)
 {
     if (!client || !file.hasComputedHashes() || !lookup)
-        return false;
+        return {};
     namespace J   = XMPP::Jingle;
     auto *manager = client->jingleManager();
     if (!manager || !manager->isRegisteredApplication(J::FileTransfer::NS))
-        return false;
+        return {};
     J::JinglePub publication;
     publication.setFrom(client->jid());
-    publication.setId(QStringLiteral("psi-file-") + file.computedHashes().first().toString());
-    manager->unregisterPublishedSession(publication.id());
+    const bool protectedFile = !omemoId.isEmpty();
+    if (protectedFile) {
+        if (omemoId.size() != 16 || client->jid().resource().isEmpty())
+            return {};
+        publication.setId(QStringLiteral("psi-omemo-") + QString::fromLatin1(omemoId.toHex()));
+    } else {
+        publication.setId(QStringLiteral("psi-file-") + file.computedHashes().first().toString());
+        manager->unregisterPublishedSession(publication.id());
+    }
     QDomDocument doc;
     auto         description = doc.createElementNS(J::FileTransfer::NS, QStringLiteral("description"));
     description.appendChild(file.toXml(&doc));
     publication.addDescription(description);
     const QPointer<J::Manager> guard(manager);
-    publication = manager->registerPublishedSession(publication, [guard, file, lookup](const XMPP::Jid &peer) {
+    return manager->registerPublishedSession(publication, [guard, file, lookup, protectedFile](const XMPP::Jid &peer) {
         if (!guard)
             return static_cast<J::Session *>(nullptr);
         const auto grant = lookup(peer, file.computedHashes());
         if (!grant || !QFileInfo(grant->path).isReadable())
             return static_cast<J::Session *>(nullptr);
         auto *session = guard->newSession(peer);
-        if (!FileSharingResponder::applyProtectionPolicy(session, grant->encryption)) {
+        if ((protectedFile && (grant->encryption != J::EncryptionPolicy::Required
+                               || !session->setEncryptionMethod(QStringLiteral("omemo"))))
+            || !FileSharingResponder::applyProtectionPolicy(session, grant->encryption)) {
             session->deleteLater();
             return static_cast<J::Session *>(nullptr);
         }
@@ -54,11 +63,22 @@ bool publishSharedFile(XMPP::Client *client, const XMPP::Jingle::FileTransfer::F
             session->deleteLater();
             return static_cast<J::Session *>(nullptr);
         }
-        app->setFile(file);
+        auto offer = file;
+        if (protectedFile)
+            offer.setRange();
+        app->setFile(offer);
         FileSharingResponder::attachSource(app, peer, *grant, lookup);
         session->addContent(app);
         return session;
     });
+}
+
+bool publishSharedFile(XMPP::Client *client, const XMPP::Jingle::FileTransfer::File &file,
+                       const FileSharingResponder::Lookup &lookup,
+                       QObject *context, std::function<void(bool, const QString &)> announced)
+{
+    const auto publication = registerFile(client, file, lookup, {});
+    const QPointer<XMPP::Jingle::Manager> guard(client ? client->jingleManager() : nullptr);
     if (!publication.isValid())
         return false;
 
@@ -131,14 +151,19 @@ FileSharingPublication::FileSharingPublication(XMPP::Client *client, const XMPP:
     connect(client, &QObject::destroyed, this, &QObject::deleteLater);
 }
 
-void FileSharingPublication::start(const QStringList &cachedSources, const FileSharingResponder::Lookup &lookup)
+void FileSharingPublication::start(const QStringList &cachedSources, const FileSharingResponder::Lookup &lookup,
+                                   const QByteArray &omemoId)
 {
     if (_started || !_client)
         return;
     _started = true;
-    // Legacy Jingle and cached HTTP sources have no protected publication
-    // identity. Until scoped Jingle sources are negotiated, exclude them
-    // from an encrypted publication.
+    // Advertise only inside the encrypted message. Never send private
+    // metadata to the legacy PEP node or reuse an old upload.
+    if (_mode != Mode::Plain && !omemoId.isEmpty()) {
+        const auto publication = registerFile(_client, _file, lookup, omemoId);
+        if (publication.isValid())
+            _sources.append(publication.startUri());
+    }
     const bool legacySourcesAllowed = _mode == Mode::Plain;
     const bool registered
         = legacySourcesAllowed && lookup && publishSharedFile(_client, _file, lookup, this, [this](bool success, const QString &error) {

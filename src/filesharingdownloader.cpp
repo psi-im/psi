@@ -26,6 +26,8 @@
 #include "fileutil.h"
 #include "httputil.h"
 #include "iris/jingle-session.h"
+#include "iris/jingle-pub.h"
+#include "iris/jingle-transport.h"
 #include "iris/xmpp_client.h"
 #include "iris/xmpp_hash.h"
 #include "iris/xmpp_jid.h"
@@ -35,6 +37,7 @@
 #include "psicon.h"
 #include "userlist.h"
 
+#include <algorithm>
 #include <QByteArray>
 #include <QDir>
 #include <QFileInfo>
@@ -127,6 +130,77 @@ class JingleFileShareDownloader : public AbstractFileShareDownloader {
     QPointer<FileSharingJingleSession>          pool;
     MediaChunkAbort                             cancelRequest;
     bool                                        verified = false;
+    QMetaObject::Connection                     pendingOffer;
+    QPointer<Jingle::PublishedSessionRequest>   pendingRequest;
+    QPointer<QTimer>                            offerTimeout;
+
+    void requestPublication(const Jid &publisher, const QString &id)
+    {
+        using Request = Jingle::PublishedSessionRequest;
+        auto *request = acc->client()->jingleManager()->requestPublishedSession(publisher, id, this);
+        if (!request || publisher.resource().isEmpty() || !file.size() || !file.hasComputedHashes()) {
+            downloadError(tr("Invalid Jingle publication"));
+            return;
+        }
+        auto *timeout = new QTimer(this);
+        pendingRequest = request;
+        offerTimeout = timeout;
+        timeout->setSingleShot(true);
+        connect(timeout, &QTimer::timeout, this, [this, request] {
+            disconnect(pendingOffer);
+            request->disconnect(this);
+            downloadError(tr("Jingle publication timed out"));
+        });
+        timeout->start(60000);
+        connect(request, &Request::finished, this, [this, request, publisher, timeout] {
+            if (request->state() != Request::State::Succeeded || request->sid().isEmpty()) {
+                timeout->stop();
+                downloadError(tr("Jingle publication unavailable"));
+                return;
+            }
+            pendingOffer = connect(acc->psi()->fileSharingManager(), &FileSharingManager::incomingFileOffer, this,
+                [this, publisher, sid = request->sid(), timeout](PsiAccount *account, Jingle::Session *session, bool *claimed) {
+                    if (*claimed || account != acc || !session->peer().compare(publisher) || session->sid() != sid)
+                        return;
+                    *claimed = true;
+                    timeout->stop();
+                    disconnect(pendingOffer);
+                    const auto &contents = session->contentList();
+                    auto *offer = contents.size() == 1 ? contents.first() : nullptr;
+                    auto *ft = offer && offer->pad()->ns() == Jingle::FileTransfer::NS
+                        && offer->senders() == Jingle::Origin::Initiator
+                        ? static_cast<Jingle::FileTransfer::Application *>(offer) : nullptr;
+                    const auto hashes = file.computedHashes();
+                    const auto offered = ft ? ft->file().computedHashes() : QList<Hash>();
+                    if (!ft || ft->file().size() != file.size()
+                        || !std::any_of(hashes.cbegin(), hashes.cend(), [&offered](const Hash &hash) {
+                            return hash.type() != Hash::Sha1 && offered.contains(hash);
+                        }) || !session->setEncryptionMethod(QStringLiteral("omemo"))
+                        || !FileSharingResponder::applyProtectionPolicy(session, Jingle::EncryptionPolicy::Required)) {
+                        session->terminate(Jingle::Reason::Decline);
+                        downloadError(tr("Unexpected or unprotected Jingle file offer"));
+                        return;
+                    }
+                    // A publication start creates a dedicated session for this range.
+                    pool.clear();
+                    app = ft;
+                    app->setAcceptFile(file);
+                    app->setStreamingMode(true);
+                    wireApplication();
+                    connect(ft, &Jingle::FileTransfer::Application::payloadVerified, this, [ft, session] {
+                        const auto transport = ft->transport();
+                        if (session->isEndToEndRequired() && session->encryptionMethodId() == QStringLiteral("omemo")
+                            && (ft->isTransportEncrypted() || (transport && transport->hasAuthenticatedEncryption())))
+                            qCInfo(mediaSourceLog, "Verified OMEMO JinglePub payload");
+                    });
+                    connect(session, &Jingle::Session::newContentReceived, session, [session] {
+                        session->terminate(Jingle::Reason::Decline);
+                    });
+                    session->accept();
+                }, Qt::DirectConnection);
+        });
+        request->start();
+    }
 
 public:
     JingleFileShareDownloader(PsiAccount *acc_, const QString &uri, const XMPP::Jingle::FileTransfer::File &file,
@@ -137,6 +211,14 @@ public:
 
     void start()
     {
+        Jid publisher;
+        QString id;
+        if (Jingle::JinglePub::parseStartUri(sourceUri, &publisher, &id)) {
+            if (_requestRange && (_requestRange->start || _requestRange->size))
+                file.setRange(Jingle::FileTransfer::Range(_requestRange->start, _requestRange->size));
+            requestPublication(publisher, id);
+            return;
+        }
         QUrl    uriToOpen(sourceUri);
         QString path = uriToOpen.path();
         if (path.startsWith('/')) { // this happens when authority part is present
@@ -251,6 +333,11 @@ public:
 
     void abort(bool isFailure, const QString &reason)
     {
+        disconnect(pendingOffer);
+        if (pendingRequest)
+            pendingRequest->disconnect(this);
+        if (offerTimeout)
+            offerTimeout->stop();
         if (cancelRequest) {
             auto cancel = std::exchange(cancelRequest, {});
             if (app)

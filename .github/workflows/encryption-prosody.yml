@@ -5,7 +5,9 @@ on:
     paths:
       - 'src/psiencryptioncontroller.*'
       - 'src/filesharedlg.*'
-      - 'src/filesharingpublication.*'
+      - 'src/filesharing*'
+      - 'src/messagefileshares.*'
+      - 'src/filesourceselector.h'
       - 'tests/filesharing/publication.cpp'
       - 'src/accountincomingmessage.*'
       - 'src/pluginmethodadapter.h'
@@ -237,8 +239,11 @@ jobs:
           if [[ "$ENCRYPTION_SUITE" == all || "$ENCRYPTION_SUITE" == omemo ]]; then
             # Independent fresh server/profiles: a failing retention scenario
             # must not hide an upload failure or session-only regression.
-            cases+=(legacy:history legacy:session-only legacy:files
-                    omemo2:history omemo2:session-only omemo2:files omemo2:no-upload)
+            for profile in legacy omemo2; do
+              for scenario in no-upload over-limit files history session-only; do
+                cases+=("$profile:$scenario")
+              done
+            done
           fi
           if [[ "$ENCRYPTION_SUITE" == all || "$ENCRYPTION_SUITE" == openpgp ]]; then
             cases+=(openpgp:roundtrip openpgp-ox:roundtrip)
@@ -255,6 +260,10 @@ jobs:
             if [[ "$scenario" == no-upload ]]; then
               sed '/^Component "upload.localhost"/,$d' "$config" > "$output/no-upload.cfg.lua"
               config="$output/no-upload.cfg.lua"
+            elif [[ "$scenario" == over-limit ]]; then
+              cp "$config" "$output/over-limit.cfg.lua"
+              config="$output/over-limit.cfg.lua"
+              echo '    http_file_share_size_limit = 512' >> "$config"
             fi
             docker run -d --name omemo-ui-prosody -p 127.0.0.1:55323:5222 -p 127.0.0.1:55324:5281 \
               -v "$RUNNER_TEMP/omemo-http-tls/server.crt:/opt/omemo-tls/server.crt:ro" \

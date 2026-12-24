@@ -36,6 +36,28 @@ def roster_empty(client):
     return not ET.fromstring(client.iq("empty-roster")).findall(".//{jabber:iq:roster}item")
 
 
+def verify_upload_limit(client, inputs):
+    # Ensure the component really advertises the test limit and accepts a small slot.
+    client.send("<iq type='get' to='upload.localhost' id='upload-info'>"
+                "<query xmlns='http://jabber.org/protocol/disco#info'/></iq>")
+    info = ET.fromstring(client.iq("upload-info"))
+    ns = "urn:xmpp:http:upload:0"
+    if not any(f.get("var") == ns for f in info.iter("{http://jabber.org/protocol/disco#info}feature")):
+        raise RuntimeError("HTTP Upload was not advertised")
+    limits = [int(field.findtext("{jabber:x:data}value")) for field in info.iter("{jabber:x:data}field")
+              if field.get("var") == "max-file-size"]
+    sizes = [path.stat().st_size for path in inputs.values()]
+    if not limits or set(limits) != {512} or min(sizes) <= max(limits):
+        raise RuntimeError(f"Expected oversized test files, got sizes={sizes}, limits={limits}")
+    client.send("<iq type='get' to='upload.localhost' id='small-slot'>"
+                "<request xmlns='urn:xmpp:http:upload:0' filename='probe.bin' size='32' "
+                "content-type='application/octet-stream'/></iq>")
+    slot = ET.fromstring(client.iq("small-slot")).find(f"{{{ns}}}slot")
+    if slot is None or slot.find(f"{{{ns}}}put") is None or slot.find(f"{{{ns}}}get") is None:
+        raise RuntimeError("Upload service did not grant a small slot")
+    print(f"OMEMO_UI_UPLOAD_LIMIT limit={limits[0]} sizes={sizes}", flush=True)
+
+
 def devices_ready(client, wire_profile):
     node = ("eu.siacs.conversations.axolotl.devicelist" if wire_profile == "legacy"
             else "urn:xmpp:omemo:2:devices")
@@ -143,7 +165,8 @@ def run(args, base):
     otr = args.profile == "otr"
     history = not pgp and not otr and (args.history or args.session_only)
     session_only = history and args.session_only
-    files = not pgp and not otr and (args.files or args.no_upload)
+    jingle = args.no_upload or args.over_limit
+    files = not pgp and not otr and (args.files or jingle)
     file_inputs = {}
     if files:
         inputs = base / "file-inputs"
@@ -174,6 +197,8 @@ def run(args, base):
                 mixed_id, mixed_key = generate_key(keyrings["mixed"], "Mixed import probe <mixed@localhost>")
         for user in roles.values():
             clients.append(fixture(args.port, user))
+        if args.over_limit:
+            verify_upload_limit(clients[0], file_inputs)
         if not all(roster_empty(client) for client in clients):
             raise RuntimeError("Expected two strangers with empty rosters")
         for role, user in roles.items():
@@ -221,8 +246,8 @@ def run(args, base):
                        QT_LOGGING_RULES="psi.omemo.trust.debug=true")
             if history:
                 env["PSI_UI_OMEMO_HISTORY"] = "1"
-            if args.no_upload:
-                env["PSI_UI_OMEMO_NO_UPLOAD"] = "1"
+            if jingle:
+                env["QT_LOGGING_RULES"] += ";psi.media.source.info=true"
             if files:
                 env["PSI_UI_OMEMO_FILE"] = str(file_inputs[role])
             if otr:
@@ -488,11 +513,7 @@ def run(args, base):
                 raise RuntimeError("Missing eviction proof")
             print("OMEMO_UI_HISTORY_PASS", flush=True)
 
-        if args.no_upload:
-            (barriers / "file-start").touch()
-            wait_for(lambda: marker("UI-PROBE OMEMO SHARE BLOCKED"),
-                     "visible failure and retry without HTTP Upload", processes, 90)
-        elif files:
+        if files:
             (barriers / "file-start").touch()
             wait_for(lambda: marker("UI-PROBE OMEMO FILE SENT"),
                      "encrypted file sharing dialogs completed", processes, 90)
@@ -508,7 +529,8 @@ def run(args, base):
                                              (f"omemo-ui-file-caption-{other}", EDB_INCOMING)).fetchall()
                         cancelled = db.execute("SELECT count(*) FROM events WHERE m_text LIKE 'omemo-ui-file-%-cancelled'").fetchone()[0]
                         links = db.execute("SELECT m_text,extra_data FROM events WHERE direction=? "
-                                           "AND m_text LIKE 'aesgcm://%'", (EDB_INCOMING,)).fetchall()
+                                           "AND m_text LIKE ?", (EDB_INCOMING,
+                                           "xmpp:%?jingle;id=psi-omemo-%" if jingle else "aesgcm://%")).fetchall()
                 except sqlite3.OperationalError:
                     return None
                 if cancelled or len(caption) > 1 or len(links) > 1:
@@ -520,6 +542,10 @@ def run(args, base):
                 if not json.loads(caption[0][0]).get("psi:encrypted") or not extra.get("psi:encrypted"):
                     raise RuntimeError(f"{role}: plaintext caption or attachment")
                 parsed = urllib.parse.urlsplit(url)
+                if jingle:
+                    if parsed.scheme != "xmpp" or not parsed.query.startswith("jingle;id=psi-omemo-"):
+                        raise RuntimeError(f"{role}: missing recipient-bound JinglePub source")
+                    return url
                 if parsed.scheme != "aesgcm" or parsed.hostname != "localhost" or len(parsed.fragment) != 88:
                     raise RuntimeError(f"{role}: invalid encrypted upload URL")
                 if args.profile == "omemo2":
@@ -537,12 +563,13 @@ def run(args, base):
                 other = "bob" if role == "alice" else "alice"
                 wait_for(lambda: received_share(role), f"{role} encrypted attachment in EDB", processes, 30)
                 plain = file_inputs[other].read_bytes()
-                # Inspect the bytes stored at the real XEP-0363 service,
-                # using only the transport URL, never the key fragment.
-                with urllib.request.urlopen(received_share(role), timeout=15) as response:
-                    ciphertext = response.read()
-                if len(ciphertext) != len(plain) + 16 or plain in ciphertext:
-                    raise RuntimeError(f"{role}: server did not store authenticated ciphertext")
+                if not jingle:
+                    # Inspect the bytes stored at the real XEP-0363 service,
+                    # using only the transport URL, never the key fragment.
+                    with urllib.request.urlopen(received_share(role), timeout=15) as response:
+                        ciphertext = response.read()
+                    if len(ciphertext) != len(plain) + 16 or plain in ciphertext:
+                        raise RuntimeError(f"{role}: server did not store authenticated ciphertext")
 
                 def exact_cached_image():
                     root = base / role / "profiles/default/shares"
@@ -555,6 +582,11 @@ def run(args, base):
                     return False
 
                 wait_for(exact_cached_image, f"{role} authenticated download with exact PNG bytes", processes, 45)
+            if jingle:
+                wait_for(lambda: marker("Verified OMEMO JinglePub payload"),
+                         "both clients verified encrypted Jingle file contents", processes, 30)
+                scenario = "over-limit" if args.over_limit else "no-upload"
+                print(f"OMEMO_UI_JINGLE_PASS profile={args.profile} scenario={scenario}", flush=True)
             print("OMEMO_UI_FILE_PASS", flush=True)
 
         (barriers / "finish").touch()
@@ -602,8 +634,10 @@ def main():
                         help="Assert committed encrypted history eviction and restoration (OMEMO profiles)")
     parser.add_argument("--session-only", action="store_true",
                         help="Test bounded encrypted history with account logging disabled")
+    parser.add_argument("--over-limit", action="store_true",
+                        help="Verify JinglePub when files exceed the advertised HTTP upload limit")
     parser.add_argument("--no-upload", action="store_true",
-                        help="Check protected sharing and retry on a server without HTTP Upload")
+                        help="Verify encrypted JinglePub transfers without HTTP Upload")
     parser.add_argument("--files", action="store_true",
                         help="Test encrypted HTTP upload/download on a TLS-enabled Prosody fixture")
     args = parser.parse_args()
