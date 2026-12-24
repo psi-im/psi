@@ -5522,6 +5522,16 @@ void MamChatWidget::setInformationalColor(const QColor &color)
     refreshSelection();
 }
 
+void MamChatWidget::setBubbleColors(const QColor &incoming, const QColor &outgoing)
+{
+    if (incomingFill_ == incoming && outgoingFill_ == outgoing)
+        return;
+    incomingFill_ = incoming;
+    outgoingFill_ = outgoing;
+    refreshSelection();
+    viewport()->update();
+}
+
 void MamChatWidget::setQuoteColor(const QColor &color)
 {
     quoteColor_ = color;
@@ -5602,6 +5612,8 @@ void MamChatWidget::updateRowPalette(QFrame *row, bool selected)
     QPalette     palette = viewport()->palette();
     palette.setColor(QPalette::Window, surface);
     palette.setColor(QPalette::Base, surface); // QTextDocument's surface, too.
+    row->setProperty("psiIncomingFill", selected || !incomingFill_.isValid() ? QVariant() : QVariant(incomingFill_));
+    row->setProperty("psiOutgoingFill", selected || !outgoingFill_.isValid() ? QVariant() : QVariant(outgoingFill_));
     row->setPalette(palette);
     // Rows are transparent: the hover tint is painted under them, over the
     // log's background or image. Only a selected row paints its surface.

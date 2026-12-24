@@ -1,0 +1,283 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+#include "options/colorschemeeditor.h"
+#include "schemepalette.h"
+#include <QCheckBox>
+#include <QColorDialog>
+#include <QComboBox>
+#include <QHelpEvent>
+#include <QInputDialog>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QToolButton>
+#include <QToolTip>
+#include <QTreeView>
+#include <QtTest>
+
+class ColorSchemeEditorTest : public QObject {
+    Q_OBJECT
+private slots:
+    void forestReachesExistingAndNewWidgets()
+    {
+        const auto    desktop = QApplication::palette();
+        SchemePalette palette;
+        QTreeView     participants;
+        QLineEdit     composer;
+        participants.show();
+        composer.show();
+        ColorSchemeEditor editor(new QWidget, nullptr);
+        editor.restore({ }, { }, "dark", { });
+        auto *scheme = editor.findChild<QComboBox *>("schemeSelector");
+        scheme->setCurrentText("Forest");
+        const auto forest = editor.colors()["dark"];
+        palette.apply(forest);
+        QWidget panel;
+        QCOMPARE(panel.palette().color(QPalette::Window), QColor("#15261f"));
+        QCOMPARE(panel.palette().color(QPalette::Button), QColor("#345246"));
+        QTRY_COMPARE(participants.viewport()->palette().color(QPalette::Base), QColor("#233830"));
+        QTRY_COMPARE(composer.palette().color(QPalette::Base), QColor("#233830"));
+        QTRY_COMPARE(composer.palette().color(QPalette::Text), QColor("#e5f0e8"));
+        QTRY_COMPARE(composer.palette().color(QPalette::Highlight), QColor("#407c5c"));
+        QTRY_COMPARE(composer.palette().color(QPalette::PlaceholderText), QColor("#789987"));
+        QCOMPARE(forest.value("muc.role-participant"), QColor("#b4ddbe"));
+        QCOMPARE(palette.desktop(), desktop);
+        const auto previous = QApplication::palette().cacheKey();
+        palette.apply(forest);
+        QCOMPARE(QApplication::palette().cacheKey(), previous);
+        auto older = forest;
+        for (const auto &key : forest.keys())
+            if (key.startsWith("interface."))
+                older.remove(key);
+        older["muc.role-participant"]    = QColor("#a0b8ff");
+        older["contactlist.status.away"] = QColor("#80b8ff");
+        PsiColorScheme::upgrade(older);
+        QCOMPARE(older, forest);
+        scheme->setCurrentText("Twilight");
+        palette.apply(editor.colors()["dark"]);
+        QTRY_COMPARE(participants.viewport()->palette().color(QPalette::Base), QColor("#17212b"));
+        palette.apply({ });
+        QCOMPARE(QApplication::palette(), desktop);
+        QTRY_COMPARE(composer.palette().color(QPalette::Base), desktop.color(QPalette::Base));
+    }
+
+    void allSchemesFollowDesktopChanges()
+    {
+        SchemePalette palette;
+        const auto    original = QApplication::palette();
+        for (const auto &preset : PsiColorScheme::presets) {
+            const auto values = preset.apply({ });
+            palette.apply(values);
+            QCOMPARE(QApplication::palette().window().color(), QColor::fromRgb(preset.window));
+            QCOMPARE(QApplication::palette().base().color(), QColor::fromRgb(preset.surface));
+            const auto button = QApplication::palette().button().color();
+            QCOMPARE(button, QColor::fromRgb(preset.button));
+            QVERIFY(button != QApplication::palette().window().color());
+            QVERIFY(button != QApplication::palette().base().color());
+            QVERIFY(QApplication::palette().window().color().lightness()
+                    < QApplication::palette().base().color().lightness());
+            QCOMPARE(QApplication::palette().highlight().color(), QColor::fromRgb(preset.accent));
+            QCOMPARE(palette.desktop(), original);
+        }
+        auto external = original;
+        external.setColor(QPalette::Base, QColor("#334455"));
+        QApplication::setPalette(external);
+        QCOMPARE(palette.desktop(), external);
+        palette.clear();
+        QCOMPARE(QApplication::palette(), external);
+        QApplication::setPalette(original);
+    }
+
+    void onlyUneditedPresetsGainNewSurfaces()
+    {
+        for (const auto &preset : PsiColorScheme::presets) {
+            const auto expected = preset.apply({ });
+            auto       old      = expected;
+            old.remove("interface.button");
+            const QString name = QString::fromLatin1(preset.name);
+            if (name != "Light" && name != "Dark") {
+                if (preset.dark) {
+                    old["interface.window"] = old.value("interface.surface");
+                } else {
+                    for (const auto *key :
+                         { "interface.surface", "contactlist.background", "contactlist.status-change-animation2" })
+                        old[key] = old.value("interface.window");
+                }
+            }
+            auto custom              = old;
+            custom["messages.quote"] = QColor("#987654");
+            const auto before        = custom;
+            PsiColorScheme::upgradeSurfaces(custom);
+            QCOMPARE(custom, before);
+            PsiColorScheme::upgradeSurfaces(old);
+            QCOMPARE(old, expected);
+        }
+    }
+
+    void forcedModesKeepBothSchemes()
+    {
+        QPalette light, dark;
+        light.setColor(QPalette::Base, Qt::white);
+        dark.setColor(QPalette::Base, Qt::black);
+        for (const auto &desktop : { light, dark }) {
+            QCOMPARE(DesktopColorPalette::effectiveName("light", desktop), QString("light"));
+            QCOMPARE(DesktopColorPalette::effectiveName("dark", desktop), QString("dark"));
+            QCOMPARE(DesktopColorPalette::effectiveName("auto", desktop), DesktopColorPalette::name(desktop));
+            QCOMPARE(DesktopColorPalette::effectiveName("other", desktop), DesktopColorPalette::name(desktop));
+        }
+        const QPalette original = QApplication::palette();
+        SchemePalette  palette;
+        palette.apply({ }, "dark");
+        QCOMPARE(QApplication::palette().base().color(), QColor("#203442"));
+        palette.apply({ }, "light");
+        QCOMPARE(QApplication::palette().base().color(), QColor("#ffffff"));
+        palette.apply({ }, "auto");
+        QCOMPARE(QApplication::palette(), original);
+
+        ColorSchemeEditor editor(new QWidget, nullptr);
+        QSignalSpy        changes(&editor, &ColorSchemeEditor::changed);
+        editor.restore({ }, { }, "light", { }, light, "dark");
+        auto *mode    = editor.findChild<QComboBox *>("colorMode");
+        auto *desktop = editor.findChild<QComboBox *>("paletteSelector");
+        auto *scheme  = editor.findChild<QComboBox *>("schemeSelector");
+        QCOMPARE(changes.count(), 0);
+        QCOMPARE(editor.mode(), QString("dark"));
+        QVERIFY(desktop->isHidden());
+        scheme->setCurrentText("Forest");
+        mode->setCurrentIndex(mode->findData("light"));
+        scheme->setCurrentText("Lagoon");
+        mode->setCurrentIndex(mode->findData("dark"));
+        QCOMPARE(scheme->currentText(), QString("Forest"));
+        palette.apply(editor.colors()["dark"], editor.mode());
+        QCOMPARE(QApplication::palette().base().color(), QColor("#233830"));
+        palette.clear();
+        mode->setCurrentIndex(mode->findData("auto"));
+        QVERIFY(!desktop->isHidden());
+        QCOMPARE(scheme->currentText(), QString("Lagoon"));
+        QCOMPARE(changes.count(), 5);
+    }
+
+    void previewTooltipsUsePickerRole()
+    {
+        auto             *controls = new QWidget;
+        ColorSchemeEditor editor(controls, nullptr);
+        editor.bind("contactlist.profile.header-foreground", QPalette::Text, new QCheckBox("&Profile text:", controls),
+                    new QToolButton(controls));
+        editor.bind("contactlist.profile.header-background", QPalette::Base,
+                    new QCheckBox("Profile background:", controls), new QToolButton(controls));
+        editor.restore({ }, { }, "dark", { });
+        editor.findChild<QComboBox *>("schemeSelector")->setCurrentText("Forest");
+        editor.resize(500, 370);
+        editor.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&editor));
+        auto *preview = editor.findChild<QWidget *>("schemePreview");
+        preview->grab();
+        auto tooltip = [&](const QPoint &p) {
+            QHelpEvent help(QEvent::ToolTip, p, preview->mapToGlobal(p));
+            QApplication::sendEvent(preview, &help);
+            return QToolTip::text();
+        };
+        const auto text = tooltip({ 9, 9 });
+        QVERIFY(text.startsWith("Profile text\ncontactlist.profile.header-foreground"));
+        QVERIFY(text.contains("#ffffff"));
+        const auto background = tooltip({ 2, 9 });
+        QVERIFY(background.startsWith("Profile background\ncontactlist.profile.header-background"));
+        QVERIFY(background.contains("#407c5c"));
+        QToolTip::hideText();
+    }
+
+    void independentSchemes()
+    {
+        ColorSchemeEditor                 editor(new QWidget, nullptr);
+        const ColorSchemeEditor::Palettes initial { { "dark", { { "chat.text", Qt::white } } },
+                                                    { "light", { { "chat.text", Qt::black } } } };
+        editor.restore(initial, initial, "dark", { });
+        auto *desktop = editor.findChild<QComboBox *>("paletteSelector");
+        auto *scheme  = editor.findChild<QComboBox *>("schemeSelector");
+        QCOMPARE(scheme->count(), 6);
+        scheme->setCurrentText("Twilight");
+        QCOMPARE(editor.colors()["dark"]["chat.bubble-incoming"], QColor("#182533"));
+        QCOMPARE(editor.colors()["dark"]["chat.bubble-outgoing"], QColor("#2b5278"));
+        desktop->setCurrentIndex(0);
+        QCOMPARE(scheme->count(), 6);
+        QCOMPARE(editor.colors()["light"], initial["light"]);
+        scheme->setCurrentText("Lagoon");
+        desktop->setCurrentIndex(1);
+        QCOMPARE(scheme->currentText(), QString("Twilight"));
+        QCOMPARE(editor.colors()["light"]["chat.background"], QColor("#e5f1ef"));
+        scheme->setCurrentIndex(1);
+        QCOMPARE(editor.colors()["dark"], initial["dark"]);
+    }
+
+    void userCopy()
+    {
+        ColorSchemeEditor                 editor(new QWidget, nullptr);
+        const ColorSchemeEditor::Palettes defaults {
+            { "dark", { { "chat.text", Qt::white }, { "chat.background", QColor() } } }
+        };
+        auto initial                 = defaults;
+        initial["dark"]["chat.text"] = QColor("#badbee");
+        editor.restore(initial, defaults, "dark", { });
+        QTimer::singleShot(0, &editor, [&] {
+            if (auto *input = editor.findChild<QInputDialog *>()) {
+                input->setTextValue("Night");
+                input->accept();
+            }
+        });
+        editor.findChild<QPushButton *>("saveScheme")->click();
+        auto *scheme = editor.findChild<QComboBox *>("schemeSelector");
+        QCOMPARE(scheme->currentText(), QString("Night"));
+        editor.restore(defaults, defaults, "dark", editor.savedSchemes());
+        scheme->setCurrentText("Night");
+        QCOMPARE(editor.colors(), initial);
+        QTimer::singleShot(0, &editor, [&] {
+            if (auto *question = editor.findChild<QMessageBox *>())
+                question->button(QMessageBox::Yes)->click();
+        });
+        editor.findChild<QPushButton *>("deleteScheme")->click();
+        QCOMPARE(scheme->findText("Night"), -1);
+        QCOMPARE(editor.colors(), initial);
+    }
+
+    void livePicker()
+    {
+        auto             *controls = new QWidget;
+        ColorSchemeEditor editor(controls, nullptr);
+        auto             *check = new QCheckBox(controls);
+        editor.bind("chat.background", QPalette::Base, check, new QToolButton(controls));
+        const ColorSchemeEditor::Palettes initial { { "dark", { { "chat.background", QColor("#102030") } } } };
+        editor.restore(initial, initial, "dark", { });
+        editor.resize(500, 350);
+        editor.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&editor));
+        auto        *preview = editor.findChild<QWidget *>("schemePreview");
+        const QPoint pos(preview->width() - 4, 5);
+        auto         sample = [&] { return preview->grab(QRect(pos, QSize(1, 1))).toImage().pixelColor(0, 0); };
+        QSignalSpy   changes(&editor, &ColorSchemeEditor::changed);
+        for (bool accept : { false, true }) {
+            bool live = false;
+            QTimer::singleShot(0, &editor, [&] {
+                auto *picker = editor.findChild<QColorDialog *>();
+                if (!picker)
+                    return;
+                picker->setCurrentColor(Qt::red);
+                live = sample() == QColor(Qt::red);
+                picker->setCurrentColor(Qt::green);
+                live = live && sample() == QColor(Qt::green) && editor.colors() == initial;
+                if (accept)
+                    picker->accept();
+                else
+                    picker->reject();
+            });
+            QTest::mouseClick(preview, Qt::LeftButton, Qt::NoModifier, pos);
+            QVERIFY(live);
+            QCOMPARE(changes.count(), accept ? 1 : 0);
+            QCOMPARE(sample(), accept ? QColor(Qt::green) : QColor("#102030"));
+            QCOMPARE(sample(), editor.colors()["dark"]["chat.background"]);
+        }
+        QVERIFY(check->isChecked());
+        check->click();
+        QVERIFY(!editor.colors()["dark"]["chat.background"].isValid());
+    }
+};
+QTEST_MAIN(ColorSchemeEditorTest)
+#include "ColorSchemeEditorTest.moc"

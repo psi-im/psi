@@ -1,5 +1,7 @@
 #include "opt_appearance.h"
+#include "colorschemeeditor.h"
 #include "desktopcolorpalette.h"
+#include "psicolorscheme.h"
 
 #include "coloropt.h"
 #include "opt_iconset.h"
@@ -11,17 +13,10 @@
 #include "ui_opt_appearance_misc.h"
 
 #include <QButtonGroup>
-#include <QComboBox>
-#include <QSignalBlocker>
 #include <QCheckBox>
-#include <QColorDialog>
 #include <QFontDialog>
 #include <QLabel>
 #include <QLineEdit>
-#include <QPainter>
-#include <QPixmap>
-#include <QRadioButton>
-#include <QSignalMapper>
 
 class OptAppearanceUI : public QWidget, public Ui::OptAppearance {
 public:
@@ -169,21 +164,6 @@ OptionsTabAppearanceGeneral::~OptionsTabAppearanceGeneral()
 {
     if (bg_font)
         delete bg_font;
-    if (bg_color)
-        delete bg_color;
-}
-
-static QPixmap color2pixmap(QColor c) // taken from opt_general.cpp
-{
-    QPixmap  pix(16, 16);
-    QPainter p(&pix);
-
-    p.fillRect(0, 0, pix.width(), pix.height(), QBrush(c));
-    p.setPen(QColor(0, 0, 0));
-    p.drawRect(0, 0, pix.width(), pix.height());
-    p.end();
-
-    return pix;
 }
 
 QWidget *OptionsTabAppearanceGeneral::widget()
@@ -234,6 +214,8 @@ QWidget *OptionsTabAppearanceGeneral::widget()
           { d->ck_cUserText, d->pb_cUserText, "messages.usertext", "" },
           { d->ck_cQuote, d->pb_cQuote, "messages.quote", "" },
           { d->ck_cChatBackground, d->pb_cChatBackground, "chat.background", "" },
+          { d->ck_cIncoming, d->pb_cIncoming, "chat.bubble-incoming", "" },
+          { d->ck_cOutgoing, d->pb_cOutgoing, "chat.bubble-outgoing", "" },
           { d->ck_cChatText, d->pb_cChatText, "chat.text", "" },
           { d->ck_cOnline, d->pb_cOnline, "contactlist.status.online", s.arg(tr("online")) },
           { d->ck_cAway, d->pb_cAway, "contactlist.status.away", s.arg(tr("away")) },
@@ -253,40 +235,48 @@ QWidget *OptionsTabAppearanceGeneral::widget()
           { d->ck_cToolTipText, d->pb_cToolTipText, "tooltip.text", "" },
           { d->ck_cToolTipBack, d->pb_cToolTipBack, "tooltip.background", "" } }));
 
-    bg_color = new QButtonGroup(this);
-    for (auto const &d : cwData) {
-        bg_color->addButton(d.button);
-        if (!d.descr.isEmpty()) {
-            d.cbox->setToolTip(d.descr);
-        }
-#if QT_VERSION < QT_VERSION_CHECK(6, 7, 0)
-        connect(d.cbox, &QCheckBox::stateChanged, this, &OptionsTabAppearanceGeneral::colorCheckBoxClicked);
-#else
-        connect(d.cbox, &QCheckBox::checkStateChanged, this, &OptionsTabAppearanceGeneral::colorCheckBoxClicked);
-#endif
-        colorWidgetsMap[d.cbox] = QPair<QAbstractButton *, QString>(d.button, d.option);
-    }
-    connect(bg_color, qOverload<QAbstractButton *>(&QButtonGroup::buttonClicked), this,
-            &OptionsTabAppearanceGeneral::chooseColor);
-
     if (PsiOptions::instance()->getOption("options.ui.contactlist.status-messages.single-line").toBool()) {
         d->ck_cStatus->hide();
         d->pb_cStatus->hide();
     }
-
-    paletteSelector_ = d->paletteSelector;
-    paletteSelector_->addItem(tr("Light desktop"), QStringLiteral("light"));
-    paletteSelector_->addItem(tr("Dark desktop"), QStringLiteral("dark"));
-    paletteSelector_->setToolTip(tr("Edit each palette independently. Psi automatically uses the palette matching the desktop theme."));
-    connect(paletteSelector_, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int) {
-        savePaletteControls();
-        editingPalette_ = paletteSelector_->currentData().toString();
-        restorePaletteControls();
-    });
+    editor_ = new ColorSchemeEditor(d->scrollArea, d->groupBox11);
+    d->verticalLayout->addWidget(editor_);
+    connect(editor_, &ColorSchemeEditor::changed, this, &OptionsTab::dataChanged);
+    for (const auto &item : cwData) {
+        colorKeys_.append(item.option);
+        const auto role = ColorOpt::instance()->colorRole(QStringLiteral("options.ui.look.colors.") + item.option);
+        editor_->bind(item.option, role, item.cbox, item.button);
+        if (!item.descr.isEmpty())
+            item.cbox->setToolTip(item.descr);
+    }
+    struct InterfaceRole {
+        const char *key;
+        QString label;
+    };
+    const InterfaceRole interfaceRoles[] = {
+        { "interface.window", tr("Window background") },
+        { "interface.surface", tr("Lists and input fields") },
+        { "interface.button", tr("Button background") },
+        { "interface.text", tr("Interface text") },
+        { "interface.accent", tr("Selection background") },
+        { "interface.accent-text", tr("Selected text") },
+        { "interface.divider", tr("Dividers") },
+        { "interface.placeholder", tr("Placeholder text") },
+        { "interface.muted", tr("Disabled text") },
+    };
+    for (const auto &role : interfaceRoles) {
+        const int row = d->gridLayout->rowCount();
+        auto *check = new QCheckBox(role.label);
+        auto *button = new QToolButton;
+        button->setMaximumSize(20, 20);
+        d->gridLayout->addWidget(check, row, 0);
+        d->gridLayout->addWidget(button, row, 1);
+        const QString key = QString::fromLatin1(role.key);
+        colorKeys_.append(key);
+        editor_->bind(key, ColorOpt::instance()->colorRole("options.ui.look.colors." + key), check, button);
+    }
     return w;
 }
-
-static QColor getColor(QAbstractButton *button) { return button->property("psi_color").value<QColor>(); }
 
 void OptionsTabAppearanceGeneral::applyOptions()
 {
@@ -301,18 +291,14 @@ void OptionsTabAppearanceGeneral::applyOptions()
     PsiOptions::instance()->setOption("options.ui.look.font.chat", d->le_fChat->fontName());
     PsiOptions::instance()->setOption("options.ui.look.font.passive-popup", d->le_fPopup->fontName());
 
-    savePaletteControls();
-    for (auto scheme = paletteColors_.cbegin(); scheme != paletteColors_.cend(); ++scheme)
+    PsiOptions::instance()->setOption("options.ui.look.interface-colors-configured", true);
+    PsiOptions::instance()->setOption("options.ui.look.color-schemes", editor_->savedSchemes());
+    const auto &palettes = editor_->colors();
+    for (auto scheme = palettes.cbegin(); scheme != palettes.cend(); ++scheme)
         for (auto color = scheme.value().cbegin(); color != scheme.value().cend(); ++color)
             PsiOptions::instance()->setOption(
                 ColorOpt::optionPath(QStringLiteral("options.ui.look.colors.") + color.key(), scheme.key()), color.value());
-
-}
-
-static void restoreColor(QToolButton *button, QColor c)
-{
-    button->setProperty("psi_color", c);
-    button->setIcon(color2pixmap(c));
+    PsiOptions::instance()->setOption(DesktopColorPalette::modeOption, editor_->mode());
 }
 
 void OptionsTabAppearanceGeneral::restoreOptions()
@@ -328,36 +314,22 @@ void OptionsTabAppearanceGeneral::restoreOptions()
     d->le_fChat->setFont(PsiOptions::instance()->getOption("options.ui.look.font.chat").toString());
     d->le_fPopup->setFont(PsiOptions::instance()->getOption("options.ui.look.font.passive-popup").toString());
 
-    paletteColors_.clear();
-    for (const auto &scheme : {QStringLiteral("light"), QStringLiteral("dark")})
-        for (const auto &widgets : colorWidgetsMap)
-            paletteColors_[scheme][widgets.second] = PsiOptions::instance()->getOption(
-                ColorOpt::optionPath(QStringLiteral("options.ui.look.colors.") + widgets.second, scheme)).value<QColor>();
-    editingPalette_ = ColorOpt::paletteName();
-    const QSignalBlocker blocker(paletteSelector_);
-    paletteSelector_->setCurrentIndex(paletteSelector_->findData(editingPalette_));
-    restorePaletteControls();
-
-}
-
-void OptionsTabAppearanceGeneral::savePaletteControls()
-{
-    if (editingPalette_.isEmpty())
-        return;
-    for (auto it = colorWidgetsMap.cbegin(); it != colorWidgetsMap.cend(); ++it)
-        paletteColors_[editingPalette_][it.value().second] = it.key()->isChecked() ? getColor(it.value().first) : QColor();
-}
-
-void OptionsTabAppearanceGeneral::restorePaletteControls()
-{
-    const auto preview = DesktopColorPalette::preview(editingPalette_, QApplication::palette());
-    for (auto it = colorWidgetsMap.cbegin(); it != colorWidgetsMap.cend(); ++it) {
-        const auto color = paletteColors_.value(editingPalette_).value(it.value().second);
-        const QSignalBlocker blocker(it.key());
-        it.key()->setChecked(color.isValid());
-        const auto role = ColorOpt::instance()->colorRole(QStringLiteral("options.ui.look.colors.") + it.value().second);
-        restoreColor(static_cast<QToolButton *>(it.value().first), color.isValid() ? color : preview.color(role));
+    ColorSchemeEditor::Palettes current, defaults;
+    for (const auto &scheme : {QStringLiteral("light"), QStringLiteral("dark")}) {
+        for (const auto &key : std::as_const(colorKeys_)) {
+            const auto path = ColorOpt::optionPath(QStringLiteral("options.ui.look.colors.") + key, scheme);
+            current[scheme][key] = PsiOptions::instance()->getOption(path).value<QColor>();
+            defaults[scheme][key] = PsiOptions::defaults()->getOption(path).value<QColor>();
+        }
+        if (!PsiOptions::instance()->getOption("options.ui.look.interface-colors-configured").toBool())
+            PsiColorScheme::upgrade(current[scheme]);
+        else
+            PsiColorScheme::upgradeSurfaces(current[scheme]);
     }
+    editor_->restore(current, defaults, ColorOpt::paletteName(),
+                     PsiOptions::instance()->getOption("options.ui.look.color-schemes").toString(),
+                     ColorOpt::instance()->desktopPalette(),
+                     PsiOptions::instance()->getOption(DesktopColorPalette::modeOption).toString());
 }
 
 void OptionsTabAppearanceGeneral::setData(PsiCon *, QWidget *parentDialog) { parentWidget = parentDialog; }
@@ -376,41 +348,4 @@ void OptionsTabAppearanceGeneral::chooseFont(QAbstractButton *button)
 
     if (ok)
         emit dataChanged();
-}
-
-void OptionsTabAppearanceGeneral::chooseColor(QAbstractButton *button)
-{
-    QColor c;
-    // int x = (bg_color->buttons()).indexOf(button);
-
-    c = getColor(button);
-
-    c = QColorDialog::getColor(c, parentWidget);
-    if (c.isValid()) {
-        for (auto it = colorWidgetsMap.cbegin(); it != colorWidgetsMap.cend(); ++it)
-            if (it.value().first == button)
-                it.key()->setChecked(true);
-        button->setProperty("psi_color", c);
-        //((QPushButton*) bg_color->buttons()[x])->setIcon(name2color(o->color[x].name()));
-        button->setIcon(color2pixmap(c));
-
-        emit dataChanged();
-    }
-}
-
-#if QT_VERSION < QT_VERSION_CHECK(6, 7, 0)
-void OptionsTabAppearanceGeneral::colorCheckBoxClicked(int state)
-#else
-void OptionsTabAppearanceGeneral::colorCheckBoxClicked(Qt::CheckState state)
-#endif
-{
-    QPair<QAbstractButton *, QString> data = colorWidgetsMap[static_cast<QCheckBox *>(sender())];
-    if (state) {
-        data.first->setDisabled(false);
-        data.first->setIcon(color2pixmap(getColor(data.first)));
-    } else {
-        // data.first->setDisabled(true); // TODO disable color changing
-        QPalette::ColorRole role = ColorOpt::instance()->colorRole("options.ui.look.colors." + data.second);
-        data.first->setIcon(color2pixmap(DesktopColorPalette::preview(editingPalette_, QApplication::palette()).color(role)));
-    }
 }

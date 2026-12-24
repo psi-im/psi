@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "BuiltinThemes.h"
+#include "BubbleColors.h"
 #include "ThemeLayoutHelpers.h"
 #include <QCoreApplication>
 #include <QEvent>
@@ -16,12 +17,7 @@ namespace {
 using Canvas = NativeChatMessageCanvas;
 using NativeChatThemeLayout::messageHeader;
 using NativeChatThemeLayout::rowLayout;
-QColor mix(const QColor &from, const QColor &to, qreal amount)
-{
-    return QColor::fromRgbF(from.redF() + (to.redF() - from.redF()) * amount,
-                            from.greenF() + (to.greenF() - from.greenF()) * amount,
-                            from.blueF() + (to.blueF() - from.blueF()) * amount);
-}
+using BubbleColors::mix;
 }
 namespace NativeChatBuiltins {
 constexpr int BubbleMaxTextColumns = 60;
@@ -109,9 +105,12 @@ protected:
         // A chat window style sheet can stop palette propagation to nested
         // widgets, so read the row itself.
         QPalette colors = palette();
+        QColor schemeFill;
         for (QWidget *ancestor = parentWidget(); ancestor; ancestor = ancestor->parentWidget()) {
             if (ancestor->objectName() == QLatin1String("mamMessageRow")) {
                 colors = ancestor->palette();
+                if (tone_ == Incoming || tone_ == Own)
+                    schemeFill = ancestor->property(tone_ == Own ? "psiOutgoingFill" : "psiIncomingFill").value<QColor>();
                 break;
             }
         }
@@ -125,11 +124,10 @@ protected:
             : QColor(209, 226, 194, 245);
         const QColor fill = fillColor_.isValid() ? fillColor_
             : date            ? dateFill
-            : tone_ == Own    ? mix(surface, colors.color(QPalette::Highlight), light ? 0.25 : 0.20)
             : tone_ == Notice ? mix(surface, text, 0.035)
             : tone_ == Alert  ? mix(surface, warning, 0.13)
-            : light           ? mix(surface, QColor(255, 255, 247), 0.40)
-                              : mix(surface, text, 0.07);
+            : schemeFill.isValid() ? schemeFill
+                                   : BubbleColors::fill(colors, tone_ == Own);
         const QColor border = borderColor_.isValid() ? borderColor_
             : date           ? QColor(Qt::transparent)
             : tone_ == Alert ? mix(surface, warning, 0.75)

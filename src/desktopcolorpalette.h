@@ -3,11 +3,20 @@
 #include <QPalette>
 #include <QString>
 
-// Storage and preview policy; application palettes themselves remain owned by Qt.
+// The desktop palette is the unmodified system palette, even in a forced mode.
 namespace DesktopColorPalette {
 inline QString name(const QPalette &desktop)
 {
     return desktop.color(QPalette::Base).lightness() < 128 ? QStringLiteral("dark") : QStringLiteral("light");
+}
+inline const QString modeOption = QStringLiteral("options.ui.look.color-mode");
+inline bool forced(const QString &mode)
+{
+    return mode == QLatin1String("light") || mode == QLatin1String("dark");
+}
+inline QString effectiveName(const QString &mode, const QPalette &desktop)
+{
+    return forced(mode) ? mode : name(desktop);
 }
 inline QString optionPath(const QString &logical, const QString &scheme)
 {

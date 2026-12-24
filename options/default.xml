@@ -370,8 +370,22 @@ QLineEdit#le_status_text {
             <last-used-open-path type="QString"></last-used-open-path>
             <last-used-save-path type="QString"></last-used-save-path>
             <look>
+                <color-mode type="QString">auto</color-mode>
+                <color-schemes type="QString"/>
+                <interface-colors-configured type="bool">false</interface-colors-configured>
                 <palettes>
                     <light>
+                        <interface>
+                            <window type="QColor"/>
+                            <surface type="QColor"/>
+                            <button type="QColor"/>
+                            <text type="QColor"/>
+                            <accent type="QColor"/>
+                            <accent-text type="QColor"/>
+                            <divider type="QColor"/>
+                            <placeholder type="QColor"/>
+                            <muted type="QColor"/>
+                        </interface>
                         <contactlist>
                             <background type="QColor"/>
                             <grouping>
@@ -421,6 +435,8 @@ QLineEdit#le_status_text {
                             <link-visited type="QColor">#400080</link-visited>
                         </messages>
                         <chat>
+                            <bubble-incoming type="QColor"/>
+                            <bubble-outgoing type="QColor"/>
                             <background type="QColor"/>
                             <text type="QColor"/>
                             <composing-color type="QColor">darkGreen</composing-color>
@@ -432,6 +448,17 @@ QLineEdit#le_status_text {
                         </passive-popup>
                     </light>
                     <dark>
+                        <interface>
+                            <window type="QColor"/>
+                            <surface type="QColor"/>
+                            <button type="QColor"/>
+                            <text type="QColor"/>
+                            <accent type="QColor"/>
+                            <accent-text type="QColor"/>
+                            <divider type="QColor"/>
+                            <placeholder type="QColor"/>
+                            <muted type="QColor"/>
+                        </interface>
                         <contactlist>
                             <background type="QColor"/>
                             <grouping>
@@ -481,6 +508,8 @@ QLineEdit#le_status_text {
                             <link-visited type="QColor">#c797ff</link-visited>
                         </messages>
                         <chat>
+                            <bubble-incoming type="QColor"/>
+                            <bubble-outgoing type="QColor"/>
                             <background type="QColor"/>
                             <text type="QColor"/>
                             <composing-color type="QColor">#8bd58b</composing-color>

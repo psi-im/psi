@@ -782,12 +782,19 @@ open views without rebuilding the conversation model.
 
 ### Desktop palettes, fonts and native chat input
 
-Appearance → Fonts & Colors edits independent **Light desktop** and **Dark
-desktop** colour sets, including chat background and ordinary text. Switching the
-editor selector preserves pending edits to both sets; Apply stores both. Runtime
-selection is automatic, based on Qt's desktop Base colour, and never overwrites
-the application-wide Qt palette. Invalid colours inherit the corresponding Qt
-palette role. Explicit defaults are chosen separately for light/dark desktops.
+Appearance → Fonts & Colors keeps independent light and dark schemes. **Auto**
+follows Qt's original desktop Base colour. **Always light** and **Always dark**
+keep their respective scheme active across desktop changes. The mode is stored
+in `options.ui.look.color-mode` and defaults to `auto`. In a forced mode, the
+matching built-in Light or Dark palette supplies missing interface roles.
+The editor preserves both drafts when switching modes. Apply stores both
+schemes and the selected mode.
+
+Hover over the preview to see the setting label, colour key and hex value.
+Click the element to preview colour changes in the picker. Cancel restores
+the previous value. **All colors** also exposes roles outside the preview.
+Presets include application-wide Qt widget colours. Returning to Auto with
+the Psi default scheme restores the desktop palette.
 
 Storage is `options.ui.look.palettes.light.*` / `palettes.dark.*`. The old single
 `options.ui.look.colors.*` storage is intentionally not migrated. Those names
