@@ -1,17 +1,83 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "options/colorschemeeditor.h"
+#include "schemepalette.h"
 #include <QCheckBox>
 #include <QColorDialog>
 #include <QComboBox>
 #include <QInputDialog>
+#include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QToolButton>
+#include <QTreeView>
 #include <QtTest>
 
 class ColorSchemeEditorTest : public QObject {
     Q_OBJECT
 private slots:
+    void forestReachesExistingAndNewWidgets()
+    {
+        const auto    desktop = QApplication::palette();
+        SchemePalette palette;
+        QTreeView     participants;
+        QLineEdit     composer;
+        participants.show();
+        composer.show();
+        ColorSchemeEditor editor(new QWidget, nullptr);
+        editor.restore({ }, { }, "dark", { });
+        auto *scheme = editor.findChild<QComboBox *>("schemeSelector");
+        scheme->setCurrentText("Forest");
+        const auto forest = editor.colors()["dark"];
+        palette.apply(forest);
+        QWidget panel;
+        QCOMPARE(panel.palette().color(QPalette::Window), QColor("#233830"));
+        QTRY_COMPARE(participants.viewport()->palette().color(QPalette::Base), QColor("#233830"));
+        QTRY_COMPARE(composer.palette().color(QPalette::Base), QColor("#233830"));
+        QTRY_COMPARE(composer.palette().color(QPalette::Text), QColor("#e5f0e8"));
+        QTRY_COMPARE(composer.palette().color(QPalette::Highlight), QColor("#407c5c"));
+        QTRY_COMPARE(composer.palette().color(QPalette::PlaceholderText), QColor("#789987"));
+        QCOMPARE(forest.value("muc.role-participant"), QColor("#b4ddbe"));
+        QCOMPARE(palette.desktop(), desktop);
+        const auto previous = QApplication::palette().cacheKey();
+        palette.apply(forest);
+        QCOMPARE(QApplication::palette().cacheKey(), previous);
+        auto older = forest;
+        for (const auto &key : forest.keys())
+            if (key.startsWith("interface."))
+                older.remove(key);
+        older["muc.role-participant"]    = QColor("#a0b8ff");
+        older["contactlist.status.away"] = QColor("#80b8ff");
+        PsiColorScheme::upgrade(older);
+        QCOMPARE(older, forest);
+        scheme->setCurrentText("Twilight");
+        palette.apply(editor.colors()["dark"]);
+        QTRY_COMPARE(participants.viewport()->palette().color(QPalette::Base), QColor("#17212b"));
+        palette.apply({ });
+        QCOMPARE(QApplication::palette(), desktop);
+        QTRY_COMPARE(composer.palette().color(QPalette::Base), desktop.color(QPalette::Base));
+    }
+
+    void allSchemesFollowDesktopChanges()
+    {
+        SchemePalette palette;
+        const auto    original = QApplication::palette();
+        for (const auto &preset : PsiColorScheme::presets) {
+            const auto values = preset.apply({ });
+            palette.apply(values);
+            QCOMPARE(QApplication::palette().window().color(), QColor::fromRgb(preset.window));
+            QCOMPARE(QApplication::palette().base().color(), QColor::fromRgb(preset.surface));
+            QCOMPARE(QApplication::palette().highlight().color(), QColor::fromRgb(preset.accent));
+            QCOMPARE(palette.desktop(), original);
+        }
+        auto external = original;
+        external.setColor(QPalette::Base, QColor("#334455"));
+        QApplication::setPalette(external);
+        QCOMPARE(palette.desktop(), external);
+        palette.clear();
+        QCOMPARE(QApplication::palette(), external);
+        QApplication::setPalette(original);
+    }
+
     void independentSchemes()
     {
         ColorSchemeEditor                 editor(new QWidget, nullptr);

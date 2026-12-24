@@ -1,5 +1,6 @@
 #include "opt_appearance.h"
 #include "colorschemeeditor.h"
+#include "psicolorscheme.h"
 
 #include "coloropt.h"
 #include "opt_iconset.h"
@@ -247,6 +248,31 @@ QWidget *OptionsTabAppearanceGeneral::widget()
         if (!item.descr.isEmpty())
             item.cbox->setToolTip(item.descr);
     }
+    struct InterfaceRole {
+        const char *key;
+        QString label;
+    };
+    const InterfaceRole interfaceRoles[] = {
+        { "interface.window", tr("Window background") },
+        { "interface.surface", tr("Lists and input fields") },
+        { "interface.text", tr("Interface text") },
+        { "interface.accent", tr("Selection background") },
+        { "interface.accent-text", tr("Selected text") },
+        { "interface.divider", tr("Dividers") },
+        { "interface.placeholder", tr("Placeholder text") },
+        { "interface.muted", tr("Disabled text") },
+    };
+    for (const auto &role : interfaceRoles) {
+        const int row = d->gridLayout->rowCount();
+        auto *check = new QCheckBox(role.label);
+        auto *button = new QToolButton;
+        button->setMaximumSize(20, 20);
+        d->gridLayout->addWidget(check, row, 0);
+        d->gridLayout->addWidget(button, row, 1);
+        const QString key = QString::fromLatin1(role.key);
+        colorKeys_.append(key);
+        editor_->bind(key, ColorOpt::instance()->colorRole("options.ui.look.colors." + key), check, button);
+    }
     return w;
 }
 
@@ -263,6 +289,7 @@ void OptionsTabAppearanceGeneral::applyOptions()
     PsiOptions::instance()->setOption("options.ui.look.font.chat", d->le_fChat->fontName());
     PsiOptions::instance()->setOption("options.ui.look.font.passive-popup", d->le_fPopup->fontName());
 
+    PsiOptions::instance()->setOption("options.ui.look.interface-colors-configured", true);
     PsiOptions::instance()->setOption("options.ui.look.color-schemes", editor_->savedSchemes());
     const auto &palettes = editor_->colors();
     for (auto scheme = palettes.cbegin(); scheme != palettes.cend(); ++scheme)
@@ -291,9 +318,12 @@ void OptionsTabAppearanceGeneral::restoreOptions()
             current[scheme][key] = PsiOptions::instance()->getOption(path).value<QColor>();
             defaults[scheme][key] = PsiOptions::defaults()->getOption(path).value<QColor>();
         }
+        if (!PsiOptions::instance()->getOption("options.ui.look.interface-colors-configured").toBool())
+            PsiColorScheme::upgrade(current[scheme]);
     }
     editor_->restore(current, defaults, ColorOpt::paletteName(),
-                     PsiOptions::instance()->getOption("options.ui.look.color-schemes").toString());
+                     PsiOptions::instance()->getOption("options.ui.look.color-schemes").toString(),
+                     ColorOpt::instance()->desktopPalette());
 }
 
 void OptionsTabAppearanceGeneral::setData(PsiCon *, QWidget *parentDialog) { parentWidget = parentDialog; }

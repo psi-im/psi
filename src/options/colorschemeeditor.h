@@ -19,7 +19,8 @@ public:
     using Palettes = QHash<QString, Colors>;
     explicit ColorSchemeEditor(QWidget *controls, QWidget *parent);
     void bind(const QString &key, QPalette::ColorRole role, QCheckBox *check, QToolButton *button);
-    void restore(const Palettes &current, const Palettes &defaults, const QString &desktop, const QString &saved);
+    void restore(const Palettes &current, const Palettes &defaults, const QString &desktop, const QString &saved,
+                 const QPalette &desktopPalette = QPalette());
     const Palettes &colors() const { return current_; }
     QString         savedSchemes() const;
 
@@ -41,6 +42,7 @@ private:
     QHash<QString, Control> controls_;
     Palettes                current_, defaults_, drafts_;
     QJsonObject             saved_;
+    QPalette                desktopPalette_;
     QString                 desktop_;
     QComboBox              *desktopBox_, *schemeBox_;
     QPushButton            *remove_;

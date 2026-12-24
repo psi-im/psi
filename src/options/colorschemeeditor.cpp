@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "colorschemeeditor.h"
 #include "desktopcolorpalette.h"
+#include "psicolorscheme.h"
 #include "widgets/nativechat/themes/BubbleColors.h"
 #include <QApplication>
 #include <QCheckBox>
@@ -19,79 +20,7 @@
 #include <QVBoxLayout>
 #include <functional>
 
-namespace {
-using Colors = ColorSchemeEditor::Colors;
-
-// Palette values from MatterLeast, sources/graphics/AppearancePalette.h
-/*
-MIT License
-
-Copyright (c) 2026 Sergei Ilinykh
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-*/
-struct Preset {
-    const char *name;
-    bool        dark;
-    QRgb        surface, header, headerText, text, muted, link, accent, accentText, background, incoming, outgoing;
-    Colors      apply(Colors colors) const
-    {
-        auto set = [&](QRgb color, std::initializer_list<const char *> keys) {
-            for (const auto *key : keys)
-                colors[QString::fromLatin1(key)] = QColor::fromRgb(color);
-        };
-        set(surface, { "contactlist.background", "contactlist.status-change-animation2" });
-        set(header, { "contactlist.grouping.header-background", "tooltip.background" });
-        set(headerText, { "contactlist.grouping.header-foreground", "tooltip.text" });
-        set(accent, { "contactlist.profile.header-background" });
-        set(accentText, { "contactlist.profile.header-foreground" });
-        set(text,
-            { "chat.text", "contactlist.status.online", "contactlist.status-change-animation1", "muc.role-norole" });
-        set(muted,
-            { "messages.quote", "messages.informational", "messages.usertext", "contactlist.status.offline",
-              "contactlist.status-messages" });
-        set(link, { "messages.link", "messages.received" });
-        set(background, { "chat.background" });
-        set(incoming, { "chat.bubble-incoming" });
-        set(outgoing, { "chat.bubble-outgoing" });
-        return colors;
-    }
-};
-constexpr Preset presets[] = {
-    { "Light", false, 0xffffff, 0xdcece3, 0x203b31, 0x20352e, 0x536c61, 0x17644e, 0x22785d, 0xffffff, 0xe4eee7,
-      0xffffff, 0xc9e9d6 },
-    { "Lagoon", false, 0xD8EBE9, 0xCEE5E2, 0x23433F, 0x23433F, 0x587B75, 0x1A625E, 0x287C77, 0xffffff, 0xE5F1EF,
-      0xF8FDFC, 0xB8DFD7 },
-    { "Sandstone", false, 0xE8DFD1, 0xE8DCC9, 0x4B3B2D, 0x4B3B2D, 0x88735E, 0x794923, 0x94613B, 0xffffff, 0xF2EBE0,
-      0xFFF9F0, 0xE6CFAD },
-    { "Lavender", false, 0xE2DEEF, 0xDCD5EC, 0x433650, 0x433650, 0x827290, 0x6B4597, 0x7958A5, 0xffffff, 0xF0EDF6,
-      0xFCFAFF, 0xDDD0EF },
-    { "Dark", true, 0x203442, 0x1d3548, 0xf2f7fa, 0xf2f7fa, 0xb7ced9, 0x94d9ef, 0x2284a9, 0xf2f7fa, 0x152532, 0x2b3e4d,
-      0x215d75 },
-    { "Nordic", true, 0x202E3D, 0x26394A, 0xE5EDF4, 0xE5EDF4, 0x9CAFC0, 0xA2CDDA, 0x417990, 0xffffff, 0x192531,
-      0x304353, 0x28556D },
-    { "Forest", true, 0x233830, 0x294438, 0xE5F0E8, 0xE5F0E8, 0xA2BDAA, 0xB4DDBE, 0x407C5C, 0xffffff, 0x192D26,
-      0x30473D, 0x36644E },
-    { "Twilight", true, 0x17212B, 0x242F3D, 0xE5EDF4, 0xE5EDF4, 0xBCCBD8, 0x85C9FF, 0x3675AA, 0xffffff, 0x0E1621,
-      0x182533, 0x2B5278 },
-};
-}
+using PsiColorScheme::Colors;
 
 // Draw and hit-test the same rectangles, with foreground roles above their surfaces.
 class SchemePreview final : public QWidget {
@@ -106,7 +35,7 @@ public:
     }
     Colors                               colors;
     std::function<void(const QString &)> choose;
-    QSize minimumSizeHint() const override { return { 260, 8 * fontMetrics().height() + 65 }; }
+    QSize minimumSizeHint() const override { return { 260, 9 * fontMetrics().height() + 89 }; }
     QSize sizeHint() const override { return { 420, 12 * fontMetrics().height() }; }
 
 private:
@@ -185,8 +114,13 @@ private:
         contact("contactlist.status.do-not-disturb", "Max");
         contact("contactlist.status.offline", "Robin");
 
+        const int bar = height() - h - 22;
+        surface({ side, bar, width() - side, height() - bar }, "interface.window");
+        surface({ side, bar, width() - side, 1 }, "interface.divider");
+        surface({ side + 8, bar + 6, width() - side - 16, h + 10 }, "interface.surface", 5);
+        label({ side + 15, bar + 11, width() - side - 30, h }, "interface.placeholder", tr("Write a message…"));
         const int x = side + 10, w = width() - side - 48;
-        y = qMax(6, (height() - 8 * h - 48) / 2);
+        y = qMax(6, (bar - 8 * h - 48) / 2);
         surface({ x, y, w, 4 * h + 18 }, "chat.bubble-incoming", 10);
         y += 6;
         label({ x + 10, y, w - 20, h }, "messages.received", "Alex", true);
@@ -275,8 +209,9 @@ void ColorSchemeEditor::bind(const QString &key, QPalette::ColorRole role, QChec
 }
 
 void ColorSchemeEditor::restore(const Palettes &current, const Palettes &defaults, const QString &desktop,
-                                const QString &saved)
+                                const QString &saved, const QPalette &desktopPalette)
 {
+    desktopPalette_ = desktopPalette;
     current_ = drafts_ = current;
     defaults_          = defaults;
     saved_             = QJsonDocument::fromJson(saved.toUtf8()).object();
@@ -303,7 +238,7 @@ void ColorSchemeEditor::loadSchemes()
     const auto &base = defaults_[desktop_];
     add(tr("Custom"), drafts_.value(desktop_));
     add(tr("Psi default"), base);
-    for (const auto &preset : presets)
+    for (const auto &preset : PsiColorScheme::presets)
         if (preset.dark == (desktop_ == "dark"))
             add(QString::fromLatin1(preset.name), preset.apply(base));
     const auto copies = saved_.value(desktop_).toObject();
@@ -313,6 +248,8 @@ void ColorSchemeEditor::loadSchemes()
         for (auto c = colors.begin(); c != colors.end(); ++c)
             if (entry.contains(c.key()))
                 c.value() = QColor(entry.value(c.key()).toString());
+        if (!entry.contains("interface.window"))
+            PsiColorScheme::upgrade(colors);
         add(it.key(), colors, it.key());
     }
     refresh();
@@ -346,10 +283,12 @@ void ColorSchemeEditor::refresh()
 
 ColorSchemeEditor::Colors ColorSchemeEditor::resolve(Colors values) const
 {
-    auto palette = DesktopColorPalette::preview(desktop_, QApplication::palette());
+    auto palette = DesktopColorPalette::preview(desktop_, desktopPalette_);
+    palette      = PsiColorScheme::widgetPalette(values).resolve(palette);
     for (auto it = controls_.cbegin(); it != controls_.cend(); ++it)
         if (!values.value(it.key()).isValid() && it->role != QPalette::NoRole)
-            values[it.key()] = palette.color(it->role);
+            values[it.key()] = it.key() == "interface.muted" ? palette.color(QPalette::Disabled, QPalette::Text)
+                                                             : palette.color(it->role);
     palette.setColor(QPalette::Base, values.value("chat.background"));
     palette.setColor(QPalette::Text, values.value("chat.text"));
     for (bool own : { false, true }) {
@@ -372,8 +311,8 @@ void ColorSchemeEditor::choose(const QString &key)
     dialog.setOption(QColorDialog::DontUseNativeDialog);
     dialog.setWindowTitle(controls_.value(key).check->text().remove('&').remove(':'));
     connect(&dialog, &QColorDialog::currentColorChanged, this, [this, key](const QColor &color) {
-        auto draft       = current_.value(desktop_);
-        draft[key]       = color;
+        auto draft = current_.value(desktop_);
+        draft[key] = color;
         QPixmap icon(16, 16);
         icon.fill(color);
         controls_.value(key).button->setIcon(QIcon(icon));

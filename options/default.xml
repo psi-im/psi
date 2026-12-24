@@ -371,8 +371,19 @@ QLineEdit#le_status_text {
             <last-used-save-path type="QString"></last-used-save-path>
             <look>
                 <color-schemes type="QString"/>
+                <interface-colors-configured type="bool">false</interface-colors-configured>
                 <palettes>
                     <light>
+                        <interface>
+                            <window type="QColor"/>
+                            <surface type="QColor"/>
+                            <text type="QColor"/>
+                            <accent type="QColor"/>
+                            <accent-text type="QColor"/>
+                            <divider type="QColor"/>
+                            <placeholder type="QColor"/>
+                            <muted type="QColor"/>
+                        </interface>
                         <contactlist>
                             <background type="QColor"/>
                             <grouping>
@@ -435,6 +446,16 @@ QLineEdit#le_status_text {
                         </passive-popup>
                     </light>
                     <dark>
+                        <interface>
+                            <window type="QColor"/>
+                            <surface type="QColor"/>
+                            <text type="QColor"/>
+                            <accent type="QColor"/>
+                            <accent-text type="QColor"/>
+                            <divider type="QColor"/>
+                            <placeholder type="QColor"/>
+                            <muted type="QColor"/>
+                        </interface>
                         <contactlist>
                             <background type="QColor"/>
                             <grouping>
