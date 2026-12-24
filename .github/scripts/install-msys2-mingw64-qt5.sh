@@ -8,6 +8,10 @@ trap 'rm -rf "$package_dir"' EXIT
 
 base_url="https://repo.msys2.org/mingw/mingw64"
 packages=(
+  # Qt 5 base dependencies removed from the MINGW64 sync database.
+  "mingw-w64-x86_64-dbus-1.16.6-1-any.pkg.tar.zst"
+  "mingw-w64-x86_64-double-conversion-3.4.0-1-any.pkg.tar.zst"
+  "mingw-w64-x86_64-md4c-0.6.0-1-any.pkg.tar.zst"
   "mingw-w64-x86_64-qt5-base-5.15.19+kde+r96-4-any.pkg.tar.zst"
   "mingw-w64-x86_64-libomemo-c-0.5.1-1-any.pkg.tar.zst"
   # The last MINGW64 protobuf-c build and its matching protobuf/Abseil ABI.
