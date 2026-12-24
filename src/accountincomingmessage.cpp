@@ -183,6 +183,9 @@ bool AccountIncomingMessage::isLivePlaintextProtocolMessage() const
 
 void AccountIncomingMessage::sendReceipt(XMPP::Client *client, ReceiptSent encryptedSent) const
 {
+    // The original recipient resource owns the delivery receipt.
+    if (isReceivedRoomPrivateCarbon())
+        return;
     const auto request = message.displayMessage();
     if (!client || !client->hasStream() || request.messageReceipt() != XMPP::ReceiptRequest || request.id().isEmpty())
         return;

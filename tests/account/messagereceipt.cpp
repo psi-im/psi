@@ -298,12 +298,22 @@ private slots:
         QCOMPARE(f.stream.written.first().attribute(QStringLiteral("to")), occupant);
 
         Message outer(f.client.jid());
+        outer.setFrom(Jid(f.client.jid().bare()));
+        pm.setTo(Jid(f.client.jid().bare() + QStringLiteral("/other-device")));
+        pm.setId(QStringLiteral("second-private-id"));
         Forwarding carbon;
         carbon.setType(Forwarding::ForwardedCarbonsReceived);
         carbon.setMessage(pm);
         outer.setForwarded(carbon);
         QVERIFY(!outer.hasMUCUser());
-        QVERIFY(AccountIncomingMessage(outer).isReceivedRoomPrivateCarbon());
+        AccountIncomingMessage copy(outer);
+        QVERIFY(copy.isReceivedRoomPrivateCarbon());
+        QVERIFY(copy.content().normal);
+        QCOMPARE(copy.message.displayJid().full(), occupant);
+        QCOMPARE(copy.message.displayMessage().id(), QStringLiteral("second-private-id"));
+        copy.sendReceipt(&f.client);
+        QCoreApplication::processEvents();
+        QCOMPARE(f.stream.written.size(), 1);
         pm.setTo(Jid(occupant));
         pm.setFrom(f.client.jid());
         carbon.setMessage(pm);
