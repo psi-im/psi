@@ -267,13 +267,7 @@ jobs:
           done
           diff -u <(printf '%s\n' "${expected[@]}" | sort) <(printf '%s\n' * | sort)
           for asset in "${expected[@]}"; do test -s "$asset"; done
-      - name: Check out release notes
-        if: needs.gate.outputs.publish == 'true' && needs.gate.outputs.version == '1.6_rc1'
-        uses: actions/checkout@v4
-        with:
-          path: release-notes-source
-          persist-credentials: false
-      - name: Check out update publication tools
+      - name: Check out release notes and update publication tools
         if: needs.gate.outputs.publish == 'true'
         uses: actions/checkout@v4
         with:
@@ -297,9 +291,10 @@ jobs:
           prerelease=()
           [[ "$VERSION" != *_* ]] || prerelease+=(--prerelease)
           notes=(--generate-notes)
-          if [[ "$VERSION" == 1.6_rc1 ]]; then
-            test -s release-notes-source/docs/release-notes/1.6_rc1.md
-            notes=(--notes-file release-notes-source/docs/release-notes/1.6_rc1.md)
+          notes_file="update-source/docs/release-notes/$VERSION.md"
+          if [[ -f "$notes_file" || "$VERSION" == 1.6_rc1 || "$VERSION" == 2.1 ]]; then
+            test -s "$notes_file"
+            notes=(--notes-file "$notes_file")
           fi
           gh release create "$VERSION" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Psi $VERSION" "${prerelease[@]}" "${notes[@]}" release/*
