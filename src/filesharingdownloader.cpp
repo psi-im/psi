@@ -27,6 +27,7 @@
 #include "httputil.h"
 #include "iris/jingle-session.h"
 #include "iris/jingle-pub.h"
+#include "iris/jingle-transport.h"
 #include "iris/xmpp_client.h"
 #include "iris/xmpp_hash.h"
 #include "iris/xmpp_jid.h"
@@ -186,6 +187,12 @@ class JingleFileShareDownloader : public AbstractFileShareDownloader {
                     app->setAcceptFile(file);
                     app->setStreamingMode(true);
                     wireApplication();
+                    connect(ft, &Jingle::FileTransfer::Application::payloadVerified, this, [ft, session] {
+                        const auto transport = ft->transport();
+                        if (session->isEndToEndRequired() && session->encryptionMethodId() == QStringLiteral("omemo")
+                            && (ft->isTransportEncrypted() || (transport && transport->hasAuthenticatedEncryption())))
+                            qCInfo(mediaSourceLog, "Verified OMEMO JinglePub payload");
+                    });
                     connect(session, &Jingle::Session::newContentReceived, session, [session] {
                         session->terminate(Jingle::Reason::Decline);
                     });
