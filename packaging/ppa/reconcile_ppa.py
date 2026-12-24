@@ -37,7 +37,8 @@ def explicit(data, entry):
 
 def psi_dependencies_ready(data, libs):
     deps = data.get("dependencies", {})
-    required = ("jdns", "qca") if data["component"] == "psi-plus" else ("jdns", "qca", "iris")
+    bundled = data["component"] == "psi-plus" and "iris" not in deps
+    required = ("jdns", "qca") if bundled else ("jdns", "qca", "iris")
     if set(deps) != set(required):
         raise ValueError("Psi request lacks exact release dependency versions")
     ready = True

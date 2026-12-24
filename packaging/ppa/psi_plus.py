@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 
-from publish_ppa import Archive, compare, validate_manifest
+from publish_ppa import Archive, PACKAGES, compare, validate_manifest
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "source"))
@@ -45,7 +45,25 @@ def plan(revision, scheduled):
     return dict(commit=commit, base=base, upstream=upstream, include=matrix)
 
 
-def build(archive, info, item, output):
+def iris_release():
+    # Use the same exact-gitlink resolver as the other Linux builders.
+    env = dict(os.environ, GITHUB_OUTPUT="", GITHUB_ENV="")
+    values = subprocess.check_output(
+        [sys.executable, ".github/scripts/resolve-dependencies.py", "--resolve-iris-release"],
+        text=True, env=env)
+    return dict(line.split("=", 1) for line in values.splitlines())["IRIS_RELEASE_TAG"].removeprefix("v")
+
+
+def system_iris(series, release):
+    if not release:
+        return False
+    libs = Archive("ppa:psi-plus/libs", series)
+    source = libs.active("iris", release)
+    return bool(source and source["source_package_version"].split("-")[0] == release
+                and libs.ready(source, PACKAGES["iris"][1]))
+
+
+def build(archive, info, item, output, release):
     series, version = item["series"], item["version"]
     base, upstream, commit = info["base"], info["upstream"], info["commit"]
     output = output.resolve()
@@ -73,6 +91,14 @@ def build(archive, info, item, output):
         debian = src / "debian"
         shutil.copytree(HERE / "psi/debian", debian)
         control = (HERE / "psi-plus.control").read_text()
+        if system_iris(series, release):
+            versions["iris"] = release
+            print(f"{series}: system Iris {release}", flush=True)
+            control = control.replace("@IRIS_DEP@", f"libiris-qt6-dev (>= {release}),")
+        else:
+            print(f"{series}: bundled Iris {revisions['iris']}", flush=True)
+            control = control.replace("@IRIS_DEP@ ", "")
+            (debian / "bundled-iris").write_text(revisions["iris"] + "\n")
         for name, value in versions.items():
             control = control.replace("@" + name.upper() + "@", value)
         (debian / "control").write_text(control)
@@ -119,8 +145,9 @@ def main():
         subprocess.run([sys.executable, HERE.parent / "source/create_archive.py", "--snapshot",
                         "--output-dir", tmp], check=True)
         archive = Path(tmp) / f"psi-{info['base']}-all-in-one.tar.xz"
+        release = iris_release()
         for item in info["include"]:
-            build(archive, info, item, Path("sources") / item["series"])
+            build(archive, info, item, Path("sources") / item["series"], release)
 
 
 if __name__ == "__main__":

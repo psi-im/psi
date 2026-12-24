@@ -32,6 +32,9 @@ fi
 sudo apt-get install -y --no-remove "./$deb"
 if [[ "$package" == psi-plus ]]; then
     test -x /usr/bin/psi
+    iris=OFF
+    if [[ -f deb-build/source/debian/bundled-iris ]]; then iris=ON; fi
+    grep -Fx "BUNDLED_IRIS:BOOL=$iris" "$(find deb-build/source -maxdepth 2 -name CMakeCache.txt -print -quit)"
     test -f /usr/share/applications/psi-plus.desktop
     test -f /usr/share/applications/psi.desktop
 fi

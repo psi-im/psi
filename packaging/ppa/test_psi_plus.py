@@ -31,6 +31,21 @@ class NightlyTests(unittest.TestCase):
                 self.assertEqual([x["series"] for x in self.plan(scheduled=True)["include"]], ["resolute"])
             noble.ready.assert_called_once()
 
+    @patch.object(plus, "Archive")
+    def test_iris_selection_by_release_and_publication(self, archive):
+        self.assertFalse(plus.system_iris("noble", ""))
+        archive.assert_not_called()
+        libs = archive.return_value
+        libs.active.return_value = None
+        self.assertFalse(plus.system_iris("noble", "1.6.10"))
+        libs.active.return_value = {"source_package_version": "1.6.10-1~ubuntu24.04.1"}
+        libs.ready.return_value = False
+        self.assertFalse(plus.system_iris("noble", "1.6.10"))
+        libs.ready.return_value = True
+        self.assertTrue(plus.system_iris("noble", "1.6.10"))
+        self.assertFalse(plus.system_iris("noble", "1.6.9"))
+        archive.assert_called_with("ppa:psi-plus/libs", "noble")
+
     def test_manifest_binds_sha_and_separates_stable(self):
         info = self.plan()
         version = info["include"][0]["version"]

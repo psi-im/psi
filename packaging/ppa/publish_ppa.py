@@ -7,6 +7,7 @@ import re
 import subprocess
 import time
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import urlopen
 
@@ -79,8 +80,15 @@ class Archive:
         if params:
             url += ("&" if parsed.query else "?") + urlencode(params)
         # A failed lookup must not be interpreted as a missing package.
-        with urlopen(url, timeout=45) as response:
-            return json.load(response)
+        for attempt in range(3):
+            try:
+                with urlopen(url, timeout=45) as response:
+                    return json.load(response)
+            except HTTPError as exc:
+                if exc.code not in (502, 503, 504) or attempt == 2:
+                    raise
+                exc.close()
+                time.sleep(2 ** attempt)
 
     def collection(self, url, **params):
         while url:

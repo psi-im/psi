@@ -155,7 +155,10 @@ uses the same ppa-publish credentials as Psi and only accepts
 A single upstream archive serves Noble and Resolute. The client displays
 the usual Psi+ snapshot version from CMake. APT orders snapshots using
 the base release, total reachable commit count and abbreviated commit ID.
-The package includes the pinned Iris, plugins, PsiMedia and translations.
+The package includes plugins, PsiMedia and translations. Each series uses
+system Iris when the pinned submodule exactly matches a release available
+for amd64 and arm64 in the libraries PPA. Otherwise the source package
+builds the pinned Iris statically. Stable Psi always requires system Iris.
 QCA and JDNS come from ppa:psi-plus/libs. Both amd64 preflight jobs install
 the local package alongside stable Psi before submission. Launchpad builds
 amd64 and arm64 from each signed source. The next scheduled check inspects
