@@ -99,6 +99,7 @@ public:
     // undecided OMEMO devices like an encrypted chat message does. Returns false when nothing needs a decision;
     // otherwise @a completion runs after the answer.
     bool    requestJingleTrustDecision(const XMPP::Jid &jid, QWidget *parent, std::function<void()> completion);
+    static constexpr auto FollowPeerOption = "options.encryption.follow-peer";
     bool    setSelectedMethod(const XMPP::Jid &jid, const QString &methodId);
     void    adoptIncomingMethod(const XMPP::Jid &peer, const QString &methodId,
                                 XMPP::EncryptionMethod::Capabilities required);
