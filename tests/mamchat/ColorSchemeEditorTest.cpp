@@ -4,11 +4,13 @@
 #include <QCheckBox>
 #include <QColorDialog>
 #include <QComboBox>
+#include <QHelpEvent>
 #include <QInputDialog>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QToolButton>
+#include <QToolTip>
 #include <QTreeView>
 #include <QtTest>
 
@@ -76,6 +78,78 @@ private slots:
         palette.clear();
         QCOMPARE(QApplication::palette(), external);
         QApplication::setPalette(original);
+    }
+
+    void forcedModesKeepBothSchemes()
+    {
+        QPalette light, dark;
+        light.setColor(QPalette::Base, Qt::white);
+        dark.setColor(QPalette::Base, Qt::black);
+        for (const auto &desktop : { light, dark }) {
+            QCOMPARE(DesktopColorPalette::effectiveName("light", desktop), QString("light"));
+            QCOMPARE(DesktopColorPalette::effectiveName("dark", desktop), QString("dark"));
+            QCOMPARE(DesktopColorPalette::effectiveName("auto", desktop), DesktopColorPalette::name(desktop));
+            QCOMPARE(DesktopColorPalette::effectiveName("other", desktop), DesktopColorPalette::name(desktop));
+        }
+        const QPalette original = QApplication::palette();
+        SchemePalette  palette;
+        palette.apply({ }, "dark");
+        QCOMPARE(QApplication::palette().base().color(), QColor("#203442"));
+        palette.apply({ }, "light");
+        QCOMPARE(QApplication::palette().base().color(), QColor("#ffffff"));
+        palette.apply({ }, "auto");
+        QCOMPARE(QApplication::palette(), original);
+
+        ColorSchemeEditor editor(new QWidget, nullptr);
+        QSignalSpy        changes(&editor, &ColorSchemeEditor::changed);
+        editor.restore({ }, { }, "light", { }, light, "dark");
+        auto *mode    = editor.findChild<QComboBox *>("colorMode");
+        auto *desktop = editor.findChild<QComboBox *>("paletteSelector");
+        auto *scheme  = editor.findChild<QComboBox *>("schemeSelector");
+        QCOMPARE(changes.count(), 0);
+        QCOMPARE(editor.mode(), QString("dark"));
+        QVERIFY(desktop->isHidden());
+        scheme->setCurrentText("Forest");
+        mode->setCurrentIndex(mode->findData("light"));
+        scheme->setCurrentText("Lagoon");
+        mode->setCurrentIndex(mode->findData("dark"));
+        QCOMPARE(scheme->currentText(), QString("Forest"));
+        palette.apply(editor.colors()["dark"], editor.mode());
+        QCOMPARE(QApplication::palette().base().color(), QColor("#233830"));
+        palette.clear();
+        mode->setCurrentIndex(mode->findData("auto"));
+        QVERIFY(!desktop->isHidden());
+        QCOMPARE(scheme->currentText(), QString("Lagoon"));
+        QCOMPARE(changes.count(), 5);
+    }
+
+    void previewTooltipsUsePickerRole()
+    {
+        auto             *controls = new QWidget;
+        ColorSchemeEditor editor(controls, nullptr);
+        editor.bind("contactlist.profile.header-foreground", QPalette::Text, new QCheckBox("&Profile text:", controls),
+                    new QToolButton(controls));
+        editor.bind("contactlist.profile.header-background", QPalette::Base,
+                    new QCheckBox("Profile background:", controls), new QToolButton(controls));
+        editor.restore({ }, { }, "dark", { });
+        editor.findChild<QComboBox *>("schemeSelector")->setCurrentText("Forest");
+        editor.resize(500, 370);
+        editor.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&editor));
+        auto *preview = editor.findChild<QWidget *>("schemePreview");
+        preview->grab();
+        auto tooltip = [&](const QPoint &p) {
+            QHelpEvent help(QEvent::ToolTip, p, preview->mapToGlobal(p));
+            QApplication::sendEvent(preview, &help);
+            return QToolTip::text();
+        };
+        const auto text = tooltip({ 9, 9 });
+        QVERIFY(text.startsWith("Profile text\ncontactlist.profile.header-foreground"));
+        QVERIFY(text.contains("#ffffff"));
+        const auto background = tooltip({ 2, 9 });
+        QVERIFY(background.startsWith("Profile background\ncontactlist.profile.header-background"));
+        QVERIFY(background.contains("#407c5c"));
+        QToolTip::hideText();
     }
 
     void independentSchemes()

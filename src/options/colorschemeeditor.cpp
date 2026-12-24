@@ -7,8 +7,10 @@
 #include <QCheckBox>
 #include <QColorDialog>
 #include <QComboBox>
+#include <QHelpEvent>
 #include <QInputDialog>
 #include <QJsonDocument>
+#include <QLabel>
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
@@ -17,6 +19,7 @@
 #include <QSignalBlocker>
 #include <QTabWidget>
 #include <QToolButton>
+#include <QToolTip>
 #include <QVBoxLayout>
 #include <functional>
 
@@ -34,6 +37,7 @@ public:
         return false;
     }
     Colors                               colors;
+    QHash<QString, QString>              labels;
     std::function<void(const QString &)> choose;
     QSize minimumSizeHint() const override { return { 260, 9 * fontMetrics().height() + 89 }; }
     QSize sizeHint() const override { return { 420, 12 * fontMetrics().height() }; }
@@ -53,9 +57,30 @@ private:
                 return it->key;
         return { };
     }
+    bool event(QEvent *event) override
+    {
+        if (event->type() != QEvent::ToolTip)
+            return QWidget::event(event);
+        auto      *help = static_cast<QHelpEvent *>(event);
+        const auto key  = roleAt(help->pos());
+        if (key.isEmpty() || !labels.contains(key)) {
+            QToolTip::hideText();
+            event->ignore();
+        } else {
+            const QString hint
+                = labels.value(key) + QLatin1Char('\n') + key + QStringLiteral("  ·  ") + colors.value(key).name();
+            QToolTip::showText(help->globalPos(), hint, this);
+        }
+        return true;
+    }
     void mouseMoveEvent(QMouseEvent *e) override
     {
-        hover_ = roleAt(e->pos());
+        const auto key = roleAt(e->pos());
+        if (key == hover_)
+            return;
+        if (QToolTip::isVisible())
+            QToolTip::hideText();
+        hover_ = key;
         update();
     }
     void leaveEvent(QEvent *) override
@@ -151,13 +176,25 @@ ColorSchemeEditor::ColorSchemeEditor(QWidget *controls, QWidget *parent) : QWidg
 {
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
+    auto *modeRow = new QHBoxLayout;
+    layout->addLayout(modeRow);
+    modeBox_ = new QComboBox(this);
+    modeBox_->setObjectName("colorMode");
+    modeBox_->setProperty("isOption", false);
+    modeBox_->addItem(tr("Auto (follow system)"), "auto");
+    modeBox_->addItem(tr("Always light"), "light");
+    modeBox_->addItem(tr("Always dark"), "dark");
+    auto *label = new QLabel(tr("Color mode"), this);
+    label->setBuddy(modeBox_);
+    modeRow->addWidget(label);
+    modeRow->addWidget(modeBox_, 1);
     auto *row = new QHBoxLayout;
     layout->addLayout(row);
     desktopBox_ = new QComboBox(this);
     desktopBox_->setObjectName("paletteSelector");
     desktopBox_->addItem(tr("Light desktop"), "light");
     desktopBox_->addItem(tr("Dark desktop"), "dark");
-    desktopBox_->setToolTip(tr("Psi automatically uses the scheme matching the desktop theme."));
+    desktopBox_->setToolTip(tr("Choose which scheme to edit without changing the system mode."));
     schemeBox_ = new QComboBox(this);
     schemeBox_->setObjectName("schemeSelector");
     schemeBox_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
@@ -176,7 +213,6 @@ ColorSchemeEditor::ColorSchemeEditor(QWidget *controls, QWidget *parent) : QWidg
     layout->addWidget(tabs_, 1);
     preview_ = new SchemePreview(tabs_);
     preview_->setObjectName("schemePreview");
-    preview_->setToolTip(tr("Click an element to change its color."));
     preview_->setCursor(Qt::PointingHandCursor);
     preview_->setMouseTracking(true);
     preview_->choose = [this](const QString &key) { choose(key); };
@@ -184,6 +220,10 @@ ColorSchemeEditor::ColorSchemeEditor(QWidget *controls, QWidget *parent) : QWidg
     tabs_->addTab(controls, tr("All colors"));
     connect(save, &QPushButton::clicked, this, &ColorSchemeEditor::saveCopy);
     connect(remove_, &QPushButton::clicked, this, &ColorSchemeEditor::removeCopy);
+    connect(modeBox_, qOverload<int>(&QComboBox::currentIndexChanged), this, [this] {
+        updateMode(DesktopColorPalette::name(desktopPalette_));
+        emit changed();
+    });
     connect(desktopBox_, qOverload<int>(&QComboBox::currentIndexChanged), this, [this] {
         desktop_ = desktopBox_->currentData().toString();
         loadSchemes();
@@ -200,6 +240,7 @@ ColorSchemeEditor::ColorSchemeEditor(QWidget *controls, QWidget *parent) : QWidg
 void ColorSchemeEditor::bind(const QString &key, QPalette::ColorRole role, QCheckBox *check, QToolButton *button)
 {
     controls_.insert(key, { role, check, button });
+    preview_->labels.insert(key, check->text().remove('&').remove(':').trimmed());
     connect(button, &QToolButton::clicked, this, [this, key] { choose(key); });
     connect(check, &QCheckBox::toggled, this, [this, key](bool checked) {
         current_[desktop_][key] = checked ? resolved_.value(key) : QColor();
@@ -209,15 +250,26 @@ void ColorSchemeEditor::bind(const QString &key, QPalette::ColorRole role, QChec
 }
 
 void ColorSchemeEditor::restore(const Palettes &current, const Palettes &defaults, const QString &desktop,
-                                const QString &saved, const QPalette &desktopPalette)
+                                const QString &saved, const QPalette &desktopPalette, const QString &mode)
 {
     desktopPalette_ = desktopPalette;
     current_ = drafts_ = current;
     defaults_          = defaults;
     saved_             = QJsonDocument::fromJson(saved.toUtf8()).object();
-    desktop_           = desktop;
+    const QSignalBlocker block(modeBox_);
+    modeBox_->setCurrentIndex(qMax(0, modeBox_->findData(mode)));
+    updateMode(desktop);
+}
+
+QString ColorSchemeEditor::mode() const { return modeBox_->currentData().toString(); }
+
+void ColorSchemeEditor::updateMode(const QString &desktop)
+{
+    const bool forced = DesktopColorPalette::forced(mode());
+    desktopBox_->setVisible(!forced);
+    desktop_ = forced ? mode() : desktop;
     const QSignalBlocker block(desktopBox_);
-    desktopBox_->setCurrentIndex(desktopBox_->findData(desktop));
+    desktopBox_->setCurrentIndex(desktopBox_->findData(desktop_));
     loadSchemes();
 }
 
@@ -284,7 +336,7 @@ void ColorSchemeEditor::refresh()
 ColorSchemeEditor::Colors ColorSchemeEditor::resolve(Colors values) const
 {
     auto palette = DesktopColorPalette::preview(desktop_, desktopPalette_);
-    palette      = PsiColorScheme::widgetPalette(values).resolve(palette);
+    palette      = PsiColorScheme::widgetPalette(values, mode()).resolve(palette);
     for (auto it = controls_.cbegin(); it != controls_.cend(); ++it)
         if (!values.value(it.key()).isValid() && it->role != QPalette::NoRole)
             values[it.key()] = it.key() == "interface.muted" ? palette.color(QPalette::Disabled, QPalette::Text)
@@ -309,7 +361,7 @@ void ColorSchemeEditor::choose(const QString &key)
     const auto   before = current_.value(desktop_).value(key);
     QColorDialog dialog(resolved_.value(key), this);
     dialog.setOption(QColorDialog::DontUseNativeDialog);
-    dialog.setWindowTitle(controls_.value(key).check->text().remove('&').remove(':'));
+    dialog.setWindowTitle(preview_->labels.value(key));
     connect(&dialog, &QColorDialog::currentColorChanged, this, [this, key](const QColor &color) {
         auto draft = current_.value(desktop_);
         draft[key] = color;

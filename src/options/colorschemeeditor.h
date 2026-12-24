@@ -18,9 +18,10 @@ public:
     using Colors   = QHash<QString, QColor>;
     using Palettes = QHash<QString, Colors>;
     explicit ColorSchemeEditor(QWidget *controls, QWidget *parent);
-    void bind(const QString &key, QPalette::ColorRole role, QCheckBox *check, QToolButton *button);
-    void restore(const Palettes &current, const Palettes &defaults, const QString &desktop, const QString &saved,
-                 const QPalette &desktopPalette = QPalette());
+    void    bind(const QString &key, QPalette::ColorRole role, QCheckBox *check, QToolButton *button);
+    void    restore(const Palettes &current, const Palettes &defaults, const QString &desktop, const QString &saved,
+                    const QPalette &desktopPalette = QPalette(), const QString &mode = { });
+    QString mode() const;
     const Palettes &colors() const { return current_; }
     QString         savedSchemes() const;
 
@@ -33,6 +34,7 @@ private:
         QCheckBox          *check;
         QToolButton        *button;
     };
+    void                    updateMode(const QString &desktop);
     void                    loadSchemes();
     void                    refresh();
     Colors                  resolve(Colors values) const;
@@ -44,7 +46,7 @@ private:
     QJsonObject             saved_;
     QPalette                desktopPalette_;
     QString                 desktop_;
-    QComboBox              *desktopBox_, *schemeBox_;
+    QComboBox              *modeBox_, *desktopBox_, *schemeBox_;
     QPushButton            *remove_;
     SchemePreview          *preview_;
     QTabWidget             *tabs_;

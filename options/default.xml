@@ -370,6 +370,7 @@ QLineEdit#le_status_text {
             <last-used-open-path type="QString"></last-used-open-path>
             <last-used-save-path type="QString"></last-used-save-path>
             <look>
+                <color-mode type="QString">auto</color-mode>
                 <color-schemes type="QString"/>
                 <interface-colors-configured type="bool">false</interface-colors-configured>
                 <palettes>

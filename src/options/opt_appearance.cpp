@@ -1,5 +1,6 @@
 #include "opt_appearance.h"
 #include "colorschemeeditor.h"
+#include "desktopcolorpalette.h"
 #include "psicolorscheme.h"
 
 #include "coloropt.h"
@@ -296,6 +297,7 @@ void OptionsTabAppearanceGeneral::applyOptions()
         for (auto color = scheme.value().cbegin(); color != scheme.value().cend(); ++color)
             PsiOptions::instance()->setOption(
                 ColorOpt::optionPath(QStringLiteral("options.ui.look.colors.") + color.key(), scheme.key()), color.value());
+    PsiOptions::instance()->setOption(DesktopColorPalette::modeOption, editor_->mode());
 }
 
 void OptionsTabAppearanceGeneral::restoreOptions()
@@ -323,7 +325,8 @@ void OptionsTabAppearanceGeneral::restoreOptions()
     }
     editor_->restore(current, defaults, ColorOpt::paletteName(),
                      PsiOptions::instance()->getOption("options.ui.look.color-schemes").toString(),
-                     ColorOpt::instance()->desktopPalette());
+                     ColorOpt::instance()->desktopPalette(),
+                     PsiOptions::instance()->getOption(DesktopColorPalette::modeOption).toString());
 }
 
 void OptionsTabAppearanceGeneral::setData(PsiCon *, QWidget *parentDialog) { parentWidget = parentDialog; }

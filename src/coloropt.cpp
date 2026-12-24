@@ -161,7 +161,8 @@ QColor ColorOpt::adaptBackground(const QColor &background, const QPalette &palet
 
 QString ColorOpt::paletteName()
 {
-    return DesktopColorPalette::name(instance_ ? instance_->desktopPalette() : QApplication::palette());
+    const auto mode = PsiOptions::instance()->getOption(DesktopColorPalette::modeOption).toString();
+    return DesktopColorPalette::effectiveName(mode, instance_ ? instance_->desktopPalette() : QApplication::palette());
 }
 
 void ColorOpt::scheduleWidgetPalette()
@@ -177,7 +178,7 @@ void ColorOpt::scheduleWidgetPalette()
         const QString prefix = QStringLiteral("options.ui.look.colors.");
         for (auto it = colors.cbegin(); it != colors.cend(); ++it)
             values.insert(it.key().mid(prefix.size()), it->color);
-        palette_.apply(values);
+        palette_.apply(values, PsiOptions::instance()->getOption(DesktopColorPalette::modeOption).toString());
     });
 }
 
@@ -189,8 +190,9 @@ void ColorOpt::reloadPalette()
 {
     const QString prefix = QStringLiteral("options.ui.look.colors.");
     PsiColorScheme::Colors values;
+    const auto scheme = paletteName();
     for (auto it = colors.cbegin(); it != colors.cend(); ++it)
-        values.insert(it.key().mid(prefix.size()), PsiOptions::instance()->getOption(optionPath(it.key())).value<QColor>());
+        values.insert(it.key().mid(prefix.size()), PsiOptions::instance()->getOption(optionPath(it.key(), scheme)).value<QColor>());
     if (!PsiOptions::instance()->getOption("options.ui.look.interface-colors-configured").toBool())
         PsiColorScheme::upgrade(values);
     for (auto it = colors.begin(); it != colors.end(); ++it)
@@ -203,6 +205,12 @@ void ColorOpt::reloadPalette()
 }
 void ColorOpt::optionChanged(const QString &opt)
 {
+    if (opt == DesktopColorPalette::modeOption) {
+        reloadPalette();
+        return;
+    }
+    if (!opt.startsWith(QLatin1String("options.ui.look.palettes.")))
+        return;
     const QString prefix = QStringLiteral("options.ui.look.palettes.") + paletteName() + QLatin1Char('.');
     if (!opt.startsWith(prefix))
         return;

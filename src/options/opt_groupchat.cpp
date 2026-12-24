@@ -83,7 +83,7 @@ void OptionsTabGroupchat::applyOptions()
     QStringList colors;
     for (i = 0; i < int(d->lw_nickColors->count()); i++)
         colors << d->lw_nickColors->item(i)->text();
-    o->setOption(ColorOpt::optionPath(QStringLiteral("options.ui.look.colors.muc.nick-colors")), colors);
+    o->setOption(nickColorsPath_, colors);
 }
 
 void OptionsTabGroupchat::restoreOptions()
@@ -116,7 +116,9 @@ void OptionsTabGroupchat::restoreOptions()
     d->ck_showStatusChanges->setChecked(o->getOption("options.muc.show-status-changes").toBool());
     d->ck_showStatusPriority->setChecked(o->getOption("options.ui.muc.status-with-priority").toBool());
 
-    const auto nickColors = o->getOption(ColorOpt::optionPath(QStringLiteral("options.ui.look.colors.muc.nick-colors"))).toStringList();
+    // Applying Appearance may change the active mode before this tab is saved.
+    nickColorsPath_ = ColorOpt::optionPath(QStringLiteral("options.ui.look.colors.muc.nick-colors"));
+    const auto nickColors = o->getOption(nickColorsPath_).toStringList();
     for (const QString &col : nickColors) {
         addNickColor(col);
     }

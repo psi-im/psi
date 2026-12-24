@@ -32,6 +32,7 @@ private slots:
 
 private:
     QWidget *w = nullptr, *dlg = nullptr;
+    QString nickColorsPath_;
 };
 
 #endif // OPT_GROUPCHAT_H

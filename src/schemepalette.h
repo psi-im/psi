@@ -21,14 +21,14 @@ public:
             QApplication::setPalette(desktop_);
     }
 
-    void apply(const PsiColorScheme::Colors &values)
+    void apply(const PsiColorScheme::Colors &values, const QString &mode = {})
     {
-        if (!PsiColorScheme::hasInterface(values)) {
+        if (!DesktopColorPalette::forced(mode) && !PsiColorScheme::hasInterface(values)) {
             clear();
             return;
         }
         desktop_             = desktop();
-        const auto requested = PsiColorScheme::widgetPalette(values).resolve(desktop_);
+        const auto requested = PsiColorScheme::widgetPalette(values, mode).resolve(desktop_);
         // Style polish can change the palette. Compare both the request and
         // the actual result to avoid reapplying on our own palette events.
         if (active_ && QApplication::palette() == applied_ && requested == requested_)

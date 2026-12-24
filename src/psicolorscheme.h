@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #pragma once
+#include "desktopcolorpalette.h"
 #include <QHash>
 #include <QPalette>
 #include <QString>
@@ -118,9 +119,19 @@ inline void upgrade(Colors &values)
     }
 }
 
-inline QPalette widgetPalette(const Colors &values)
+inline QPalette widgetPalette(const Colors &values, const QString &mode = {})
 {
     QPalette result;
+    // A forced mode must also cover roles that would inherit the opposite
+    // system palette. Keep this fallback out of the user's stored colors.
+    if (DesktopColorPalette::forced(mode)) {
+        for (const auto &preset : presets) {
+            if (QString::fromLatin1(preset.name).toLower() == mode) {
+                result = widgetPalette(preset.apply({}));
+                break;
+            }
+        }
+    }
     auto     set = [&](const QString &key, std::initializer_list<QPalette::ColorRole> roles) {
         const auto color = values.value(key);
         if (color.isValid())
