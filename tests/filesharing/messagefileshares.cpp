@@ -50,7 +50,20 @@ private slots:
     void privateJingleSourceRoundTrip()
     {
         const QString uri = "xmpp:alice@example.org/desktop?jingle;id=psi-omemo-0123456789abcdef0123456789abcdef";
-        const auto sharing = MessageFileShares::encryptedSharing(share(uri));
+        const auto ref = share(uri);
+        Message legacy;
+        legacy.setBody(MessageFileShares::jingleFallback(ref));
+        legacy.setReferences({ ref });
+        QVERIFY(MessageFileShares::hasJingleFallback(legacy));
+        legacy.setReferences({});
+        QVERIFY(MessageFileShares::collect(legacy).files.isEmpty());
+        legacy.setWasEncrypted(true);
+        const auto decoded = MessageFileShares::collect(legacy).files;
+        QCOMPARE(decoded.size(), 1);
+        QCOMPARE(decoded.first().reference.uri(), uri);
+        QCOMPARE(decoded.first().reference.mediaSharing().file.name(), QString("photo.png"));
+        QVERIFY(decoded.first().reference.mediaSharing().file.computedHashes() == ref.mediaSharing().file.computedHashes());
+        const auto sharing = MessageFileShares::encryptedSharing(ref);
         QVERIFY(sharing.isValid());
         Message message;
         message.addFileSharing(sharing);

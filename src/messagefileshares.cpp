@@ -3,6 +3,7 @@
 
 #include "iris/xmpp_message.h"
 #include "iris/jingle-pub.h"
+#include "iris/jingle-ft.h"
 #include "oobmediapolicy.h"
 
 #include <QCryptographicHash>
@@ -144,6 +145,57 @@ namespace {
         return false;
     }
 } // namespace
+
+QString jingleFallback(const XMPP::Reference &reference)
+{
+    XMPP::Jid publisher;
+    QString id;
+    if (!XMPP::Jingle::JinglePub::parseStartUri(reference.uri(), &publisher, &id) || !omemoPublication(id))
+        return {};
+    const auto file = reference.mediaSharing().file;
+    const auto digest = file.hash(XMPP::Hash::Sha256).toHex();
+    if (!file.size() || digest.size() != 64)
+        return {};
+    return reference.uri() + QStringLiteral(";size=") + QString::number(*file.size())
+        + QStringLiteral(";sha256=") + QString::fromLatin1(digest)
+        + QStringLiteral(";name=") + QString::fromLatin1(QUrl::toPercentEncoding(file.name()))
+        + QStringLiteral(";type=") + QString::fromLatin1(QUrl::toPercentEncoding(file.mediaType()));
+}
+
+bool hasJingleFallback(const XMPP::Message &message)
+{
+    const auto refs = message.references();
+    return refs.size() == 1 && !message.body().isEmpty() && message.body() == jingleFallback(refs.first());
+}
+
+static XMPP::Reference parseJingleFallback(const QString &body)
+{
+    if (body.size() > 8192 || !body.contains(QLatin1String("?jingle;id=psi-omemo-")))
+        return {};
+    const auto split = body.indexOf(QLatin1String(";size="));
+    if (split < 0)
+        return {};
+    const auto fields = body.mid(split + 1).split(QLatin1Char(';'));
+    if (fields.size() != 4)
+        return {};
+    bool ok = false;
+    const auto size = fields.at(0).mid(5).toLongLong(&ok);
+    const auto digest = QByteArray::fromHex(fields.at(1).mid(7).toLatin1());
+    if (!ok || size < 0 || digest.size() != 32)
+        return {};
+    XMPP::MediaSharing media;
+    media.file.setSize(quint64(size));
+    media.file.addHash(XMPP::Hash(XMPP::Hash::Sha256, digest));
+    media.file.setName(QUrl::fromPercentEncoding(fields.at(2).mid(5).toLatin1()));
+    media.file.setMediaType(QUrl::fromPercentEncoding(fields.at(3).mid(5).toLatin1()));
+    media.sources.append(body.left(split));
+    XMPP::Reference ref(XMPP::Reference::Data, media.sources.first());
+    ref.setMediaSharing(media);
+    if (jingleFallback(ref) != body)
+        return {};
+    ref.setRange(0, body.size() - 1);
+    return ref;
+}
 
 XMPP::StatelessFileSharing::FileSharing encryptedSharing(const XMPP::Reference &reference)
 {
@@ -314,6 +366,11 @@ Result collect(const XMPP::Message &message)
     // keep their ordinal: synthesize this fallback only without other files.
     if (result.files.isEmpty()) {
         const auto body = message.body().trimmed();
+        if (message.wasEncrypted()) {
+            const auto ref = parseJingleFallback(body);
+            if (ref.isValid())
+                result.files.append({ ref, {}, false, false });
+        }
         if (AesGcmUrl::parse(QUrl(body))) {
             const auto url = OobMediaPolicy::normalizedHttpSource(body);
             result.files.append(

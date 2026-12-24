@@ -17,13 +17,18 @@ namespace MessageFileShares {
 // An aesgcm URL contains the decryption key and must never be sent in clear.
 bool requiresEncryption(const XMPP::Message &message);
 
-// SFS representation of an AES-GCM publication, alongside its SIMS/URL fallback.
+// Standalone body for a private JinglePub share on body-only OMEMO devices.
+QString jingleFallback(const XMPP::Reference &reference);
+bool hasJingleFallback(const XMPP::Message &message);
+
+// SFS representation of a protected publication, alongside its SIMS/URL fallback.
 XMPP::StatelessFileSharing::FileSharing encryptedSharing(const XMPP::Reference &reference);
 
 // A cheap, conservative payload check, including unsupported references/URLs.
 inline bool hasFileShares(const XMPP::Message &message)
 {
-    return !message.references().isEmpty() || !message.fileSharings().isEmpty() || !message.urlList().isEmpty()
+    return (message.wasEncrypted() && message.body().contains(QLatin1String("?jingle;id=psi-omemo-")))
+        || !message.references().isEmpty() || !message.fileSharings().isEmpty() || !message.urlList().isEmpty()
         || (message.body().trimmed().startsWith(QLatin1String("aesgcm:"), Qt::CaseInsensitive)
             && bool(AesGcmUrl::parse(QUrl(message.body().trimmed()))));
 }

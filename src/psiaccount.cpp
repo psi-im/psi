@@ -5797,7 +5797,8 @@ void PsiAccount::sendEncryptedMessage(const Message &message, bool log, const QS
     if (MessageFileShares::requiresEncryption(sent)) {
         // An SFS-only message has no key in the body. Never silently drop its
         // encrypted source when selecting a body-only encryption provider.
-        if (!sent.fileSharings().isEmpty() && !AesGcmUrl::parse(QUrl(sent.body().trimmed())))
+        if (!sent.fileSharings().isEmpty() && !AesGcmUrl::parse(QUrl(sent.body().trimmed()))
+            && !MessageFileShares::hasJingleFallback(sent))
             operation.requireFullContent = true;
         else
             operation.setBodyOnlyFallback();

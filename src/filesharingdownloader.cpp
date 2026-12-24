@@ -130,6 +130,8 @@ class JingleFileShareDownloader : public AbstractFileShareDownloader {
     MediaChunkAbort                             cancelRequest;
     bool                                        verified = false;
     QMetaObject::Connection                     pendingOffer;
+    QPointer<Jingle::PublishedSessionRequest>   pendingRequest;
+    QPointer<QTimer>                            offerTimeout;
 
     void requestPublication(const Jid &publisher, const QString &id)
     {
@@ -140,6 +142,8 @@ class JingleFileShareDownloader : public AbstractFileShareDownloader {
             return;
         }
         auto *timeout = new QTimer(this);
+        pendingRequest = request;
+        offerTimeout = timeout;
         timeout->setSingleShot(true);
         connect(timeout, &QTimer::timeout, this, [this, request] {
             disconnect(pendingOffer);
@@ -323,6 +327,10 @@ public:
     void abort(bool isFailure, const QString &reason)
     {
         disconnect(pendingOffer);
+        if (pendingRequest)
+            pendingRequest->disconnect(this);
+        if (offerTimeout)
+            offerTimeout->stop();
         if (cancelRequest) {
             auto cancel = std::exchange(cancelRequest, {});
             if (app)

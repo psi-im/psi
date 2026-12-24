@@ -489,6 +489,12 @@ void FileSharingItem::publish(const XMPP::Jid &myJid, PublicationMode mode, QObj
             cache->configure(FileSharingChunkSource::identity(this), *_fileSize, {}, { { "published", true } });
     }
 
+    QByteArray id;
+    if (!legacySourcesAllowed && omemoRecipient.isValid() && savePublishedFile()) {
+        id = QUuid::createUuid().toRfc4122();
+        serveLocally = _manager->serveOmemo(_acc, { file, {} }, localFilePath(), id, omemoRecipient);
+    }
+
     // The client owns a running attempt so that closing the dialog cannot
     // destroy the QIODevice consumed by an encrypted upload.
     auto *publication = new FileSharingPublication(_acc->client(), file, localFilePath(), myJid, _acc->client(), mode);
@@ -529,11 +535,6 @@ void FileSharingItem::publish(const XMPP::Jid &myJid, PublicationMode mode, QObj
                     finished(reference, reference.isValid() || !error.isEmpty() ? error
                                                                                 : tr("No usable file source"));
             });
-    QByteArray id;
-    if (!legacySourcesAllowed && omemoRecipient.isValid() && savePublishedFile()) {
-        id = QUuid::createUuid().toRfc4122();
-        serveLocally = _manager->serveOmemo(_acc, { file, {} }, localFilePath(), id, omemoRecipient);
-    }
     publication->start(knownSources, serveLocally ? _manager->servedFileLookup(_acc, id)
                                                  : FileSharingResponder::Lookup {}, id);
 }

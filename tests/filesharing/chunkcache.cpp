@@ -196,6 +196,14 @@ private slots:
         QVERIFY(FileSourceSelector::prioritized({ "https-impostor:file" }).isEmpty());
     }
 
+    void privateJingleCannotFallBackToPlaintext()
+    {
+        const QString uri = "xmpp:alice@example.org/pc?jingle;id=psi-omemo-0123456789abcdef0123456789abcdef";
+        const auto selected = FileSourceSelector::prioritized(
+            { "https://example.org/plain", uri, "xmpp:alice@example.org/pc?jingle-ft" });
+        QCOMPARE(selected, QStringList { uri });
+    }
+
     void threeSourcesWriteOneSharedPayload()
     {
         QTemporaryDir      directory;

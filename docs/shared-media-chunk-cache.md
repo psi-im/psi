@@ -122,10 +122,18 @@ The same lookup is called again immediately before opening the source device.
 A cached file path or a stale JinglePub announcement grants no independent
 serving authority. No separate JinglePub file registry or cache is needed.
 
-The shared serving path and persistent policy fields are implemented; binding
-explicit publication IDs and capability proofs to incoming requests remains
-pending. Until that signaling is implemented, restricted publications must
-not be advertised as available.
+One-to-one OMEMO shares register an ephemeral JinglePub factory on the
+publishing resource. A random publication ID selects a catalog entry bound
+to the recipient bare JID. The ID alone grants no access. Both sides require
+OMEMO protection. A start response binds one incoming offer to the account,
+full publisher JID and SID. Each range uses a separate session. Restarting
+the publisher currently invalidates these links. LinkOnly remains disabled.
+
+For a Jingle-only file the encrypted body carries the XEP-0358 start URI
+with Psi-specific size, sha256, name and type parameters. They allow
+Legacy OMEMO peers running this version of Psi to reconstruct a file card
+without SCE. OMEMO 2 also carries SFS and SIMS. If HTTP succeeds, the
+standalone XEP-0454 body remains unchanged.
 
 ### Distributed serving
 

@@ -383,7 +383,8 @@ void FileShareDlg::finish(bool confirmed)
             }
             for (auto ref : std::as_const(references)) {
                 Message file;
-                const auto url = ref.uri();
+                const auto fallback = MessageFileShares::jingleFallback(ref);
+                const auto url = fallback.isEmpty() ? ref.uri() : fallback;
                 ref.setRange(0, url.size() - 1);
                 file.setBody(url);
                 file.setReferences({ ref });

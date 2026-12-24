@@ -63,7 +63,10 @@ static XMPP::Jingle::JinglePub registerFile(XMPP::Client *client, const XMPP::Ji
             session->deleteLater();
             return static_cast<J::Session *>(nullptr);
         }
-        app->setFile(file);
+        auto offer = file;
+        if (protectedFile)
+            offer.setRange();
+        app->setFile(offer);
         FileSharingResponder::attachSource(app, peer, *grant, lookup);
         session->addContent(app);
         return session;
