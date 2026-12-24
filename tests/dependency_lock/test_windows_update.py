@@ -14,6 +14,35 @@ from stage_versioned import stage_versioned
 
 
 class WindowsUpdateTest(unittest.TestCase):
+    def test_nightly_staging_and_channel_isolation(self):
+        commit = "a" * 40
+        identity = f"12345-{commit}"
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            runtime = root / "runtime"
+            runtime.mkdir()
+            for name in ("psi-plus.exe", "PsiLauncher.exe", "PsiUpdater.exe", "Qt6Core.dll",
+                         "PLUGINS-MANIFEST.json", "PSIMEDIA-SOURCE.json", "gstreamer-runtime.txt"):
+                (runtime / name).write_bytes(b"fixture" * 100)
+            (runtime / "BUILD-INFO.txt").write_text(f"Psi+ revision: {commit}\nChat rendering: Native\n")
+            stage = root / "Psi+"
+            with self.assertRaises(ValueError):
+                stage_versioned(runtime, stage, "2.1")
+            stage_versioned(runtime, stage, identity)
+            archive = root / "nightly.zip"
+            with ZipFile(archive, "w") as z:
+                for path in stage.rglob("*"):
+                    if path.is_file():
+                        z.write(path, path.relative_to(root).as_posix())
+            doc = make_manifest(identity, archive, commit)
+            self.assertEqual(doc["channel"], "nightly")
+            self.assertEqual(doc["commit"], commit)
+            self.assertIn(f"/updates-nightly/psi-plus-{identity}-", doc["package"]["url"])
+            with self.assertRaises(ValueError):
+                make_manifest(identity, archive, "b" * 40)
+            with self.assertRaises(ValueError):
+                make_manifest("2.1", archive)
+
     def test_release_order(self):
         tags = ("2.0", "2.0.1", "2.1", "3.0")
         self.assertEqual(sorted(reversed(tags), key=release_key), list(tags))

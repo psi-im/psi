@@ -19,26 +19,31 @@ def release_key(version):
     raise ValueError(f"Unsupported release version: {version}")
 
 
-def validate_zip(file, version):
-    prefix = f"Psi/versions/{version}/Psi/bin/"
-    required = ("BUILD-INFO.txt", "psi.exe", "PsiUpdater.exe", "Qt6Core.dll",
+def validate_zip(file, version, commit=None):
+    product = "Psi+" if commit else "Psi"
+    prefix = f"{product}/versions/{version}/Psi/bin/"
+    required = ("BUILD-INFO.txt", "psi-plus.exe" if commit else "psi.exe", "PsiUpdater.exe", "Qt6Core.dll",
                 "PLUGINS-MANIFEST.json", "PSIMEDIA-SOURCE.json", "gstreamer-runtime.txt")
     with zipfile.ZipFile(file) as archive:
         names = set(archive.namelist())
-        if not {"Psi/PsiLauncher.exe", "Psi/current.version"} <= names or any(
+        if not {f"{product}/PsiLauncher.exe", f"{product}/current.version"} <= names or any(
             prefix + name not in names for name in required
         ):
             raise ValueError("ZIP lacks versioned launcher/runtime payload")
-        if archive.read("Psi/current.version").decode("ascii").strip() != version:
+        if archive.read(f"{product}/current.version").decode("ascii").strip() != version:
             raise ValueError("ZIP install identity differs from release tag")
         info = archive.read(prefix + "BUILD-INFO.txt").decode("utf-8-sig").splitlines()
-        if f"Psi version: {version}" not in info or "Chat rendering: Native" not in info:
+        provenance = f"Psi+ revision: {commit}" if commit else f"Psi version: {version}"
+        if provenance not in info or "Chat rendering: Native" not in info:
             raise ValueError("ZIP lacks release provenance")
 
 
-def make_manifest(version, file):
-    release_key(version)
-    validate_zip(file, version)
+def make_manifest(version, file, commit=None):
+    if commit is None:
+        release_key(version)
+    elif not re.fullmatch(r"[1-9][0-9]{0,8}-[0-9a-f]{40}", version) or version.split("-")[1] != commit:
+        raise ValueError("Invalid nightly build number or revision")
+    validate_zip(file, version, commit)
     digest = hashlib.sha256()
     with file.open("rb") as stream:
         for block in iter(lambda: stream.read(1024 * 1024), b""):
@@ -50,12 +55,17 @@ def make_manifest(version, file):
     # A supplemental release build may replace the regular download asset,
     # but an update URL must never serve different bytes under the same name.
     name = f"psi-{version}-win10-x64-update-{sha}.zip"
+    tag = version
+    if commit:
+        tag = "updates-nightly"
+        name = f"psi-plus-{version}-{sha}.zip"
     return {
-        "schema": 1, "channel": "stable", "platform": "windows-x64",
+        **({"commit": commit} if commit else {}),
+        "schema": 1, "channel": "nightly" if commit else "stable", "platform": "windows-x64",
         "version": version, "releaseTag": version, "minimumLauncherProtocol": 1,
         "package": {
             "format": "portable-zip",
-            "url": f"https://github.com/{REPO}/releases/download/{version}/{name}",
+            "url": f"https://github.com/{REPO}/releases/download/{tag}/{name}",
             "size": size, "sha256": sha,
         },
     }
@@ -76,8 +86,9 @@ def main():
     parser.add_argument("--asset", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--previous", type=Path)
+    parser.add_argument("--nightly-commit")
     args = parser.parse_args()
-    manifest = make_manifest(args.version, args.asset)
+    manifest = make_manifest(args.version, args.asset, args.nightly_commit)
     if args.previous and not can_promote(json.loads(args.previous.read_text()), manifest):
         print("Pointer already selects this version or a newer one")
         return

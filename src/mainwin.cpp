@@ -429,6 +429,10 @@ MainWin::MainWin(bool _onTop, bool _asTool, PsiCon *psi) :
         const auto offerVisible = std::make_shared<bool>(false);
         const auto refresh = [updater, banner, restartQueued, offerVisible] {
             switch (updater->state()) {
+            case State::Available:
+                *offerVisible = true;
+                banner->showUpdate(Phase::Available, updater->availableVersion());
+                break;
             case State::Downloading: {
                 *offerVisible = true;
                 const auto total = updater->downloadTotalBytes();
@@ -465,12 +469,17 @@ MainWin::MainWin(bool _onTop, bool _asTool, PsiCon *psi) :
         connect(banner, &Banner::activated, this, [updater, restartQueued, refresh] {
             if (updater->canApply())
                 updater->startUpdateAndRestart();
-            else if (updater->state() == State::Downloading || updater->state() == State::Preparing) {
+            else if (updater->state() == State::Available) {
+                *restartQueued = true;
+                updater->downloadOffer();
+            } else if (updater->state() == State::Downloading || updater->state() == State::Preparing) {
                 *restartQueued = true;
                 refresh();
             } else if (updater->state() == State::Failed)
                 updater->checkNow();
         });
+        connect(banner, &Banner::laterRequested, updater, [updater] { updater->dismiss(false); });
+        connect(banner, &Banner::skipRequested, updater, [updater] { updater->dismiss(true); });
         connect(updater, &PsiUpdater::WindowsUpdateController::stateChanged, banner, refresh);
         connect(updater, &PsiUpdater::WindowsUpdateController::progressChanged, banner, refresh);
         connect(updater, &PsiUpdater::WindowsUpdateController::errorOccurred, banner,

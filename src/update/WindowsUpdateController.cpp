@@ -80,8 +80,8 @@ bool packagedByStore()
 
 WindowsUpdateController::WindowsUpdateController(std::function<bool()> autoCheckEnabled,
                                                  std::function<QString()> activeProfile,
-                                                 QObject* parent)
-    : QObject(parent), _autoCheckEnabled(std::move(autoCheckEnabled)),
+                                                 QObject* parent, std::function<bool()> autoDownload)
+    : QObject(parent), _autoDownload(std::move(autoDownload)), _autoCheckEnabled(std::move(autoCheckEnabled)),
       _activeProfile(std::move(activeProfile))
 {
     // .../versions/<id>/Psi/bin/psi.exe
@@ -149,6 +149,39 @@ void WindowsUpdateController::setState(State state, const QString& error)
     emit stateChanged(state);
     if (state == State::Failed && !_automatic)
         emit errorOccurred(error);
+}
+
+QString WindowsUpdateController::skippedBuild() const
+{
+    QFile file(QDir(_root).filePath(QStringLiteral("skipped.version")));
+    return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.read(256)).trimmed() : QString();
+}
+
+void WindowsUpdateController::dismiss(bool skip)
+{
+    if (_identity.isEmpty() || _restarting) return;
+    if (skip) {
+        QSaveFile file(QDir(_root).filePath(QStringLiteral("skipped.version")));
+        const auto bytes = _identity.toUtf8();
+        if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
+            emit errorOccurred(tr("Cannot save the skipped build."));
+            return;
+        }
+    }
+    _later = _identity;
+    if (_state == State::Downloading && _reply) {
+        disconnect(_reply, nullptr, this, nullptr);
+        _reply->abort();
+        _reply->deleteLater();
+        _reply.clear();
+        _packageFile.remove();
+    }
+    setState(State::Idle);
+}
+
+void WindowsUpdateController::downloadOffer()
+{
+    if (_state == State::Available) beginPackageDownload();
 }
 
 void WindowsUpdateController::checkNow()
@@ -304,7 +337,7 @@ void WindowsUpdateController::authenticatedManifest(const QByteArray& raw)
     static const QRegularExpression hash(QStringLiteral("^[a-f0-9]{64}$"));
     if (doc.value(QStringLiteral("schema")).toInt(-1) != 1
         || doc.value(QStringLiteral("platform")).toString() != QLatin1String("windows-x64")
-        || doc.value(QStringLiteral("channel")).toString() != QLatin1String("stable")
+        || doc.value(QStringLiteral("channel")).toString() != QLatin1String(updateChannel)
         || releaseVersion(version).isNull()
         || doc.value(QStringLiteral("minimumLauncherProtocol")).toInt(999) > Protocol
         || doc.value(QStringLiteral("minimumLauncherProtocol")).toInt(0) < 1
@@ -319,6 +352,13 @@ void WindowsUpdateController::authenticatedManifest(const QByteArray& raw)
         return;
     }
     // Public updates may only use the exact immutable release asset.
+#ifdef PSI_NIGHTLY_UPDATE
+    if (doc.value(QStringLiteral("commit")).toString() != id.section(QLatin1Char('-'), 1)
+        || urlText != QStringLiteral("https://github.com/psi-im/psi/releases/download/updates-nightly/psi-plus-%1-%2.zip").arg(id, sha)) {
+        setState(State::Failed, tr("Unexpected nightly package or revision"));
+        return;
+    }
+#endif
     const QString expectedUrl = QStringLiteral(
         "https://github.com/psi-im/psi/releases/download/%1/psi-%1-win10-x64-update-%2.zip").arg(tag, sha);
     if (!updateManifestSignatureRequired() && urlText != expectedUrl) {
@@ -348,6 +388,10 @@ void WindowsUpdateController::authenticatedManifest(const QByteArray& raw)
         noUpdate();
         return;
     }
+    if (_automatic && (id == _later || id == skippedBuild())) {
+        setState(State::Idle);
+        return;
+    }
     _identity = id;
     _size = qint64(size);
     _sha256 = sha;
@@ -365,7 +409,10 @@ void WindowsUpdateController::authenticatedManifest(const QByteArray& raw)
             return;
         }
     }
-    beginPackageDownload();
+    if (_autoDownload())
+        beginPackageDownload();
+    else
+        setState(State::Available);
 }
 
 void WindowsUpdateController::beginPackageDownload()
@@ -466,7 +513,7 @@ void WindowsUpdateController::startPreparing(const QString& verifiedPackagePath)
         const bool ok = prepareWindowsUpdateZip(verifiedPackagePath, root, identity, &reason);
         if (ok) QFile::remove(verifiedPackagePath);
         QMetaObject::invokeMethod(this, [this, identity, ok, reason] {
-            if (_identity != identity) return;
+            if (_identity != identity || _state != State::Preparing) return;
             if (!ok) {
                 setState(State::Failed, reason);
                 return;
@@ -503,7 +550,7 @@ void WindowsUpdateController::restorePrepared()
     const QString id = doc.object().value(QStringLiteral("identity")).toString();
     QFile failed(QDir(_root).filePath(QStringLiteral("failed.version")));
     if (failed.open(QIODevice::ReadOnly) && QString::fromUtf8(failed.read(256)).trimmed() == id) return;
-    if (!newerRelease(currentIdentity(), id)
+    if (id == skippedBuild() || !newerRelease(currentIdentity(), id)
         || !QRegularExpression(QStringLiteral("^[a-f0-9]{64}$")).match(
             doc.object().value(QStringLiteral("sha256")).toString()).hasMatch()) return;
     if (!QFileInfo::exists(QDir(_root).filePath(

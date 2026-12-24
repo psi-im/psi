@@ -477,7 +477,8 @@ bool PsiCon::init()
     auto* updater = new PsiUpdater::WindowsUpdateController(
         [] { return PsiOptions::instance()->getOption(
                     QStringLiteral("options.auto-update.check-on-startup")).toBool(); },
-        [] { return activeProfile; }, this);
+        [] { return activeProfile; }, this,
+        [] { return PsiOptions::instance()->getOption(QStringLiteral("options.auto-update.download")).toBool(); });
     connect(updater, &PsiUpdater::WindowsUpdateController::restartRequested, this, &PsiCon::closeProgram);
 #endif
 #ifdef HAVE_SPARKLE

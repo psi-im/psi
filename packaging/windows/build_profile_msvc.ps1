@@ -127,10 +127,13 @@ $configureArgs = @(
 )
 
 if ($PsiPlus) {
-    $configureArgs += @('-DPSI_PLUS=ON', '-DPSI_WINDOWS_AUTO_UPDATE=OFF')
+    if ((git rev-parse --is-shallow-repository) -ne 'false') { throw 'Nightly builds require full history' }
+    $installId = "$(git rev-list --count HEAD)-$(git rev-parse HEAD)"
+    $configureArgs += @('-DPSI_PLUS=ON', "-DPSI_INSTALL_ID=$installId")
 } else {
-    $configureArgs += @('-DPSI_PLUS=OFF', '-DPSI_WINDOWS_AUTO_UPDATE=ON', "-DPSI_UPDATE_VERIFY_KEY_FILE=$updatePublicKey")
+    $configureArgs += @('-DPSI_PLUS=OFF')
 }
+$configureArgs += @('-DPSI_WINDOWS_AUTO_UPDATE=ON', "-DPSI_UPDATE_VERIFY_KEY_FILE=$updatePublicKey")
 
 # This profile builds directly from Git, not a source export. A requested
 # release may not be tagged yet, so pass its validated explicit version.
@@ -143,13 +146,11 @@ if ($LASTEXITCODE -ne 0) {
     throw "CMake configure failed with exit code $LASTEXITCODE"
 }
 
-if (-not $PsiPlus) {
-    $trustHeader = Join-Path $buildDir 'src/UpdateTrustConfig.h'
-    $trustText = (Get-Content -LiteralPath $trustHeader -Raw).Replace("`r`n", "`n")
-    $keyText = (Get-Content -LiteralPath $updatePublicKey -Raw).Replace("`r`n", "`n").Trim()
-    if (-not $trustText.Contains('signaturesRequired = 1 != 0;') -or -not $trustText.Contains($keyText)) {
-        throw 'Official Windows build does not require the pinned update signature'
-    }
+$trustHeader = Join-Path $buildDir 'src/UpdateTrustConfig.h'
+$trustText = (Get-Content -LiteralPath $trustHeader -Raw).Replace("`r`n", "`n")
+$keyText = (Get-Content -LiteralPath $updatePublicKey -Raw).Replace("`r`n", "`n").Trim()
+if (-not $trustText.Contains('signaturesRequired = 1 != 0;') -or -not $trustText.Contains($keyText)) {
+    throw 'Official Windows build does not require the pinned update signature'
 }
 
 $configureText = Get-Content $configureLog -Raw
@@ -342,16 +343,11 @@ $setupFile = Join-Path $outputDir "$packageBase-setup.exe"
 $manifest = Join-Path $outputDir 'uninstall-modern.nsh'
 $versionedStage = Join-Path $sourceDir 'package-msvc-versioned'
 Remove-Item $versionedStage -Recurse -Force -ErrorAction SilentlyContinue
-if ($PsiPlus) {
-    $stageDir = Join-Path $versionedStage $clientName
-    New-Item -ItemType Directory -Path $versionedStage | Out-Null
-    Move-Item -LiteralPath (Join-Path $sourceDir 'package-msvc-modern') -Destination $stageDir
-} else {
-    Invoke-Checked python @('packaging/windows/stage_versioned.py',
-        '--runtime', $stageDir, '--destination', (Join-Path $versionedStage 'Psi'),
-        '--version', $appVersion)
-    $stageDir = Join-Path $versionedStage 'Psi'
-}
+if (-not $PsiPlus) { $installId = $appVersion }
+$destination = Join-Path $versionedStage $clientName
+Invoke-Checked python @('packaging/windows/stage_versioned.py',
+    '--runtime', $stageDir, '--destination', $destination, '--version', $installId)
+$stageDir = $destination
 
 Invoke-Checked python @('packaging/windows/generate_nsis_manifest.py',
     '--root', $stageDir, '--output', $manifest)
@@ -365,9 +361,21 @@ try {
 }
 Invoke-Checked cmake @('-E', 'tar', 'tf', $zipFile)
 
+if ($PsiPlus) {
+    Invoke-Checked cmake @('--build', $buildDir, '--target', 'PsiUpdateArchiveTest', '--parallel', '4')
+    $archiveTest = Get-ChildItem $buildDir -Recurse -Filter 'PsiUpdateArchiveTest.exe' -File | Select-Object -First 1
+    $oldPath = $env:PATH
+    try {
+        $env:PATH = "$(Join-Path $env:QT_ROOT_DIR 'bin');$(Join-Path $sdkDir 'bin');$oldPath"
+        Invoke-Checked $archiveTest.FullName @($zipFile, $installId)
+    } finally {
+        $env:PATH = $oldPath
+    }
+}
+
 $makensis = (Get-Command makensis.exe -ErrorAction Stop).Source
 $icon = if ($PsiPlus) { 'win32/app-plus.ico' } else { 'win32/app.ico' }
-$scriptPath = if ($PsiPlus) { 'packaging/windows/psi.nsi' } else { 'packaging/windows/psi-versioned.nsi' }
+$scriptPath = 'packaging/windows/psi-versioned.nsi'
 $nsisArgs = @(
     "-DAPP_VERSION=$appVersion",
     "-DAPP_VERSION_NUMERIC=$numericVersion",

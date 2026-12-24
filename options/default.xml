@@ -20,6 +20,7 @@
         </account>
         <auto-update comment="Auto updater">
             <check-on-startup comment="Check for available updates on startup" type="bool">true</check-on-startup>
+            <download type="bool">true</download>
         </auto-update>
         <enable-multicast comment="Enable multicasting messages to multiple recipients" type="bool">false</enable-multicast>
         <html comment="Hypertext markup options">

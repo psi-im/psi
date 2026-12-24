@@ -11,6 +11,23 @@ using namespace PsiUpdater;
 int main(int argc, char** argv)
 {
     QCoreApplication app(argc, argv);
+#ifdef PSI_NIGHTLY_UPDATE
+    const QString suffix = QStringLiteral("-") + QString(40, QLatin1Char('a'));
+    const auto oldId = QStringLiteral("99") + suffix;
+    const auto newId = QStringLiteral("100") + suffix;
+    if (!newerRelease(oldId, newId) || newerRelease(newId, oldId)
+        || newerRelease(oldId, oldId) || !releaseVersion(QStringLiteral("2.1")).isNull()
+        || !releaseVersion(QStringLiteral("100-../bad")).isNull()) return 1;
+    if (app.arguments().size() != 3) return 2;
+    const auto identity = app.arguments().at(2);
+    QTemporaryDir root;
+    QString error;
+    if (!root.isValid() || !prepareWindowsUpdateZip(app.arguments().at(1), root.path(), identity, &error)) {
+        qCritical() << "Nightly ZIP staging failed" << error;
+        return 3;
+    }
+    return QFile::exists(root.filePath(QStringLiteral("versions/%1/Psi/bin/psi-plus.exe").arg(identity))) ? 0 : 4;
+#else
     if (!newerRelease("2.0", "2.0.1")
         || !newerRelease("2.0.1", "2.1")
         || newerRelease("2.1", "2.0")
@@ -63,4 +80,5 @@ int main(int argc, char** argv)
     if (prepareWindowsUpdateZip(valid, root.path(), "8.1", &error)) return 11;
     if (!QFile::exists(root.filePath("versions/8.1/Psi/bin/psi.exe"))) return 12;
     return 0;
+#endif
 }

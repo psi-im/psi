@@ -3,6 +3,8 @@
 
 #include <QWidget>
 
+class QMenu;
+class QAction;
 class QProgressBar;
 class QPushButton;
 
@@ -14,7 +16,7 @@ class SidebarUpdateBanner final : public QWidget
 {
     Q_OBJECT
 public:
-    enum class Phase { Downloading, Preparing, Ready, Failed };
+    enum class Phase { Available, Downloading, Preparing, Ready, Failed };
 
     explicit SidebarUpdateBanner(QWidget* parent = nullptr);
 
@@ -25,8 +27,12 @@ public:
 
 signals:
     void activated();
+    void laterRequested();
+    void skipRequested();
 
 private:
+    QMenu* _menu = nullptr;
+    QAction* _primary = nullptr;
     QPushButton* _button = nullptr;
     QProgressBar* _progress = nullptr;
 };
