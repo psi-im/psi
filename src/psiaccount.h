@@ -185,7 +185,7 @@ public:
     void               removeKnownPgpKey(const QString &jid);
 
     ChatDlg         *findChatDialog(const Jid &jid, bool compareResource = true) const;
-    ChatDlg         *findChatDialogEx(const Jid &jid, bool ignoreResource = false) const;
+    ChatDlg         *findChatDialogEx(const Jid &jid) const;
     QList<ChatDlg *> findChatDialogs(const Jid &jid, bool compareResource = true) const;
 
     QList<PsiContact *> activeContacts() const;
@@ -289,6 +289,7 @@ public:
     int  sendPgpEncryptedMessage(const Message &, const MessageEvent::Ptr &delivery = {});
 
     // sucks sucks sucks sucks sucks sucks sucks
+    bool               isRoomPrivatePeer(const Jid &) const;
     GCContact         *findGCContact(const Jid &j) const;
     XMPP::Status       gcContactStatus(const Jid &j);
     const QStringList &groupchats() const;
@@ -569,9 +570,9 @@ private:
     void          simulateContactOffline(UserListItem *);
     void          simulateRosterOffline();
     void          cpUpdate(const UserListItem &, const QString &rname = "", bool fromPresence = false);
-    UserListItem *addUserListItem(const Jid &jid, const QString &nick = "");
+    UserListItem *addUserListItem(const Jid &jid, const QString &nick = "", bool roomPrivate = false);
     void          logEvent(const Jid &, const PsiEvent::Ptr &, int, const MessageEvent::Ptr &delivery = {});
-    void          queueEvent(const PsiEvent::Ptr &e, ActivationType activationType);
+    void          queueEvent(const PsiEvent::Ptr &e, ActivationType activationType, bool roomPrivate);
     void          openNextEvent(const UserListItem &, ActivationType activationType);
     void          updateReadNext(const Jid &);
     ChatDlg      *ensureChatDlg(const Jid &);

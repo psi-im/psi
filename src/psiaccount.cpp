@@ -1815,7 +1815,7 @@ EncryptedSession *PsiAccount::encryptionSession(const QString &methodId, const J
 
     // A non-roster chat owns its encryption session while the window is open.
     // Check the selected peer so an unrelated resource cannot borrow it.
-    if (auto *chat = findChatDialog(peer, false)) {
+    if (auto *chat = findChatDialogEx(peer)) {
         if (chat->encryptionMethodId() == methodId) {
             auto *session = chat->encryptionSession();
             if (session && !session->isClosing() && session->context().recipients.size() == 1) {
@@ -3621,10 +3621,9 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
     }
 
 
-    if (ul.isEmpty())
-        dj = dj.bare();
-    else
-        dj = ul.first()->jid();
+    const bool roomPrivate = AccountIncomingMessage::isMarkedRoomPrivate(m) || isRoomPrivatePeer(dj);
+    if (!roomPrivate)
+        dj = ul.isEmpty() ? Jid(dj.bare()) : ul.first()->jid();
 
     /*c = findChatDialog(j);
     if(!c)
@@ -3646,7 +3645,8 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
 
         // A live direct message can establish or restore the outgoing method.
         // Base the choice on the successful decryption result.
-        if (d->encryptionController && !selfMessage && dj.bare() != jid().bare() && !groupchats().contains(dj.bare())
+        if (d->encryptionController && !roomPrivate && !selfMessage && dj.bare() != jid().bare()
+            && !groupchats().contains(dj.bare())
             && _m.invite().isEmpty() && _m.mucInvites().isEmpty() && _m.rosterExchangeItems().isEmpty()) {
             const bool followPeer
                 = PsiOptions::instance()->getOption(PsiEncryptionController::FollowPeerOption, true).toBool();
@@ -3678,7 +3678,7 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
                 dm2.setType(Message::Type::Chat);
             else if (type == "current-open") {
                 c                = nullptr;
-                const auto &dlgs = findChatDialogs(dj, false);
+                const auto &dlgs = findChatDialogs(dj, roomPrivate);
                 for (ChatDlg *cl : dlgs) {
                     if (cl->autoSelectContact() || cl->jid().resource().isEmpty()
                         || m.from().resource() == cl->jid().resource()) {
@@ -4235,25 +4235,16 @@ ChatDlg *PsiAccount::findChatDialog(const Jid &jid, bool compareResource) const
     return findDialog<ChatDlg *>(jid, compareResource);
 }
 
-ChatDlg *PsiAccount::findChatDialogEx(const Jid &jid, bool ignoreResource) const
+ChatDlg *PsiAccount::findChatDialogEx(const Jid &jid) const
 {
-    ChatDlg    *cm1     = nullptr;
-    ChatDlg    *cm2     = nullptr;
-    const auto &dialogs = findChatDialogs(jid, false);
-    ignoreResource      = ignoreResource || !d->groupchats.contains(jid.bare());
-    for (ChatDlg *cl : dialogs) {
-        if (cl->autoSelectContact() || ignoreResource)
-            return cl;
-        if (!cm1 && jid.resource() == cl->jid().resource()) {
-            cm1 = cl;
-            continue;
-        }
-        if (!cm2 && cl->jid().resource().isEmpty())
-            cm2 = cl;
+    // Room resources are different people, including for sent carbons.
+    if (d->groupchats.contains(jid.bare()) || isRoomPrivatePeer(jid))
+        return findChatDialog(jid);
+    for (auto *chat : findChatDialogs(jid, false)) {
+        if (!isRoomPrivatePeer(chat->jid()))
+            return chat;
     }
-    if (cm1)
-        return cm1;
-    return cm2;
+    return nullptr;
 }
 
 QList<ChatDlg *> PsiAccount::findChatDialogs(const Jid &jid, bool compareResource) const
@@ -4692,7 +4683,7 @@ QList<UserListItem *> PsiAccount::findRelevant(const Jid &j) const
             } else {
                 // skip status changes from muc participants
                 // if the MUC somehow got into userList.
-                if (!j.resource().isEmpty() && d->groupchats.contains(j.bare()))
+                if (isRoomPrivatePeer(j))
                     continue;
             }
             list.append(u);
@@ -5199,7 +5190,7 @@ void PsiAccount::actionHistoryBox(const PsiEvent::Ptr &e)
 
 ChatDlg *PsiAccount::actionOpenChat(const Jid &j)
 {
-    UserListItem *u = (findGCContact(j)) ? find(j) : find(j.bare());
+    UserListItem *u = isRoomPrivatePeer(j) ? find(j) : find(j.bare());
     if (!u) {
         qWarning("[%s] not in userlist\n", qPrintable(j.full()));
         return nullptr;
@@ -5712,7 +5703,7 @@ void PsiAccount::finishSentMessage(const Message &sent, bool log, const QString 
 {
     // Let the chat show whether this message actually went out encrypted.
     if (sent.type() != Message::Type::Groupchat && !sent.id().isEmpty() && !sent.body().isEmpty())
-        if (ChatDlg *chat = findChatDialog(sent.to(), false))
+        if (ChatDlg *chat = findChatDialogEx(sent.to()))
             chat->outgoingMessageSecurity(sent.id(), sent.wasEncrypted(), sent.encryptionProtocol());
     // only toggle if not an invite or body is not empty
     if (sent.invite().isEmpty() && !sent.body().isEmpty())
@@ -5720,7 +5711,7 @@ void PsiAccount::finishSentMessage(const Message &sent, bool log, const QString 
 
     // don't log groupchat or OpenPGP-wrapped messages
     if (log && sent.type() != Message::Type::Groupchat && sent.xencrypted().isEmpty()) {
-        int     type     = findGCContact(sent.to()) ? EDB::GroupChatContact : EDB::Contact;
+        int     type     = isRoomPrivatePeer(sent.to()) ? EDB::GroupChatContact : EDB::Contact;
         Message recorded = sent;
         if (recorded.from().isEmpty())
             recorded.setFrom(d->client->jid().isEmpty() ? jid() : d->client->jid());
@@ -6111,10 +6102,16 @@ void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationTy
     PopupManager::PopupType popupType  = PopupManager::AlertNone;
     SoundType               soundType  = eNone;
 
-    // find someone to accept the event
+    // The occupant may have left before delivery. A MUC private chat
+    // still belongs to the full JID, even if the room is in the roster.
+    const bool roomPrivate = e->type() == PsiEvent::Message
+        && (AccountIncomingMessage::isMarkedRoomPrivate(e.staticCast<MessageEvent>()->message())
+            || isRoomPrivatePeer(e->from()));
     Jid                   j;
     QList<UserListItem *> ul = findRelevant(e->from());
-    if (ul.isEmpty()) {
+    if (roomPrivate) {
+        j = e->from();
+    } else if (ul.isEmpty()) {
         // if groupchat, then we want the full JID
         if (findGCContact(e->from())) {
             j = e->from();
@@ -6174,7 +6171,7 @@ void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationTy
 #endif
                 if (!isMuc) {
                     Jid chatJid = e->from();
-                    int type    = findGCContact(chatJid) ? EDB::GroupChatContact : EDB::Contact;
+                    int type    = roomPrivate ? EDB::GroupChatContact : EDB::Contact;
                     logEvent(chatJid, e, type, me);
                 } else {
                     // Live messages and the history delivered at room join use
@@ -6222,7 +6219,7 @@ void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationTy
         if (transient || dm.messageReceipt() == ReceiptReceived || !dm.displayedMarkerId().isEmpty()) {
             if (transient || rtt != RttDelivery::None
                 || o->getOption("options.ui.notifications.request-receipts").toBool()) {
-                const auto &dialogs = findChatDialogs(e->from(), false);
+                const auto &dialogs = findChatDialogs(e->from(), roomPrivate);
                 if (rtt != RttDelivery::None)
                     qCDebug(rttDeliveryLog) << "transient route" << int(rtt) << dialogs.size();
                 for (ChatDlg *c : dialogs) {
@@ -6242,7 +6239,7 @@ void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationTy
                 return; // ignore own composing for carbon. TODO should we?
             }
             if (rtt != RttDelivery::None || o->getOption("options.messages.send-composing-events").toBool()) {
-                ChatDlg *c = findChatDialogEx(e->from());
+                ChatDlg *c = roomPrivate ? findChatDialog(e->from()) : findChatDialogEx(e->from());
                 if (c) {
                     c->setJid(e->from());
                     c->incomingMessage(m, rtt);
@@ -6263,13 +6260,7 @@ void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationTy
             if (selfMessage)
                 e->setOriginLocal(true);
 
-            // throw away carbons sent for MUC private messages
-            // server sends them to all resources so we have to explicitly skip them or we'll have a lot of
-            // duplicates
-            if (m.forwarded().type() == Forwarding::ForwardedCarbonsReceived && m.hasMUCUser()) {
-                return;
-            }
-            ChatDlg *c = findChatDialogEx(chatJid, selfMessage);
+            ChatDlg *c = roomPrivate ? findChatDialog(chatJid) : findChatDialogEx(chatJid);
             if (c && c->jid().resource().isEmpty())
                 c->setJid(chatJid);
 
@@ -6448,14 +6439,14 @@ void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationTy
     }
 
     if (putToQueue)
-        queueEvent(e, activationType);
+        queueEvent(e, activationType, roomPrivate);
     if (putToQueue && activationType != FromXml && (e->type() == PsiEvent::AvCallType || e->type() == PsiEvent::Sxe)) {
         d->ringingEvents.append(e.toWeakRef());
         d->updateRinging();
     }
 }
 
-UserListItem *PsiAccount::addUserListItem(const Jid &jid, const QString &nick)
+UserListItem *PsiAccount::addUserListItem(const Jid &jid, const QString &nick, bool roomPrivate)
 {
     // create item
     UserListItem *u = new UserListItem;
@@ -6468,10 +6459,11 @@ UserListItem *PsiAccount::addUserListItem(const Jid &jid, const QString &nick)
     // is it a private groupchat?
     Jid        j = u->jid();
     GCContact *c = findGCContact(j);
-    if (c) {
+    if (c || roomPrivate) {
         u->setName(j.resource());
         u->setPrivate(true);
-
+    }
+    if (c) {
         // make a resource so the contact appears online
         UserResource ur;
         ur.setName(j.resource());
@@ -6524,7 +6516,7 @@ void PsiAccount::addMucItem(const Jid &jid)
 }
 
 // put an event into the event queue, and update the related alerts
-void PsiAccount::queueEvent(const PsiEvent::Ptr &e, ActivationType activationType)
+void PsiAccount::queueEvent(const PsiEvent::Ptr &e, ActivationType activationType, bool roomPrivate)
 {
     // do we have roster item for this?
     UserListItem *u = find(e->jid());
@@ -6539,7 +6531,7 @@ void PsiAccount::queueEvent(const PsiEvent::Ptr &e, ActivationType activationTyp
                 nick = me->nick();
         }
 
-        u = addUserListItem(e->jid(), nick);
+        u = addUserListItem(e->jid(), nick, roomPrivate);
     }
 
     // printf("queuing message from [%s] for [%s].\n", e->from().full().latin1(), e->jid().full().latin1());
@@ -6763,7 +6755,8 @@ void PsiAccount::processChatsHelper(const Jid &j, bool removeEvents)
         return;
     // extract the chats
     QList<PsiEvent::Ptr> chatList;
-    bool                 compareResources = !c->autoSelectContact();
+    const bool compareResources = !c->autoSelectContact() || isRoomPrivatePeer(j)
+        || d->groupchats.contains(j.bare());
 
     d->eventQueue->extractChats(&chatList, j, compareResources, removeEvents);
 
@@ -6991,6 +6984,16 @@ void PsiAccount::shareImage(const Jid &target, const QImage &image, const QStrin
 
         hfu->deleteLater();
     });
+}
+
+bool PsiAccount::isRoomPrivatePeer(const Jid &j) const
+{
+    if (j.resource().isEmpty())
+        return false;
+    if (d->groupchats.contains(j.bare()) || findGCContact(j))
+        return true;
+    const auto *item = find(j);
+    return item && item->isPrivate();
 }
 
 GCContact *PsiAccount::findGCContact(const Jid &j) const

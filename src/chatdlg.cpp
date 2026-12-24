@@ -88,14 +88,15 @@ ChatDlg::ChatDlg(const Jid &jid, PsiAccount *pa, TabManager *tabManager) :
 
     status_ = -1;
 
-    if (!pa->findGCContact(jid) || ((pa->edb()->features() & EDB::PrivateContacts) != 0)) {
+    const bool roomPrivate = pa->isRoomPrivatePeer(jid);
+    if (!roomPrivate || ((pa->edb()->features() & EDB::PrivateContacts) != 0)) {
         historyState = false;
         preloadHistory();
     } else
         historyState = true;
 
     autoSelectContact_ = false;
-    if (PsiOptions::instance()->getOption("options.ui.chat.default-jid-mode").toString() == "auto") {
+    if (!roomPrivate && PsiOptions::instance()->getOption("options.ui.chat.default-jid-mode").toString() == "auto") {
         UserListItem *uli = account()->findFirstRelevant(jid);
         if (!uli || (!uli->isPrivate() && (jid.resource().isEmpty() || uli->userResourceList().count() <= 1))) {
             autoSelectContact_ = true;
@@ -185,7 +186,7 @@ void ChatDlg::init()
     setShortcuts();
 
     chatEdit()->installEventFilter(this);
-    bool isPrivate = account()->groupchats().contains(jid().bare());
+    bool isPrivate = account()->isRoomPrivatePeer(jid());
 
     // seems its useless hack
     // connect(chatView(), SIGNAL(selectionChanged()), SLOT(logSelectionChanged())); //
@@ -266,7 +267,7 @@ void ChatDlg::refreshRttContext()
         && (selected.isEmpty() || selected == context.encryptionMethod)
         && controller->fullContentAvailable(peer, context.encryptionMethod);
     context.supported = account()->client()->capsManager()->features(peer).list().contains(QStringLiteral("urn:xmpp:rtt:0"));
-    context.eligible = !account()->findGCContact(jid()) && !account()->groupchats().contains(jid().bare());
+    context.eligible = !account()->isRoomPrivatePeer(jid()) && !account()->groupchats().contains(jid().bare());
     if (rttController_)
         rttController_->poll();
 }
@@ -502,7 +503,7 @@ void ChatDlg::setJid(const Jid &j)
         account()->dialogUnregister(this);
         TabbableWidget::setJid(j);
         updateRealJid();
-        bool isPrivate = account()->groupchats().contains(jid().bare());
+        bool isPrivate = account()->isRoomPrivatePeer(jid());
         account()->dialogRegister(this, isPrivate ? jid() : jid().withResource({}));
         updateContact(jid(), false);
     }
@@ -548,7 +549,7 @@ UserStatus ChatDlg::userStatusFor(const Jid &jid, QList<UserListItem *> ul, bool
 
 void ChatDlg::preloadHistory(bool forceLocal)
 {
-    if (!forceLocal && account()->isConnected() && !account()->findGCContact(jid())
+    if (!forceLocal && account()->isConnected() && !account()->isRoomPrivatePeer(jid())
         && !(account()->edb()->features() & EDB::ArchiveCache))
         return; // The optional flat-file backend has no persistent archive identity.
     int cnt = PsiOptions::instance()->getOption("options.ui.chat.history.preload-history-size").toInt();
@@ -563,9 +564,9 @@ void ChatDlg::preloadHistory(bool forceLocal)
         h->setProperty("_psiPreloadPeerJid", jid().full());
         connect(h, SIGNAL(finished()), this, SLOT(getHistory()));
         Jid j = jid();
-        if (!account()->findGCContact(j))
+        if (!account()->isRoomPrivatePeer(j))
             j = jid().bare();
-        int start = account()->eventQueue()->count(jid(), false);
+        int start = account()->eventQueue()->count(jid(), !j.resource().isEmpty());
         h->get(account()->id(), j, QDateTime(), EDB::Backward, start, cnt);
     }
 }
@@ -620,7 +621,7 @@ void ChatDlg::updateContact(const Jid &j, bool fromPresence)
     if ((j.resource().isEmpty() || j.resource() == QLatin1String("Muc")) && account()->groupchats().contains(j.bare()))
         return;
     // if groupchat, only update if the resource matches
-    if (account()->findGCContact(j) && !jid().compare(j)) {
+    if (!jid().compare(j) && (account()->isRoomPrivatePeer(jid()) || account()->isRoomPrivatePeer(j))) {
         return;
     }
 
@@ -969,6 +970,8 @@ void ChatDlg::encryptedMessageSent(int x, bool b, int e, const QString &dtext)
 
 void ChatDlg::incomingMessage(const Message &m, RttDelivery rtt, const MessageEvent::Ptr &delivery)
 {
+    if (delivery && delivery->account() != account())
+        return;
     Message dm = m.displayMessage();
     // Routing and authentication are already established by PsiAccount.
     // A pinned-resource dialog must not consume another device's draft.

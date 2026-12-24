@@ -306,7 +306,7 @@ void PsiChatDlg::loadOlderMamMessages()
 
     nativeTimeline_->setHistoryLoading(true);
     const bool atEndBeforeLocal = nativeTimeline_->isAtEnd();
-    const bool occupantPrivate  = account()->findGCContact(jid());
+    const bool occupantPrivate  = isRoomOccupantChat();
     localHistoryLoading_ = true;
     const quint64 generation = localHistoryGeneration_;
     const QString localPeer = occupantPrivate ? jid().full() : jid().bare();
@@ -496,18 +496,7 @@ PsiChatDlg::~PsiChatDlg()
     delete actions_;
 }
 
-// A private chat with a room occupant (room@service/nick). Same test as the
-// composer avatar and popups (UserListItem::isPrivate()); evaluated once per
-// JID because it scans the roster.
-bool PsiChatDlg::isRoomOccupantChat() const
-{
-    if (jid().resource().isEmpty())
-        return false;
-    if (account()->groupchats().contains(jid().bare()))
-        return true;
-    const UserListItem *contact = account()->findFirstRelevant(jid());
-    return contact && contact->isPrivate();
-}
+bool PsiChatDlg::isRoomOccupantChat() const { return account()->isRoomPrivatePeer(jid()); }
 
 void PsiChatDlg::updateAvatar(const Jid &jid)
 {
@@ -824,8 +813,7 @@ void PsiChatDlg::initUi()
         }
     }
     connect(ui_.le_jid, SIGNAL(activated(int)), this, SLOT(contactChanged()));
-    UserListItem *ul = account()->findFirstRelevant(jid());
-    if (!ul || !ul->isPrivate()) {
+    if (!isRoomOccupantChat()) {
         act_autojid = new IconAction(this);
         updateAutojidIcon();
         connect(act_autojid, SIGNAL(triggered()), SLOT(doSwitchJidMode()));
@@ -1246,7 +1234,9 @@ void PsiChatDlg::updateDisplayedState()
     // send only to peers authorized to see our presence, even if someone else
     // manages to send us a markable message. Private MUC chats already share
     // our presence with room occupants.
-    const bool privateRoomChat = account()->groupchats().contains(jid().bare());
+    const bool privateRoomChat = isRoomOccupantChat();
+    if (privateRoomChat && !account()->groupchats().contains(jid().bare()))
+        return; // A delayed private message does not establish current room membership.
     if (!privateRoomChat && jid().bare() != account()->jid().bare()) {
         const auto *contact = account()->findFirstRelevant(jid());
         if (account()->status().isInvisible() || !contact

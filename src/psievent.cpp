@@ -860,8 +860,12 @@ void EventQueue::extractChats(QList<PsiEvent::Ptr> *el, const Jid &j, bool compa
         bool          extract = false;
         if (e->type() == PsiEvent::Message) {
             MessageEvent::Ptr me = e.staticCast<MessageEvent>();
-            if (j.compare(me->from(), compareRes)
-                && me->message().displayMessage().type() == Message::Type::Chat) { // FIXME: refactor-refactor-refactor
+            // Auto-selecting an ordinary device must never drain a queued
+            // private chat for another occupant or another account.
+            const auto from = me->from();
+            if (me->account() == account_ && j.compare(from, compareRes)
+                && (compareRes || !account_ || !account_->isRoomPrivatePeer(from) || j.compare(from))
+                && me->message().displayMessage().type() == Message::Type::Chat) {
                 extract = true;
             }
         }
