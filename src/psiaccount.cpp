@@ -3647,12 +3647,15 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
         // Base the choice on the successful decryption result.
         if (d->encryptionController && !selfMessage && dj.bare() != jid().bare() && !groupchats().contains(dj.bare())
             && _m.invite().isEmpty() && _m.mucInvites().isEmpty() && _m.rosterExchangeItems().isEmpty()) {
-            if (const auto *metadata = incoming.liveEncryption();
-                metadata && incoming.isLiveDirectMessage() && !dm.hasMUCUser() && !findGCContact(dm.from())) {
-                d->encryptionController->adoptIncomingMethod(dj, metadata->methodId, EncryptionMethod::XmppStanza);
-            } else if (incoming.isPlaintextDirectMessage()
-                       && !d->encryptionController->selectedMethod(dj).isEmpty()) {
-                d->encryptionController->setSelectedMethod(dj, {});
+            const bool followPeer
+                = PsiOptions::instance()->getOption(PsiEncryptionController::FollowPeerOption, true).toBool();
+            if (const auto method = incoming.directReplyMethod(followPeer)) {
+                if (method->isEmpty()) {
+                    if (!d->encryptionController->selectedMethod(dj).isEmpty())
+                        d->encryptionController->setSelectedMethod(dj, {});
+                } else if (!dm.hasMUCUser() && !findGCContact(dm.from())) {
+                    d->encryptionController->adoptIncomingMethod(dj, *method, EncryptionMethod::XmppStanza);
+                }
             }
         }
 

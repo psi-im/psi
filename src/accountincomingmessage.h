@@ -34,6 +34,8 @@ struct AccountIncomingMessage {
     // True for live direct messages carrying ordinary user text.
     bool isLiveDirectMessage() const;
     bool isPlaintextDirectMessage() const;
+    // No value keeps the current selection. An empty method requests plaintext.
+    std::optional<QString> directReplyMethod(bool followPeer) const;
     // Accepted direct text that is safe to expose to a live relay observer.
     bool isRelayableText() const;
     // Protocol observations must be original live plaintext, not forwarded,

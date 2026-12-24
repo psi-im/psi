@@ -56,6 +56,7 @@ private:
 
     QComboBox    *accounts_          = nullptr;
     QLabel       *accountStatus_     = nullptr;
+    QCheckBox    *followPeer_        = nullptr;
     QTabWidget   *methodTabs_        = nullptr;
     QWidget      *omemoPage_         = nullptr;
     QLabel       *ownDeviceId_       = nullptr;
