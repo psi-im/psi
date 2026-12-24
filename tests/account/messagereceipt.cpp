@@ -890,6 +890,53 @@ private slots:
         QVERIFY(!AccountIncomingMessage(message).directReplyMethod(true));
     }
 
+    void fileFallbackDoesNotDisableEncryptedReplies()
+    {
+        Fixture f;
+        auto message = f.request();
+        message.setType(Message::Type::Chat);
+        const auto url = QStringLiteral("https://example.test/file.png");
+        message.setBody(url);
+        message.urlAdd(Url(url));
+        QVERIFY(!AccountIncomingMessage(message).directReplyMethod(true));
+
+        Message outer(f.client.jid());
+        Forwarding carbon;
+        carbon.setType(Forwarding::ForwardedCarbonsReceived);
+        carbon.setMessage(message);
+        outer.setForwarded(carbon);
+        QVERIFY(!AccountIncomingMessage(outer).directReplyMethod(true));
+
+        message.setUrlList({});
+        message.setReferences({ Reference(Reference::Data, url) });
+        QVERIFY(!AccountIncomingMessage(message).directReplyMethod(true));
+        EncryptionMetadata metadata;
+        metadata.methodId = QStringLiteral("omemo");
+        metadata.sender   = message.from();
+        const AccountIncomingMessage encrypted(message, &metadata);
+        const auto method = encrypted.directReplyMethod(true);
+        QVERIFY(method && *method == metadata.methodId);
+        QVERIFY(!encrypted.directReplyMethod(false));
+
+        message.setReferences({});
+        Jingle::FileTransfer::File file;
+        file.setName(QStringLiteral("file.png"));
+        file.setMediaType(QStringLiteral("image/png"));
+        file.setSize(42);
+        StatelessFileSharing::Sources sources;
+        sources.add(StatelessFileSharing::Source::fromUrl(QUrl(url)));
+        StatelessFileSharing::FileSharing share;
+        share.setFile(file);
+        share.setSources(sources);
+        message.addFileSharing(share);
+        QVERIFY(!AccountIncomingMessage(message).directReplyMethod(true));
+
+        message.setFileSharings({});
+        message.setBody(QStringLiteral("Ordinary chat"));
+        const auto plain = AccountIncomingMessage(message).directReplyMethod(true);
+        QVERIFY(plain && plain->isEmpty());
+    }
+
     void incomingPlaintextDirectMessages()
     {
         Fixture f;

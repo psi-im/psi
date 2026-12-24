@@ -1065,18 +1065,22 @@ void ChatDlg::appendMessage(const Message &m, bool local, qint64 historyId, cons
     }
 
     if (encChanged) {
-        QString msg = QString("<icon name=\"psi/cryptoNo\"> ") + tr("Encryption is disabled");
-        if (encEnabled) {
-            if (!m.encryptionProtocol().isEmpty()) {
-                msg = QString("<icon name=\"psi/cryptoYes\"> ")
-                    + tr("%1 encryption is enabled").arg(m.encryptionProtocol());
-            } else {
-                msg = QString("<icon name=\"psi/cryptoYes\"> ") + tr("Encryption is enabled");
-            }
+        const bool encryptedReplies = !encryptionMethodId().isEmpty();
+        QString msg = encEnabled ? QStringLiteral("<icon name=\"psi/cryptoYes\"> ")
+                                 : QStringLiteral("<icon name=\"psi/cryptoNo\"> ");
+        if (!local && encEnabled != encryptedReplies) {
+            msg += encEnabled ? tr("Received an encrypted message. Replies are set to be unencrypted.")
+                              : tr("Received an unencrypted message. Replies are set to be encrypted.");
+        } else if (!encEnabled) {
+            msg += tr("Encryption is disabled");
+        } else if (!m.encryptionProtocol().isEmpty()) {
+            msg += tr("%1 encryption is enabled").arg(m.encryptionProtocol().toHtmlEscaped());
+        } else {
+            msg += tr("Encryption is enabled");
         }
         dispatchMessage(MessageView::fromHtml(msg, MessageView::System));
         if (!local) {
-            warnSend_ = !encEnabled;
+            warnSend_ = !encEnabled && !encryptedReplies;
             if (warnSend_)
                 QTimer::singleShot(3000, this, [this]() { warnSend_ = false; });
         }
