@@ -21,6 +21,8 @@
 #include <QTreeWidget>
 #include <QUrl>
 #include <QFile>
+#include <QFileInfo>
+#include <QListView>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -697,9 +699,8 @@ public:
         return nullptr;
     }
 
-    bool dropTestFile()
+    bool dropTestFile(const QString &path)
     {
-        const auto path = qEnvironmentVariable("PSI_UI_OMEMO_FILE");
         if (!QFile::exists(path))
             return false;
         QMimeData mime;
@@ -716,8 +717,12 @@ public:
 
     void omemoFileStep(bool alice)
     {
-        const auto caption = alice ? QStringLiteral("omemo-ui-file-caption-alice")
-                                   : QStringLiteral("omemo-ui-file-caption-bob");
+        const bool renamed = omemoBarrier("file-rename");
+        const auto path = qEnvironmentVariable(renamed ? "PSI_UI_OMEMO_RENAMED_FILE" : "PSI_UI_OMEMO_FILE");
+        auto caption = alice ? QStringLiteral("omemo-ui-file-caption-alice")
+                             : QStringLiteral("omemo-ui-file-caption-bob");
+        if (renamed)
+            caption += QStringLiteral("-renamed");
         const auto cancelled = caption + QStringLiteral("-cancelled");
         if (stage == 30 || stage == 32) {
             auto *edit = composer(chat);
@@ -726,7 +731,7 @@ public:
                 return;
             }
             edit->setPlainText(stage == 30 ? cancelled : caption);
-            if (!dropTestFile()) {
+            if (!dropTestFile(path)) {
                 fail("File sharing drag and drop failed");
                 return;
             }
@@ -735,6 +740,12 @@ public:
             auto *dialog = fileShareDialog();
             if (!dialog)
                 return;
+            auto *list = dialog->findChild<QListView *>("lv_files");
+            auto *model = list ? list->model() : nullptr;
+            if (!model || model->index(0, 0).data().toString() != QFileInfo(path).fileName()) {
+                fail("File sharing dialog lost the selected file name");
+                return;
+            }
             auto *edit = composer(dialog);
             auto *origin = composer(chat);
             auto *encrypt = dialog->findChild<QCheckBox *>("cb_encrypt");
@@ -765,8 +776,11 @@ public:
         } else if (stage == 35) {
             if (fileShareDialog() || !otrRenderedMessages().contains(caption))
                 return;
-            qInfo("UI-PROBE OMEMO FILE SENT");
-            stage = 36;
+            if (renamed)
+                qInfo("UI-PROBE OMEMO RENAMED FILE SENT");
+            else
+                qInfo("UI-PROBE OMEMO FILE SENT");
+            stage = renamed ? 37 : 36;
         }
     }
 
@@ -1127,7 +1141,9 @@ public:
             stage = 30;
         } else if (stage >= 30 && stage <= 35) {
             omemoFileStep(alice);
-        } else if ((stage == 9 || stage == 23 || stage == 36) && omemoBarrier("finish")) {
+        } else if (stage == 36 && omemoBarrier("file-rename")) {
+            stage = 32;
+        } else if ((stage == 9 || stage == 23 || stage == 36 || stage == 37) && omemoBarrier("finish")) {
             timer.stop();
             qInfo("UI-PROBE PASS: first-contact OMEMO");
             for (auto *widget : QApplication::topLevelWidgets())
