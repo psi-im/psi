@@ -862,6 +862,34 @@ private slots:
         QVERIFY(!usesAutomaticContactEncryption(groupchat));
     }
 
+    void directReplyEncryptionPreference()
+    {
+        Fixture f;
+        auto message = f.request();
+        message.setType(Message::Type::Chat);
+        const AccountIncomingMessage plain(message);
+        QVERIFY(!plain.directReplyMethod(false));
+        const auto disable = plain.directReplyMethod(true);
+        QVERIFY(disable && disable->isEmpty());
+
+        EncryptionMetadata metadata;
+        metadata.methodId = QStringLiteral("omemo");
+        metadata.sender   = message.from();
+        const AccountIncomingMessage encrypted(message, &metadata);
+        QVERIFY(!encrypted.directReplyMethod(false));
+        QVERIFY(encrypted.liveEncryption());
+        const auto enable = encrypted.directReplyMethod(true);
+        QVERIFY(enable && *enable == metadata.methodId);
+
+        metadata.details.insert(QStringLiteral("archiveReplay"), true);
+        QVERIFY(!AccountIncomingMessage(message, &metadata).directReplyMethod(true));
+        message.setSpooled(true);
+        QVERIFY(!AccountIncomingMessage(message).directReplyMethod(true));
+        message.setSpooled(false);
+        message.setType(Message::Type::Groupchat);
+        QVERIFY(!AccountIncomingMessage(message).directReplyMethod(true));
+    }
+
     void incomingPlaintextDirectMessages()
     {
         Fixture f;

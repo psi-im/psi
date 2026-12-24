@@ -1311,6 +1311,14 @@
 
     <release>
       <Version>
+        <revision>2.1</revision>
+        <created>2026-12-24</created>
+        <file-release rdf:resource='https://github.com/psi-im/psi/releases/download/2.1/psi-2.1-all-in-one.tar.xz'/>
+      </Version>
+    </release>
+
+    <release>
+      <Version>
         <revision>2.0</revision>
         <created>2026-12-20</created>
         <file-release rdf:resource='https://github.com/psi-im/psi/releases/download/2.0/psi-2.0-all-in-one.tar.xz'/>

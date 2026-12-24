@@ -100,6 +100,12 @@ QWidget *OptionsTabSecurity::widget()
     w_           = new QWidget;
     auto *layout = new QVBoxLayout(w_);
 
+    followPeer_ = new QCheckBox(tr("Follow the contact's encryption settings in direct chats"), w_);
+    followPeer_->setToolTip(tr("Allow incoming messages to turn encryption on or off for your replies. "
+                               "Uncheck to keep your own choice for each contact, including no encryption. "
+                               "This applies to all accounts."));
+    layout->addWidget(followPeer_);
+
     auto *accountLayout = new QHBoxLayout;
     accountLayout->addWidget(new QLabel(tr("Account:"), w_));
     accounts_ = new QComboBox(w_);
@@ -337,6 +343,7 @@ void OptionsTabSecurity::applyOptions()
     if (!w_)
         return;
 
+    PsiOptions::instance()->setOption(PsiEncryptionController::FollowPeerOption, followPeer_->isChecked());
     PsiOptions::instance()->setOption(OmemoAlwaysEnabledOption, alwaysEnabled_->isChecked());
     PsiOptions::instance()->setOption(OmemoEnabledByDefaultOption, enabledByDefault_->isChecked());
     PsiOptions::instance()->setOption(RequireEndToEndCallsOption, requireEndToEnd_->isChecked());
@@ -356,6 +363,7 @@ void OptionsTabSecurity::restoreOptions()
     if (!w_)
         return;
 
+    followPeer_->setChecked(PsiOptions::instance()->getOption(PsiEncryptionController::FollowPeerOption, true).toBool());
     const bool alwaysEnabled    = PsiOptions::instance()->getOption(OmemoAlwaysEnabledOption, false).toBool();
     const bool enabledByDefault = PsiOptions::instance()->getOption(OmemoEnabledByDefaultOption, false).toBool();
     alwaysEnabled_->setChecked(alwaysEnabled);

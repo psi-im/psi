@@ -1,5 +1,7 @@
-New in 2.1 (UNRELEASED)
+New in 2.1 (2026-12-24)
 - Back up local history before upgrading. Psi 2.0 cannot read schema 0.7.
+- Let users keep their outgoing encryption choice across incoming messages.
+- Count outgoing plugin stanzas correctly during stream management.
 - Verify the authors of group chat edits and retractions across nickname changes.
 - Require explicit trust decisions for new OMEMO devices and allow send retries.
 - Preserve drafts on reconnect and flag messages with unconfirmed delivery.

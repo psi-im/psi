@@ -62,6 +62,9 @@
             <reasons type="QStringList" />
             <leave-status-message comment="Leave status message" type="QString"></leave-status-message>
         </muc>
+        <encryption>
+            <follow-peer comment="Follow incoming encryption changes in direct chats" type="bool">true</follow-peer>
+        </encryption>
         <pgp comment="PGP encryption options">
             <auto-assign comment="Automatically assign known keys to contacts with signed presences and no assigned keys" type="bool">true</auto-assign>
             <always-enabled comment="PGP encryption is always enabled" type="bool">false</always-enabled>

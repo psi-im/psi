@@ -147,6 +147,17 @@ bool AccountIncomingMessage::isPlaintextDirectMessage() const
     return !encryption && !message.wasEncrypted() && !message.displayMessage().wasEncrypted() && isLiveDirectMessage();
 }
 
+std::optional<QString> AccountIncomingMessage::directReplyMethod(bool followPeer) const
+{
+    if (!followPeer || !isLiveDirectMessage())
+        return std::nullopt;
+    if (const auto *metadata = liveEncryption(); metadata && !metadata->methodId.isEmpty())
+        return metadata->methodId;
+    if (isPlaintextDirectMessage())
+        return QString();
+    return std::nullopt;
+}
+
 bool AccountIncomingMessage::isLivePlaintextProtocolMessage() const
 {
     const auto display = message.displayMessage();
