@@ -36,3 +36,9 @@ class ReleaseMetadataTest(unittest.TestCase):
     def test_rc_notes_available(self):
         self.assertTrue((ROOT / "docs/release-notes/1.6_rc1.md").read_text(
             encoding="utf-8").startswith("# Psi 1.6 RC1"))
+
+    def test_21_upgrade_notes(self):
+        notes = (ROOT / "docs/release-notes/2.1.md").read_text(encoding="utf-8")
+        self.assertTrue(notes.startswith("# Psi 2.1\n"))
+        self.assertIn("schema 0.7", notes)
+        self.assertIn("back up", notes)

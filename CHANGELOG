@@ -1,4 +1,17 @@
-New in 2.0 (UNRELEASED)
+New in 2.1 (2026-12-24)
+- Back up local history before upgrading. Psi 2.0 cannot read schema 0.7.
+- Let users keep their outgoing encryption choice across incoming messages.
+- Count outgoing plugin stanzas correctly during stream management.
+- Verify the authors of group chat edits and retractions across nickname changes.
+- Require explicit trust decisions for new OMEMO devices and allow send retries.
+- Preserve drafts on reconnect and flag messages with unconfirmed delivery.
+- Support encrypted Jingle shares when HTTP Upload is absent or too restrictive.
+- Fix incoming call audio on Windows with PsiMedia 1.2.5.
+- Improve file transfer feedback, galleries, scrolling and inline image display.
+- Fix avatar updates, profile editing, room bookmarks and service discovery.
+- See docs/release-notes/2.1.md for keyboard shortcuts and package changes.
+
+New in 2.0 (2026-12-20)
 - Removed support of qmake based builds. Use cmake for building of project.
 - Program now requires Qt >= 5.9.x and compilers with support of C++17
 - Rewritten code related to spell checkers support (hunspell, aspell)
