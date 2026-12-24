@@ -361,6 +361,18 @@ try {
 }
 Invoke-Checked cmake @('-E', 'tar', 'tf', $zipFile)
 
+if ($PsiPlus) {
+    Invoke-Checked cmake @('--build', $buildDir, '--target', 'PsiUpdateArchiveTest', '--parallel', '4')
+    $archiveTest = Get-ChildItem $buildDir -Recurse -Filter 'PsiUpdateArchiveTest.exe' -File | Select-Object -First 1
+    $oldPath = $env:PATH
+    try {
+        $env:PATH = "$(Join-Path $env:QT_ROOT_DIR 'bin');$(Join-Path $sdkDir 'bin');$oldPath"
+        Invoke-Checked $archiveTest.FullName @($zipFile, $installId)
+    } finally {
+        $env:PATH = $oldPath
+    }
+}
+
 $makensis = (Get-Command makensis.exe -ErrorAction Stop).Source
 $icon = if ($PsiPlus) { 'win32/app-plus.ico' } else { 'win32/app.ico' }
 $scriptPath = 'packaging/windows/psi-versioned.nsi'

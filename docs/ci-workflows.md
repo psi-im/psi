@@ -56,6 +56,7 @@ lock unless a manual revision override is supplied.
 | `source-packaging.yml` | Source packaging/lock PRs, dispatch or release call |
 | `macos-packaging.yml` | Dispatch or reusable release call |
 | `windows-msvc-qt6-packaging.yml` | Windows packaging/profile PRs (build-only), dispatch or reusable release call; artifact `psi-windows-msvc-qt612-x64` |
+| `windows-nightly.yml` | Scheduled checks and manual dispatch on master. Publish signed Psi+ updates for new revisions at most once per 24 hours after packaging and smoke tests. |
 | `appimage-packaging.yml` | Reusable call only |
 | `macos-profile.yml`, `windows-msvc-qt6-profile.yml`, `windows-msys2-qt5-profile.yml` | Reusable calls only |
 | `windows-sdk-preflight.yml` | Read-only reusable preflight shared by the two Windows CI workflows; PRs require the locked SDK asset to exist |

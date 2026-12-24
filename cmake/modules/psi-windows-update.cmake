@@ -93,6 +93,9 @@ add_executable(PsiUpdateArchiveTest EXCLUDE_FROM_ALL
     "${PROJECT_SOURCE_DIR}/tests/windows-update/archive_test.cpp" update/WindowsZipInstaller.cpp)
 target_include_directories(PsiUpdateArchiveTest PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" ${ZLIB_INCLUDE_DIRS})
 target_link_libraries(PsiUpdateArchiveTest Qt6::Core zip ZLIB::ZLIB)
+if(PSI_PLUS)
+    target_compile_definitions(PsiUpdateArchiveTest PRIVATE PSI_NIGHTLY_UPDATE)
+endif()
 
 # Compile the same production controller, trust verifier and archive installer
 # against test-only trust configuration (never installed or linked into Psi).

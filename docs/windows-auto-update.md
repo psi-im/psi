@@ -87,14 +87,14 @@ published assets, the publisher creates an immutable content-addressed
 and byte size, and only then replaces `windows-x64.json` in the dedicated
 `updates-stable` metadata release (marked as a GitHub prerelease only so
 it does not become the latest application release). Only final numeric
-versions starting with 2.0 participate in self-update. Historical 1.x
+versions starting with 2.0 participate in stable self-update. Historical 1.x
 packages can still be rebuilt manually, but cannot publish or consume
 updates. The stable pointer cannot move backwards or replace a previously
 promoted version, even if a supplemental build replaces the ordinary ZIP.
 The original immutable update asset remains available to prior clients.
 
 The repository secret `PSI_UPDATE_SIGNING_PRIVATE_KEY_PEM` is required for
-stable update publication. The release gate compares the derived public key
+both stable and nightly update publication. The release gate compares the derived public key
 to the committed key and signs a verification probe before packaging; the
 publication jobs recheck it before modifying releases. The publisher verifies
 the detached signature against the committed key and downloads both published
@@ -105,7 +105,9 @@ No release is published from a pull request or build-only run.
 
 ## Verification and limitations
 
-The ordinary MSVC CI and the packaging profile run the version policy and
+The nightly packaging job stages the generated ZIP with the production
+archive installer and checks nightly ordering. Ordinary MSVC CI
+and stable packaging run the version policy and
 ZIP validation test and a native launcher/switcher smoke: a synthetic
 runtime is started through a real stamped ShellLink, then the unchanged
 shortcut starts the next runtime; tests verify HWND identity/relaunch
@@ -125,5 +127,4 @@ version. The update banner and manual-check feedback also have regressions.
 The native tests do not simulate actual Explorer pin/unpin UI. Interactive
 Windows 10/11 verification remains necessary, as does testing an actual
 published update over HTTPS. Old runtime directories are retained for
-rollback/stale shortcuts; uninstall removes them. This implementation does
-not yet provide nightly publication or automatic pruning of old runtimes.
+rollback/stale shortcuts; uninstall removes them. Old runtimes are not automatically pruned.
