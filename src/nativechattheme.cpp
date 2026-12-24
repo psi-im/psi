@@ -163,6 +163,8 @@ void configureNativeChat(MamChatWidget *view, PsiAccount *account, bool groupCha
         view->setInformationalColor(ColorOpt::ensureContrast(
             ColorOpt::instance()->color(QStringLiteral("options.ui.look.colors.messages.informational")),
             view->palette().color(QPalette::Base), view->palette().color(QPalette::Text)));
+        view->setBubbleColors(ColorOpt::instance()->color(QStringLiteral("options.ui.look.colors.chat.bubble-incoming")),
+                              ColorOpt::instance()->color(QStringLiteral("options.ui.look.colors.chat.bubble-outgoing")));
         view->setQuoteColor(ColorOpt::instance()->color(QStringLiteral("options.ui.look.colors.messages.quote")));
         view->setDirectionColors(ColorOpt::instance()->color(QStringLiteral("options.ui.look.colors.messages.sent")),
                                  ColorOpt::instance()->color(QStringLiteral("options.ui.look.colors.messages.received")));

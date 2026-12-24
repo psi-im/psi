@@ -8,6 +8,13 @@ set(QT_DEFAULT_MAJOR_VERSION 6 CACHE STRING "Qt major version")
 find_package(Qt${QT_DEFAULT_MAJOR_VERSION} REQUIRED COMPONENTS Core Widgets Test Multimedia Network Sql Svg Xml)
 set(PSI_WIDGETS ${CMAKE_CURRENT_LIST_DIR}/../../src/widgets)
 
+add_executable(mam_color_scheme_editor_test ColorSchemeEditorTest.cpp
+    ../../src/options/colorschemeeditor.cpp ../../src/options/colorschemeeditor.h)
+target_include_directories(mam_color_scheme_editor_test PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../../src)
+target_link_libraries(mam_color_scheme_editor_test PRIVATE
+    Qt${QT_DEFAULT_MAJOR_VERSION}::Widgets Qt${QT_DEFAULT_MAJOR_VERSION}::Test)
+add_test(NAME mam_color_scheme_editor COMMAND mam_color_scheme_editor_test)
+
 add_executable(mam_image_grid_layout_test ImageGridLayoutTest.cpp
     ${PSI_WIDGETS}/ImageGridLayout.cpp ${PSI_WIDGETS}/ImageGridLayout.h)
 target_include_directories(mam_image_grid_layout_test PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../../src)

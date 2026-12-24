@@ -145,6 +145,7 @@ public:
         mediaPlayerTransferHandler_ = std::move(handler);
     }
     void           setInformationalColor(const QColor &color);
+    void           setBubbleColors(const QColor &incoming, const QColor &outgoing);
     void           setQuoteColor(const QColor &color);
     static QString displayTime(const QDateTime &when, const QDateTime &now = QDateTime::currentDateTime());
     static QString timestampText(const QDateTime &when, const NativeChatPartOptions &options,
@@ -381,6 +382,7 @@ private:
     void                                          setHoveredNoticeTimestamp(QFrame *row);
     QPointer<QFrame>                              hoveredNoticeTimestampRow_;
     QColor                                        informationalColor_;
+    QColor                                        incomingFill_, outgoingFill_;
     QColor                                        quoteColor_;
     void                                          updateAvatar(QLabel *label, const MessageView &message);
     NativeChatTheme                               theme_;

@@ -4,13 +4,11 @@
 #include "optionstab.h"
 
 #include <QAbstractButton>
-#include <QHash>
-#include <QColor>
+#include <QStringList>
 #include <QLineEdit>
 
 class QButtonGroup;
-class QComboBox;
-class QCheckBox;
+class ColorSchemeEditor;
 class QLineEdit;
 class QWidget;
 
@@ -72,27 +70,14 @@ public:
 
 private slots:
     void setData(PsiCon *, QWidget *);
-    void chooseColor(QAbstractButton *button);
-#if QT_VERSION < QT_VERSION_CHECK(6, 7, 0)
-    void colorCheckBoxClicked(int);
-#else
-    void colorCheckBoxClicked(Qt::CheckState);
-#endif
     void chooseFont(QAbstractButton *button);
 
 private:
-    QWidget      *w = nullptr, *parentWidget = nullptr;
-    QButtonGroup *bg_color   = nullptr;
-    FontLabel    *le_font[4] = { nullptr, nullptr, nullptr, nullptr };
-    QButtonGroup *bg_font    = nullptr;
-
-    typedef QHash<QCheckBox *, QPair<QAbstractButton *, QString>> ColorWidgetsMap;
-    ColorWidgetsMap                                               colorWidgetsMap;
-    void savePaletteControls();
-    void restorePaletteControls();
-    QHash<QString, QHash<QString, QColor>> paletteColors_;
-    QString editingPalette_;
-    QComboBox *paletteSelector_ = nullptr;
+    QWidget           *w = nullptr, *parentWidget = nullptr;
+    ColorSchemeEditor *editor_    = nullptr;
+    FontLabel         *le_font[4] = { nullptr, nullptr, nullptr, nullptr };
+    QButtonGroup      *bg_font    = nullptr;
+    QStringList        colorKeys_;
 };
 
 #endif // OPT_APPEARANCEGENERAL_H

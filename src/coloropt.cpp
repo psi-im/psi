@@ -58,6 +58,8 @@ ColorOpt::ColorOpt() : QObject(nullptr)
                                               { "tooltip.background", QPalette::ToolTipBase },
                                               { "tooltip.text", QPalette::ToolTipText },
                                               { "chat.background", QPalette::Base },
+                                              { "chat.bubble-incoming", QPalette::NoRole },
+                                              { "chat.bubble-outgoing", QPalette::NoRole },
                                               { "chat.text", QPalette::Text },
                                               { "chat.composing-color", QPalette::Text },
                                               { "chat.unread-message-color", QPalette::Text },
@@ -85,7 +87,7 @@ QColor ColorOpt::color(const QString &opt, const QColor &defaultColor) const
     if (!cd.valid) {
         return PsiOptions::instance()->getOption(optionPath(opt), defaultColor).value<QColor>();
     }
-    if (cd.color.isValid()) {
+    if (cd.color.isValid() || cd.role == QPalette::NoRole) {
         return cd.color;
     }
     return QApplication::palette().color(cd.role);

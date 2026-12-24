@@ -16,6 +16,7 @@ list(APPEND HEADERS
     opt_statusauto.h
     opt_iconset.h
     optionsdlgbase.h
+    colorschemeeditor.h
     opt_appearance.h
     opt_advanced.h
     opt_events.h
@@ -48,6 +49,7 @@ list(APPEND SOURCES
 
     optionsdlg.cpp
     opt_advanced.cpp
+    colorschemeeditor.cpp
     opt_appearance.cpp
     opt_application.cpp
     opt_chat.cpp
