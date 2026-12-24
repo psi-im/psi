@@ -6557,11 +6557,6 @@ void PsiAccount::queueEvent(const PsiEvent::Ptr &e, ActivationType activationTyp
         if (e->type() == PsiEvent::Message) {
             MessageEvent::Ptr me = e.staticCast<MessageEvent>();
             const Message     dm = me->message().displayMessage();
-            // Another resource may be the only one in this room. Keep its
-            // received PM in the queue without opening a chat on its behalf.
-            if (roomPrivate && me->message().forwarded().type() == Forwarding::ForwardedCarbonsReceived
-                && !groupchats().contains(e->from().bare()))
-                return;
             if (dm.type() == Message::Type::Chat)
                 doPopup = PsiOptions::instance()->getOption("options.ui.chat.auto-popup").toBool();
             else if (dm.type() == Message::Type::Headline)
