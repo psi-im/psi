@@ -32,7 +32,8 @@ private slots:
         const auto forest = editor.colors()["dark"];
         palette.apply(forest);
         QWidget panel;
-        QCOMPARE(panel.palette().color(QPalette::Window), QColor("#233830"));
+        QCOMPARE(panel.palette().color(QPalette::Window), QColor("#15261f"));
+        QCOMPARE(panel.palette().color(QPalette::Button), QColor("#345246"));
         QTRY_COMPARE(participants.viewport()->palette().color(QPalette::Base), QColor("#233830"));
         QTRY_COMPARE(composer.palette().color(QPalette::Base), QColor("#233830"));
         QTRY_COMPARE(composer.palette().color(QPalette::Text), QColor("#e5f0e8"));
@@ -68,6 +69,12 @@ private slots:
             palette.apply(values);
             QCOMPARE(QApplication::palette().window().color(), QColor::fromRgb(preset.window));
             QCOMPARE(QApplication::palette().base().color(), QColor::fromRgb(preset.surface));
+            const auto button = QApplication::palette().button().color();
+            QCOMPARE(button, QColor::fromRgb(preset.button));
+            QVERIFY(button != QApplication::palette().window().color());
+            QVERIFY(button != QApplication::palette().base().color());
+            QVERIFY(QApplication::palette().window().color().lightness()
+                    < QApplication::palette().base().color().lightness());
             QCOMPARE(QApplication::palette().highlight().color(), QColor::fromRgb(preset.accent));
             QCOMPARE(palette.desktop(), original);
         }
@@ -78,6 +85,32 @@ private slots:
         palette.clear();
         QCOMPARE(QApplication::palette(), external);
         QApplication::setPalette(original);
+    }
+
+    void onlyUneditedPresetsGainNewSurfaces()
+    {
+        for (const auto &preset : PsiColorScheme::presets) {
+            const auto expected = preset.apply({ });
+            auto       old      = expected;
+            old.remove("interface.button");
+            const QString name = QString::fromLatin1(preset.name);
+            if (name != "Light" && name != "Dark") {
+                if (preset.dark) {
+                    old["interface.window"] = old.value("interface.surface");
+                } else {
+                    for (const auto *key :
+                         { "interface.surface", "contactlist.background", "contactlist.status-change-animation2" })
+                        old[key] = old.value("interface.window");
+                }
+            }
+            auto custom              = old;
+            custom["messages.quote"] = QColor("#987654");
+            const auto before        = custom;
+            PsiColorScheme::upgradeSurfaces(custom);
+            QCOMPARE(custom, before);
+            PsiColorScheme::upgradeSurfaces(old);
+            QCOMPARE(old, expected);
+        }
     }
 
     void forcedModesKeepBothSchemes()

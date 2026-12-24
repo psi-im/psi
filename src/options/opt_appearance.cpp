@@ -256,6 +256,7 @@ QWidget *OptionsTabAppearanceGeneral::widget()
     const InterfaceRole interfaceRoles[] = {
         { "interface.window", tr("Window background") },
         { "interface.surface", tr("Lists and input fields") },
+        { "interface.button", tr("Button background") },
         { "interface.text", tr("Interface text") },
         { "interface.accent", tr("Selection background") },
         { "interface.accent-text", tr("Selected text") },
@@ -322,6 +323,8 @@ void OptionsTabAppearanceGeneral::restoreOptions()
         }
         if (!PsiOptions::instance()->getOption("options.ui.look.interface-colors-configured").toBool())
             PsiColorScheme::upgrade(current[scheme]);
+        else
+            PsiColorScheme::upgradeSurfaces(current[scheme]);
     }
     editor_->restore(current, defaults, ColorOpt::paletteName(),
                      PsiOptions::instance()->getOption("options.ui.look.color-schemes").toString(),

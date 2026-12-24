@@ -69,6 +69,7 @@ ColorOpt::ColorOpt() : QObject(nullptr)
                                               { "tooltip.text", QPalette::ToolTipText },
                                               { "interface.window", QPalette::Window },
                                               { "interface.surface", QPalette::Base },
+                                              { "interface.button", QPalette::Button },
                                               { "interface.text", QPalette::Text },
                                               { "interface.accent", QPalette::Highlight },
                                               { "interface.accent-text", QPalette::HighlightedText },
@@ -195,6 +196,8 @@ void ColorOpt::reloadPalette()
         values.insert(it.key().mid(prefix.size()), PsiOptions::instance()->getOption(optionPath(it.key(), scheme)).value<QColor>());
     if (!PsiOptions::instance()->getOption("options.ui.look.interface-colors-configured").toBool())
         PsiColorScheme::upgrade(values);
+    else
+        PsiColorScheme::upgradeSurfaces(values);
     for (auto it = colors.begin(); it != colors.end(); ++it)
         it->color = values.value(it.key().mid(prefix.size()));
     scheduleWidgetPalette();

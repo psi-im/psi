@@ -378,6 +378,7 @@ QLineEdit#le_status_text {
                         <interface>
                             <window type="QColor"/>
                             <surface type="QColor"/>
+                            <button type="QColor"/>
                             <text type="QColor"/>
                             <accent type="QColor"/>
                             <accent-text type="QColor"/>
@@ -450,6 +451,7 @@ QLineEdit#le_status_text {
                         <interface>
                             <window type="QColor"/>
                             <surface type="QColor"/>
+                            <button type="QColor"/>
                             <text type="QColor"/>
                             <accent type="QColor"/>
                             <accent-text type="QColor"/>
