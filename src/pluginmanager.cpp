@@ -1179,9 +1179,6 @@ bool PluginManager::appendMsgView(int account, const QString &jid, const Message
     if (acc) {
         XMPP::Jid j(jid);
         ChatDlg  *chatDlg = acc->findChatDialogEx(j);
-        if (!chatDlg) {
-            chatDlg = acc->findChatDialog(j, false);
-        }
         if (chatDlg) {
             chatDlg->dispatchMessage(message);
             return true;

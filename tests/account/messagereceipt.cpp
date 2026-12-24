@@ -273,6 +273,52 @@ struct Fixture {
 class MessageReceiptTest : public QObject {
     Q_OBJECT
 private slots:
+    void privateRoomChatUsesInnerCarbonAndFullReceiptAddress()
+    {
+        Fixture f;
+        auto stanza = f.stream.createStanza(Stanza::Kind::Message, f.client.jid(), QStringLiteral("chat"));
+        auto element = stanza.element();
+        const QString occupant = QStringLiteral("room@conference.example/Participant");
+        element.setAttribute(QStringLiteral("from"), occupant);
+        element.setAttribute(QStringLiteral("id"), QStringLiteral("private-id"));
+        auto doc = element.ownerDocument();
+        auto body = doc.createElementNS(element.namespaceURI(), QStringLiteral("body"));
+        body.appendChild(doc.createTextNode(QStringLiteral("private")));
+        element.appendChild(body);
+        element.appendChild(doc.createElementNS(QStringLiteral("urn:xmpp:receipts"), QStringLiteral("request")));
+        element.appendChild(doc.createElementNS(QStringLiteral("http://jabber.org/protocol/muc#user"),
+                                                QStringLiteral("x")));
+        Message pm;
+        QVERIFY(pm.fromStanza(stanza));
+        AccountIncomingMessage direct(pm);
+        QVERIFY(direct.isMarkedRoomPrivate(pm));
+        QVERIFY(!direct.isReceivedRoomPrivateCarbon());
+        direct.sendReceipt(&f.client);
+        QTRY_COMPARE(f.stream.written.size(), 1);
+        QCOMPARE(f.stream.written.first().attribute(QStringLiteral("to")), occupant);
+
+        Message outer(f.client.jid());
+        Forwarding carbon;
+        carbon.setType(Forwarding::ForwardedCarbonsReceived);
+        carbon.setMessage(pm);
+        outer.setForwarded(carbon);
+        QVERIFY(!outer.hasMUCUser());
+        QVERIFY(AccountIncomingMessage(outer).isReceivedRoomPrivateCarbon());
+        pm.setTo(Jid(occupant));
+        pm.setFrom(f.client.jid());
+        carbon.setMessage(pm);
+        carbon.setType(Forwarding::ForwardedCarbonsSent);
+        outer.setForwarded(carbon);
+        QVERIFY(AccountIncomingMessage::isMarkedRoomPrivate(outer));
+        QVERIFY(!AccountIncomingMessage(outer).isReceivedRoomPrivateCarbon());
+        auto ordinary = f.request();
+        ordinary.setType(Message::Type::Chat);
+        carbon.setType(Forwarding::ForwardedCarbonsReceived);
+        carbon.setMessage(ordinary);
+        outer.setForwarded(carbon);
+        QVERIFY(!AccountIncomingMessage(outer).isReceivedRoomPrivateCarbon());
+    }
+
     void bodylessInvitationDeclineComesFromRoom()
     {
         Fixture f;

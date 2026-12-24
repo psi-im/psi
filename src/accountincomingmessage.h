@@ -31,6 +31,8 @@ struct AccountIncomingMessage {
     // Split live state from ordinary delivery before it can enter a retry queue.
     std::optional<AccountIncomingMessage> takeTransientRtt();
     bool isRoomDecline() const;
+    static bool isMarkedRoomPrivate(const XMPP::Message &message);
+    bool isReceivedRoomPrivateCarbon() const;
     // True for live direct messages carrying ordinary user text.
     bool isLiveDirectMessage() const;
     bool isPlaintextDirectMessage() const;

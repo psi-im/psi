@@ -96,6 +96,17 @@ RttDelivery AccountIncomingMessage::classifyRttDelivery() const
     return (chat && display.rtt()) || !display.body().isNull() ? RttDelivery::Plain : RttDelivery::None;
 }
 
+bool AccountIncomingMessage::isMarkedRoomPrivate(const XMPP::Message &message)
+{
+    const auto dm = message.displayMessage();
+    return dm.type() == XMPP::Message::Type::Chat && dm.hasMUCUser() && !message.displayJid().resource().isEmpty();
+}
+
+bool AccountIncomingMessage::isReceivedRoomPrivateCarbon() const
+{
+    return message.forwarded().type() == XMPP::Forwarding::ForwardedCarbonsReceived && isMarkedRoomPrivate(message);
+}
+
 bool AccountIncomingMessage::isRoomDecline() const
 {
     const auto dm = message.displayMessage();
