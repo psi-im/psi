@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "widgets/MamChatWidget.h"
+#include "mucjoinhistory.h"
 #include "widgets/KeyTreeWidget.h"
 #include "desktopcolorpalette.h"
 #include "filesharingmanager.h"
@@ -7247,6 +7248,89 @@ private slots:
             QTRY_COMPARE(room.itemWidget(0)->findChild<ChatMessageText *>()->toPlainText(), QString("Message retracted"));
             QCOMPARE(room.messageCount(), 1);
         }
+    }
+
+    void mucJoinHistoryIncludesLastSecond()
+    {
+        const auto last = QDateTime::fromString(QStringLiteral("2026-12-24T13:02:03.750+03:00"), Qt::ISODateWithMs);
+        const auto now = last.addSecs(10);
+        const auto since = MucJoinHistory::irisSince(last, now);
+        // Iris adds one second and drops fractional seconds on the wire.
+        QCOMPARE(since.addSecs(1).toString(Qt::ISODate), QStringLiteral("2026-12-24T10:02:03Z"));
+        QVERIFY(!MucJoinHistory::irisSince({}, now).isValid());
+        QVERIFY(!MucJoinHistory::irisSince(now.addSecs(1), now).isValid());
+    }
+
+    void mucJoinHistoryMatchesLocalRoomStanza_data()
+    {
+        QTest::addColumn<bool>("local");
+        QTest::addColumn<bool>("historyFirst");
+        QTest::addColumn<QString>("clientId");
+        for (bool local : { false, true }) {
+            for (bool historyFirst : { false, true }) {
+                for (bool withId : { false, true }) {
+                    const auto name = QString("%1-%2-%3").arg(local ? "self" : "peer",
+                        historyFirst ? "sql-first" : "join-first", withId ? "client-id" : "no-client-id");
+                    QTest::newRow(qPrintable(name)) << local << historyFirst << (withId ? QString("client") : QString());
+                }
+            }
+        }
+    }
+
+    void mucJoinHistoryMatchesLocalRoomStanza()
+    {
+        QFETCH(bool, local);
+        QFETCH(bool, historyFirst);
+        QFETCH(QString, clientId);
+        MamChatWidget room;
+        room.setGroupChat(true);
+        room.setHistoryLoading(true);
+        auto stored = message(clientId, "same delivery", 2, local);
+        stored.setSpooled(true);
+        stored.setHistoryId(17);
+        stored.setRoomStanzaId("room-id");
+        stored.setMucAuthor("o:alice");
+        // The local delivery has a room stanza ID but no MAM mapping yet.
+        auto join = message(clientId, "same delivery", 1, local);
+        join.setSpooled(true);
+        join.setRoomStanzaId("room-id");
+        join.setArchiveId("room-id");
+        if (historyFirst)
+            room.prependArchivePage({ { QString(), stored } });
+        room.appendMessage(join);
+        if (!historyFirst)
+            room.prependArchivePage({ { QString(), stored } });
+        QCOMPARE(room.messageCount(), 1);
+        const auto &row = room.historySource().rows().first();
+        QCOMPARE(row.message.mucAuthor(), QString("o:alice"));
+        QCOMPARE(row.message.isLocal(), local);
+        QVERIFY(!row.message.isEdited());
+        room.prependArchivePage({ { QString(), stored } });
+        QCOMPARE(room.messageCount(), 1);
+    }
+
+    void mucJoinHistoryDoesNotMergeSeparateDeliveries()
+    {
+        MamChatWidget room;
+        room.setGroupChat(true);
+        room.setHistoryLoading(true);
+        auto stored = message("client", "again");
+        stored.setSpooled(true);
+        stored.setHistoryId(17);
+        stored.setRoomStanzaId("first");
+        stored.setMucAuthor("o:alice");
+        room.prependArchivePage({ { QString(), stored } });
+        auto join = stored;
+        join.setHistoryId(0);
+        join.setRoomStanzaId("second");
+        join.setArchiveId("second");
+        room.appendMessage(join);
+        QCOMPARE(room.messageCount(), 2);
+        join.setRoomStanzaId("first");
+        join.setArchiveId("first");
+        join.setMucAuthor("o:bob");
+        room.appendMessage(join);
+        QCOMPARE(room.messageCount(), 3);
     }
 
     void mucArchiveVerifiesJoinHistory_data()

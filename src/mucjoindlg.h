@@ -23,7 +23,9 @@
 #include "iris/xmpp_jid.h"
 #include "ui_mucjoin.h"
 
+#include <QDateTime>
 #include <QDialog>
+#include <QPointer>
 #include <QTimer>
 
 class PsiCon;
@@ -67,13 +69,16 @@ private slots:
 private:
     Ui::MUCJoin   ui_;
     PsiCon       *controller_;
-    PsiAccount   *account_;
+    QPointer<PsiAccount> account_;
     QPushButton  *joinButton_;
     XMPP::Jid     jid_;
     MucJoinReason reason_;
     QTimer       *timer_;
     bool          nickAlreadyCompleted_;
 
+    QTimer *historyLookup_ = nullptr;
+    void cancelHistoryLookup();
+    void sendJoin(const XMPP::Jid &room, const QString &password, const QDateTime &last);
     void disableWidgets();
     void enableWidgets();
     void setWidgetsEnabled(bool enabled);

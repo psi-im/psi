@@ -21,6 +21,7 @@
 
 #include "accountscombobox.h"
 #include "bookmarkmanager.h"
+#include "eventdb.h"
 #include "groupchatdlg.h"
 #include "iconset.h"
 #include "jidutil.h"
@@ -151,6 +152,7 @@ MUCJoinDlg::~MUCJoinDlg()
 
 void MUCJoinDlg::done(int r)
 {
+    cancelHistoryLookup();
     if (ui_.busy->isActive()) {
         // int n = QMessageBox::information(0, tr("Warning"), tr("Are you sure you want to cancel joining groupchat?"),
         // tr("&Yes"), tr("&No")); if(n != 0)
@@ -162,6 +164,7 @@ void MUCJoinDlg::done(int r)
 
 void MUCJoinDlg::updateIdentity(PsiAccount *pa)
 {
+    cancelHistoryLookup();
     if (account_)
         disconnect(account_, SIGNAL(disconnected()), this, SLOT(pa_disconnected()));
 
@@ -253,6 +256,7 @@ void MUCJoinDlg::updateFavorites()
 
 void MUCJoinDlg::pa_disconnected()
 {
+    cancelHistoryLookup();
     if (ui_.busy->isActive()) {
         ui_.busy->stop();
     }
@@ -293,7 +297,7 @@ void MUCJoinDlg::favoritesItemDoubleClicked(QListWidgetItem *lwi)
 
 void MUCJoinDlg::doJoin(MucJoinReason r)
 {
-    if (!account_ || !account_->checkConnected(this))
+    if (historyLookup_ || !account_ || !account_->checkConnected(this))
         return;
 
     ui_.lb_error->clear();
@@ -330,7 +334,61 @@ void MUCJoinDlg::doJoin(MucJoinReason r)
         return;
     }
 
-    if (!account_->groupChatJoin(host, room, nick, pass, !ui_.ck_history->isChecked())) {
+    // A new room window is created only after self-presence. Read the
+    // local boundary asynchronously before sending the initial presence.
+    const Jid bare(j.bare());
+    auto *db = account_->edb();
+    if (!ui_.ck_history->isChecked() || !db || !(db->features() & EDB::ArchiveCache)
+        || !account_->mucHistoryLoggingEnabled(bare)) {
+        sendJoin(j, pass, {});
+        return;
+    }
+
+    setWidgetsEnabled(false);
+    auto *lookup = historyLookup_ = new QTimer(this);
+    lookup->setSingleShot(true);
+    const auto finish = [this, lookup, j, pass](const QDateTime &last) {
+        if (historyLookup_ != lookup)
+            return;
+        cancelHistoryLookup();
+        if (account_ && account_->isConnected())
+            sendJoin(j, pass, last);
+    };
+    // A busy database must not hold up joining a room indefinitely.
+    connect(lookup, &QTimer::timeout, this, [finish] { finish({}); });
+    lookup->start(1000);
+    // Look past trailing protocol events without scanning the room backlog.
+    db->requestLocalHistoryPage(account_->id(), bare, 0, 8, lookup, [finish, bare](const EDBResult &entries, bool ok) {
+        if (!ok)
+            return finish({});
+        for (auto it = entries.crbegin(); it != entries.crend(); ++it) {
+            if (!*it || (*it)->protocolOnly())
+                continue;
+            const auto event = (*it)->event();
+            if (!event || event->type() != PsiEvent::Message)
+                continue;
+            const auto message = event.staticCast<MessageEvent>()->message().displayMessage();
+            if (message.type() == Message::Type::Groupchat && message.from().compare(bare, false)
+                && message.decryptionFailure() == Message::DecryptionFailure::None && message.timeStamp().isValid())
+                return finish(message.timeStamp());
+        }
+        finish({});
+    });
+}
+
+void MUCJoinDlg::cancelHistoryLookup()
+{
+    if (!historyLookup_)
+        return;
+    historyLookup_->stop();
+    historyLookup_->deleteLater();
+    historyLookup_ = nullptr;
+    setWidgetsEnabled(true);
+}
+
+void MUCJoinDlg::sendJoin(const Jid &j, const QString &pass, const QDateTime &last)
+{
+    if (!account_->groupChatJoin(j.domain(), j.node(), j.resource(), pass, !ui_.ck_history->isChecked(), last)) {
 
         // wrap at dashes
         //  "<html>%1<br/><br/><nobr>&ndash;&nbsp;<b>%2</b>: %3</nobr><br/><nobr>&ndash;&nbsp;<b>%4</b>:
@@ -345,7 +403,7 @@ void MUCJoinDlg::doJoin(MucJoinReason r)
     }
 
     controller_->dialogUnregister(this);
-    jid_ = room + '@' + host + '/' + nick;
+    jid_ = j;
     account_->dialogRegister(this, jid_);
 
     setWidgetsEnabled(false);
