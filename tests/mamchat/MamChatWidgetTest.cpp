@@ -7309,6 +7309,79 @@ private slots:
         QCOMPARE(room.messageCount(), 1);
     }
 
+    void legacyMucJoinHistory_data()
+    {
+        QTest::addColumn<bool>("local");
+        QTest::addColumn<bool>("historyFirst");
+        QTest::newRow("self-sql-first") << true << true;
+        QTest::newRow("self-join-first") << true << false;
+        QTest::newRow("peer-sql-first") << false << true;
+        QTest::newRow("peer-join-first") << false << false;
+    }
+
+    void legacyMucJoinHistory()
+    {
+        QFETCH(bool, local);
+        QFETCH(bool, historyFirst);
+        MamChatWidget room;
+        room.setGroupChat(true);
+        auto stored = message("client", "again", 1, local);
+        stored.setUserId("room@example.org/" + stored.nick());
+        stored.setSpooled(true);
+        stored.setHistoryId(17);
+        stored.setMucAuthor("v:previous-visit");
+        // The delayed copy cannot be bound to the current visit. A previous
+        // replay may itself already have been committed to the local DB.
+        auto join = stored;
+        join.setHistoryId(0);
+        join.setMucAuthor({});
+        join.setDateTime(stored.dateTime().addMSecs(local ? -850 : 0));
+        if (historyFirst)
+            room.prependArchivePage({ { {}, stored } });
+        room.appendMessage(join);
+        if (!historyFirst)
+            room.prependArchivePage({ { {}, stored } });
+        QCOMPARE(room.messageCount(), 1);
+        QCOMPARE(room.historySource().rows().first().message.mucAuthor(), stored.mucAuthor());
+        join.setHistoryId(18);
+        room.prependArchivePage({ { {}, join } });
+        QCOMPARE(room.messageCount(), 1);
+
+        auto next = join;
+        next.setHistoryId(0);
+        next.setMessageId("another-client-id");
+        room.appendMessage(next);
+        QCOMPARE(room.messageCount(), 2);
+        next.setMessageId("client");
+        next.setMucAuthor("v:another-visit");
+        room.appendMessage(next);
+        QCOMPARE(room.messageCount(), 3);
+    }
+
+    void legacyMucRejoinOnlyMatchesDelayedCopies()
+    {
+        MamChatWidget room;
+        room.setGroupChat(true);
+        auto live = message("client", "again", 1, true);
+        live.setUserId("room@example.org/Me");
+        live.setMucAuthor("s:visit");
+        room.appendMessage(live);
+        auto replay = live;
+        replay.setMucAuthor({});
+        replay.setSpooled(true);
+        room.appendMessage(replay);
+        QCOMPARE(room.messageCount(), 1);
+        replay.setDateTime(live.dateTime().addSecs(30));
+        room.appendMessage(replay);
+        QCOMPARE(room.messageCount(), 2);
+        replay.setMessageId("edit");
+        replay.setReplaceId("client");
+        replay.setPlainText("unverified edit");
+        room.appendMessage(replay);
+        QCOMPARE(room.messageCount(), 3);
+        QCOMPARE(room.historySource().rows().first().message.text(), QString("again"));
+    }
+
     void mucJoinHistoryDoesNotMergeSeparateDeliveries()
     {
         MamChatWidget room;

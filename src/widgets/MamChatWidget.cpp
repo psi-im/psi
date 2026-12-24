@@ -1340,8 +1340,22 @@ bool MamChatWidget::canMergeDelivery(const Row &row, const MessageView &incoming
         return true;
     if (previous.messageId() != incoming.messageId() || previous.replaceId() != incoming.replaceId())
         return false;
-    if (!sameRecord && !sameArchive && !sameRoomId && previous.mucAuthor() != incoming.mucAuthor())
-        return false;
+    if (!sameRecord && !sameArchive && !sameRoomId && previous.mucAuthor() != incoming.mucAuthor()) {
+        // A delayed replay from a legacy room can carry the client ID
+        // without the original visit. Require a saved or live counterpart
+        // and allow a few seconds for receipt time vs. server delay stamps.
+        // This is display deduplication only, never revision authorization.
+        const auto &replay = previous.mucAuthor().isEmpty() ? previous : incoming;
+        if (!replay.isSpooled() || incoming.messageId().isEmpty()
+            || (previous.isSpooled() && incoming.isSpooled() && previous.historyId() <= 0 && incoming.historyId() <= 0)
+            || !incoming.replaceId().isEmpty() || previous.isEdited() || incoming.isEdited()
+            || !previous.roomStanzaId().isEmpty() || !incoming.roomStanzaId().isEmpty()
+            || !previous.archiveId().isEmpty() || !incoming.archiveId().isEmpty()
+            || incoming.userId().isEmpty() || previous.userId() != incoming.userId()
+            || !previous.dateTime().isValid() || !incoming.dateTime().isValid()
+            || qAbs(previous.dateTime().msecsTo(incoming.dateTime())) > 5000)
+            return false;
+    }
     if (!previous.archiveId().isEmpty() && !incoming.archiveId().isEmpty() && !sameArchive)
         return false;
     return row.payloadEvicted ? historyTextHash(incoming.text()) == row.evictedTextHash
