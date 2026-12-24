@@ -66,7 +66,10 @@ def main():
     parser.add_argument("--source", type=Path, default=Path("."))
     parser.add_argument("--version", help="Version to stamp (defaults to the nearest reachable release tag)")
     parser.add_argument("--output-dir", type=Path, default=Path("packages"))
+    parser.add_argument("--snapshot", action="store_true", help="Stamp Psi+ rolling metadata from full Git history")
     args = parser.parse_args()
+    if args.snapshot and args.version:
+        parser.error("a rolling build must derive its version from Git")
     source = args.source.resolve()
     commit = revision(source)
     version = args.version or select_version(commit, cwd=source)
@@ -121,6 +124,12 @@ def main():
             else:
                 export_tree(checkout, sha, dest / relative, manifest, relative)
         write_version_file(dest, version)
+        if args.snapshot:
+            if git(source, "rev-parse", "--is-shallow-repository").strip() != b"false":
+                raise ValueError("Psi+ requires complete Git history")
+            subprocess.run(["cmake", f"-DPROJECT_SOURCE_DIR={source}",
+                            f"-DPSI_SNAPSHOT_VERSION_OUTPUT={dest / '.version'}",
+                            "-P", str(source / "cmake/modules/get-version.cmake")], check=True)
         (dest / "SOURCE-MANIFEST.json").write_text(
             json.dumps({"version": version, "revisions": manifest}, indent=2, sort_keys=True) + "\n",
             encoding="utf-8")

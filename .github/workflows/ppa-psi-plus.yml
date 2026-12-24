@@ -1,0 +1,142 @@
+name: Psi+ nightly PPA
+on:
+  schedule:
+    - cron: '37 1 * * *'
+  pull_request:
+    paths:
+      - '.github/workflows/ppa-psi-plus.yml'
+      - 'packaging/ppa/**'
+      - 'packaging/source/**'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Submit this master snapshot to the application PPA
+        type: boolean
+        default: false
+      revision:
+        description: Debian packaging revision
+        type: string
+        default: '1'
+      retry_ambiguous:
+        description: Retry only after confirming Launchpad did not accept the earlier submission
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: psi-plus-ppa-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  source:
+    if: github.event_name != 'schedule' || (github.repository == 'psi-im/psi' && github.ref == 'refs/heads/master')
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.snapshot.outputs.matrix }}
+      build: ${{ steps.snapshot.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Build one pinned upstream archive for both Ubuntu series
+        id: snapshot
+        env:
+          REVISION: ${{ inputs.revision || '1' }}
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s packaging/ppa
+          args=()
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then args+=(--scheduled); fi
+          python3 packaging/ppa/psi_plus.py --revision "$REVISION" "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        if: steps.snapshot.outputs.build == 'true'
+        with:
+          name: psi-plus-sources
+          path: sources/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  test:
+    needs: source
+    if: needs.source.outputs.build == 'true'
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.source.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: psi-plus-sources
+          path: sources
+      - name: Build and install Psi+ alongside stable Psi
+        run: |
+          set -euo pipefail
+          mv sources/${{ matrix.series }} ppa-source
+          python3 packaging/ppa/reconcile_ppa.py --check-psi ppa-source/manifest.json
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get install -y --no-install-recommends dpkg-dev software-properties-common
+          bash packaging/ppa/test-psi-deb.sh psi-plus
+      - uses: actions/upload-artifact@v4
+        with:
+          name: psi-plus-${{ matrix.series }}-amd64
+          path: deb-build/psi-plus_*.deb
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  publish:
+    needs: [source, test]
+    if: >-
+      github.repository == 'psi-im/psi' && github.ref == 'refs/heads/master' &&
+      (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish))
+    runs-on: ubuntu-24.04
+    environment: ppa-publish
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.source.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: psi-plus-sources
+          path: sources
+      - name: Check target, checksums and earlier upload receipts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PPA_TARGET: ${{ vars.PPA_PSI_TARGET }}
+          ALLOW_RETRY: ${{ inputs.retry_ambiguous || false }}
+        run: |
+          set -euo pipefail
+          test "$PPA_TARGET" = ppa:psi-plus/ppa
+          mv sources/${{ matrix.series }} ppa-source
+          (cd ppa-source && sha256sum -c SHA256SUMS.txt)
+          jq -e --arg series "${{ matrix.series }}" --arg sha "$GITHUB_SHA" \
+            '.component == "psi-plus" and .series == $series and .packages[0].commit == $sha' ppa-source/manifest.json
+          python3 packaging/ppa/reconcile_ppa.py --check-attempts ppa-source/manifest.json --allow-retry "$ALLOW_RETRY"
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get install -y --no-install-recommends devscripts dput gnupg
+      - name: Sign and submit the tested source for Launchpad builds
+        env:
+          PPA_TARGET: ${{ vars.PPA_PSI_TARGET }}
+          PPA_GPG_FINGERPRINT: ${{ vars.PPA_GPG_FINGERPRINT }}
+          PPA_GPG_PRIVATE_KEY: ${{ secrets.PPA_GPG_PRIVATE_KEY }}
+          PPA_GPG_PASSPHRASE: ${{ secrets.PPA_GPG_PASSPHRASE }}
+          PPA_ATTEMPT_LOG: ${{ runner.temp }}/ppa-attempts.jsonl
+        run: bash packaging/ppa/sign-and-publish.sh ppa-source --explicit-revision
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ppa-attempts-${{ matrix.series }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ppa-attempts.jsonl
+          retention-days: 90
+          if-no-files-found: ignore

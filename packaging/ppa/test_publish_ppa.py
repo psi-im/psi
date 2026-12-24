@@ -20,6 +20,14 @@ def binary(name, arch, status="Published", version="3.5.0-1~ubuntu24.04.1"):
 
 
 class PublishingTests(unittest.TestCase):
+    def test_failed_lookup_never_means_missing(self):
+        with patch("publish_ppa.urlopen", side_effect=p.HTTPError(p.API, 503, "busy", {}, None)) as get, \
+                patch("publish_ppa.time.sleep") as sleep:
+            with self.assertRaises(p.HTTPError):
+                p.Archive.get(p.API)
+            self.assertEqual(get.call_count, 3)
+            self.assertEqual(sleep.call_count, 2)
+
     def test_psi_debian_release_order(self):
         self.assertTrue(p.compare("1.6~rc2", "gt", "1.6~rc1"))
         self.assertTrue(p.compare("1.6", "gt", "1.6~rc2"))

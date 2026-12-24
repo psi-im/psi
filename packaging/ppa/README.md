@@ -143,3 +143,27 @@ On Ubuntu 26.04 systems using the amd64v3 archive variant, add
 APT cannot find its baseline amd64 packages. Keep the Ubuntu archive's
 variant selection unchanged. The build preflight explicitly selects the
 native dpkg architecture for the library PPA.
+
+## Rolling Psi+ packages
+
+The Psi+ nightly PPA workflow checks master daily at 01:37 UTC. It skips
+each series that already contains the commit or a newer version. Manual
+dispatch defaults to a build without publication. The protected publish job
+uses the same ppa-publish credentials as Psi and only accepts
+`PPA_PSI_TARGET=ppa:psi-plus/ppa`.
+
+A single upstream archive serves Noble and Resolute. The client displays
+the usual Psi+ snapshot version from CMake. APT orders snapshots using
+the base release, total reachable commit count and abbreviated commit ID.
+The package includes plugins, PsiMedia and translations. Each series uses
+system Iris when the pinned submodule exactly matches a release available
+for amd64 and arm64 in the libraries PPA. Otherwise the source package
+builds the pinned Iris statically. Stable Psi always requires system Iris.
+QCA and JDNS come from ppa:psi-plus/libs. Both amd64 preflight jobs install
+the local package alongside stable Psi before submission. Launchpad builds
+amd64 and arm64 from each signed source. The next scheduled check inspects
+the published builds when the source has not changed.
+
+For packaging-only changes on the same commit, use a higher Debian revision.
+Check Launchpad before enabling an ambiguous retry. Each run retains upload
+receipts for 90 days. The stable release queue is independent of nightlies.

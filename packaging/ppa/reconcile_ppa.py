@@ -37,10 +37,12 @@ def explicit(data, entry):
 
 def psi_dependencies_ready(data, libs):
     deps = data.get("dependencies", {})
-    if set(deps) != {"jdns", "qca", "iris"}:
+    bundled = data["component"] == "psi-plus" and "iris" not in deps
+    required = ("jdns", "qca") if bundled else ("jdns", "qca", "iris")
+    if set(deps) != set(required):
         raise ValueError("Psi request lacks exact release dependency versions")
     ready = True
-    for component in ("jdns", "qca", "iris"):
+    for component in required:
         source_name, expected = PACKAGES[component]
         source = libs.active(source_name, deps[component])
         if not source:
@@ -238,7 +240,16 @@ def main():
             raise RuntimeError("Reconciliation is only authorized on psi-im/psi master")
         if args.check_attempts:
             data = validate_manifest(json.loads(args.check_attempts.read_text()))
-            _, attempts = load_queue(list(source_runs()), receipts_only=True)
+            if data["component"] == "psi-plus":
+                commit = request_entry(data)["commit"]
+                if commit != os.environ["GITHUB_SHA"]:
+                    raise ValueError("Unexpected Psi+ source commit")
+                runs = [run for run in pages(f"repos/{REPO}/actions/workflows/ppa-psi-plus.yml/runs"
+                        f"?branch=master&head_sha={commit}&per_page=100", "workflow_runs")
+                        if run["event"] in {"workflow_dispatch", "schedule"} and run["head_sha"] == commit]
+            else:
+                runs = list(source_runs())
+            _, attempts = load_queue(runs, receipts_only=True)
             guard_attempts(data, Archive(os.environ["PPA_TARGET"], data["series"]),
                            attempts, args.allow_retry == "true")
         else:
