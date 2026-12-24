@@ -52,6 +52,7 @@ lock unless a manual revision override is supplied.
 | `psi-release.yml` | Release branch creation or manual dispatch; targeted PR smoke packaging for macOS packaging/profile or startup changes |
 | `appimage.yml` | Supplemental release-appimage branch creation, targeted packaging PRs, manual dispatch |
 | `ppa-libs-source.yml` | PPA helper PRs or manual dispatch; unsigned dependency source uploads only |
+| `ppa-psi-plus.yml` | Daily Psi+ snapshots from master, manual dispatch and build-only packaging PRs. Only scheduled and explicitly published master builds can sign sources. |
 | `ppa-psi-source.yml` | Targeted PPA PR build/install tests, explicit dispatch, or successful unified release branch completion; protected signing only on master |
 | `source-packaging.yml` | Source packaging/lock PRs, dispatch or release call |
 | `macos-packaging.yml` | Dispatch or reusable release call |

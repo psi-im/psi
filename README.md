@@ -41,6 +41,10 @@ sudo apt update
 sudo apt install psi
 ```
 
+For the rolling Psi+ build, install `psi-plus` from the same two PPAs.
+It can coexist with `psi`. The daily job targets Ubuntu 24.04 and 26.04
+on amd64 and arm64. APT handles updates for both clients.
+
 Packages are currently built for Ubuntu 24.04 LTS (Noble) and 26.04 LTS (Resolute), on amd64 and arm64. Check the PPA pages for current package availability. For other distributions or Ubuntu releases, see the distribution packages and source build instructions above.
 
 ### Other platforms

@@ -1,6 +1,10 @@
 #!/usr/bin/make -f
 
 include /usr/share/dpkg/architecture.mk
+include /usr/share/dpkg/pkg-info.mk
+
+# Snapshot APIs can precede an Iris release. Embed the pinned Iris only in Psi+.
+PSI_SNAPSHOT := $(if $(filter psi-plus,$(DEB_SOURCE)),ON,OFF)
 
 %:
 	dh $@ --buildsystem=cmake+ninja
@@ -11,7 +15,7 @@ override_dh_auto_configure:
 	dh_auto_configure -- \
 	    -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
 	    -DLIB_SUFFIX=/$(DEB_HOST_MULTIARCH) \
-	    -DPRODUCTION=ON -DUSE_QT6=ON -DBUNDLED_IRIS=OFF \
+	    -DPRODUCTION=ON -DUSE_QT6=ON -DPSI_PLUS=$(PSI_SNAPSHOT) -DBUNDLED_IRIS=$(PSI_SNAPSHOT) \
 	    -DIRIS_BUNDLED_QCA=OFF -DIRIS_SYSTEM_QCA=3 \
 	    -DIRIS_BUNDLED_USRSCTP=OFF -DIRIS_BUNDLED_OMEMO_C=OFF \
 	    -DUSE_KEYCHAIN=ON -DBUNDLED_KEYCHAIN=OFF \

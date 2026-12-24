@@ -13,6 +13,7 @@ from urllib.request import urlopen
 API = "https://api.launchpad.net/1.0"
 PACKAGES = {
     "psi": ("psi", {"psi"}),
+    "psi-plus": ("psi-plus", {"psi-plus"}),
     "jdns": ("libjdns", {"libjdns3", "libjdns-dev", "libqjdns-qt6-3", "libqjdns-qt6-dev", "jdns"}),
     "qca": ("qca3", {"libqca3-qt6-3", "libqca3-qt6-dev", "libqca3-qt6-plugins", "qca3-qt6-utils"}),
     "iris": ("iris", {"libiris-qt6-1", "libiris-qt6-dev"}),
@@ -207,6 +208,10 @@ def validate_manifest(data, directory=None):
         source = PACKAGES[name][0]
         upstream = entry["upstream"]
         pattern = r"(?:[0-9]+\.[0-9]+(?:\.[0-9]+)?|1\.6~(?:b|rc)[1-9][0-9]*)" if name == "psi" else r"[13]\.[0-9]+\.[0-9]+"
+        if name == "psi-plus":
+            if not re.fullmatch(r"[a-f0-9]{40}", entry["commit"]):
+                raise ValueError("Invalid Psi+ commit")
+            pattern = r"[0-9]+\.[0-9]+(?:\.[0-9]+)?\+git[1-9][0-9]*\.g" + entry["commit"][:12]
         if not re.fullmatch(pattern, upstream):
             raise ValueError("Invalid upstream version")
         suffix = {"noble": "ubuntu24.04.1", "resolute": "ubuntu26.04.1"}[data["series"]]
