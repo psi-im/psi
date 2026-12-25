@@ -36,7 +36,7 @@ local function audit_message(event)
     if to == "files@rooms.localhost" then
         local outer = tostring(stanza)
         if outer:find("omemo-ui-", 1, true) or outer:find("psi-omemo-", 1, true)
-            or outer:find("omemo-test-", 1, true) then
+            or outer:find("omemo-test-", 1, true) or stanza:get_child("replace", "urn:xmpp:message-correct:0") then
             module:log("error", "OMEMO_UI_PLAINTEXT_FILE %s %s", from, to)
         end
         if stanza:get_child("encrypted", modern) then
