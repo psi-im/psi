@@ -17,6 +17,8 @@ namespace MessageFileShares {
 // An aesgcm URL contains the decryption key and must never be sent in clear.
 bool requiresEncryption(const XMPP::Message &message);
 
+QList<QByteArray> omemoPublicationIds(const XMPP::Message &message, const XMPP::Jid &publisher);
+
 // Standalone body for a private JinglePub share on body-only OMEMO devices.
 QString jingleFallback(const XMPP::Reference &reference);
 bool hasJingleFallback(const XMPP::Message &message);

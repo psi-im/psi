@@ -239,6 +239,7 @@ jobs:
           if [[ "$ENCRYPTION_SUITE" == all || "$ENCRYPTION_SUITE" == omemo ]]; then
             # Independent fresh server/profiles: a failing retention scenario
             # must not hide an upload failure or session-only regression.
+            cases+=(omemo2:muc-jingle)
             for profile in legacy omemo2; do
               for scenario in no-upload over-limit files history session-only; do
                 cases+=("$profile:$scenario")
@@ -257,9 +258,12 @@ jobs:
             output="$RUNNER_TEMP/encryption-ui/$profile-$scenario"
             mkdir -p "$output"
             config="$GITHUB_WORKSPACE/tests/serverless/omemo-prosody.cfg.lua"
-            if [[ "$scenario" == no-upload ]]; then
+            if [[ "$scenario" == no-upload || "$scenario" == muc-jingle ]]; then
               sed '/^Component "upload.localhost"/,$d' "$config" > "$output/no-upload.cfg.lua"
               config="$output/no-upload.cfg.lua"
+              if [[ "$scenario" == muc-jingle ]]; then
+                echo 'Component "rooms.localhost" "muc"' >> "$config"
+              fi
             elif [[ "$scenario" == over-limit ]]; then
               cp "$config" "$output/over-limit.cfg.lua"
               config="$output/over-limit.cfg.lua"
@@ -298,6 +302,12 @@ jobs:
             if [[ "$profile" == otr ]]; then ns=urn:xmpp:otr:0; fi
             grep -F "OMEMO_UI_WIRE user01@localhost user02@localhost $ns" "$output/prosody.log" || failed=1
             grep -F "OMEMO_UI_WIRE user02@localhost user01@localhost $ns" "$output/prosody.log" || failed=1
+            if [[ "$scenario" == muc-jingle ]]; then
+              for user in user01 user02; do
+                grep -F "OMEMO_UI_MUC $user@localhost groupchat" "$output/prosody.log" || failed=1
+                grep -F "OMEMO_UI_MUC $user@localhost chat" "$output/prosody.log" || failed=1
+              done
+            fi
             if [[ "$profile" == openpgp-ox ]]; then
               grep -F "OX_BODYLESS_WIRE user01@localhost user02@localhost" "$output/prosody.log" || failed=1
               grep -F "OX_BODYLESS_WIRE user02@localhost user01@localhost" "$output/prosody.log" || failed=1

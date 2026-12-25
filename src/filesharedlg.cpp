@@ -87,7 +87,8 @@ FileShareDlg::FileShareDlg(PsiAccount *acc, const XMPP::Jid &myJid, const XMPP::
     jingleIcon_ = new QLabel(this);
     jingleLabel_ = new QLabel(this);
     sources->addWidget(httpIcon_);
-    sources->addWidget(new QLabel(QStringLiteral("HTTP Upload"), this));
+    httpLabel_ = new QLabel(QStringLiteral("HTTP Upload"), this);
+    sources->addWidget(httpLabel_);
     sources->addSpacing(12);
     sources->addWidget(jingleIcon_);
     sources->addWidget(jingleLabel_);
@@ -193,18 +194,33 @@ void FileShareDlg::updateSources(bool failed)
         }
         label->setPixmap(pixmap);
     };
-    draw(httpIcon_, QStyle::SP_DriveNetIcon, true, failed);
-    const bool available = !protectedShare || encryptionOptions_.omemoJingle;
-    draw(jingleIcon_, QStyle::SP_ComputerIcon, available, failed && available);
-    jingleLabel_->setText(!available ? tr("Jingle unavailable for encrypted sharing") : QStringLiteral("Jingle"));
-    jingleLabel_->setEnabled(available);
+    auto *client = account ? account->client() : nullptr;
+    auto *upload = client ? client->httpFileUploadManager() : nullptr;
+    const bool http = upload && upload->discoveryStatus() != XMPP::HttpFileUploadManager::DiscoNotFound;
+    const bool jingle = client && client->jingleManager()
+        && client->jingleManager()->isRegisteredApplication(XMPP::Jingle::FileTransfer::NS);
+    const auto source = [&](QLabel *icon, QLabel *label, QStyle::StandardPixmap pixmap, const QString &reason) {
+        const bool enabled = reason.isEmpty();
+        draw(icon, pixmap, enabled, failed && enabled);
+        label->setEnabled(enabled);
+        icon->setToolTip(reason);
+        label->setToolTip(reason);
+    };
+    source(httpIcon_, httpLabel_, QStyle::SP_DriveNetIcon,
+           http ? QString() : tr("No HTTP Upload service was discovered for this account."));
+    jingleLabel_->setText(QStringLiteral("Jingle"));
+    QString reason;
+    if (!jingle)
+        reason = tr("Jingle file transfer is not available for this account.");
+    else if (protectedShare && !encryptionOptions_.omemoJingle && !encryptionOptions_.omemoRoom)
+        reason = tr("Encrypted Jingle requires OMEMO in a direct chat or a supported group chat.");
+    source(jingleIcon_, jingleLabel_, QStyle::SP_ComputerIcon, reason);
 }
 
 void FileShareDlg::publish()
 {
     // The checkbox requires protection; clearing it is not a request for plaintext.
     // HTTP chooses its key delivery from the chat context at publication time.
-    // Only private OMEMO chats can issue a recipient-bound Jingle grant.
     encryptedUpload_ = encryptionOptions_.selected
         || (encryptionOptions_.available && ui->cb_encrypt->isChecked());
     failure_->hide();
@@ -276,7 +292,8 @@ void FileShareDlg::publish()
             publisher->publish(jid, mode, guard, done, [item](size_t bytes) {
                 if (item && item->fullSize())
                     item->setCurrentSize(qMin<quint64>(bytes, *item->fullSize()));
-            }, guard->encryptionOptions_.omemoJingle ? guard->recipient_ : XMPP::Jid());
+            }, guard->encryptionOptions_.omemoJingle ? guard->recipient_ : XMPP::Jid(),
+               guard->encryptionOptions_.omemoRoom);
         };
         // BoB is a plaintext source; encrypted attempts do not publish it.
         if (!encryptedUpload_ && publisher && publisher->mimeType().startsWith(QLatin1String("video/"))

@@ -27,7 +27,8 @@ serve it.
 | SameServer | Valid XMPP JIDs with the same domain as the serving account |
 | Public | Any valid XMPP requester |
 
-No per-recipient JID ACL is maintained. Access and encryption are independent:
+OMEMO publications additionally restrict access to specific bare JIDs.
+Each grant also has an encryption policy.
 
 | Encryption policy | Behavior |
 | --- | --- |
@@ -129,7 +130,15 @@ OMEMO protection. A start response binds one incoming offer to the account,
 full publisher JID and SID. Each range uses a separate session. Restarting
 the publisher currently invalidates these links. LinkOnly remains disabled.
 
-For a Jingle-only file the encrypted body carries the XEP-0358 start URI
+For OMEMO 2 group chats the initial grant denies every request. Only a
+successful encrypted send can set its recipient list, once, for the same
+account, room and publication ID. The list contains remote members from
+that send, excluding those Iris reported as uncovered. Later joins do
+not expand it. A failed or cancelled send leaves the grant closed. Room
+transfers use the publisher's real XMPP resource and require OMEMO.
+The room announcement carries the protected sources in SFS and SIMS.
+
+For a direct Jingle-only file the encrypted body carries the XEP-0358 start URI
 with Psi-specific size, sha256, name and type parameters. They allow
 Legacy OMEMO peers running this version of Psi to reconstruct a file card
 without SCE. OMEMO 2 also carries SFS and SIMS. If HTTP succeeds, the

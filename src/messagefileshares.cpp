@@ -146,6 +146,20 @@ namespace {
     }
 } // namespace
 
+QList<QByteArray> omemoPublicationIds(const XMPP::Message &message, const XMPP::Jid &publisher)
+{
+    QList<QByteArray> ids;
+    for (const auto &reference : message.references()) {
+        for (const auto &uri : reference.mediaSharing().sources) {
+            XMPP::Jid peer;
+            QString id;
+            if (XMPP::Jingle::JinglePub::parseStartUri(uri, &peer, &id) && peer == publisher && omemoPublication(id))
+                ids.append(QByteArray::fromHex(id.mid(10).toLatin1()));
+        }
+    }
+    return ids;
+}
+
 QString jingleFallback(const XMPP::Reference &reference)
 {
     XMPP::Jid publisher;

@@ -579,6 +579,30 @@ private slots:
         QVERIFY(!catalog->servedRecord(personal, { sha1, foreign }));
     }
 
+    void roomPublicationIsClosedUntilRecipientsAreFrozen()
+    {
+        const auto media = mediaOf("room payload", {});
+        const auto hashes = media.file.computedHashes();
+        const auto id = newId();
+        const Jid room("private@rooms.example.org"), bob("bob@example.org"), later("later@example.org");
+        FileSharingCatalog::ServingPolicy policy;
+        policy.roomBare = room.bare();
+        QVERIFY(!catalog->serve(corporate, self, media, {}, id, policy));
+        policy.encryption = Jingle::EncryptionPolicy::Required;
+        QVERIFY(catalog->serve(corporate, self, media, {}, id, policy));
+        QVERIFY(!catalog->servedRecord(corporate, hashes, id, alice));
+        QVERIFY(!catalog->authorizeRoom(personal, id, room, { alice.bare() }));
+        QVERIFY(!catalog->authorizeRoom(corporate, id, bob, { alice.bare() }));
+        QVERIFY(!catalog->authorizeRoom(corporate, id, room, {}));
+        QVERIFY(catalog->authorizeRoom(corporate, id, room, { alice.bare(), bob.bare() }));
+        QVERIFY(catalog->servedRecord(corporate, hashes, id, alice.withResource("phone")));
+        QVERIFY(catalog->servedRecord(corporate, hashes, id, bob));
+        QVERIFY(!catalog->authorizeRoom(corporate, id, room, { later.bare() }));
+        QVERIFY(!catalog->servedRecord(corporate, hashes, id, later));
+        QVERIFY(!catalog->servedRecord(corporate, hashes, id, room.withResource("Alice")));
+        QVERIFY(!catalog->servedRecord(corporate, hashes));
+    }
+
     void explicitPublicationsDoNotShareAuthorizationOrOverwriteLegacyGrants()
     {
         using Access = FileSharingCatalog::AccessScope;
@@ -724,7 +748,7 @@ private slots:
         QCOMPARE(query.value(0).toInt(), 1);
         QVERIFY(query.exec("PRAGMA user_version"));
         QVERIFY(query.next());
-        QCOMPARE(query.value(0).toInt(), 9);
+        QCOMPARE(query.value(0).toInt(), 10);
         QVERIFY(catalog->serve(corporate, self, mediaOf("payload", {}), {}));
     }
 

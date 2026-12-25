@@ -65,6 +65,19 @@ For both OMEMO profiles the shared workflow enables the existing RC history diag
 
 For both OMEMO profiles `--files` exercises the actual file drop and FileShareDlg, cancelled caption restoration, encrypted publication, a separate caption and attachment, original SFS MIME (OMEMO 2) or legacy filename extension, real Prosody XEP-0363 upload over trusted HTTPS, ciphertext length, and exact authenticated PNG bytes in the other profile's media cache. Both peers send different fixture images. The server rejects visible aesgcm key material, filenames and plaintext marker bodies. TLS certificate verification is not disabled.
 
+## Encrypted room file sharing and private messages
+
+Run `--profile omemo2 --muc-jingle` with the `rooms.localhost` MUC
+component and HTTP Upload disabled. Two owners join a members-only,
+non-anonymous room after the fixture provisions their bookmarks. Each
+client shares a distinct PNG. Alice pastes image data from the clipboard
+with a separate temporary filesystem when available. Bob drops a file.
+Both clients must verify an OMEMO JinglePub transfer and cache the exact
+peer payload. The probe also checks the sender's clipboard copy, opens
+the occupant chat from the room menu, and exchanges private messages
+while the direct roster chats remain open. Prosody records the encrypted
+room and private routes and checks for visible plaintext markers.
+
 ## Session-only encrypted history
 
 `--session-only` disables account logging in a fresh profile, sends the same 320 encrypted samples, requires bounded session-only rows and zero committed messages on both peers, then checks the actual EDB after clean shutdown for zero test events. The CI uses independent fresh Prosody/profile runs for history, session-only, and files per wire profile, sharing the same build; one failed case cannot mask the others.

@@ -94,7 +94,7 @@ public:
     // be delivered through an end-to-end encrypted message, never the unprotected source cache.
     void publish(const XMPP::Jid &myJid, PublicationMode mode, QObject *receiver,
                  PublicationCompletion finished, std::function<void(size_t)> progress = {},
-                 const XMPP::Jid &omemoRecipient = {});
+                 const XMPP::Jid &omemoRecipient = {}, bool omemoRoom = false);
 
     /**
      * Creates a download job from the current file metadata and sources.

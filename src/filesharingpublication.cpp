@@ -349,6 +349,11 @@ void FileSharingPublication::checkFinished()
 {
     if (!_notified && _httpFinished && _jingleFinished) {
         _notified = true;
+        // Completion handlers may immediately move the source into the file cache.
+        if (_ciphertext)
+            _ciphertext->close();
+        if (_plaintext)
+            _plaintext->close();
         emit finished();
     }
 }

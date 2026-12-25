@@ -122,7 +122,8 @@ public:
     // The same account-bound lookup is used by JinglePub and direct requests.
     FileSharingResponder::Lookup servedFileLookup(PsiAccount *account, const QByteArray &id = {});
     bool serveOmemo(PsiAccount *account, const XMPP::MediaSharing &media, const QString &path,
-                    const QByteArray &id, const XMPP::Jid &recipient);
+                    const QByteArray &id, const XMPP::Jid &recipient, bool room);
+    void authorizeRoomFiles(PsiAccount *account, const XMPP::Message &message, const QStringList &recipients);
     // The account answers remote requests for the file from now on, or no longer does.
     bool serve(PsiAccount *account, const XMPP::MediaSharing &media, const QString &localPath);
     void stopServing(PsiAccount *account, const QList<XMPP::Hash> &hashes);

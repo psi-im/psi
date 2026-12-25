@@ -28,6 +28,7 @@ public:
         AccessScope access;
         XMPP::Jingle::EncryptionPolicy encryption;
         QString recipientBare;
+        QString roomBare; // Deny all until the encrypted announcement fixes the recipient list.
         ServingPolicy(AccessScope access = AccessScope::Public,
                                 XMPP::Jingle::EncryptionPolicy encryption = XMPP::Jingle::EncryptionPolicy::Disabled) :
             access(access), encryption(encryption) { }
@@ -70,6 +71,8 @@ public:
     // Only this ID may be replaced; sharing the same bytes does not alter other grants.
     bool serve(const QString &account, const XMPP::Jid &self, const XMPP::MediaSharing &media,
                const QString &localPath, const PublicationId &id = {}, ServingPolicy policy = {});
+    bool authorizeRoom(const QString &account, const PublicationId &id, const XMPP::Jid &room,
+                       const QStringList &recipients);
     void stopServing(const QString &account, const PublicationId &id);
     void stopServing(const QString &account, const QList<XMPP::Hash> &hashes);
     bool isServed(const QString &account, const QList<XMPP::Hash> &hashes) const;

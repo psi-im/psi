@@ -139,6 +139,19 @@ bool FileSharingItem::initPublication(const HashSums &hashes)
     return cached;
 }
 
+static QString writeTemporaryShare(const QString &pattern, const QByteArray &data)
+{
+    QTemporaryFile file(QDir::temp().filePath(pattern));
+    if (!file.open() || file.write(data) != data.size() || !file.flush()) {
+        qWarning("Cannot stage shared file: %s", qPrintable(file.errorString()));
+        return {};
+    }
+    const auto path = file.fileName();
+    file.close();
+    file.setAutoRemove(false);
+    return path;
+}
+
 FileSharingItem::FileSharingItem(const QImage &image, PsiAccount *acc, FileSharingManager *manager) :
     QObject(manager), _acc(acc), _manager(manager), _fileType(FileType::TempFile)
 {
@@ -150,15 +163,7 @@ FileSharingItem::FileSharingItem(const QImage &image, PsiAccount *acc, FileShari
     _mimeType = QStringLiteral("image/png");
     if (!cached) {
         _fileSize = quint64(ba.size());
-        QTemporaryFile file(QDir::tempPath() + QString::fromLatin1("/psishare-XXXXXX.png"));
-        if (file.open()) {
-            file.write(ba);
-            file.setAutoRemove(false);
-            _fileName = file.fileName();
-            file.close();
-        } else {
-            qWarning("failed to open %s", qPrintable(file.errorString()));
-        }
+        _fileName = writeTemporaryShare(QStringLiteral("psishare-XXXXXX.png"), ba);
     }
 }
 
@@ -196,16 +201,8 @@ FileSharingItem::FileSharingItem(const QString &mime, const QByteArray &data, co
 
         QMimeDatabase  db;
         QString        fileExt = db.mimeTypeForData(data).suffixes().value(0);
-        QTemporaryFile file(QDir::tempPath() + QString::fromLatin1("/psi-XXXXXX")
-                            + (fileExt.isEmpty() ? fileExt : QString('.') + fileExt));
-        if (file.open()) {
-            file.write(data);
-            file.setAutoRemove(false);
-            _fileName = file.fileName();
-            file.close();
-        } else {
-            qWarning("failed to open %s", qPrintable(file.errorString()));
-        }
+        const auto suffix = fileExt.isEmpty() ? QString() : QLatin1Char('.') + fileExt;
+        _fileName = writeTemporaryShare(QStringLiteral("psi-XXXXXX") + suffix, data);
     }
 }
 
@@ -459,7 +456,7 @@ bool FileSharingItem::savePublishedFile()
 
 void FileSharingItem::publish(const XMPP::Jid &myJid, PublicationMode mode, QObject *receiver,
                               PublicationCompletion finished, std::function<void(size_t)> progress,
-                              const XMPP::Jid &omemoRecipient)
+                              const XMPP::Jid &omemoRecipient, bool omemoRoom)
 {
     if (!receiver || !finished)
         return;
@@ -475,7 +472,12 @@ void FileSharingItem::publish(const XMPP::Jid &myJid, PublicationMode mode, QObj
 
     // A protected attempt must not reuse the plaintext catalog or publish a
     // plaintext BoB thumbnail. This is source selection, not another workflow.
-    bool serveLocally = legacySourcesAllowed && savePublishedFile();
+    // Move clipboard images and recordings before the uploader opens its source.
+    // On Windows an open reader can prevent even a cross-volume copy-and-delete.
+    const bool prepareLocal = legacySourcesAllowed || omemoRoom || omemoRecipient.isValid()
+        || _fileType == FileType::TempFile;
+    const bool saved = prepareLocal && savePublishedFile();
+    bool serveLocally = legacySourcesAllowed && saved;
     const auto knownSources = legacySourcesAllowed ? _uris + _manager->knownSources(_acc, _sums) : QStringList {};
     const auto file = legacySourcesAllowed ? fileMetadata() : fileInfo(false);
     if (!file.hasComputedHashes() || (!legacySourcesAllowed && !file.size())) {
@@ -491,9 +493,10 @@ void FileSharingItem::publish(const XMPP::Jid &myJid, PublicationMode mode, QObj
     }
 
     QByteArray id;
-    if (!legacySourcesAllowed && omemoRecipient.isValid() && savePublishedFile()) {
+    if (!legacySourcesAllowed && (omemoRoom || omemoRecipient.isValid()) && saved) {
         id = QUuid::createUuid().toRfc4122();
-        serveLocally = _manager->serveOmemo(_acc, { file, {} }, localFilePath(), id, omemoRecipient);
+        serveLocally = _manager->serveOmemo(_acc, { file, {} }, localFilePath(), id,
+                                             omemoRoom ? Jid(myJid.bare()) : omemoRecipient, omemoRoom);
     }
 
     // The client owns a running attempt so that closing the dialog cannot
@@ -513,13 +516,13 @@ void FileSharingItem::publish(const XMPP::Jid &myJid, PublicationMode mode, QObj
         emit logChanged();
     });
     connect(publication, &FileSharingPublication::finished, publication,
-            [self, publication, guard, file, serveLocally, legacySourcesAllowed, finished = std::move(finished)]() {
+            [self, publication, guard, file, serveLocally, legacySourcesAllowed, saved, finished = std::move(finished)]() {
                 const auto reference = publication->reference();
                 const auto error = publication->errorString();
                 // Keep the original available to the local timeline, without registering
                 // a plaintext publication or storing the encrypted URL in legacy sources.
-                if (self && !legacySourcesAllowed && reference.isValid())
-                    self->savePublishedFile();
+                if (self && reference.isValid() && !saved && !self->savePublishedFile())
+                    qWarning("File published, but its local copy could not be cached");
                 if (self && legacySourcesAllowed) {
                     self->_uris = publication->sources();
                     self->_legacyPublication.clear();
