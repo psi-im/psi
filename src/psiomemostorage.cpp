@@ -27,6 +27,7 @@
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QStorageInfo>
 #include <QUuid>
 
 namespace {
@@ -197,6 +198,21 @@ PsiOmemoStorage::PsiOmemoStorage(const QString &dataPath, const QString &account
     db.setDatabaseName(filePath);
     if (!db.open()) {
         d->error = db.lastError().text();
+        return;
+    }
+    // A rollback-journal commit can block the UI on several disk syncs.
+    // Use WAL only for recognized local filesystems. Network mounts may
+    // lack the shared-memory semantics required by SQLite.
+    const auto fs = QStorageInfo(QFileInfo(filePath).canonicalPath()).fileSystemType().toLower();
+    if (fs == "ext4" || fs == "ext3" || fs == "xfs" || fs == "btrfs" || fs == "f2fs" || fs == "zfs"
+        || fs == "tmpfs" || fs == "apfs") {
+        QSqlQuery journal(db);
+        if (!journal.exec(QStringLiteral("PRAGMA journal_mode=WAL")) || !journal.next()
+            || journal.value(0).toString().compare(QLatin1String("wal"), Qt::CaseInsensitive) != 0)
+            qWarning() << "OMEMO storage: WAL unavailable, keeping the current journal mode";
+    }
+    if (!d->exec(QStringLiteral("PRAGMA synchronous=FULL"))) {
+        d->error = QStringLiteral("Could not enable durable OMEMO storage");
         return;
     }
     if (!d->initialize())

@@ -2,6 +2,15 @@
 // Exercise real SQLite persistence and Double Ratchet sessions over Iris's
 // in-memory PEP fixture. No real account or network service is used.
 #include "psiomemostorage.h"
+#include <QtCrypto>
+#ifdef QCA_STATIC
+#include <QtPlugin>
+#ifdef Q_OS_WIN
+Q_IMPORT_PLUGIN(qca_wincrypto)
+#else
+Q_IMPORT_PLUGIN(qca_ossl)
+#endif
+#endif
 #define main fixture_main
 #include "../../iris/tests/jingle/omemoelement.cpp"
 #undef main
