@@ -69,8 +69,11 @@ For both OMEMO profiles `--files` exercises the actual file drop and FileShareDl
 
 Run `--profile omemo2 --muc-jingle` with the `rooms.localhost` MUC
 component and HTTP Upload disabled. Two owners join a members-only,
-non-anonymous room after the fixture provisions their bookmarks. Each
-client shares a distinct PNG. Alice pastes image data from the clipboard
+non-anonymous room advertising XEP-0421. Alice sends a message and uses
+Up to correct it after both clients display the original. Both timelines
+must show the revised text exactly once and drop the original.
+
+Each client shares a distinct PNG. Alice pastes image data from the clipboard
 with a separate temporary filesystem when available. Bob drops a file.
 Both clients must verify an OMEMO JinglePub transfer and cache the exact
 peer payload. The probe also checks the sender's clipboard copy, opens

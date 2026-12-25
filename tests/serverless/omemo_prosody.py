@@ -49,6 +49,12 @@ def prepare_file_room(clients):
                "<field var='muc#roomconfig_whois'><value>anyone</value></field>"
                "</x></query></iq>")
     owner.iq("configure")
+    owner.send(f"<iq type='get' to='{room}' id='room-info'>"
+               "<query xmlns='http://jabber.org/protocol/disco#info'/></iq>")
+    info = ET.fromstring(owner.iq("room-info"))
+    if not any(f.get("var") == "urn:xmpp:occupant-id:0"
+               for f in info.iter("{http://jabber.org/protocol/disco#info}feature")):
+        raise RuntimeError("The encrypted correction fixture requires XEP-0421")
     owner.send(f"<iq type='set' to='{room}' id='grant'><query xmlns='http://jabber.org/protocol/muc#admin'>"
                "<item jid='user02@localhost' affiliation='owner'/></query></iq>")
     owner.iq("grant")
@@ -556,6 +562,12 @@ def run(args, base):
         if args.muc_jingle:
             (barriers / "room-start").touch()
             wait_for(lambda: marker("UI-PROBE OMEMO ROOM READY"), "both encrypted room windows", processes)
+            (barriers / "room-original").touch()
+            wait_for(lambda: marker("UI-PROBE OMEMO ROOM ORIGINAL"), "original on both timelines", processes)
+            (barriers / "room-edit").touch()
+            wait_for(lambda: marker("UI-PROBE OMEMO ROOM CORRECTED"),
+                     "one revised message on both timelines", processes)
+            print("OMEMO_UI_MUC_CORRECTION_PASS", flush=True)
         if files:
             (barriers / "file-start").touch()
             wait_for(lambda: marker("UI-PROBE OMEMO FILE SENT"),
