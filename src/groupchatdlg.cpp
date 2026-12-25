@@ -104,6 +104,7 @@
 #include <QScrollBar>
 #include <QPushButton>
 #include <QTextCursor>
+#include <QLoggingCategory>
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -125,6 +126,8 @@ static const QString geometryOption = "options.ui.muc.size";
 //----------------------------------------------------------------------------
 #include "filesharedlg.h"
 #include "iris/xmpp_xmlcommon.h"
+
+Q_LOGGING_CATEGORY(roomSendTiming, "psi.muc.send.timing", QtWarningMsg)
 
 class StatusPingTask : public Task {
     Q_OBJECT
@@ -2615,6 +2618,9 @@ void GCMainDlg::message(const Message &_m, const PsiEvent::Ptr &e)
     QString       from = dm.from().resource();
     d->alert           = false;
 
+    if (from == d->self && !dm.spooled() && pendingEchoTimers_.contains(dm.id()))
+        qCDebug(roomSendTiming) << "echoMs" << pendingEchoTimers_.take(dm.id()).elapsed();
+
     if (dm.getMUCStatuses().contains(100)) {
         d->nonAnonymous = true;
     }
@@ -3456,6 +3462,7 @@ void GCMainDlg::closeRoomEncryptionSession()
 {
     delete roomEncryptionScope_.data();
     roomEncryptionScope_.clear();
+    pendingEchoTimers_.clear();
     uncoveredRoomRecipients_.clear();
     activeRoomMethod_.clear();
     disconnect(roomMembershipInvalidated_);
@@ -3555,7 +3562,9 @@ void GCMainDlg::prepareEncryptedGroupchat(const Message &message, const QString 
         return;
     }
     const QPointer<QObject> scope = roomEncryptionScope_;
-    d->mucManager->requestMemberJids(this, [this, scope, message, methodId, allowTrustPrompt](
+    QElapsedTimer membership;
+    membership.start();
+    d->mucManager->requestMemberJids(this, [this, scope, message, methodId, allowTrustPrompt, membership](
                                               bool ok, const QList<Jid> &members, const QString &error) {
         if (!scope || !ok || members.isEmpty()) {
             appendSysMsg(tr("Encrypted message was NOT sent: %1").arg(!scope
@@ -3563,6 +3572,7 @@ void GCMainDlg::prepareEncryptedGroupchat(const Message &message, const QString 
                              : ok ? tr("The room has no known member JIDs") : error), true);
             return;
         }
+        qCDebug(roomSendTiming) << "membershipMs" << membership.elapsed() << "members" << members.size();
         sendEncryptedGroupchat(message, methodId, members, allowTrustPrompt);
     });
 }
@@ -3641,8 +3651,16 @@ void GCMainDlg::sendEncryptedGroupchat(const Message &message, const QString &me
     if (sent.id().isEmpty())
         sent.setId(client->genUniqueId());
     const QPointer<QObject> scope = roomEncryptionScope_;
+    QElapsedTimer encryption;
+    encryption.start();
     auto *job = client->sendEncrypted(sent.toStanza(&client->stream()).element(), roomEncryptionSession_.data(), context);
-    const auto finished = [this, scope, job, message, methodId, members, allowTrustPrompt]() {
+    const auto finished = [this, scope, job, message, methodId, members, allowTrustPrompt, encryption, id = sent.id()] {
+        if (scope && job->success() && roomSendTiming().isDebugEnabled()) {
+            qCDebug(roomSendTiming) << "encryptAndSendMs" << encryption.elapsed();
+            if (pendingEchoTimers_.size() >= 64)
+                pendingEchoTimers_.clear();
+            pendingEchoTimers_[id].start();
+        }
         pendingEncryptedMessages_.remove(job);
         if (job->success()) {
             auto uncovered = job->metadata().details.value(QStringLiteral("uncoveredRecipients")).toStringList();

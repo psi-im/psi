@@ -27,6 +27,7 @@
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QStorageInfo>
 #include <QUuid>
 
 namespace {
@@ -197,6 +198,21 @@ PsiOmemoStorage::PsiOmemoStorage(const QString &dataPath, const QString &account
     db.setDatabaseName(filePath);
     if (!db.open()) {
         d->error = db.lastError().text();
+        return;
+    }
+    // A rollback-journal commit can block the UI on several disk syncs.
+    // Use WAL only for recognized local filesystems. Network mounts may
+    // lack the shared-memory semantics required by SQLite.
+    const auto fs = QStorageInfo(QFileInfo(filePath).canonicalPath()).fileSystemType().toLower();
+    if (fs == "ext4" || fs == "ext3" || fs == "xfs" || fs == "btrfs" || fs == "f2fs" || fs == "zfs"
+        || fs == "tmpfs" || fs == "apfs") {
+        QSqlQuery journal(db);
+        if (!journal.exec(QStringLiteral("PRAGMA journal_mode=WAL")) || !journal.next()
+            || journal.value(0).toString().compare(QLatin1String("wal"), Qt::CaseInsensitive) != 0)
+            qWarning() << "OMEMO storage: WAL unavailable, keeping the current journal mode";
+    }
+    if (!d->exec(QStringLiteral("PRAGMA synchronous=FULL"))) {
+        d->error = QStringLiteral("Could not enable durable OMEMO storage");
         return;
     }
     if (!d->initialize())
@@ -503,21 +519,15 @@ bool PsiOmemoStorage::removePreKeyPair(uint32_t keyId)
     return q.exec();
 }
 
-bool PsiOmemoStorage::addDevice(const QString &jid, uint32_t deviceId, const Device &device)
+namespace {
+bool writeDevice(QSqlDatabase &db, const QString &owner, uint32_t deviceId, const XMPP::OmemoStorage::Device &device)
 {
-    const QString owner = bareJid(jid);
-    auto          db    = d->database();
-    if (!db.transaction())
-        return false;
-
     QSqlQuery clear(db);
     clear.prepare(QStringLiteral("DELETE FROM omemo_protocol_state WHERE jid = ? AND device_id = ?"));
     clear.addBindValue(owner);
     clear.addBindValue(deviceId);
-    if (!clear.exec()) {
-        db.rollback();
+    if (!clear.exec())
         return false;
-    }
 
     QSqlQuery stateQuery(db);
     stateQuery.prepare(
@@ -538,10 +548,8 @@ bool PsiOmemoStorage::addDevice(const QString &jid, uint32_t deviceId, const Dev
         stateQuery.bindValue(9, it->unrespondedSentStanzasCount);
         stateQuery.bindValue(10, it->unrespondedReceivedStanzasCount);
         stateQuery.bindValue(11, dateTimeToDb(it->removalFromDeviceListDate));
-        if (!stateQuery.exec()) {
-            db.rollback();
+        if (!stateQuery.exec())
             return false;
-        }
         stateQuery.finish();
     }
 
@@ -558,10 +566,8 @@ bool PsiOmemoStorage::addDevice(const QString &jid, uint32_t deviceId, const Dev
         identity.addBindValue(deviceId);
         if (!legacy->keyId.isEmpty())
             identity.addBindValue(legacy->keyId);
-        if (!identity.exec()) {
-            db.rollback();
+        if (!identity.exec())
             return false;
-        }
 
         QSqlQuery session(db);
         if (legacy->session.isEmpty()) {
@@ -574,10 +580,8 @@ bool PsiOmemoStorage::addDevice(const QString &jid, uint32_t deviceId, const Dev
         session.addBindValue(deviceId);
         if (!legacy->session.isEmpty())
             session.addBindValue(legacy->session);
-        if (!session.exec()) {
-            db.rollback();
+        if (!session.exec())
             return false;
-        }
 
         if (!legacy->removalFromDeviceListDate.isValid()) {
             QSqlQuery insertDevice(db);
@@ -586,28 +590,22 @@ bool PsiOmemoStorage::addDevice(const QString &jid, uint32_t deviceId, const Dev
             insertDevice.addBindValue(owner);
             insertDevice.addBindValue(deviceId);
             insertDevice.addBindValue(legacy->label);
-            if (!insertDevice.exec()) {
-                db.rollback();
+            if (!insertDevice.exec())
                 return false;
-            }
             QSqlQuery label(db);
             label.prepare(QStringLiteral("UPDATE devices SET label = ? WHERE jid = ? AND device_id = ?"));
             label.addBindValue(legacy->label);
             label.addBindValue(owner);
             label.addBindValue(deviceId);
-            if (!label.exec()) {
-                db.rollback();
+            if (!label.exec())
                 return false;
-            }
         } else {
             QSqlQuery removeActive(db);
             removeActive.prepare(QStringLiteral("DELETE FROM devices WHERE jid = ? AND device_id = ?"));
             removeActive.addBindValue(owner);
             removeActive.addBindValue(deviceId);
-            if (!removeActive.exec()) {
-                db.rollback();
+            if (!removeActive.exec())
                 return false;
-            }
         }
     } else {
         // Do not expose an OMEMO-2-only device to a downgraded legacy plugin.
@@ -615,14 +613,43 @@ bool PsiOmemoStorage::addDevice(const QString &jid, uint32_t deviceId, const Dev
         removeLegacyActive.prepare(QStringLiteral("DELETE FROM devices WHERE jid = ? AND device_id = ?"));
         removeLegacyActive.addBindValue(owner);
         removeLegacyActive.addBindValue(deviceId);
-        if (!removeLegacyActive.exec()) {
+        if (!removeLegacyActive.exec())
+            return false;
+    }
+
+    return true;
+}
+} // namespace
+
+bool PsiOmemoStorage::addDevice(const QString &jid, uint32_t deviceId, const Device &device)
+{
+    auto db = d->database();
+    if (!db.transaction())
+        return false;
+    if (writeDevice(db, bareJid(jid), deviceId, device) && db.commit())
+        return true;
+    db.rollback();
+    return false;
+}
+
+#ifdef IRIS_OMEMO_BATCH_STORAGE
+bool PsiOmemoStorage::storeDevices(const QList<Update> &updates)
+{
+    auto db = d->database();
+    if (!db.transaction())
+        return false;
+    for (const auto &update : updates) {
+        if (!writeDevice(db, update.owner, update.id, update.device)) {
             db.rollback();
             return false;
         }
     }
-
-    return db.commit();
+    if (db.commit())
+        return true;
+    db.rollback();
+    return false;
 }
+#endif
 
 bool PsiOmemoStorage::removeDevice(const QString &jid, uint32_t deviceId)
 {

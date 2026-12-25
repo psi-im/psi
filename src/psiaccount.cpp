@@ -165,6 +165,7 @@
 #include <QInputDialog>
 #include <QLayout>
 #include <QList>
+#include <QElapsedTimer>
 #include <QLoggingCategory>
 #include "mucmetadatalog.h"
 #include <QMap>
@@ -202,6 +203,7 @@ typedef int socklen_t;
 using namespace XMPP;
 
 Q_LOGGING_CATEGORY(serverlessLifecycleLog, "psi.serverless.lifecycle", QtWarningMsg)
+Q_LOGGING_CATEGORY(chatSendTiming, "psi.chat.send.timing", QtWarningMsg)
 Q_LOGGING_CATEGORY(rttDeliveryLog, "psi.rtt.delivery", QtWarningMsg)
 
 static AdvancedConnector::Proxy convert_proxy(const UserAccount &acc, const Jid &jid)
@@ -5867,11 +5869,16 @@ void PsiAccount::sendEncryptedMessage(const Message &message, bool log, const QS
         fail(tr("The selected encryption session is unavailable."));
         return;
     }
+    QElapsedTimer sendTimer;
+    sendTimer.start();
     auto *job = d->client->sendMessageEncrypted(sent, session, operation);
+    qCDebug(chatSendTiming) << "synchronousSendMs" << sendTimer.elapsed() << "finished" << job->isFinished();
     if (transient)
         session->close();
     const Jid  recipient       = sent.to();
-    const auto finishEncrypted = [this, job, recipient, trustPeer, sent, log, methodId, sessionGuard, boundToChatSession, delivery] {
+    const auto finishEncrypted = [this, job, recipient, trustPeer, sent, log, methodId, sessionGuard,
+                                  boundToChatSession, delivery, sendTimer] {
+        qCDebug(chatSendTiming) << "encryptAndSendMs" << sendTimer.elapsed();
         // The Client convenience API consumes the encryption result before
         // notifying this caller. Success means encryption, not delivery.
         job->deleteLater();
