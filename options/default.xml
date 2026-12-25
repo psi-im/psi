@@ -132,10 +132,7 @@
                 <auto-download-size type="int">5242880</auto-download-size>
                 <warn-before-clear type="bool">true</warn-before-clear>
                 <only-paste-template type="bool">false</only-paste-template>
-                <css type="QString">/*Last message correction*/
-QWidget#bottomFrame>QWidget>QTextEdit[correction="true"] {
-      background-color: rgb(160,160,0);
-}</css>
+                <css type="QString"></css>
                 <status-with-priority comment="Show priority with status change" type="bool">false</status-with-priority>
                 <log-height type="int">325</log-height>
                 <chatedit-height type="int">10</chatedit-height>

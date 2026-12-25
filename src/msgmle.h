@@ -43,9 +43,7 @@ class QToolButton;
 class SpellHighlighter;
 
 class ChatEdit : public QTextEdit {
-    void updateBackground();
     void editLastMessage();
-    void cancelCorrection();
     void updateCorrectionActions();
 
     Q_OBJECT
@@ -71,12 +69,7 @@ public:
     void              setLastMessageId(const QString &id);
     const QString    &correctionId() const { return _correctionId; }
     const QString    &lastMessageId() { return lastId; }
-    void              resetCorrection()
-    {
-        _correctionId.clear();
-        correctionDraft_.clear();
-        updateBackground();
-    }
+    void              resetCorrection();
     CapitalLettersController *capitalizer();
     void                      addSoundRecButton();
     bool                      hasSoundRecButton() const { return !recButton_.isNull(); }
@@ -90,6 +83,7 @@ public slots:
     void doHTMLTextMenu();
     void setCssString(const QString &css);
     void insertAsQuote(const QString &text);
+    void cancelCorrection();
     void startCorrection(const QString messageId, const QString &text);
 
 protected slots:
@@ -105,6 +99,7 @@ protected slots:
     void setRigthMargin();
 
 signals:
+    void correctionChanged(const QString &originalText);
     void fileSharingRequested(const QMimeData *);
 
 protected:
@@ -150,7 +145,6 @@ private:
     EmojiSupport::ClassicSmileyConversion classicSmileyConversion_;
     HTMLTextController       *controller_  = nullptr;
     CapitalLettersController *capitalizer_ = nullptr;
-    // bool                           correction   = false;
     QString                        lastId;
     QString                        _correctionId;
     QPointer<QLayout>              layout_;

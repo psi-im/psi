@@ -287,8 +287,38 @@ public:
         const auto sent = QStringLiteral("serverless-ui-test");
         auto isCorrection = [edit] { return edit->property("correction").toBool(); };
 
+        auto *preview = edit->parentWidget()->findChild<QWidget *>("composerReplyPreview");
+        if (!preview || preview->isVisible())
+            return false;
+        auto *title = preview->findChild<QLabel *>("previewTitle");
+        auto *original = preview->findChild<QTextEdit *>("previewText");
+        auto *dismiss = preview->findChild<QPushButton *>("previewDismiss");
+        const auto base = edit->palette().color(QPalette::Base);
         QTest::keyClick(edit, Qt::Key_Up);
-        if (edit->toPlainText() != sent || !isCorrection())
+        if (edit->toPlainText() != sent || !isCorrection() || !preview->isVisible()
+            || !title || title->text() != QStringLiteral("Editing message") || !original || !dismiss
+            || edit->palette().color(QPalette::Base) != base)
+            return false;
+        edit->setPlainText(QStringLiteral("changed"));
+        edit->selectAll();
+        if (original->toPlainText() != sent)
+            return false;
+        QPointer<QWidget> dialog = widget;
+        QTest::keyClick(edit, Qt::Key_Escape);
+        if (!dialog || !dialog->isVisible() || !edit->document()->isEmpty() || isCorrection() || preview->isVisible())
+            return false;
+
+        const auto pending = QStringLiteral("unfinished draft");
+        edit->setPlainText(pending);
+        if (!QMetaObject::invokeMethod(edit, "startCorrection", Q_ARG(QString, QStringLiteral("test-id")),
+                                       Q_ARG(QString, sent)) || !preview->isVisible())
+            return false;
+        dismiss->click();
+        if (isCorrection() || preview->isVisible() || edit->toPlainText() != pending)
+            return false;
+        edit->clear();
+        QTest::keyClick(edit, Qt::Key_Up);
+        if (!isCorrection())
             return false;
         QTest::keyClick(edit, Qt::Key_Down);
         if (!edit->document()->isEmpty() || isCorrection())
@@ -296,7 +326,7 @@ public:
 
         QTest::keyClick(edit, Qt::Key_Up);
         QTest::keyClick(edit, Qt::Key_Up, Qt::ControlModifier);
-        if (edit->toPlainText() != sent || isCorrection())
+        if (edit->toPlainText() != sent || isCorrection() || preview->isVisible())
             return false;
         QTest::keyClick(edit, Qt::Key_Down, Qt::ControlModifier);
         if (!edit->document()->isEmpty() || isCorrection())

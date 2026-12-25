@@ -229,12 +229,26 @@ bool PsiOptions::exists(QString fileName) { return OptionsTree::exists(fileName)
  */
 // Migrate each loaded layer before merging it with defaults, so explicit new
 // keys win and an old profile can still override the system defaults.
-static void migrateMediaOptions(QDomElement root)
+static void migrateChatOptions(QDomElement root)
 {
     auto ui = root.firstChildElement("options").firstChildElement("ui");
     auto chat = ui.firstChildElement("chat");
     if (chat.isNull())
         return;
+
+    // Retire only the old bundled rule, preserving any user-supplied QSS.
+    auto css = chat.firstChildElement("css");
+    const auto oldRule = QStringLiteral(R"(/*Last message correction*/
+QWidget#bottomFrame>QWidget>QTextEdit[correction="true"] {
+      background-color: rgb(160,160,0);
+})");
+    auto style = css.text();
+    if (style.startsWith(oldRule)) {
+        style.remove(0, oldRule.size());
+        while (!css.firstChild().isNull())
+            css.removeChild(css.firstChild());
+        css.appendChild(root.ownerDocument().createTextNode(style));
+    }
 
     auto oldSize = chat.firstChildElement("groupchat-auto-download-size");
     auto oldPreviews = chat.firstChildElement("show-previews");
@@ -264,7 +278,7 @@ bool PsiOptions::load(QString file)
     if (!AtomicXmlFile(file).loadDocument(&doc))
         return false;
     auto root = doc.documentElement();
-    migrateMediaOptions(root);
+    migrateChatOptions(root);
     return loadOptions(root, "options", ApplicationInfo::optionsNS());
 }
 
@@ -359,7 +373,7 @@ void PsiOptions::getOptionsStorage_finished()
     if (t->success()) {
         QDomElement e = t->options();
         e.setAttribute("xmlns", ApplicationInfo::optionsNS());
-        migrateMediaOptions(e);
+        migrateChatOptions(e);
         loadOptions(e, "options", ApplicationInfo::optionsNS());
     }
 }
