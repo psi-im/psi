@@ -49,6 +49,45 @@ void checkDeviceTrust(PsiOmemoStorage &storage, EncryptionTrustLevel expected)
 class OmemoStorageTest : public QObject {
     Q_OBJECT
 private slots:
+#ifdef IRIS_OMEMO_BATCH_STORAGE
+    void batchIsAtomicAcrossDevicesAndProfiles()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        PsiOmemoStorage storage(dir.path(), Account);
+        QVERIFY(storage.addDevice(Peer.bare(), DeviceId, device()));
+        auto updated = device();
+        updated.protocols[OmemoProtocol::Omemo2].session = QByteArray("advanced");
+        updated.protocols[OmemoProtocol::Legacy].session = QByteArray("legacy-advanced");
+        const QList<OmemoBatchStorage::Update> updates {
+            { Peer.bare(), DeviceId, updated }, { Peer.bare(), DeviceId + 1, updated }
+        };
+        const auto connection = QStringLiteral("reject-second-device");
+        {
+            auto db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection);
+            db.setDatabaseName(dir.filePath(QStringLiteral("omemo-%1.sqlite").arg(Account)));
+            QVERIFY(db.open());
+            QSqlQuery query(db);
+            QVERIFY(query.exec(QStringLiteral("CREATE TRIGGER reject_second BEFORE INSERT ON omemo_protocol_state "
+                                              "WHEN NEW.device_id = 43 BEGIN SELECT RAISE(ABORT, 'test'); END")));
+            QVERIFY(!storage.storeDevices(updates));
+            const auto before = storage.allData().devices.value(Peer.bare());
+            QCOMPARE(before.size(), 1);
+            const auto profiles = before.value(DeviceId).protocols;
+            QCOMPARE(profiles.value(OmemoProtocol::Omemo2).session, QByteArray("modern-session"));
+            QCOMPARE(profiles.value(OmemoProtocol::Legacy).session, QByteArray("legacy-session"));
+            QVERIFY(query.exec(QStringLiteral("DROP TRIGGER reject_second")));
+        }
+        QSqlDatabase::removeDatabase(connection);
+        QVERIFY(storage.storeDevices(updates));
+        const auto after = storage.allData().devices.value(Peer.bare());
+        QCOMPARE(after.size(), 2);
+        for (const auto &record : after) {
+            QCOMPARE(record.protocols.value(OmemoProtocol::Omemo2).session, QByteArray("advanced"));
+            QCOMPARE(record.protocols.value(OmemoProtocol::Legacy).session, QByteArray("legacy-advanced"));
+        }
+    }
+#endif
 #ifdef IRIS_OMEMO_SIGNED_PREKEY_RETIREMENT
     void signedPreKeyRetirementSurvivesMigrationAndRestart()
     {

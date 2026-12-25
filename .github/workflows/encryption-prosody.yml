@@ -13,6 +13,8 @@ on:
       - 'src/pluginmethodadapter.h'
       - 'plugins/include/encryptionmethod*.h'
       - 'tests/account/messagereceipt.cpp'
+      - 'tests/account/omemostorage*.cpp'
+      - 'src/psiomemostorage.*'
       - 'tests/account/CMakeLists.txt'
       - 'tests/serverless/gui_driver.cpp'
       - 'tests/serverless/probe.json'
@@ -111,6 +113,9 @@ jobs:
         run: |
           echo "Testing bundled QCA $QCA_TAG ($QCA_COMMIT) from Iris dependency lock"
           targets=(psi serverless_ui_probe account_message_receipt_test filesharing_publication_test)
+          if [[ "$ENCRYPTION_SUITE" == all || "$ENCRYPTION_SUITE" == omemo ]]; then
+            targets+=(account_omemo_storage_test account_omemo_exchange_test)
+          fi
           extra=()
           if [[ "$ENCRYPTION_SUITE" == all || "$ENCRYPTION_SUITE" == otr ]]; then
             extra+=(-DPSI_ENABLE_OTR_PROSODY_TEST=ON
@@ -135,6 +140,9 @@ jobs:
             "${extra[@]}"
           cmake --build build --target "${targets[@]}" --parallel 4
           ctest --test-dir build --output-on-failure -R '^account_message_receipt$'
+          if [[ "$ENCRYPTION_SUITE" == all || "$ENCRYPTION_SUITE" == omemo ]]; then
+            QT_LOGGING_RULES='iris.omemo.timing.debug=true' ctest --test-dir build --no-tests=error -V -R '^account_omemo_(storage|exchange)$'
+          fi
           ctest --test-dir build --no-tests=error --output-on-failure -R '^filesharing_publication$'
       - name: Verify bundled QCA linkage
         id: linkage

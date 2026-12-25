@@ -24,7 +24,13 @@
 #include <memory>
 #include <optional>
 
-class PsiOmemoStorage final : public XMPP::OmemoStorage, public XMPP::EncryptionTrustStorage {
+#ifdef IRIS_OMEMO_BATCH_STORAGE
+using PsiOmemoStorageBase = XMPP::OmemoBatchStorage;
+#else
+using PsiOmemoStorageBase = XMPP::OmemoStorage;
+#endif
+
+class PsiOmemoStorage final : public PsiOmemoStorageBase, public XMPP::EncryptionTrustStorage {
 public:
     enum class LegacyTrust { Undecided = 0, Trusted = 1, Untrusted = 2 };
 
@@ -41,6 +47,9 @@ public:
     bool      addPreKeyPairs(const QHash<uint32_t, QByteArray> &keyPairs) override;
     bool      removePreKeyPair(uint32_t keyId) override;
     bool      addDevice(const QString &jid, uint32_t deviceId, const Device &device) override;
+#ifdef IRIS_OMEMO_BATCH_STORAGE
+    bool      storeDevices(const QList<Update> &updates) override;
+#endif
     bool      removeDevice(const QString &jid, uint32_t deviceId) override;
     bool      removeDevices(const QString &jid) override;
     bool      resetAll() override;

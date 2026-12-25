@@ -30,6 +30,7 @@
 #include "widgets/MamHistorySource.h"
 
 #include <QDialog>
+#include <QElapsedTimer>
 #include <QHash>
 #include <QPointer>
 #include <QSet>
@@ -212,6 +213,7 @@ private:
     QMetaObject::Connection roomMembershipInvalidated_;
     QMetaObject::Connection roomMethodUnregistered_;
     QSet<XMPP::EncryptionJob *> pendingEncryptedMessages_;
+    QHash<QString, QElapsedTimer> pendingEchoTimers_;
     void closeRoomEncryptionSession();
     void cancelPendingEncryptedMessages();
     QString roomEncryptionError(const QString &methodId) const;
