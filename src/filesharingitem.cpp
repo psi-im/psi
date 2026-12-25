@@ -459,7 +459,7 @@ bool FileSharingItem::savePublishedFile()
 
 void FileSharingItem::publish(const XMPP::Jid &myJid, PublicationMode mode, QObject *receiver,
                               PublicationCompletion finished, std::function<void(size_t)> progress,
-                              const XMPP::Jid &omemoRecipient)
+                              const XMPP::Jid &omemoRecipient, bool omemoRoom)
 {
     if (!receiver || !finished)
         return;
@@ -491,9 +491,10 @@ void FileSharingItem::publish(const XMPP::Jid &myJid, PublicationMode mode, QObj
     }
 
     QByteArray id;
-    if (!legacySourcesAllowed && omemoRecipient.isValid() && savePublishedFile()) {
+    if (!legacySourcesAllowed && (omemoRoom || omemoRecipient.isValid()) && savePublishedFile()) {
         id = QUuid::createUuid().toRfc4122();
-        serveLocally = _manager->serveOmemo(_acc, { file, {} }, localFilePath(), id, omemoRecipient);
+        serveLocally = _manager->serveOmemo(_acc, { file, {} }, localFilePath(), id,
+                                             omemoRoom ? Jid(myJid.bare()) : omemoRecipient, omemoRoom);
     }
 
     // The client owns a running attempt so that closing the dialog cannot

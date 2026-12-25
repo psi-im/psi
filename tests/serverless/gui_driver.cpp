@@ -55,7 +55,7 @@ public:
     QString           lastRestartUiStatus;
     qint64            deletionStarted = -1;
     qint64            restartOnlineSince = -1;
-    QPointer<QWidget> options, chat;
+    QPointer<QWidget> options, chat, rosterChat;
     explicit Driver(QObject *parent) : QObject(parent)
     {
         elapsed.start();
@@ -1161,7 +1161,31 @@ public:
             stage = 20;
         } else if (stage >= 20 && stage <= 22) {
             omemoHistoryStep(alice);
-        } else if ((stage == 9 || stage == 23) && !pgp && !otr && omemoBarrier("file-start")) {
+        } else if (stage == 9 && omemoBarrier("room-start")) {
+            for (auto *room : QApplication::allWidgets()) {
+                if (!room->inherits("GCMainDlg") || !room->isVisible())
+                    continue;
+                auto *menu = encryptionMenu(room);
+                if (!menu || !QMetaObject::invokeMethod(menu, "aboutToShow", Qt::DirectConnection))
+                    return;
+                if (!hasEncryptionSelection(menu, method)) {
+                    for (auto *action : menu->actions()) {
+                        if (action->isEnabled() && action->data().toString() == method) {
+                            action->trigger();
+                            break;
+                        }
+                    }
+                    return;
+                }
+                rosterChat = chat;
+                chat = room;
+                room->raise();
+                QApplication::setActiveWindow(room->window());
+                qInfo("UI-PROBE OMEMO ROOM READY");
+                stage = 40;
+                return;
+            }
+        } else if ((stage == 9 || stage == 23 || stage == 40) && !pgp && !otr && omemoBarrier("file-start")) {
             auto *area = qobject_cast<QAbstractScrollArea *>(historyTimeline());
             if (!area) {
                 fail("Native file sharing timeline missing");
@@ -1171,9 +1195,49 @@ public:
             stage = 30;
         } else if (stage >= 30 && stage <= 35) {
             omemoFileStep(alice);
+        } else if (stage == 36 && omemoBarrier("private-open")) {
+            stage = 41;
+            // Exercise the room's actual occupant action, with the roster chat still open.
+            QTimer::singleShot(0, this, [this] {
+                auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+                if (menu) {
+                    for (auto *action : menu->actions()) {
+                        if (action->data().toInt() == 1 && action->isEnabled()) {
+                            menu->setActiveAction(action);
+                            QTest::keyClick(menu, Qt::Key_Return);
+                            return;
+                        }
+                    }
+                    menu->close();
+                }
+                fail("Could not select the room private chat action");
+            });
+            const QString nick = alice ? QStringLiteral("Bob") : QStringLiteral("Alice");
+            if (!QMetaObject::invokeMethod(chat, "doContactContextMenu", Qt::DirectConnection, Q_ARG(QString, nick)))
+                fail("Missing room occupant menu");
+        } else if (stage == 41) {
+            for (auto *widget : QApplication::allWidgets()) {
+                if (widget != rosterChat.data() && widget->inherits("ChatDlg") && widget->isVisible()) {
+                    chat = widget;
+                    stage = 42;
+                    qInfo("UI-PROBE OMEMO PRIVATE READY");
+                    return;
+                }
+            }
+        } else if (stage == 42 && omemoBarrier("private-send")) {
+            stage = 43;
+            if (!sendChatMessage(chat, alice ? QStringLiteral("omemo-ui-private-alice")
+                                             : QStringLiteral("omemo-ui-private-bob")))
+                fail("Could not send private room message");
+        } else if (stage == 43) {
+            if (!otrRenderedMessages().contains(alice ? QStringLiteral("omemo-ui-private-bob")
+                                                      : QStringLiteral("omemo-ui-private-alice")))
+                return;
+            qInfo("UI-PROBE OMEMO PRIVATE RECEIVED");
+            stage = 44;
         } else if (stage == 36 && omemoBarrier("file-rename")) {
             stage = 32;
-        } else if ((stage == 9 || stage == 23 || stage == 36 || stage == 37) && omemoBarrier("finish")) {
+        } else if ((stage == 9 || stage == 23 || stage == 36 || stage == 37 || stage == 44) && omemoBarrier("finish")) {
             timer.stop();
             qInfo("UI-PROBE PASS: first-contact OMEMO");
             for (auto *widget : QApplication::topLevelWidgets())

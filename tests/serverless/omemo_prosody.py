@@ -36,6 +36,30 @@ def roster_empty(client):
     return not ET.fromstring(client.iq("empty-roster")).findall(".//{jabber:iq:roster}item")
 
 
+def prepare_file_room(clients):
+    room = "files@rooms.localhost"
+    owner = clients[0]
+    owner.send(f"<presence to='{room}/Setup'><x xmlns='http://jabber.org/protocol/muc'/></presence>")
+    owner.until(b"110")
+    owner.send(f"<iq type='set' to='{room}' id='configure'><query xmlns='http://jabber.org/protocol/muc#owner'>"
+               "<x xmlns='jabber:x:data' type='submit'>"
+               "<field var='FORM_TYPE' type='hidden'><value>http://jabber.org/protocol/muc#roomconfig</value></field>"
+               "<field var='muc#roomconfig_persistentroom'><value>1</value></field>"
+               "<field var='muc#roomconfig_membersonly'><value>1</value></field>"
+               "<field var='muc#roomconfig_whois'><value>anyone</value></field>"
+               "</x></query></iq>")
+    owner.iq("configure")
+    owner.send(f"<iq type='set' to='{room}' id='grant'><query xmlns='http://jabber.org/protocol/muc#admin'>"
+               "<item jid='user02@localhost' affiliation='owner'/></query></iq>")
+    owner.iq("grant")
+    owner.send(f"<presence to='{room}/Setup' type='unavailable'/>")
+    for client, nick in zip(clients, ("Alice", "Bob")):
+        client.send("<iq type='set' id='bookmarks'><query xmlns='jabber:iq:private'>"
+                    f"<storage xmlns='storage:bookmarks'><conference jid='{room}' autojoin='true' name='Files'>"
+                    f"<nick>{nick}</nick></conference></storage></query></iq>")
+        client.iq("bookmarks")
+
+
 def verify_upload_limit(client, inputs):
     # Ensure the component really advertises the test limit and accepts a small slot.
     client.send("<iq type='get' to='upload.localhost' id='upload-info'>"
@@ -165,7 +189,7 @@ def run(args, base):
     otr = args.profile == "otr"
     history = not pgp and not otr and (args.history or args.session_only)
     session_only = history and args.session_only
-    jingle = args.no_upload or args.over_limit
+    jingle = args.no_upload or args.over_limit or args.muc_jingle
     files = not pgp and not otr and (args.files or jingle)
     file_inputs = {}
     renamed_inputs = {}
@@ -201,6 +225,8 @@ def run(args, base):
                 mixed_id, mixed_key = generate_key(keyrings["mixed"], "Mixed import probe <mixed@localhost>")
         for user in roles.values():
             clients.append(fixture(args.port, user))
+        if args.muc_jingle:
+            prepare_file_room(clients)
         if args.over_limit:
             verify_upload_limit(clients[0], file_inputs)
         if not all(roster_empty(client) for client in clients):
@@ -223,6 +249,10 @@ def run(args, base):
                 chat_options = ET.SubElement(options.find(ns + "ui"), ns + "chat")
                 ET.SubElement(chat_options, ns + "show-previews", type="bool").text = "true"
                 ET.SubElement(chat_options, ns + "auto-download-size", type="qlonglong").text = str(1024 * 1024)
+            if args.muc_jingle:
+                muc = options.find(ns + "ui/" + ns + "muc")
+                ET.SubElement(muc, ns + "show-previews", type="bool").text = "true"
+                ET.SubElement(muc, ns + "auto-download-size", type="qlonglong").text = str(1024 * 1024)
             subscriptions = ET.SubElement(options, ns + "subscriptions")
             ET.SubElement(subscriptions, ns + "automatically-allow-authorization", type="bool").text = "true"
             ET.register_namespace("", "http://psi-im.org/options")
@@ -519,6 +549,9 @@ def run(args, base):
                 raise RuntimeError("Missing eviction proof")
             print("OMEMO_UI_HISTORY_PASS", flush=True)
 
+        if args.muc_jingle:
+            (barriers / "room-start").touch()
+            wait_for(lambda: marker("UI-PROBE OMEMO ROOM READY"), "both encrypted room windows", processes)
         if files:
             (barriers / "file-start").touch()
             wait_for(lambda: marker("UI-PROBE OMEMO FILE SENT"),
@@ -574,7 +607,8 @@ def run(args, base):
 
             for role in roles:
                 other = "bob" if role == "alice" else "alice"
-                wait_for(lambda: received_share(role), f"{role} encrypted attachment in EDB", processes, 30)
+                if not args.muc_jingle:
+                    wait_for(lambda: received_share(role), f"{role} encrypted attachment in EDB", processes, 30)
                 plain = file_inputs[other].read_bytes()
                 if not jingle:
                     # Inspect the bytes stored at the real XEP-0363 service,
@@ -598,7 +632,7 @@ def run(args, base):
             if jingle:
                 wait_for(lambda: marker("Verified OMEMO JinglePub payload"),
                          "both clients verified encrypted Jingle file contents", processes, 30)
-                scenario = "over-limit" if args.over_limit else "no-upload"
+                scenario = "muc-jingle" if args.muc_jingle else "over-limit" if args.over_limit else "no-upload"
                 print(f"OMEMO_UI_JINGLE_PASS profile={args.profile} scenario={scenario}", flush=True)
             if renamed_inputs:
                 # Both originals have been published and cached before the second drop.
@@ -608,6 +642,12 @@ def run(args, base):
                 for role in roles:
                     wait_for(lambda: received_share(role, renamed=True),
                              f"{role} renamed encrypted attachment in EDB", processes, 30)
+            if args.muc_jingle:
+                (barriers / "private-open").touch()
+                wait_for(lambda: marker("UI-PROBE OMEMO PRIVATE READY"), "both occupant chats", processes)
+                (barriers / "private-send").touch()
+                wait_for(lambda: marker("UI-PROBE OMEMO PRIVATE RECEIVED"),
+                         "both decrypted private messages in occupant chats", processes)
             print("OMEMO_UI_FILE_PASS", flush=True)
 
         (barriers / "finish").touch()
@@ -657,6 +697,8 @@ def main():
                         help="Test bounded encrypted history with account logging disabled")
     parser.add_argument("--over-limit", action="store_true",
                         help="Verify JinglePub when files exceed the advertised HTTP upload limit")
+    parser.add_argument("--muc-jingle", action="store_true",
+                        help="Share files and exchange private messages in an OMEMO 2 room without HTTP Upload")
     parser.add_argument("--no-upload", action="store_true",
                         help="Verify encrypted JinglePub transfers without HTTP Upload")
     parser.add_argument("--files", action="store_true",

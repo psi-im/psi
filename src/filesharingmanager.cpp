@@ -848,7 +848,8 @@ FileSharingResponder::Lookup FileSharingManager::servedFileLookup(PsiAccount *ac
             if (!guard || !manager)
                 return {};
             const auto publication = manager->d->catalog->servedRecord(guard->id(), hashes, id, peer);
-            if (!publication || (!id.isEmpty() && publication->policy.recipientBare.isEmpty()))
+            if (!publication || (!id.isEmpty() && publication->policy.recipientBare.isEmpty()
+                                 && publication->policy.roomBare.isEmpty()))
                 return {};
             const auto authorized = publication->media.file.computedHashes();
             QString    path;
@@ -870,14 +871,25 @@ FileSharingResponder::Lookup FileSharingManager::servedFileLookup(PsiAccount *ac
 }
 
 bool FileSharingManager::serveOmemo(PsiAccount *account, const MediaSharing &media, const QString &path,
-                                    const QByteArray &id, const Jid &recipient)
+                                    const QByteArray &id, const Jid &recipient, bool room)
 {
     if (!recipient.isValid() || recipient.node().isEmpty() || id.size() != 16)
         return false;
     FileSharingCatalog::ServingPolicy policy;
-    policy.recipientBare = recipient.bare();
+    if (room)
+        policy.roomBare = recipient.bare();
+    else
+        policy.recipientBare = recipient.bare();
     policy.encryption = Jingle::EncryptionPolicy::Required;
     return d->catalog->serve(account->id(), account->jid(), media, path, id, policy);
+}
+
+void FileSharingManager::authorizeRoomFiles(PsiAccount *account, const Message &message, const QStringList &recipients)
+{
+    for (const auto &id : MessageFileShares::omemoPublicationIds(message, account->client()->jid())) {
+        if (!d->catalog->authorizeRoom(account->id(), id, message.to(), recipients))
+            qWarning("Could not authorize encrypted room file publication");
+    }
 }
 
 bool FileSharingManager::serve(PsiAccount *account, const MediaSharing &media, const QString &localPath)

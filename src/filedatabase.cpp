@@ -19,7 +19,7 @@
 #endif
 
 namespace {
-const int SchemaVersion = 9;
+const int SchemaVersion = 10;
 
 // What each schema version adds to the one before it.
 const QList<QStringList> &schemaUpgrades()
@@ -76,7 +76,9 @@ const QList<QStringList> &schemaUpgrades()
           "ALTER TABLE publications ADD COLUMN access_scope INTEGER NOT NULL DEFAULT 0 CHECK(access_scope IN (0,1,2))",
           "ALTER TABLE publications ADD COLUMN encryption_policy INTEGER NOT NULL DEFAULT 0 "
           "CHECK(encryption_policy IN (0,1,2))" },
-        { "ALTER TABLE publications ADD COLUMN recipient_bare TEXT" }
+        { "ALTER TABLE publications ADD COLUMN recipient_bare TEXT" },
+        { "ALTER TABLE publications ADD COLUMN room_bare TEXT",
+          "ALTER TABLE publications ADD COLUMN room_recipients TEXT" }
     };
     return upgrades;
 }

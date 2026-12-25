@@ -55,6 +55,7 @@ public:
         bool standaloneEncryptedUrls;
         bool legacyFileExtension = false;
         bool omemoJingle = false;
+        bool omemoRoom = false;
         constexpr EncryptionOptions(bool available = false, bool selected = false, bool standaloneEncryptedUrls = false) :
             available(available), selected(selected), standaloneEncryptedUrls(standaloneEncryptedUrls) { }
     };
@@ -80,6 +81,7 @@ private:
     bool needsConfirmation() const;
     void updateSources(bool failed);
 
+    QLabel *httpLabel_ = nullptr;
     QLabel *httpIcon_;
     QLabel *jingleIcon_;
     QLabel *jingleLabel_;

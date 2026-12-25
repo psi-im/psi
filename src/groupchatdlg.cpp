@@ -3383,6 +3383,7 @@ void GCMainDlg::shareFiles(const QMimeData *data)
     for (const auto &info : methods)
         security.available = security.available || roomEncryptionError(info.id).isEmpty();
     security.selected = !initialMethod.isEmpty();
+    security.omemoRoom = initialMethod == QStringLiteral("omemo");
     if (security.selected && !roomEncryptionError(initialMethod).isEmpty()) {
         appendSysMsg(tr("Cannot share files: the selected room encryption method is unavailable."), true);
         return;
@@ -3645,6 +3646,17 @@ void GCMainDlg::sendEncryptedGroupchat(const Message &message, const QString &me
         pendingEncryptedMessages_.remove(job);
         if (job->success()) {
             auto uncovered = job->metadata().details.value(QStringLiteral("uncoveredRecipients")).toStringList();
+            if (scope && methodId == QStringLiteral("omemo") && !message.fileSharings().isEmpty()) {
+                // Iris reports every omitted member on a successful OMEMO group send.
+                // Freeze this operation's audience, never a subsequent roster snapshot.
+                QStringList readers;
+                for (const auto &member : members) {
+                    const auto bare = member.bare();
+                    if (bare != account()->jid().bare() && !uncovered.contains(bare))
+                        readers.append(bare);
+                }
+                account()->psi()->fileSharingManager()->authorizeRoomFiles(account(), message, readers);
+            }
             uncovered.removeDuplicates();
             uncovered.sort();
             if (scope && uncovered != uncoveredRoomRecipients_) {

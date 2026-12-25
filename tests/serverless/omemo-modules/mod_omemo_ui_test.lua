@@ -33,6 +33,17 @@ end
 local function audit_message(event)
     local stanza = event.stanza
     local from, to = jid.bare(stanza.attr.from), jid.bare(stanza.attr.to)
+    if to == "files@rooms.localhost" then
+        local outer = tostring(stanza)
+        if outer:find("omemo-ui-", 1, true) or outer:find("psi-omemo-", 1, true)
+            or outer:find("omemo-test-", 1, true) then
+            module:log("error", "OMEMO_UI_PLAINTEXT_FILE %s %s", from, to)
+        end
+        if stanza:get_child("encrypted", modern) then
+            module:log("info", "OMEMO_UI_MUC %s %s", from, stanza.attr.type)
+        end
+        return
+    end
     if not ((from == "user01@localhost" and to == "user02@localhost")
         or (from == "user02@localhost" and to == "user01@localhost")) then return end
     if stanza:get_child("rtt", "urn:xmpp:rtt:0") then
