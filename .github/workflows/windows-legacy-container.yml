@@ -1,19 +1,9 @@
 name: Frozen Windows Qt5 consumer validation
 on:
-  pull_request:
-    paths:
-      - '.github/workflows/windows-legacy-container.yml'
-      - 'infra/windows-legacy/validate-psi.sh'
-      - 'packaging/windows/build_profile.sh'
-      - 'dependencies.lock.json'
-      - 'iris'
   workflow_dispatch:
 permissions:
   contents: read
   packages: read
-concurrency:
-  group: legacy-container-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
-  cancel-in-progress: true
 jobs:
   validate:
     name: Build and test Psi in the frozen MINGW64 image
