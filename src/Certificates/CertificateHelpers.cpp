@@ -156,6 +156,22 @@ QString CertificateHelpers::resultToString(int result, QCA::Validity validity)
 }
 
 // shared by PsiAccount and MiniClient
+QCA::TLS::IdentityResult CertificateHelpers::identityResult(QCA::TLS *tls, XMPP::QCATLSHandler *tlsHandler)
+{
+#ifdef IRIS_HAS_XMPP_TLS_IDENTITY
+    Q_UNUSED(tls)
+    return tlsHandler->peerIdentityResult();
+#else
+    const auto result = tls->peerIdentityResult();
+    // Passing the service domain for SNI also enables QCA's DNS name check.
+    // Iris additionally understands id-on-xmppAddr. Only delegate the name
+    // decision after QCA has validated the certificate chain.
+    if ((result == QCA::TLS::Valid || result == QCA::TLS::HostMismatch) && tlsHandler->XMPPCertCheck())
+        return tlsHandler->certMatchesHostname() ? QCA::TLS::Valid : QCA::TLS::HostMismatch;
+    return result;
+#endif
+}
+
 bool CertificateHelpers::checkCertificate(QCA::TLS *tls, XMPP::QCATLSHandler *tlsHandler, QString &tlsOverrideDomain,
                                           QByteArray &tlsOverrideCert, QObject *canceler, const QString &title,
                                           const QString &host)
@@ -166,17 +182,16 @@ bool CertificateHelpers::checkCertificate(QCA::TLS *tls, XMPP::QCATLSHandler *tl
         return false;
     }
     QCA::Certificate cert   = tls->peerCertificateChain().primary();
-    int              result = tls->peerIdentityResult();
+    int              result = identityResult(tls, tlsHandler);
     QString          hostnameOverrideable;
 
-    if (result == QCA::TLS::Valid && !tlsHandler->certMatchesHostname()) {
+    if (result == QCA::TLS::HostMismatch) {
         QList<QString> lst = cert.subjectInfo().values(QCA::CommonName);
         if (lst.size() == 1) {
             hostnameOverrideable = lst[0];
         }
-        if (lst.size() != 1 || lst[0].isEmpty() || lst[0] != tlsOverrideDomain) {
-            result = QCA::TLS::HostMismatch;
-        }
+        if (!hostnameOverrideable.isEmpty() && hostnameOverrideable == tlsOverrideDomain)
+            result = QCA::TLS::Valid;
     }
 
     // if this cert equals the user trusted certificate, just trust the user's choice.

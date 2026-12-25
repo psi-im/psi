@@ -36,6 +36,7 @@
 #include <QClipboard>
 #include <QEvent>
 #include <QKeyEvent>
+#include <QKeySequence>
 #include <QLabel>
 #include <QLayout>
 #include <QMenu>
@@ -57,6 +58,49 @@ static const int           maxOverlayTime = TIMEOUT / SECOND;
 static const QLatin1String capOption("options.ui.chat.auto-capitalize");
 static const QLatin1String audioMessage("options.media.audio-message");
 static const QLatin1String spellOption("options.ui.spell-check.enabled");
+
+namespace {
+
+// Qt reports AltGr as Qt::GroupSwitchModifier and does not treat it as Alt
+// while matching shortcuts, so an Alt-based binding never fires for AltGr.
+// Depending on the platform and the keyboard layout AltGr arrives alone or
+// together with Alt, so both variants are registered.
+int firstKeyCode(const QKeySequence &sequence)
+{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    return sequence[0].toCombined();
+#else
+    return sequence[0];
+#endif
+}
+
+QList<QKeySequence> withAltGrAliases(const QList<QKeySequence> &keys)
+{
+    const int alt   = int(Qt::AltModifier);
+    const int altGr = int(Qt::GroupSwitchModifier);
+
+    QList<QKeySequence> result;
+    const auto          append = [&result](const QKeySequence &key) {
+        if (!key.isEmpty() && !result.contains(key))
+            result += key;
+    };
+
+    for (const QKeySequence &key : keys) {
+        append(key);
+        // The shortcut editor only captures single-step sequences.
+        if (key.count() != 1)
+            continue;
+        const int code = firstKeyCode(key);
+        if (!(code & alt))
+            continue;
+        const int base = code & ~(alt | altGr);
+        append(QKeySequence(base | altGr));
+        append(QKeySequence(base | alt | altGr));
+    }
+    return result;
+}
+
+} // namespace
 
 //----------------------------------------------------------------------------
 // CapitalLettersController
@@ -290,15 +334,17 @@ void ChatEdit::initActions()
 
 void ChatEdit::setShortcuts()
 {
-    act_editLastMessage->setShortcuts(ShortcutManager::instance()->shortcuts("chat.edit-last-message"));
-    act_cancelCorrection->setShortcuts(ShortcutManager::instance()->shortcuts("chat.cancel-correction"));
+    const auto editKeys   = withAltGrAliases(ShortcutManager::instance()->shortcuts("chat.edit-last-message"));
+    const auto cancelKeys = withAltGrAliases(ShortcutManager::instance()->shortcuts("chat.cancel-correction"));
+    act_editLastMessage->setShortcuts(editKeys);
+    act_cancelCorrection->setShortcuts(cancelKeys);
     // A saved history binding can overlap a newer correction binding.
     // Keep arrows reserved for editing and cursor movement in that case.
-    auto bindHistory = [this](QAction *action, const QString &name) {
-        auto keys = ShortcutManager::instance()->shortcuts(name);
-        for (const auto &key : act_editLastMessage->shortcuts())
+    auto bindHistory = [this, &editKeys, &cancelKeys](QAction *action, const QString &name) {
+        auto keys = withAltGrAliases(ShortcutManager::instance()->shortcuts(name));
+        for (const auto &key : editKeys)
             keys.removeAll(key);
-        for (const auto &key : act_cancelCorrection->shortcuts())
+        for (const auto &key : cancelKeys)
             keys.removeAll(key);
         action->setShortcutContext(Qt::WidgetWithChildrenShortcut);
         action->setShortcuts(keys);
@@ -307,7 +353,7 @@ void ChatEdit::setShortcuts()
     bindHistory(act_showMessageNext, QStringLiteral("chat.show-messageNext"));
     bindHistory(act_showMessageFirst, QStringLiteral("chat.show-messageFirst"));
     bindHistory(act_showMessageLast, QStringLiteral("chat.show-messageLast"));
-    act_changeCase->setShortcuts(ShortcutManager::instance()->shortcuts("chat.change-case"));
+    act_changeCase->setShortcuts(withAltGrAliases(ShortcutManager::instance()->shortcuts("chat.change-case")));
 }
 
 void ChatEdit::setDialog(QWidget *dialog) { dialog_ = dialog; }

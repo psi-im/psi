@@ -325,16 +325,38 @@ public:
         if (!edit->document()->isEmpty() || isCorrection())
             return false;
 
-        QTest::keyClick(edit, Qt::Key_Up);
+        // Ctrl+Up behaves like Up and Ctrl+Down behaves like Down.
         QTest::keyClick(edit, Qt::Key_Up, Qt::ControlModifier);
-        if (edit->toPlainText() != sent || isCorrection() || preview->isVisible())
+        if (edit->toPlainText() != sent || !isCorrection() || !preview->isVisible())
+            return false;
+        QTest::keyClick(edit, Qt::Key_Down, Qt::ControlModifier);
+        if (!edit->document()->isEmpty() || isCorrection() || preview->isVisible())
+            return false;
+        QTest::keyClick(edit, Qt::Key_Up);
+        QTest::keyClick(edit, Qt::Key_Down, Qt::ControlModifier);
+        if (!edit->document()->isEmpty() || isCorrection())
             return false;
         QTest::keyClick(edit, Qt::Key_Down, Qt::ControlModifier);
         if (!edit->document()->isEmpty() || isCorrection())
             return false;
 
-        // Ordinary arrows navigate a multiline draft, and Ctrl+Up/Down recall
-        // sent text without turning it into a correction or losing the draft.
+        // Alt+Up/Alt+Down browse the input history without turning it into a
+        // correction or losing the draft, and AltGr behaves like Alt.
+        QTest::keyClick(edit, Qt::Key_Up, Qt::AltModifier);
+        if (edit->toPlainText() != sent || isCorrection() || preview->isVisible())
+            return false;
+        QTest::keyClick(edit, Qt::Key_Down, Qt::AltModifier);
+        if (!edit->document()->isEmpty() || isCorrection())
+            return false;
+        QTest::keyClick(edit, Qt::Key_Up, Qt::GroupSwitchModifier);
+        if (edit->toPlainText() != sent || isCorrection())
+            return false;
+        QTest::keyClick(edit, Qt::Key_Down, Qt::AltModifier | Qt::GroupSwitchModifier);
+        if (!edit->document()->isEmpty() || isCorrection())
+            return false;
+
+        // Ordinary arrows navigate a multiline draft, Ctrl+arrows leave it
+        // alone and Alt+arrows recall sent text without losing the draft.
         const auto draft = QStringLiteral("Unsent first line\nUnsent second line");
         edit->setPlainText(draft);
         edit->moveCursor(QTextCursor::End);
@@ -348,13 +370,19 @@ public:
             return false;
 
         QTest::keyClick(edit, Qt::Key_Up, Qt::ControlModifier);
-        if (edit->toPlainText() != sent || isCorrection())
+        if (edit->toPlainText() != draft || isCorrection())
             return false;
         QTest::keyClick(edit, Qt::Key_Down, Qt::ControlModifier);
         if (edit->toPlainText() != draft || isCorrection())
             return false;
+        QTest::keyClick(edit, Qt::Key_Up, Qt::AltModifier);
+        if (edit->toPlainText() != sent || isCorrection())
+            return false;
+        QTest::keyClick(edit, Qt::Key_Down, Qt::AltModifier);
+        if (edit->toPlainText() != draft || isCorrection())
+            return false;
         edit->clear();
-        qInfo("UI-PROBE COMPOSER: arrow correction and Ctrl+arrow history shortcuts are distinct");
+        qInfo("UI-PROBE COMPOSER: arrow correction and Alt+arrow history shortcuts are distinct");
         return true;
     }
 

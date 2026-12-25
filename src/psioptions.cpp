@@ -37,6 +37,7 @@
 #include <QDomDocument>
 #include <QFontDatabase>
 #include <QGuiApplication>
+#include <QKeySequence>
 #include <QTimer>
 
 using namespace XMPP;
@@ -272,6 +273,111 @@ QWidget#bottomFrame>QWidget>QTextEdit[correction="true"] {
         muc.appendChild(oldPreviews.cloneNode(true));
 }
 
+// Chat editor shortcuts that used to ship with these exact defaults. A
+// profile that still holds one of them gets the current default; any other
+// binding is a deliberate user choice and is left untouched. The marker
+// keeps the migration one-shot, so a binding that the user later sets back
+// to a retired default is not rewritten again.
+static void migrateChatShortcuts(QDomElement root)
+{
+    const QLatin1String migrationName("chat-edit-arrows");
+
+    // An option file wraps the option tree in an outer <options> element,
+    // while other sources hand over the tree itself.
+    QDomElement options = root.firstChildElement(QLatin1String("options"));
+    if (options.isNull())
+        options = root;
+
+    QDomElement migrations = options.firstChildElement(QLatin1String("shortcut-migrations"));
+    if (!migrations.isNull() && migrations.firstChildElement(migrationName).text() == QLatin1String("true"))
+        return;
+
+    // Key sequences of a shortcut element, in saved order.
+    const auto readKeys = [](const QDomElement &element) {
+        QList<QKeySequence> keys;
+        if (element.attribute(QLatin1String("type")) == QLatin1String("QVariantList")) {
+            for (QDomElement item = element.firstChildElement(QLatin1String("item")); !item.isNull();
+                 item = item.nextSiblingElement(QLatin1String("item"))) {
+                keys << QKeySequence(item.text().trimmed());
+            }
+        } else {
+            keys << QKeySequence(element.text().trimmed());
+        }
+        return keys;
+    };
+
+    // Replaces the key sequences of a shortcut element, keeping its comment.
+    const auto writeKeys = [](QDomElement element, const QList<QKeySequence> &keys) {
+        QDomDocument doc = element.ownerDocument();
+        while (!element.firstChild().isNull())
+            element.removeChild(element.firstChild());
+
+        if (keys.size() == 1 && element.attribute(QLatin1String("type")) != QLatin1String("QVariantList")) {
+            element.appendChild(doc.createTextNode(keys.first().toString(QKeySequence::PortableText)));
+            return;
+        }
+
+        element.setAttribute(QLatin1String("type"), QLatin1String("QVariantList"));
+        for (const QKeySequence &key : keys) {
+            QDomElement item = doc.createElement(QLatin1String("item"));
+            item.setAttribute(QLatin1String("type"), QLatin1String("QKeySequence"));
+            item.appendChild(doc.createTextNode(key.toString(QKeySequence::PortableText)));
+            element.appendChild(item);
+        }
+    };
+
+    const QDomElement chat = options.firstChildElement(QLatin1String("shortcuts")).firstChildElement(QLatin1String("chat"));
+    if (!chat.isNull()) {
+        const int ctrl = int(Qt::ControlModifier);
+        const int alt  = int(Qt::AltModifier);
+
+        const auto migrate = [&chat, &readKeys, &writeKeys](const char *name, const QList<QKeySequence> &from,
+                                                            const QList<QKeySequence> &to) {
+            QDomElement element = chat.firstChildElement(QLatin1String(name));
+            if (element.isNull() || readKeys(element) != from)
+                return;
+            writeKeys(element, to);
+        };
+
+        const QKeySequence editUp(Qt::Key_Up);
+        const QKeySequence editDown(Qt::Key_Down);
+        const QKeySequence ctrlUp(Qt::Key_Up | ctrl);
+        const QKeySequence ctrlDown(Qt::Key_Down | ctrl);
+
+        // Older defaults replaced by the current bindings.
+        migrate("edit-last-message", { editUp }, { editUp, ctrlUp });
+        migrate("edit-last-message", { editUp, ctrlUp, ctrlDown }, { editUp, ctrlUp });
+        migrate("cancel-correction", { editDown }, { editDown, ctrlDown });
+        migrate("show-messagePrev", { ctrlUp }, { QKeySequence(Qt::Key_Up | alt) });
+        migrate("show-messageNext", { ctrlDown }, { QKeySequence(Qt::Key_Down | alt) });
+    }
+
+    // Remember that this option file went through the migration and drop
+    // markers of superseded migrations.
+    QDomDocument doc = options.ownerDocument();
+    if (migrations.isNull()) {
+        migrations = doc.createElement(QLatin1String("shortcut-migrations"));
+        migrations.setAttribute(QLatin1String("comment"),
+                                QLatin1String("One-time shortcut migrations already applied"));
+        options.appendChild(migrations);
+    }
+    QDomElement stale = migrations.firstChildElement(QLatin1String("chat-edit-history"));
+    while (!stale.isNull()) {
+        migrations.removeChild(stale);
+        stale = migrations.firstChildElement(QLatin1String("chat-edit-history"));
+    }
+
+    QDomElement marker = migrations.firstChildElement(migrationName);
+    if (marker.isNull()) {
+        marker = doc.createElement(migrationName);
+        migrations.appendChild(marker);
+    }
+    marker.setAttribute(QLatin1String("type"), QLatin1String("bool"));
+    while (!marker.firstChild().isNull())
+        marker.removeChild(marker.firstChild());
+    marker.appendChild(doc.createTextNode(QStringLiteral("true")));
+}
+
 bool PsiOptions::load(QString file)
 {
     QDomDocument doc;
@@ -279,6 +385,7 @@ bool PsiOptions::load(QString file)
         return false;
     auto root = doc.documentElement();
     migrateChatOptions(root);
+    migrateChatShortcuts(root);
     return loadOptions(root, "options", ApplicationInfo::optionsNS());
 }
 

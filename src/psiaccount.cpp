@@ -2443,9 +2443,7 @@ void PsiAccount::showCert()
     if (!d->tls || !d->tls->isHandshaken())
         return;
     QCA::Certificate cert = d->tls->peerCertificateChain().primary();
-    int              r    = d->tls->peerIdentityResult();
-    if (r == QCA::TLS::Valid && !d->tlsHandler->certMatchesHostname())
-        r = QCA::TLS::HostMismatch;
+    const auto       r    = CertificateHelpers::identityResult(d->tls, d->tlsHandler);
     QCA::Validity            validity = d->tls->peerCertificateValidity();
     CertificateDisplayDialog dlg(cert, r, validity);
     dlg.exec();
