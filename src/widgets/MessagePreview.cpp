@@ -215,6 +215,8 @@ void MessagePreview::setTitle(const QString &title)
     title_->setVisible(!title.isEmpty());
 }
 
+void MessagePreview::setDismissToolTip(const QString &text) { close_->setToolTip(text); }
+
 void MessagePreview::setClosable(bool enabled) { close_->setVisible(enabled); }
 
 void MessagePreview::setChildEventFilter(QObject *filter)

@@ -45,6 +45,8 @@ public:
     void insertAsQuote(const QString &text);
 
 private:
+    bool eventFilter(QObject *target, QEvent *event) override;
+    void refreshReplyPreview();
     void refreshReplyTimestamp();
 
     ChatEdit *textEdit_ = nullptr;

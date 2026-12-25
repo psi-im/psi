@@ -7,7 +7,7 @@ This is an element-by-element guide for styling Psi's **native** chat log (`MamC
 ## Where to enter styles
 
 1. Go to **Options → Advanced** and edit `options.ui.chat.css`.
-2. **Append** your QSS rules: the default value already contains a correction-highlight rule for the message composer.
+2. Add your QSS rules. The composer uses `#composerReplyPreview` for both replies and message edits.
 3. Press **Apply** or **OK**. Reopen the conversation if a style/property appears stale. Clearing a `qproperty-` override other than the log background properties can require reopening the chat.
 4. Use the [Qt Style Sheet reference](https://doc.qt.io/qt-6/stylesheet-reference.html) for the supported syntax. Not every web CSS property, pseudo-class or selector is supported.
 

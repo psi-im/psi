@@ -30,6 +30,7 @@ public:
     void setRichContent(const QString &title, const QString &html, bool withoutQuotedLines = false);
     void setMediaOpener(FileSharingDeviceOpener *opener);
     void setClosable(bool);
+    void setDismissToolTip(const QString &text);
     // Whether a plain click on the title, the text or the bar emits activated().
     // Clicks that links, selections, media or embedded controls claim never do.
     // The first click of a double click counts too: such text is selected by dragging.

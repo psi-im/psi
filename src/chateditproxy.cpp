@@ -26,6 +26,8 @@
 #include "widgets/MessagePreview.h"
 #include "iris/xmpp_message.h"
 
+#include <QApplication>
+#include <QKeyEvent>
 #include <QVBoxLayout>
 #include <QTimer>
 #include <climits>
@@ -44,7 +46,13 @@ ChatEditProxy::ChatEditProxy(QWidget *parent) : QWidget(parent)
     replyPreview_->setClosable(true);
     layout->addWidget(replyPreview_);
     replyPreview_->hide();
-    connect(replyPreview_, &MessagePreview::dismissed, this, &ChatEditProxy::clearReply);
+    connect(replyPreview_, &MessagePreview::dismissed, this, [this] {
+        if (textEdit_->isCorrection())
+            textEdit_->cancelCorrection();
+        else
+            clearReply();
+        textEdit_->setFocus();
+    });
     connect(ColorOpt::instance(), &ColorOpt::changed, this, [this](const QString &option) {
         if (option == QLatin1String("options.ui.look.colors.messages.quote")) {
             const auto color = ColorOpt::instance()->color(option);
@@ -61,29 +69,74 @@ ChatEditProxy::ChatEditProxy(QWidget *parent) : QWidget(parent)
     // Resizing changes layout policy, not the editor or its document.
     textEdit_ = new ChatEdit(this);
     layout->addWidget(textEdit_);
+    connect(textEdit_, &ChatEdit::correctionChanged, this, [this](const QString &original) {
+        if (!textEdit_->isCorrection()) {
+            qApp->removeEventFilter(this);
+            refreshReplyPreview();
+            return;
+        }
+        // Keep the draft's pending reply available if the edit is cancelled.
+        replyTimestampTimer_->stop();
+        replyPreview_->setTimestamp({});
+        replyPreview_->setDismissToolTip(tr("Cancel editing"));
+        replyPreview_->setContent(tr("Editing message"), original);
+        replyPreview_->show();
+        qApp->installEventFilter(this);
+    });
     connect(PsiOptions::instance(), &PsiOptions::optionChanged, this, &ChatEditProxy::optionsChanged);
     optionsChanged(expandingLineEdit);
+}
+
+bool ChatEditProxy::eventFilter(QObject *target, QEvent *event)
+{
+    // Claim Escape before the tab's close action, even with focus in the log.
+    if (event->type() != QEvent::ShortcutOverride && event->type() != QEvent::KeyPress)
+        return false;
+    auto *key = static_cast<QKeyEvent *>(event);
+    if (key->key() != Qt::Key_Escape || key->modifiers() != Qt::NoModifier || !isVisible()
+        || QApplication::activePopupWidget())
+        return false;
+    auto *widget = qobject_cast<QWidget *>(target);
+    if (!widget || widget->window() != window())
+        return false;
+    key->accept();
+    if (event->type() == QEvent::KeyPress) {
+        textEdit_->cancelCorrection();
+        textEdit_->setFocus();
+    }
+    return true;
 }
 
 void ChatEditProxy::setReply(const ChatReply &reply)
 {
     if (!reply.isValid())
         return;
+    textEdit_->cancelCorrection();
     reply_ = reply;
-    replyPreview_->setContent(reply.author.isEmpty() ? tr("Reply") : tr("Reply to %1").arg(reply.author),
-                              reply.text);
-    replyPreview_->show();
-    refreshReplyTimestamp();
-    chatEdit()->resetCorrection();
-    chatEdit()->setFocus();
+    refreshReplyPreview();
+    textEdit_->setFocus();
 }
 
 void ChatEditProxy::clearReply()
 {
     reply_ = {};
-    replyTimestampTimer_->stop();
-    replyPreview_->setTimestamp({});
-    replyPreview_->hide();
+    if (!textEdit_->isCorrection())
+        refreshReplyPreview();
+}
+
+void ChatEditProxy::refreshReplyPreview()
+{
+    if (!reply_.isValid()) {
+        replyTimestampTimer_->stop();
+        replyPreview_->setTimestamp({});
+        replyPreview_->hide();
+        return;
+    }
+    replyPreview_->setDismissToolTip(tr("Cancel reply"));
+    replyPreview_->setContent(reply_.author.isEmpty() ? tr("Reply") : tr("Reply to %1").arg(reply_.author),
+                              reply_.text);
+    replyPreview_->show();
+    refreshReplyTimestamp();
 }
 
 // Insert selected message text as an XEP-0393 quote. A selection quote is
@@ -98,6 +151,8 @@ void ChatEditProxy::insertAsQuote(const QString &text)
 void ChatEditProxy::refreshReplyTimestamp()
 {
     replyTimestampTimer_->stop();
+    if (textEdit_->isCorrection())
+        return;
     const auto mode = ChatTimestamp::fromOption(
         PsiOptions::instance()->getOption(QString::fromLatin1(ChatTimestamp::OptionKey)).toString());
     replyPreview_->setTimestamp(ChatTimestamp::format(reply_.timestamp, mode),
@@ -111,7 +166,7 @@ void ChatEditProxy::refreshReplyTimestamp()
 
 void ChatEditProxy::applyReply(XMPP::Message &message)
 {
-    const auto reply = reply_.isValid() ? reply_ : sentReplies_.value(message.replaceId());
+    const auto reply = message.replaceId().isEmpty() ? reply_ : sentReplies_.value(message.replaceId());
     applyMessageReply(message, reply);
     if (!message.id().isEmpty()) {
         if (sentReplies_.size() >= 128)

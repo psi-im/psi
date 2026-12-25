@@ -876,10 +876,11 @@ void ChatDlg::sendComposedMessage(Message m)
         //}
     }
 
+    // Keep the editable text free of the reply fallback added for sending.
+    chatEdit()->appendMessageHistory(m.body());
     if (auto *composer = qobject_cast<ChatEditProxy *>(chatEdit()->parentWidget()))
         composer->applyReply(m);
     m_ = m;
-    chatEdit()->appendMessageHistory(m.body());
 
     // Request events
     if (PsiOptions::instance()->getOption("options.messages.send-composing-events").toBool()) {

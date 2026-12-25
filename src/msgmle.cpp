@@ -44,7 +44,6 @@
 #include <QMimeDatabase>
 #include <QRegularExpression>
 #include <QResizeEvent>
-#include <QStyle>
 #include <QTextBlock>
 #include <QTextCharFormat>
 #include <QTextDocument>
@@ -293,10 +292,21 @@ void ChatEdit::setShortcuts()
 {
     act_editLastMessage->setShortcuts(ShortcutManager::instance()->shortcuts("chat.edit-last-message"));
     act_cancelCorrection->setShortcuts(ShortcutManager::instance()->shortcuts("chat.cancel-correction"));
-    act_showMessagePrev->setShortcuts(ShortcutManager::instance()->shortcuts("chat.show-messagePrev"));
-    act_showMessageNext->setShortcuts(ShortcutManager::instance()->shortcuts("chat.show-messageNext"));
-    act_showMessageFirst->setShortcuts(ShortcutManager::instance()->shortcuts("chat.show-messageFirst"));
-    act_showMessageLast->setShortcuts(ShortcutManager::instance()->shortcuts("chat.show-messageLast"));
+    // A saved history binding can overlap a newer correction binding.
+    // Keep arrows reserved for editing and cursor movement in that case.
+    auto bindHistory = [this](QAction *action, const QString &name) {
+        auto keys = ShortcutManager::instance()->shortcuts(name);
+        for (const auto &key : act_editLastMessage->shortcuts())
+            keys.removeAll(key);
+        for (const auto &key : act_cancelCorrection->shortcuts())
+            keys.removeAll(key);
+        action->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+        action->setShortcuts(keys);
+    };
+    bindHistory(act_showMessagePrev, QStringLiteral("chat.show-messagePrev"));
+    bindHistory(act_showMessageNext, QStringLiteral("chat.show-messageNext"));
+    bindHistory(act_showMessageFirst, QStringLiteral("chat.show-messageFirst"));
+    bindHistory(act_showMessageLast, QStringLiteral("chat.show-messageLast"));
     act_changeCase->setShortcuts(ShortcutManager::instance()->shortcuts("chat.change-case"));
 }
 
@@ -411,7 +421,7 @@ bool ChatEdit::event(QEvent *event)
     if (event->type() == QEvent::ShortcutOverride) {
         return false;
     }
-    if (event->type() == QEvent::PaletteChange && recButton_ && _correctionId.isEmpty()) {
+    if (event->type() == QEvent::PaletteChange && recButton_) {
         setRecButtonIcon();
     }
     return QTextEdit::event(event);
@@ -590,7 +600,6 @@ void ChatEdit::showHistoryMessageNext()
                 typedMsgsIndex = typedMsgsHistory.size();
                 // Restore last typed text
                 setEditText(currentText);
-                updateBackground();
             }
         }
     }
@@ -632,7 +641,6 @@ void ChatEdit::showHistoryMessageFirst()
             typedMsgsIndex = typedMsgsHistory.size();
             // Restore last typed text
             setEditText(currentText);
-            updateBackground();
         }
     }
 }
@@ -703,19 +711,9 @@ bool ChatEdit::canInsertFromMimeData(const QMimeData *source) const
             || QTextEdit::canInsertFromMimeData(source));
 }
 
-void ChatEdit::updateBackground()
-{
-    updateCorrectionActions();
-    setProperty("correction", !_correctionId.isEmpty());
-    style()->unpolish(this);
-    style()->polish(this);
-    update();
-}
-
 void ChatEdit::showMessageHistory()
 {
     setEditText(typedMsgsHistory.at(typedMsgsIndex));
-    updateBackground();
 }
 
 void ChatEdit::appendMessageHistory(const QString &text)
@@ -830,6 +828,17 @@ void ChatEdit::editLastMessage()
         startCorrection(lastId, typedMsgsHistory.constLast());
 }
 
+void ChatEdit::resetCorrection()
+{
+    if (!isCorrection())
+        return;
+    _correctionId.clear();
+    correctionDraft_.clear();
+    updateCorrectionActions();
+    setProperty("correction", false);
+    emit correctionChanged({});
+}
+
 void ChatEdit::cancelCorrection()
 {
     if (!isCorrection())
@@ -844,8 +853,11 @@ void ChatEdit::startCorrection(const QString messageId, const QString &text)
     if (!isCorrection())
         correctionDraft_ = toPlainText();
     _correctionId = messageId;
+    setProperty("correction", true);
     setEditText(text);
-    updateBackground();
+    updateCorrectionActions();
+    emit correctionChanged(text);
+    setFocus(Qt::OtherFocusReason);
 }
 
 void ChatEdit::addSoundRecButton()
