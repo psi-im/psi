@@ -284,6 +284,10 @@ def run(args, base):
                 env["QT_LOGGING_RULES"] += ";psi.media.source.info=true"
             if files:
                 env["PSI_UI_OMEMO_FILE"] = str(file_inputs[role])
+            if args.muc_jingle and role == "alice":
+                env["PSI_UI_CLIPBOARD_PNG"] = str(base / "clipboard.png")
+                if Path("/dev/shm").is_dir() and os.access("/dev/shm", os.W_OK):
+                    env["TMPDIR"] = "/dev/shm"
             if renamed_inputs:
                 env["PSI_UI_OMEMO_RENAMED_FILE"] = str(renamed_inputs[role])
             if otr:
@@ -609,7 +613,8 @@ def run(args, base):
                 other = "bob" if role == "alice" else "alice"
                 if not args.muc_jingle:
                     wait_for(lambda: received_share(role), f"{role} encrypted attachment in EDB", processes, 30)
-                plain = file_inputs[other].read_bytes()
+                clipboard = args.muc_jingle and other == "alice"
+                plain = (base / "clipboard.png" if clipboard else file_inputs[other]).read_bytes()
                 if not jingle:
                     # Inspect the bytes stored at the real XEP-0363 service,
                     # using only the transport URL, never the key fragment.
@@ -618,8 +623,8 @@ def run(args, base):
                     if len(ciphertext) != len(plain) + 16 or plain in ciphertext:
                         raise RuntimeError(f"{role}: server did not store authenticated ciphertext")
 
-                def exact_cached_image():
-                    root = base / role / "profiles/default/shares"
+                def exact_cached_image(owner=role):
+                    root = base / owner / "profiles/default/shares"
                     for path in root.rglob("*"):
                         try:
                             if path.is_file() and path.stat().st_size == len(plain) and path.read_bytes() == plain:
@@ -628,6 +633,8 @@ def run(args, base):
                             continue
                     return False
 
+                if clipboard:
+                    wait_for(lambda: exact_cached_image(other), "sender's cached clipboard image", processes)
                 wait_for(exact_cached_image, f"{role} authenticated download with exact PNG bytes", processes, 45)
             if jingle:
                 wait_for(lambda: marker("Verified OMEMO JinglePub payload"),

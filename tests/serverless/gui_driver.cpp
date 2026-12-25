@@ -2,6 +2,7 @@
 // Test-only style plugin: exercises the real application without production test hooks.
 #include <QApplication>
 #include <QClipboard>
+#include <QImage>
 #include <QAbstractScrollArea>
 #include <QScrollBar>
 #include <QAction>
@@ -754,6 +755,7 @@ public:
         if (renamed)
             caption += QStringLiteral("-renamed");
         const auto cancelled = caption + QStringLiteral("-cancelled");
+        const auto clipboardPng = qEnvironmentVariable("PSI_UI_CLIPBOARD_PNG");
         if (stage == 30 || stage == 32) {
             auto *edit = composer(chat);
             if (!edit) {
@@ -761,7 +763,15 @@ public:
                 return;
             }
             edit->setPlainText(stage == 30 ? cancelled : caption);
-            if (!dropTestFile(path)) {
+            if (!clipboardPng.isEmpty()) {
+                QApplication::clipboard()->setImage(QImage(path));
+                const auto image = QApplication::clipboard()->image();
+                if (image.isNull() || !image.save(clipboardPng, "PNG", 0)) {
+                    fail("Cannot prepare clipboard PNG");
+                    return;
+                }
+                edit->paste();
+            } else if (!dropTestFile(path)) {
                 fail("File sharing drag and drop failed");
                 return;
             }
@@ -772,7 +782,8 @@ public:
                 return;
             auto *list = dialog->findChild<QListView *>("lv_files");
             auto *model = list ? list->model() : nullptr;
-            if (!model || model->index(0, 0).data().toString() != QFileInfo(path).fileName()) {
+            const auto name = model ? model->index(0, 0).data().toString() : QString();
+            if (clipboardPng.isEmpty() ? name != QFileInfo(path).fileName() : !name.endsWith(".png")) {
                 fail("File sharing dialog lost the selected file name");
                 return;
             }

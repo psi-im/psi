@@ -469,6 +469,13 @@ private slots:
                                            legacyExtension ? FileSharingPublication::Mode::Aes256GcmWithExtension
                                                            : FileSharingPublication::Mode::Aes256Gcm);
         QSignalSpy finished(&publication, &FileSharingPublication::finished);
+        bool released = false;
+        connect(&publication, &FileSharingPublication::finished, this, [&] {
+            for (auto *file : publication.findChildren<QFile *>())
+                if (file->isOpen())
+                    return;
+            released = QFile::rename(f.path(), f.path() + QStringLiteral(".cached"));
+        });
         // Even if stale plaintext sources and a serving lookup are supplied,
         // an encrypted attempt must not announce or probe them.
         publication.start({ "https://download.example.test/old/file.txt" }, f.lookup());
@@ -481,6 +488,7 @@ private slots:
                 httpFails ? QNetworkReply::InternalServerError : QNetworkReply::NoError);
         }
         QTRY_COMPARE(finished.count(), 1);
+        QVERIFY(released);
         QVERIFY(f.request("pubsub").isNull());
         if (!httpAvailable || httpFails) {
             QVERIFY(publication.sources().isEmpty());
