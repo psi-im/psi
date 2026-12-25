@@ -88,6 +88,7 @@ void PsiTabBar::mouseReleaseEvent(QMouseEvent *event)
     if (event->button() == Qt::MiddleButton && findTabUnder(event->pos()) != -1) {
         emit mouseMiddleClickTab(findTabUnder(event->pos()));
         event->accept();
+        return;
     }
     TabBar::mouseReleaseEvent(event);
 
