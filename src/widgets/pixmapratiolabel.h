@@ -23,13 +23,12 @@ public:
     inline QSize scaledSize() const { return _scaledPix.size(); }
 
 protected:
-    void paintEvent(QPaintEvent *event);
-
-signals:
-
-public slots:
+    void paintEvent(QPaintEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
 
 private:
+    void updateScaledPixmap();
+
     QPixmap _origPix;
     QPixmap _scaledPix;
     QSize   _maxPixSize;

@@ -1,9 +1,8 @@
 #include "pixmapratiolabel.h"
 
-#include <QHBoxLayout>
 #include <QPaintEvent>
 #include <QPainter>
-#include <QTimer>
+#include <QResizeEvent>
 
 PixmapRatioLabel::PixmapRatioLabel(QWidget *parent) : QLabel(parent) { }
 
@@ -11,49 +10,86 @@ void PixmapRatioLabel::setPixmap(const QPixmap &pix)
 {
     _origPix   = pix;
     _scaledPix = QPixmap();
+    updateScaledPixmap();
     updateGeometry();
-    update(contentsRect());
+    update();
 }
 
-void PixmapRatioLabel::setMaxPixmapSize(const QSize &size) { _maxPixSize = size; }
+void PixmapRatioLabel::setMaxPixmapSize(const QSize &size)
+{
+    if (_maxPixSize == size) {
+        return;
+    }
+    _maxPixSize = size;
+    updateScaledPixmap();
+    updateGeometry();
+    update();
+}
 
-void PixmapRatioLabel::setResizePolicy(PixmapRatioLabel::Policy policy) { _policy = policy; }
+void PixmapRatioLabel::setResizePolicy(PixmapRatioLabel::Policy policy)
+{
+    if (_policy == policy) {
+        return;
+    }
+    _policy = policy;
+    updateScaledPixmap();
+    updateGeometry();
+    update();
+}
 
 PixmapRatioLabel::Policy PixmapRatioLabel::resizePolicy() const { return _policy; }
 
+void PixmapRatioLabel::resizeEvent(QResizeEvent *event)
+{
+    QLabel::resizeEvent(event);
+    updateScaledPixmap();
+}
+
+void PixmapRatioLabel::updateScaledPixmap()
+{
+    if (_origPix.isNull()) {
+        _scaledPix = QPixmap();
+        return;
+    }
+
+    const QSize contentsSize = contentsRect().size();
+    QSize       ms           = _maxPixSize.isEmpty() ? _origPix.size() : _maxPixSize;
+    if (_policy == Policy::FitBoth) {
+        ms = ms.boundedTo(contentsSize);
+    } else if (_policy == Policy::FitVertical) {
+        ms.setHeight(qMin(ms.height(), contentsSize.height()));
+    } else if (_policy == Policy::FitHorizontal) {
+        ms.setWidth(qMin(ms.width(), contentsSize.width()));
+    }
+
+    if (ms.width() <= 0 || ms.height() <= 0) {
+        _scaledPix = QPixmap();
+        return;
+    }
+
+    const QSize newPixSize = _origPix.size().scaled(ms, Qt::KeepAspectRatio);
+    if (_scaledPix.size() != newPixSize) {
+        _scaledPix = _origPix.scaled(newPixSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    }
+
+    // setMinWidth/Height invalidates layout. so all the widgets are resized
+    if (_policy == Policy::FitVertical) {
+        setMinimumWidth(newPixSize.width() + qMax(0, width() - contentsSize.width()));
+    } else if (_policy == Policy::FitHorizontal) {
+        setMinimumHeight(newPixSize.height() + qMax(0, height() - contentsSize.height()));
+    }
+}
+
 void PixmapRatioLabel::paintEvent(QPaintEvent *event)
 {
-    bool  needAdjust = false;
-    QSize ms         = _maxPixSize.isEmpty() ? _origPix.size() : _maxPixSize;
+    Q_UNUSED(event);
 
-    if (_policy == Policy::FitBoth) {
-        ms = ms.boundedTo(event->rect().size());
-    } else if (_policy == Policy::FitVertical) {
-        ms.setHeight(qMin(ms.height(), event->rect().height()));
-    } else if (_policy == Policy::FitHorizontal) {
-        ms.setWidth(qMin(ms.width(), event->rect().width()));
-    }
     if (_scaledPix.isNull()) {
-        _scaledPix = _origPix;
-        needAdjust = true;
+        return;
     }
-    QSize newPixSize = _scaledPix.size().scaled(ms, Qt::KeepAspectRatio);
-    if (_scaledPix.size() != newPixSize) {
-        _scaledPix = _origPix.scaled(ms, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-        needAdjust = true;
-    }
-    if (needAdjust) {
-        QTimer::singleShot(0, [this]() {
-            // setMinWidth/Height invalidates layout. so all the widgets are resized
-            if (_policy == Policy::FitVertical) {
-                setMinimumWidth(_scaledPix.width());
-            } else if (_policy == Policy::FitHorizontal) {
-                setMinimumHeight(_scaledPix.height());
-            }
-        });
-    }
+
     QPainter p(this);
-    QRect    pixRect(QPoint(0, 0), newPixSize);
-    pixRect.moveCenter(event->rect().center());
-    p.drawPixmap(pixRect, _scaledPix);
+    QRect    pixRect(QPoint(0, 0), _scaledPix.size());
+    pixRect.moveCenter(contentsRect().center());
+    p.drawPixmap(pixRect.topLeft(), _scaledPix);
 }
