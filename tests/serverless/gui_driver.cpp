@@ -547,6 +547,19 @@ public:
         return nullptr;
     }
 
+    QStringList visibleRoomBodies() const
+    {
+        // The hidden edit preview also holds the original in a ChatMessageText.
+        QStringList bodies;
+        if (auto *timeline = historyTimeline()) {
+            for (auto *body : timeline->findChildren<QTextEdit *>(QStringLiteral("mamBody"))) {
+                if (body->isVisible())
+                    bodies.append(body->toPlainText());
+            }
+        }
+        return bodies;
+    }
+
     void omemoHistoryStep(bool alice)
     {
         const int count = 320;
@@ -1200,7 +1213,7 @@ public:
             stage = 45;
             if (alice && !sendChatMessage(chat, QStringLiteral("omemo-ui-room-original")))
                 fail("Could not send the original MUC message");
-        } else if (stage == 45 && otrRenderedMessages().contains(QStringLiteral("omemo-ui-room-original"))) {
+        } else if (stage == 45 && visibleRoomBodies().contains(QStringLiteral("omemo-ui-room-original"))) {
             qInfo("UI-PROBE OMEMO ROOM ORIGINAL");
             stage = 46;
         } else if (stage == 46 && omemoBarrier("room-edit")) {
@@ -1219,12 +1232,16 @@ public:
                     fail("Could not edit the last MUC message");
             }
         } else if (stage == 47) {
-            const auto rendered = otrRenderedMessages();
+            const auto rendered = visibleRoomBodies();
             if (!rendered.contains(QStringLiteral("omemo-ui-room-revised")))
                 return;
             if (rendered.contains(QStringLiteral("omemo-ui-room-original"))
                 || rendered.count(QStringLiteral("omemo-ui-room-revised")) != 1) {
                 fail("MUC correction rendered as a separate message");
+                return;
+            }
+            if (!historyTimeline()->findChild<QWidget *>(QStringLiteral("mamEditedIndicator"))) {
+                fail("Missing edit indicator on corrected MUC message");
                 return;
             }
             qInfo("UI-PROBE OMEMO ROOM CORRECTED");
