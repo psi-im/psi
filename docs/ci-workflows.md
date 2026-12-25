@@ -28,6 +28,7 @@ and manual dispatch:
 | `avatar-vcard-foundation.yml` | PR: avatar/vCard implementation and tests | Yes |
 | `avatar-cache-benchmark-qt5.yml` | PR: avatar/cache/discovery and benchmark paths | Yes |
 | `screen-sharing.yml` | PR and master: screen picker and capture paths | Yes |
+| `windows-legacy-container.yml` | None | Yes |
 | `mam-native-integration.yml` | None | Yes |
 | `mam-prosody-runtime.yml` | None | Yes |
 | `psimedia-integration.yml` | None | Yes |
