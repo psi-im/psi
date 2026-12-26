@@ -51,7 +51,8 @@ public:
         RejectFileRole, // reject trasnfer of specific file
         DeleteFileRole, // for finished-incoming files only (remove from disk)
         OpenDirRole,
-        OpenFileRole
+        OpenFileRole,
+        HashingPercentRole
     };
 
     MultiFileTransferModel(QObject *parent);

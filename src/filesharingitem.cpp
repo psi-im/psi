@@ -81,6 +81,7 @@ FileSharingItem::FileSharingItem(const MediaSharing &ms, const Jid &from, PsiAcc
         _mimeType = ms.file.mediaType();
     }
 
+    _mimeType = FileSharingFileJob::mediaTypeForName(_mimeType, ms.file.name());
     _fileSize = ms.file.size();
     _modifyTime  = ms.file.date();
     _description = ms.file.description();
@@ -118,7 +119,8 @@ FileSharingItem::FileSharingItem(const QUrl &url, const XMPP::Hash &identity, Ps
         if (verified && _manager->cacheItem(*verified, false, &cachedPath)) {
             _sums.append(*verified);
             _fileName = cachedPath;
-            const auto detected = QMimeDatabase().mimeTypeForFile(cachedPath, QMimeDatabase::MatchContent).name();
+            const auto detected = FileSharingFileJob::mediaTypeForName(
+                QMimeDatabase().mimeTypeForFile(cachedPath, QMimeDatabase::MatchContent).name(), displayName());
             if (!detected.isEmpty() && detected != QLatin1String("application/octet-stream"))
                 _mimeType = detected;
             _fileSize = quint64(QFileInfo(cachedPath).size());
@@ -171,19 +173,11 @@ FileSharingItem::FileSharingItem(const QString &fileName, PsiAccount *acc, FileS
     QObject(manager), _acc(acc), _manager(manager), _fileType(FileType::ExternalFile), _fileName(fileName),
     _displayName(QFileInfo(fileName).fileName())
 {
-    QFile file(fileName);
-    if (!file.open(QIODevice::ReadOnly))
-        return;
-
-    const auto hashes = FileSharingFileJob::publicationHashes(file);
-    if (hashes.isEmpty())
-        return;
-    if (!initPublication(hashes))
-        _fileSize = quint64(file.size());
-    if (_mimeType.isEmpty() || _mimeType == QLatin1String("application/octet-stream")) {
-        file.seek(0);
-        _mimeType = QMimeDatabase().mimeTypeForFileNameAndData(fileName, &file).name();
-    }
+    // The dialog only needs metadata. Read the payload once the user confirms.
+    const QFileInfo info(fileName);
+    _fileSize   = quint64(info.size());
+    _modifyTime = info.lastModified().toUTC();
+    _mimeType   = FileSharingFileJob::mediaTypeForName(QMimeDatabase().mimeTypeForFile(info).name(), fileName);
 }
 
 FileSharingItem::FileSharingItem(const QString &mime, const QByteArray &data, const QVariantMap &metaData,
@@ -233,6 +227,7 @@ bool FileSharingItem::initFromCache(FileCacheItem *cache)
         _fileType = FileType::ExternalFile;
     }
     _fileName = cache->filePath();
+    _mimeType = FileSharingFileJob::mediaTypeForName(_mimeType, displayName());
     _fileSize = cache->size();
 
     _sums = cache->sums();
@@ -446,7 +441,8 @@ bool FileSharingItem::savePublishedFile()
     const auto path = localFilePath();
     if (!QFileInfo(path).isReadable())
         return false;
-    const auto detected = QMimeDatabase().mimeTypeForFile(path, QMimeDatabase::MatchContent).name();
+    const auto detected = FileSharingFileJob::mediaTypeForName(
+        QMimeDatabase().mimeTypeForFile(path, QMimeDatabase::MatchContent).name(), displayName());
     if (!detected.isEmpty() && detected != QLatin1String("application/octet-stream")) {
         _mimeType = detected;
         meta.insert("type", detected);
@@ -463,6 +459,37 @@ void FileSharingItem::publish(const XMPP::Jid &myJid, PublicationMode mode, QObj
     const bool legacySourcesAllowed = mode == PublicationMode::Plain;
     if (!_acc || !_acc->client() || localFilePath().isEmpty() || _urlOnly) {
         finished({}, tr("The file is unavailable for sharing"));
+        return;
+    }
+    if (_fileType == FileType::ExternalFile && _sums.isEmpty()) {
+        const QFileInfo source(_fileName);
+        if (!source.isFile() || quint64(source.size()) != _fileSize || source.lastModified() != _modifyTime) {
+            finished({}, tr("The file changed or is unavailable. Please select it again."));
+            return;
+        }
+        const QPointer<FileSharingItem> self(this);
+        FileSharingFileJob::hashPublication(source, receiver,
+            [self, receiver, myJid, mode, finished = std::move(finished), progress = std::move(progress),
+             omemoRecipient, omemoRoom](const HashSums &hashes) mutable {
+                if (self)
+                    emit self->hashingProgress(-1);
+                if (!self || hashes.isEmpty()) {
+                    finished({}, tr("Could not read the file or it changed during sharing."));
+                    return;
+                }
+                const auto selectedType = self->_mimeType;
+                self->initPublication(hashes);
+                if (self->_mimeType.isEmpty() || self->_mimeType == QLatin1String("application/octet-stream"))
+                    self->_mimeType = selectedType;
+                emit self->publicationPrepared();
+                self->publish(myJid, mode, receiver, std::move(finished), std::move(progress), omemoRecipient, omemoRoom);
+            },
+            [self](int percent) {
+                if (self)
+                    emit self->hashingProgress(percent);
+            });
+        _log.append(tr("Computing file checksums…"));
+        emit logChanged();
         return;
     }
     if (legacySourcesAllowed && _legacyPublication) {
@@ -604,7 +631,8 @@ FileShareDownloader *FileSharingItem::download(std::optional<FileShareDownloader
             const bool     automatic = std::exchange(_autoDownloading, false);
             FileCacheItem *cache     = nullptr;
             if (!actualHashes.isEmpty()) {
-                const auto detected = QMimeDatabase().mimeTypeForFile(dlFileName, QMimeDatabase::MatchContent).name();
+                const auto detected = FileSharingFileJob::mediaTypeForName(
+                    QMimeDatabase().mimeTypeForFile(dlFileName, QMimeDatabase::MatchContent).name(), displayName());
                 if (!detected.isEmpty() && detected != QLatin1String("application/octet-stream")) {
                     _mimeType = detected;
                     vm.insert("type", detected);

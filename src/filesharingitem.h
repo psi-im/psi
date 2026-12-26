@@ -141,6 +141,8 @@ signals:
     void downloadFinished();
     void remoteChecked();
     void logChanged();
+    void publicationPrepared();
+    void hashingProgress(int percent); // -1 restores transfer progress
 
 private:
     QPointer<PsiAccount> _acc;

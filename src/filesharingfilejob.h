@@ -7,6 +7,7 @@
 #include <QString>
 #include <functional>
 
+class QFileInfo;
 class QObject;
 class QIODevice;
 
@@ -16,7 +17,12 @@ class QIODevice;
 // until its last read finishes. Never block on the hashing worker in a destructor.
 namespace FileSharingFileJob {
 // Compute the primary hash and the compatibility hash in one pass.
-QList<XMPP::Hash> publicationHashes(QIODevice &source);
+QList<XMPP::Hash> publicationHashes(QIODevice &source, const std::function<void(qint64)> &progress = {});
+
+// Keep container-level Matroska detection from masking the track type.
+QString mediaTypeForName(const QString &type, const QString &name);
+void hashPublication(const QFileInfo &source, QObject *receiver, std::function<void(QList<XMPP::Hash>)> complete,
+                     std::function<void(int)> progress = {});
 
 using Completion = std::function<void(XMPP::Hash)>;
 

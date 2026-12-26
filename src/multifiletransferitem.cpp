@@ -38,7 +38,7 @@ struct MultiFileTransferItem::Private {
     quint64                           lastSize      = 0;
     quint64                           offset        = 0; // initial offset if only part of file is transferred
     quint32                           timeRemaining = 0; // secs
-    quint32                           speed;             // bytes per second
+    quint32                           speed         = 0;             // bytes per second
     MultiFileTransferModel::Direction direction;
     MultiFileTransferModel::State     state = MultiFileTransferModel::State::Pending;
     QIcon                             thumbnail;
@@ -157,6 +157,16 @@ void MultiFileTransferItem::setOffset(quint64 offset)
     d->offset      = offset;
     d->lastSize    = offset;
     d->currentSize = offset;
+}
+
+void MultiFileTransferItem::setHashingPercent(int percent)
+{
+    if (hashingPercent_ == percent)
+        return;
+    hashingPercent_ = percent;
+    if (percent < 0)
+        d->lastTimer.start();
+    emit hashingPercentChanged();
 }
 
 void MultiFileTransferItem::updateStats()

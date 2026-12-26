@@ -32,11 +32,54 @@ private slots:
         QVERIFY(FileSharingFileJob::publicationHashes(source).isEmpty());
         source.setData(QByteArray(512 * 1024 + 17, 'x'));
         QVERIFY(source.open(QIODevice::ReadOnly));
-        const auto hashes = FileSharingFileJob::publicationHashes(source);
+        QList<qint64> progress;
+        const auto hashes = FileSharingFileJob::publicationHashes(source, [&](qint64 bytes) { progress.append(bytes); });
+        QCOMPARE(progress, QList<qint64>({ 256 * 1024, 512 * 1024, source.size() }));
         QCOMPARE(hashes.size(), 2);
         QVERIFY(hashes.first() == XMPP::Hash::from(XMPP::Hash::Sha256, source.data()));
         QVERIFY(hashes.last() == XMPP::Hash::from(XMPP::Hash::Sha1, source.data()));
         QVERIFY(source.atEnd());
+    }
+
+    void matroskaContentDetectionKeepsMediaKind()
+    {
+        using FileSharingFileJob::mediaTypeForName;
+        const QString container = QStringLiteral("application/x-matroska");
+        QCOMPARE(mediaTypeForName(container, "movie.MKV"), QStringLiteral("video/x-matroska"));
+        QCOMPARE(mediaTypeForName(container, "music.mka"), QStringLiteral("audio/x-matroska"));
+        QCOMPARE(mediaTypeForName(container, "unknown.bin"), container);
+        QCOMPARE(mediaTypeForName("text/plain", "movie.mkv"), QStringLiteral("text/plain"));
+    }
+
+    void publicationRunsAsynchronouslyAndPreservesSource()
+    {
+        QTemporaryDir dir;
+        QFile file(dir.filePath("movie.mkv"));
+        const QByteArray data(512 * 1024 + 17, 'x');
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(data), qint64(data.size()));
+        file.close();
+        QObject receiver;
+        bool done = false;
+        FileSharingFileJob::hashPublication(QFileInfo(file), &receiver, [&](const QList<XMPP::Hash> &hashes) {
+            done = true;
+            QCOMPARE(QThread::currentThread(), receiver.thread());
+            QCOMPARE(hashes.size(), 2);
+            QVERIFY(hashes.first() == XMPP::Hash::from(XMPP::Hash::Sha256, data));
+            QVERIFY(hashes.last() == XMPP::Hash::from(XMPP::Hash::Sha1, data));
+        });
+        QVERIFY(!done);
+        QTRY_VERIFY(done);
+        QVERIFY(file.exists());
+        QFileInfo snapshot(file);
+        QCOMPARE(snapshot.size(), qint64(data.size()));
+        QVERIFY(file.resize(1));
+        done = false;
+        FileSharingFileJob::hashPublication(snapshot, &receiver, [&](const QList<XMPP::Hash> &hashes) {
+            done = true;
+            QVERIFY(hashes.isEmpty());
+        });
+        QTRY_VERIFY(done);
     }
 
     void encryptedUrlKeepsKeyLocalAndRejectsMalformedMaterial()

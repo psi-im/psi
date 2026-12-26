@@ -91,6 +91,8 @@ QVariant MultiFileTransferModel::data(const QModelIndex &index, int role) const
         return item->fullSize().has_value();
     case FullSizeRole:
         return *item->fullSize();
+    case HashingPercentRole:
+        return item->hashingPercent();
     case CurrentSizeRole:
         return item->currentSize();
     case SpeedRole:
@@ -154,6 +156,7 @@ QHash<int, QByteArray> MultiFileTransferModel::roleNames() const
         { FullSizeRole, "fullSize" },           { CurrentSizeRole, "currentSize" },   { SpeedRole, "speed" },
         { DescriptionRole, "description" },     { DirectionRole, "direction" },       { StateRole, "stateRole" },
         { TimeRemainingRole, "timeRemaining" }, { ErrorStringRole, "errorString" },
+        { HashingPercentRole, "hashingPercent" },
     };
 }
 
@@ -169,6 +172,14 @@ MultiFileTransferItem *MultiFileTransferModel::addTransfer(Direction direction, 
 {
     beginInsertRows(QModelIndex(), transfers.size(), transfers.size());
     auto t = new MultiFileTransferItem(direction, displayName, fullSize, this);
+    // Hashing has its own clock and must not contribute to transfer speed.
+    connect(t, &MultiFileTransferItem::hashingPercentChanged, this, [this, t] {
+        const auto row = transfers.indexOf(t);
+        if (row >= 0) {
+            const auto idx = index(row, 0, {});
+            emit dataChanged(idx, idx, { HashingPercentRole });
+        }
+    });
     connect(t, &MultiFileTransferItem::updated, this, [this, t]() {
         updatedTransfers.insert(t);
         if (!updateTimer.isActive()) {

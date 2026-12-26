@@ -128,7 +128,8 @@ void MultiFileTransferDelegate::paint(QPainter *painter, const QStyleOptionViewI
 
     // generate and draw status line
 
-    bool    fullSizeDefined = index.data(MultiFileTransferModel::FullSizeRole).toBool();
+    const int hashingPercent = index.data(MultiFileTransferModel::HashingPercentRole).toInt();
+    bool    fullSizeDefined = index.data(MultiFileTransferModel::FullSizeDefinedRole).toBool();
     quint64 fullSize        = fullSizeDefined ? index.data(MultiFileTransferModel::FullSizeRole).toULongLong() : 0;
     quint64 curSize         = index.data(MultiFileTransferModel::CurrentSizeRole).toULongLong();
     int     timeRemaining   = index.data(MultiFileTransferModel::TimeRemainingRole).toInt();
@@ -138,7 +139,9 @@ void MultiFileTransferDelegate::paint(QPainter *painter, const QStyleOptionViewI
     // -----------------------------
     QString s;
     s.reserve(128);
-    {
+    if (hashingPercent >= 0) {
+        s = tr("Computing checksums… %1%").arg(hashingPercent);
+    } else {
         qlonglong div;
         QString   unit;
 
@@ -238,8 +241,8 @@ void MultiFileTransferDelegate::paint(QPainter *painter, const QStyleOptionViewI
 
     // Progress bar background
     pp.fillPath(ppath, QBrush(Qt::lightGray, Qt::SolidPattern));
-    // transferred
-    int progressWidth = static_cast<int>(ppImg.width() * (curSize / double(fullSize)) + 0.5);
+    const double fraction = hashingPercent >= 0 ? hashingPercent / 100.0 : (fullSize ? curSize / double(fullSize) : 0.0);
+    const int progressWidth = qRound(ppImg.width() * fraction);
     if (progressWidth) {
         pp.setClipRect(0, 0, progressWidth, progressHeight);
         pp.fillPath(ppath, QBrush(progressTexture));

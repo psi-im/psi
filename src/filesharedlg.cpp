@@ -238,6 +238,16 @@ void FileShareDlg::publish()
         ++inProgressCount;
         pending.append({ publisher, item });
         QObject::disconnect(publisher, nullptr, this, nullptr);
+        connect(publisher, &FileSharingItem::hashingProgress, this,
+                [this, item = QPointer<MultiFileTransferItem>(item)](int percent) {
+                    if (!item || closed_)
+                        return;
+                    if (percent >= 0 && ui->lv_files->isHidden()) {
+                        ui->pixmapRatioLabel->hide();
+                        ui->lv_files->show();
+                    }
+                    item->setHashingPercent(percent);
+                });
         connect(publisher, &FileSharingItem::logChanged, this,
                 [publisher, item = QPointer<MultiFileTransferItem>(item)]() {
                     if (item)

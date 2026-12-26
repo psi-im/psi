@@ -630,13 +630,7 @@ QList<FileSharingItem *> FileSharingManager::createFromMimeData(const QMimeData 
             ret.append(item);
         }
     } else {
-        for (auto const &f : files) {
-            auto item = new FileSharingItem(f, acc, this);
-            if (!item->sums().count())
-                continue; // failed to calculate checksum. permissions problem?
-            d->rememberItem(item);
-            ret.append(item);
-        }
+        return fromFilesList(files, acc);
     }
 
     return ret;
@@ -651,7 +645,7 @@ QList<FileSharingItem *> FileSharingManager::fromFilesList(const QStringList &fi
         QFileInfo fi(file);
         if (fi.isFile() && fi.isReadable()) {
             auto item = new FileSharingItem(file, acc, this);
-            d->rememberItem(item);
+            connect(item, &FileSharingItem::publicationPrepared, this, [this, item] { d->rememberItem(item); });
             ret << item;
         }
     }
