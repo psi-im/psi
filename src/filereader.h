@@ -47,3 +47,13 @@ private:
     class Private;
     std::unique_ptr<Private> d;
 };
+
+// Embed in the opener. Members die before QObject::destroyed triggers the
+// player's synchronous decoder join. The player retains ownership of its input.
+class FileReaderGroup {
+public:
+    void track(FileReader *reader) { QObject::connect(&lifetime_, &QObject::destroyed, reader, &FileReader::abort); }
+
+private:
+    QObject lifetime_;
+};

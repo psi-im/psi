@@ -21,6 +21,7 @@
 #define FILESHARINGMANAGER_H
 
 #include "chatmedia.h"
+#include "filereader.h"
 #include "filesharingitem.h"
 #include "filesharingresponder.h"
 #include "mediachunktypes.h"
@@ -37,7 +38,6 @@ class FileCacheItem;
 class FileSharingDownloader;
 class FileSharingMediaSave;
 class FileDownload;
-class FileReader;
 class FileSharingManager;
 class MessageView;
 class PsiAccount;
@@ -151,10 +151,10 @@ private:
 
 class FileSharingDeviceOpener : public ITEMediaOpener {
     PsiAccount *acc;
+    FileReaderGroup readers_;
 
 public:
     inline FileSharingDeviceOpener(PsiAccount *acc) : acc(acc) { }
-    ~FileSharingDeviceOpener() override;
 
     static XMPP::Hash urlToSourceId(const QUrl &url);
     QIODevice        *open(QUrl &url) override;
