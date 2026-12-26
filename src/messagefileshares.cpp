@@ -385,8 +385,7 @@ Result collect(const XMPP::Message &message)
             if (ref.isValid())
                 result.files.append({ ref, {}, false, false });
         }
-        if (AesGcmUrl::parse(QUrl(body))) {
-            const auto url = OobMediaPolicy::normalizedHttpSource(body);
+        if (const auto url = OobMediaPolicy::normalizedHttpSource(body); url.scheme() == QLatin1String("aesgcm")) {
             result.files.append(
                 { XMPP::Reference(XMPP::Reference::Data, url.toString(QUrl::FullyEncoded)), {}, false, true });
         }
@@ -412,6 +411,13 @@ Result forDisplay(const XMPP::Message &message)
         // The body may spell the OOB URL as sent or without its fragment.
         QString inBody = it->reference.uri();
         int     at     = body.indexOf(inBody);
+        // The displayed body may contain a literal space or different
+        // escape casing. Replace the entire original URL, including its key.
+        if (at < 0 && inBody.startsWith(QLatin1String("aesgcm://"))
+            && OobMediaPolicy::normalizedHttpSource(body.trimmed()) == it->url()) {
+            inBody = body.trimmed();
+            at = body.indexOf(inBody);
+        }
         if (at < 0 && inBody.indexOf(QLatin1Char('#')) > 0) {
             inBody = inBody.left(inBody.indexOf(QLatin1Char('#')));
             at     = body.indexOf(inBody);
