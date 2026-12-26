@@ -523,6 +523,15 @@ void TabDlg::updateCaption()
 
 void TabDlg::closeEvent(QCloseEvent *closeEvent)
 {
+    if (isWindow() && !tabs_.isEmpty() && !QCoreApplication::closingDown()
+#ifndef QT_NO_SESSIONMANAGER
+        && !qApp->isSavingSession()
+#endif
+        && PsiOptions::instance()->getOption("options.ui.tabs.minimize-on-close").toBool()) {
+        closeEvent->ignore();
+        showMinimized();
+        return;
+    }
     for (TabbableWidget *tab : std::as_const(tabs_)) {
         if (!tab->readyToHide()) {
             closeEvent->ignore();

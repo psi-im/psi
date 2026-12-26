@@ -220,6 +220,16 @@
        </widget>
       </item>
       <item>
+       <widget class="QCheckBox" name="ck_minimizeOnClose">
+        <property name="text">
+         <string>Minimize the tabbed window instead of closing it</string>
+        </property>
+        <property name="toolTip">
+         <string>Closing the window keeps all tabs open. Individual tabs can still be closed.</string>
+        </property>
+       </widget>
+      </item>
+      <item>
        <widget class="QCheckBox" name="ck_tabShortcuts">
         <property name="text">
          <string>Enable Alt-[0-9] tab shortcuts</string>

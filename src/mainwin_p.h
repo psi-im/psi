@@ -104,7 +104,6 @@ signals:
 
 private slots:
     void numAccountsChanged();
-    void actionActivated();
     void slotActivated();
 
 protected:

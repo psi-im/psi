@@ -1,6 +1,7 @@
 #include "opt_plugins.h"
 
 #include "common.h"
+#include "dialoggeometry.h"
 #include "iconwidget.h"
 #include "optionsdlgbase.h"
 #include "pluginmanager.h"
@@ -216,6 +217,7 @@ void OptionsTabPlugins::showPluginInfo(QTreeWidgetItem *item)
             .arg(tr("Plugin Path"), TextUtil::escape(PluginManager::instance()->pathToPlugin(shortName))));
     infoDialog->resize(dialogSize);
     infoDialog->show();
+    DialogGeometry::fitAfterShow(infoDialog);
 
     connect(infoDialog, &QDialog::finished, this, &OptionsTabPlugins::savePluginInfoDialogSize);
 }

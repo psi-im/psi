@@ -35,6 +35,7 @@
 #include <QObject>
 #include <QPixmap>
 #include <QPixmapCache>
+#include <QPointer>
 #include <QSignalMapper>
 #include <QStyle>
 #include <QTimer>
@@ -376,6 +377,8 @@ void MAction::init(const QString &name, PsiIcon i, int id, PsiCon *psi)
     setPsiIcon(&i);
 
     connect(controller_, SIGNAL(accountCountChanged()), SLOT(numAccountsChanged()));
+    if (id_ != 2)
+        connect(controller_, &PsiCon::accountActivityChanged, this, &MAction::numAccountsChanged, Qt::QueuedConnection);
     connect(this, SIGNAL(triggered()), SLOT(slotActivated()));
     numAccountsChanged();
 }
@@ -386,35 +389,40 @@ bool MAction::addTo(QWidget *widget)
     return true;
 }
 
-QList<PsiAccount *> MAction::accounts() const { return controller_->contactList()->enabledAccounts(); }
+QList<PsiAccount *> MAction::accounts() const
+{
+    // The XML console must be available before login to capture the handshake.
+    const auto &enabled = controller_->contactList()->enabledAccounts();
+    if (id_ == 2)
+        return enabled;
+    QList<PsiAccount *> online;
+    for (auto *account : enabled) {
+        if (account->isAvailable())
+            online.append(account);
+    }
+    return online;
+}
 
 void MAction::slotActivated()
 {
-    if (accounts().count() > 0) {
-        emit activated(accounts().constFirst(), id_);
-    }
-}
-
-void MAction::actionActivated()
-{
-    QAction *action = static_cast<QAction *>(sender());
-    int      num    = action->property("id").toInt();
-    if (num >= 0 && num < accounts().count()) {
-        emit activated(accounts().at(num), id_);
-    }
+    const auto candidates = accounts();
+    if (!candidates.isEmpty())
+        emit activated(candidates.constFirst(), id_);
 }
 
 void MAction::numAccountsChanged()
 {
-    setEnabled(accounts().count() > 0);
-
+    const auto candidates = accounts();
+    setEnabled(!candidates.isEmpty());
     qDeleteAll(findChildren<QAction *>());
-
-    const auto &accs = accounts();
-    for (PsiAccount *account : accs) {
-        QAction *act = new QAction(account->name(), this);
-        act->setProperty("id", accounts().indexOf(account));
-        connect(act, SIGNAL(triggered()), SLOT(actionActivated()));
+    for (auto *account : candidates) {
+        auto *action = new QAction(account->name(), this);
+        // An account may disconnect while the menu is open. Never redirect
+        // a stale selection to the account that now occupies its old index.
+        connect(action, &QAction::triggered, this, [this, target = QPointer<PsiAccount>(account)] {
+            if (target && accounts().contains(target.data()))
+                emit activated(target.data(), id_);
+        });
     }
 }
 

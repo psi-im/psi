@@ -42,6 +42,7 @@ public:
 protected:
     void setTabs(QList<OptionsTab *> tabs); /* can be called from constructor */
     void keyPressEvent(QKeyEvent *e);
+    void showEvent(QShowEvent *event) override;
 
 signals:
     void applyOptions();

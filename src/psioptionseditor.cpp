@@ -1,4 +1,5 @@
 #include "psioptionseditor.h"
+#include "dialoggeometry.h"
 
 #include "common.h"
 #include "psioptions.h"
@@ -99,6 +100,7 @@ OptionEditor::OptionEditor(bool new_, QString name_, QVariant value_)
     }
     resize(sizeHint());
     show();
+    DialogGeometry::fitAfterShow(this);
 }
 
 void OptionEditor::finished()
@@ -229,8 +231,10 @@ PsiOptionsEditor::PsiOptionsEditor(QWidget *parent) : QWidget(parent)
 
     tv_->setCurrentIndex(tpm_->index(0, 0, QModelIndex()));
 
-    if (!parent)
+    if (!parent) {
         show();
+        DialogGeometry::fitAfterShow(this);
+    }
     updateWidth();
 }
 
