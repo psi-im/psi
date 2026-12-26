@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "messagefileshares.h"
+#include "aesgcmurl.h"
 
 #include "iris/jingle-pub.h"
 #include "iris/xmpp_hash.h"
@@ -91,6 +92,27 @@ private slots:
         QCOMPARE(MessageFileShares::collect(incoming).files.size(), 2);
         incoming.urlsClear();
         QCOMPARE(MessageFileShares::collect(incoming).files.size(), 1);
+    }
+
+    void encryptedFileNameWithSpaces()
+    {
+        const auto suffix = QStringLiteral("#") + QString(88, 'a');
+        for (const auto &separator : { QStringLiteral(" "), QStringLiteral("%20") }) {
+            const auto body = QStringLiteral("aesgcm://files.example.org/my") + separator
+                + QStringLiteral("photo%201.png") + suffix;
+            Message message;
+            message.setBody(body);
+            const auto files = MessageFileShares::forDisplay(message).files;
+            QCOMPARE(files.size(), 1);
+            const auto &file = files.first();
+            QCOMPARE(file.reference.begin(), 0);
+            QCOMPARE(file.reference.end(), int(body.size()) - 1);
+            const auto parsed = AesGcmUrl::parse(file.url());
+            QVERIFY(parsed.has_value());
+            QCOMPARE(parsed->transport.toEncoded(), QByteArray("https://files.example.org/my%20photo%201.png"));
+            QCOMPARE(file.url().fileName(), QStringLiteral("my photo 1.png"));
+            QCOMPARE(file.url().fragment(), suffix.mid(1));
+        }
     }
 
     void simsSourceIsNotAttachedTwice()

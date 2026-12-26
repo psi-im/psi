@@ -53,6 +53,7 @@
 #include <QTextFragment>
 #include <QTextOption>
 #include <QTextObjectInterface>
+#include <QDesktopServices>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QUrlQuery>
@@ -171,6 +172,13 @@ public:
         ++restyled;
         row->setProperty("restyled", restyled);
     }
+};
+
+class LocalFileReceiver final : public QObject {
+    Q_OBJECT
+public:
+    QUrl opened;
+    Q_INVOKABLE void record(const QUrl &url) { opened = url; }
 };
 
 class MamChatWidgetTest final : public QObject {
@@ -2133,7 +2141,7 @@ private slots:
 
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
-        const QString saved = dir.filePath(QStringLiteral("archive.7z"));
+        const QString saved = dir.filePath(QStringLiteral("my archive 1.7z"));
         QFile file(saved);
         QVERIFY(file.open(QIODevice::WriteOnly));
         QCOMPARE(file.write("saved bytes"), qint64(11));
@@ -2174,6 +2182,19 @@ private slots:
             copyPath->trigger();
             QCOMPARE(QApplication::clipboard()->text(), saved);
         }
+
+        // Intercept the actual desktop handoff without launching an external application.
+        QToolButton *open = nullptr;
+        for (auto *button : card->findChildren<QToolButton *>())
+            if (button->toolTip() == QStringLiteral("Open file"))
+                open = button;
+        QVERIFY(open);
+        LocalFileReceiver receiver;
+        QDesktopServices::setUrlHandler(QStringLiteral("file"), &receiver, "record");
+        open->click();
+        QDesktopServices::unsetUrlHandler(QStringLiteral("file"));
+        QCOMPARE(receiver.opened.toLocalFile(), saved);
+        QVERIFY(receiver.opened.toEncoded().endsWith("my%20archive%201.7z"));
 
         // Jingle-only shares have no transferable direct URL. They must not
         // expose the internal share: lookup key as a Copy file link action.

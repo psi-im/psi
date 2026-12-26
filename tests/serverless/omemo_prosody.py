@@ -256,7 +256,12 @@ def run(args, base):
                 ET.SubElement(chat_options, ns + "show-previews", type="bool").text = "true"
                 ET.SubElement(chat_options, ns + "auto-download-size", type="qlonglong").text = str(1024 * 1024)
             if args.muc_jingle:
+                if role == "alice":
+                    tabs = options.find(ns + "ui/" + ns + "tabs")
+                    tabs.find(ns + "use-tabs").text = "true"
+                    ET.SubElement(tabs, ns + "grouping", type="QString").text = "M"
                 muc = options.find(ns + "ui/" + ns + "muc")
+                ET.SubElement(muc, ns + "hide-when-closing", type="bool").text = "false"
                 ET.SubElement(muc, ns + "show-previews", type="bool").text = "true"
                 ET.SubElement(muc, ns + "auto-download-size", type="qlonglong").text = str(1024 * 1024)
             subscriptions = ET.SubElement(options, ns + "subscriptions")
@@ -667,6 +672,29 @@ def run(args, base):
                 (barriers / "private-send").touch()
                 wait_for(lambda: marker("UI-PROBE OMEMO PRIVATE RECEIVED"),
                          "both decrypted private messages in occupant chats", processes)
+                # A third resource observes room presence before either GUI signs out.
+                observer = fixture(args.port, "user01")
+                clients.append(observer)
+                observer.send("<presence to='files@rooms.localhost/Observer'>"
+                              "<x xmlns='http://jabber.org/protocol/muc'><history maxstanzas='0'/></x></presence>")
+                observer.until(b"110")
+                (barriers / "room-close").touch()
+                wait_for(lambda: marker("UI-PROBE MUC CLOSED"), "MUC tab and standalone window closed", processes)
+                pending = {"Alice", "Bob"}
+                deadline = time.monotonic() + 15
+                while pending and time.monotonic() < deadline:
+                    packet = observer.until(b"</presence>")
+                    start = packet.rfind(b"<presence ")
+                    if start < 0:
+                        continue
+                    presence = ET.fromstring(packet[start:])
+                    if presence.get("type") == "unavailable":
+                        for nick in tuple(pending):
+                            if presence.get("from") == "files@rooms.localhost/" + nick:
+                                pending.remove(nick)
+                if pending or any(process.poll() is not None for process in processes):
+                    raise RuntimeError(f"Missing exit presence before shutdown: {pending}")
+                print("MUC_CLOSE_UNAVAILABLE_PASS tab=Alice window=Bob", flush=True)
             print("OMEMO_UI_FILE_PASS", flush=True)
 
         (barriers / "finish").touch()
