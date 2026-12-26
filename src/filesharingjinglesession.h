@@ -19,6 +19,11 @@ namespace Jingle {
 // Account-scoped Jingle downloads. Only negotiated BUNDLE transports are reused.
 class FileSharingJingleSession : public QObject {
 public:
+    // Keep verified ranges reusable for slow playback, but release the
+    // receipt before Iris's 30 s finalize deadline. A paused player cannot
+    // rely on transport reuse beyond this interval.
+    static constexpr int IdleBundleGraceMs = 20000;
+
     using Ready = std::function<void(XMPP::Jingle::FileTransfer::Application *)>;
     explicit FileSharingJingleSession(XMPP::Jingle::Manager *manager, QObject *parent = nullptr);
     ~FileSharingJingleSession() override;
