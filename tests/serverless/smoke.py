@@ -138,6 +138,7 @@ with tempfile.TemporaryDirectory(prefix="psi-serverless-ui-") as temporary:
                         assert "UI-PROBE MESSAGES" in app_log, app_log
                         if not deleting:
                             assert "UI-PROBE COMPOSER" in app_log, app_log
+                            assert "UI-PROBE TABS: window close preserved the active chat" in app_log, app_log
                         if deleting:
                             assert "UI-PROBE LOCAL-DELETION" in app_log, app_log
                         assert "PEER-MESSAGE-OK" in peer_log, f"Expected {environment['PSI_UI_PEER_NAME']}:\n{peer_log}\n{app_log}"
