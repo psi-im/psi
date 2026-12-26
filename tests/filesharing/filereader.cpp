@@ -585,6 +585,12 @@ private slots:
             QVERIFY(download.state().complete);
         }
     }
+    void foreignReadWaitsAndAbortWakesIt_data()
+    {
+        QTest::addColumn<bool>("shutdown");
+        QTest::newRow("explicit abort") << false;
+        QTest::newRow("opener destroyed while paused") << true;
+    }
     void foreignReadWaitsAndAbortWakesIt()
     {
         QTemporaryDir        directory;
@@ -601,7 +607,14 @@ private slots:
                     complete({}, { MediaChunkError::Cancelled, "cancelled" });
                 };
             });
-        FileReader reader(&download);
+        QFETCH(bool, shutdown);
+        struct Opener : QObject {
+            FileReaderGroup readers;
+        };
+        auto opener = std::make_unique<Opener>();
+        QObject player;
+        FileReader reader(&download, 0, {}, &player);
+        opener->readers.track(&reader);
         QVERIFY(reader.open());
         std::atomic<bool> finished { false };
         QByteArray        bytes;
@@ -612,7 +625,18 @@ private slots:
         });
         QTRY_COMPARE(starts, 1);
         QVERIFY(!finished.load());
-        reader.abort();
+        if (shutdown) {
+            reader.setSuspended(true);
+            bool cancelledBeforeJoin = false;
+            connect(opener.get(), &QObject::destroyed, &player, [&] {
+                // A real QMediaPlayer would join the blocked thread here.
+                cancelledBeforeJoin = reader.errorCode() == MediaChunkError::Cancelled;
+            });
+            opener.reset();
+            QVERIFY(cancelledBeforeJoin);
+        } else {
+            reader.abort();
+        }
         QTRY_VERIFY(finished.load());
         consumer.worker.join();
         QVERIFY(bytes.isEmpty());

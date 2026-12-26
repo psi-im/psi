@@ -512,6 +512,7 @@ ITEMediaOpener::CancelOpen FileSharingDeviceOpener::openAsync(QUrl url, QObject 
                     });
 #endif
                 }
+                guard->readers_.track(reader);
                 done(reader, url, {});
             }
         });
@@ -969,13 +970,6 @@ XMPP::Hash FileSharingDeviceOpener::urlToSourceId(const QUrl &url)
     return XMPP::Hash::from(sourceId);
 }
 
-FileSharingDeviceOpener::~FileSharingDeviceOpener()
-{
-    // Wake decoder reads before QObject::destroyed tears down the players.
-    for (auto reader : findChildren<FileReader *>())
-        reader->abort();
-}
-
 QIODevice *FileSharingDeviceOpener::open(QUrl &url)
 {
     const auto sourceId = urlToSourceId(url);
@@ -991,8 +985,10 @@ QIODevice *FileSharingDeviceOpener::open(QUrl &url)
     const bool complete = cached || !FileSharingChunkSource::localFile(item).isEmpty();
     if (complete || MediaPlaybackPolicy::deviceStreaming()) {
         if (auto reader = manager->reader(item, this)) {
-            if (reader->open())
+            if (reader->open()) {
+                readers_.track(reader);
                 return reader;
+            }
             reader->deleteLater();
             return nullptr;
         }
