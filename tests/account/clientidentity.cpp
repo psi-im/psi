@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "accountclientidentity.h"
+#include "recordingstream.h"
+
+#include <QTest>
+#include <QtCrypto>
+#include <iris/xmpp_status.h>
+
+using namespace XMPP;
+
+class ClientIdentityTest : public QObject {
+    Q_OBJECT
+
+private slots:
+    void switchProfile()
+    {
+        NoNetworkConnector connector;
+        RecordingStream stream(&connector);
+        Client client;
+        client.start("example.test", "alice", {}, "desktop");
+        client.connectToServer(&stream, Jid("alice@example.test/desktop"));
+        client.capsManager()->setEnabled(true);
+        DiscoItem::Identity identity;
+        identity.category = "client";
+        identity.type = "pc";
+        client.setIdentity(identity);
+        const AccountClientIdentity::Defaults defaults { "Psi", "2.1", "Linux", "6", "https://psi.test/caps" };
+        const auto presence = [&] {
+            for (const auto &stanza : stream.written)
+                if (stanza.tagName() == "presence")
+                    return stanza.firstChildElement("c");
+            return QDomElement();
+        };
+        int serial = 0;
+        const auto verify = [&](const QDomElement &caps, const QString &name, const QString &node) {
+            QCOMPARE(caps.attribute("node"), node);
+            QCOMPARE(caps.attribute("hash"), QString("sha-1"));
+            const auto ver = caps.attribute("ver");
+            QVERIFY(!ver.isEmpty());
+            const auto key = node + "#" + ver;
+            const auto id = QString::number(++serial);
+            QDomDocument doc;
+            auto iq = doc.createElementNS("jabber:client", "iq");
+            doc.appendChild(iq);
+            iq.setAttribute("from", "bob@example.test/mobile");
+            iq.setAttribute("type", "get");
+            iq.setAttribute("id", id);
+            auto query = doc.createElementNS("http://jabber.org/protocol/disco#info", "query");
+            query.setAttribute("node", key);
+            iq.appendChild(query);
+            stream.inject(iq);
+            const auto response = [&] {
+                for (const auto &stanza : stream.written)
+                    if (stanza.tagName() == "iq" && stanza.attribute("id") == id && stanza.attribute("type") == "result")
+                        return stanza.firstChildElement("query");
+                return QDomElement();
+            };
+            QTRY_VERIFY(!response().isNull());
+            const auto answer = response();
+            QCOMPARE(answer.attribute("node"), key);
+            QCOMPARE(answer.firstChildElement("identity").attribute("name"), name);
+            QString software;
+            const auto fields = answer.elementsByTagName("field");
+            for (int i = 0; i < fields.count(); ++i) {
+                const auto field = fields.at(i).toElement();
+                if (field.attribute("var") == "software")
+                    software = field.firstChildElement("value").text();
+            }
+            QCOMPARE(software, name);
+            QCOMPARE(DiscoItem::fromDiscoInfoResult(answer).capsHash(QCryptographicHash::Sha1), ver);
+            qInfo() << name << node << ver;
+        };
+
+        AccountClientIdentity::apply(client, {}, defaults);
+        client.setPresence(Status());
+        QTRY_VERIFY(!presence().isNull());
+        const auto original = presence();
+        verify(original, defaults.name, defaults.node);
+
+        stream.written.clear();
+        QVariantMap profile { { "client-name", "Other" }, { "caps-node", "" } };
+        AccountClientIdentity::apply(client, profile, defaults);
+        QTRY_VERIFY(!presence().isNull());
+        const auto changed = presence();
+        verify(changed, "Other", defaults.node);
+        QVERIFY(changed.attribute("ver") != original.attribute("ver"));
+        verify(original, defaults.name, defaults.node);
+
+        stream.written.clear();
+        profile["caps-node"] = "https://other.test/caps";
+        AccountClientIdentity::apply(client, profile, defaults);
+        QTRY_VERIFY(!presence().isNull());
+        verify(presence(), "Other", profile.value("caps-node").toString());
+        QCOMPARE(presence().attribute("ver"), changed.attribute("ver"));
+
+        stream.written.clear();
+        AccountClientIdentity::apply(client, {}, defaults);
+        QTRY_VERIFY(!presence().isNull());
+        verify(presence(), defaults.name, defaults.node);
+        QCOMPARE(presence().attribute("ver"), original.attribute("ver"));
+    }
+};
+
+int main(int argc, char **argv)
+{
+    QCoreApplication app(argc, argv);
+    QCA::Initializer qca;
+    ClientIdentityTest test;
+    return QTest::qExec(&test, argc, argv);
+}
+#include "clientidentity.moc"
