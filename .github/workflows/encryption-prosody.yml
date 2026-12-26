@@ -291,11 +291,11 @@ jobs:
             if [[ "$profile" == openpgp* ]]; then
               plugin="$(find build -name 'libopenpgpplugin.so' -print -quit)"
               test -f "$plugin"
-              flags+=(--plugin "$plugin")
+              flags+=(--plugin "$plugin" --files)
             elif [[ "$profile" == otr ]]; then
               plugin="$(find build -name 'libotrplugin.so' -print -quit)"
               test -f "$plugin"
-              flags+=(--plugin "$plugin")
+              flags+=(--plugin "$plugin" --files)
             else
               flags+=("--$scenario")
             fi

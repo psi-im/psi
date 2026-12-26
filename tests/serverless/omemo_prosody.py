@@ -196,7 +196,7 @@ def run(args, base):
     history = not pgp and not otr and (args.history or args.session_only)
     session_only = history and args.session_only
     jingle = args.no_upload or args.over_limit or args.muc_jingle
-    files = not pgp and not otr and (args.files or jingle)
+    files = args.files or jingle
     file_inputs = {}
     renamed_inputs = {}
     if files:
@@ -622,7 +622,7 @@ def run(args, base):
                     if not any(element.tag.endswith("}media-type") and element.text == "image/png"
                                for sharing in sfs for element in ET.fromstring(sharing).iter()):
                         raise RuntimeError(f"{role}: OMEMO 2 lost original image MIME")
-                elif not parsed.path.lower().endswith(".png"):
+                elif args.profile == "legacy" and not parsed.path.lower().endswith(".png"):
                     raise RuntimeError(f"{role}: legacy encrypted URL lost the image extension")
                 return urllib.parse.urlunsplit(("https", parsed.netloc, parsed.path, parsed.query, ""))
 
@@ -695,7 +695,7 @@ def run(args, base):
                 if pending or any(process.poll() is not None for process in processes):
                     raise RuntimeError(f"Missing exit presence before shutdown: {pending}")
                 print("MUC_CLOSE_UNAVAILABLE_PASS tab=Alice window=Bob", flush=True)
-            print("OMEMO_UI_FILE_PASS", flush=True)
+            print(f"ENCRYPTED_UI_FILE_PASS profile={args.profile}", flush=True)
 
         (barriers / "finish").touch()
         for process in processes:

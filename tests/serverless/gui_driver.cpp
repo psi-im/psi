@@ -1280,7 +1280,7 @@ public:
             }
             qInfo("UI-PROBE OMEMO ROOM CORRECTED");
             stage = 48;
-        } else if ((stage == 9 || stage == 23 || stage == 48) && !pgp && !otr && omemoBarrier("file-start")) {
+        } else if ((stage == 9 || stage == 23 || stage == 48) && omemoBarrier("file-start")) {
             auto *area = qobject_cast<QAbstractScrollArea *>(historyTimeline());
             if (!area) {
                 fail("Native file sharing timeline missing");
