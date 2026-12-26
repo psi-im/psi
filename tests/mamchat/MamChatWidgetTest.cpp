@@ -184,6 +184,26 @@ public:
 class MamChatWidgetTest final : public QObject {
     Q_OBJECT
 private slots:
+    void deviceIdsSortNumericallyAfterRefresh()
+    {
+        KeyTreeWidget keys;
+        keys.setHeaderLabels({ QStringLiteral("Device"), QStringLiteral("Device ID") });
+        keys.setSortingEnabled(true);
+        const auto populate = [&keys] {
+            keys.clear();
+            for (quint32 id : { 10u, 2147483647u, 2u, 100u })
+                new DeviceKeyItem(&keys, id);
+        };
+        populate();
+        keys.sortByColumn(1, Qt::AscendingOrder);
+        QCOMPARE(keys.topLevelItem(0)->text(1), QStringLiteral("2"));
+        QCOMPARE(keys.topLevelItem(1)->text(1), QStringLiteral("10"));
+        keys.sortByColumn(1, Qt::DescendingOrder);
+        populate();
+        QTRY_COMPARE(keys.topLevelItem(0)->text(1), QStringLiteral("2147483647"));
+        QCOMPARE(keys.topLevelItem(1)->text(1), QStringLiteral("100"));
+    }
+
     void keyTableColumnsRemainResizableAfterRefresh()
     {
         KeyTreeWidget keys;
