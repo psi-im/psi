@@ -7,6 +7,7 @@
 #include <QString>
 #include <functional>
 
+class QFileInfo;
 class QObject;
 class QIODevice;
 
@@ -17,6 +18,10 @@ class QIODevice;
 namespace FileSharingFileJob {
 // Compute the primary hash and the compatibility hash in one pass.
 QList<XMPP::Hash> publicationHashes(QIODevice &source);
+
+// Keep container-level Matroska detection from masking the track type.
+QString mediaTypeForName(const QString &type, const QString &name);
+void hashPublication(const QFileInfo &source, QObject *receiver, std::function<void(QList<XMPP::Hash>)> complete);
 
 using Completion = std::function<void(XMPP::Hash)>;
 

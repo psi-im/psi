@@ -4,7 +4,9 @@
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
+#include <QDateTime>
 #include <QDir>
+#include <QFileInfo>
 #include <QFile>
 #include <QFutureWatcher>
 #include <QObject>
@@ -72,6 +74,38 @@ namespace {
         QString        path;
         ~TemporaryFile() { QFile::remove(path); }
     };
+}
+
+QString mediaTypeForName(const QString &type, const QString &name)
+{
+    if (type.compare(QLatin1String("application/x-matroska"), Qt::CaseInsensitive) == 0) {
+        if (name.endsWith(QLatin1String(".mkv"), Qt::CaseInsensitive))
+            return QStringLiteral("video/x-matroska");
+        if (name.endsWith(QLatin1String(".mka"), Qt::CaseInsensitive))
+            return QStringLiteral("audio/x-matroska");
+    }
+    return type;
+}
+
+void hashPublication(const QFileInfo &source, QObject *receiver, std::function<void(QList<XMPP::Hash>)> complete)
+{
+    using Result = QList<XMPP::Hash>;
+    auto cancelled = std::make_shared<std::atomic<bool>>(false);
+    auto watcher   = watch<Result>(receiver, cancelled);
+    QObject::connect(watcher, &QFutureWatcher<Result>::finished, watcher, &QObject::deleteLater);
+    QObject::connect(watcher, &QFutureWatcher<Result>::finished, receiver,
+                     [watcher, complete = std::move(complete)] { complete(watcher->result()); });
+    watcher->setFuture(QtConcurrent::run([path = source.filePath(), size = source.size(),
+                                          modified = source.lastModified(), cancelled]() -> Result {
+        CancellableFile input(path, cancelled);
+        if (cancelled->load() || !input.open(QIODevice::ReadOnly) || input.size() != size)
+            return {};
+        const auto hashes = publicationHashes(input);
+        const QFileInfo current(path);
+        if (input.pos() != size || current.size() != size || current.lastModified() != modified)
+            return {};
+        return hashes;
+    }));
 }
 
 void sha256TemporaryFile(const QString &path, QObject *receiver, Completion complete)

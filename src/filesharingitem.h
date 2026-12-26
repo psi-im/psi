@@ -141,6 +141,7 @@ signals:
     void downloadFinished();
     void remoteChecked();
     void logChanged();
+    void publicationPrepared();
 
 private:
     QPointer<PsiAccount> _acc;
