@@ -32,7 +32,9 @@ private slots:
         QVERIFY(FileSharingFileJob::publicationHashes(source).isEmpty());
         source.setData(QByteArray(512 * 1024 + 17, 'x'));
         QVERIFY(source.open(QIODevice::ReadOnly));
-        const auto hashes = FileSharingFileJob::publicationHashes(source);
+        QList<qint64> progress;
+        const auto hashes = FileSharingFileJob::publicationHashes(source, [&](qint64 bytes) { progress.append(bytes); });
+        QCOMPARE(progress, QList<qint64>({ 256 * 1024, 512 * 1024, source.size() }));
         QCOMPARE(hashes.size(), 2);
         QVERIFY(hashes.first() == XMPP::Hash::from(XMPP::Hash::Sha256, source.data()));
         QVERIFY(hashes.last() == XMPP::Hash::from(XMPP::Hash::Sha1, source.data()));

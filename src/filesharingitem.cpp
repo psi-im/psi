@@ -471,6 +471,8 @@ void FileSharingItem::publish(const XMPP::Jid &myJid, PublicationMode mode, QObj
         FileSharingFileJob::hashPublication(source, receiver,
             [self, receiver, myJid, mode, finished = std::move(finished), progress = std::move(progress),
              omemoRecipient, omemoRoom](const HashSums &hashes) mutable {
+                if (self)
+                    emit self->hashingProgress(-1);
                 if (!self || hashes.isEmpty()) {
                     finished({}, tr("Could not read the file or it changed during sharing."));
                     return;
@@ -481,6 +483,10 @@ void FileSharingItem::publish(const XMPP::Jid &myJid, PublicationMode mode, QObj
                     self->_mimeType = selectedType;
                 emit self->publicationPrepared();
                 self->publish(myJid, mode, receiver, std::move(finished), std::move(progress), omemoRecipient, omemoRoom);
+            },
+            [self](int percent) {
+                if (self)
+                    emit self->hashingProgress(percent);
             });
         _log.append(tr("Computing file checksums…"));
         emit logChanged();
