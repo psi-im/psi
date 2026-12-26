@@ -165,6 +165,7 @@ public:
     ITEMediaState    *mediaState(const QUrl &url) override;
     void              populatePlayerActions(const QUrl &url, QWidget *player) override;
     void              retry(const QUrl &url) override;
+    bool              reopenOnResume(const QUrl &url, QIODevice *device, qint64 pausedMs) override;
     using SaveCallback     = std::function<void(const QString &path, const QString &error)>;
     using ProgressCallback = std::function<void(qreal)>;
     bool saveAs(const QUrl &url, QWidget *parent, const SaveCallback &completed = {},

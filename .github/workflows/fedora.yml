@@ -79,5 +79,9 @@ jobs:
             -DENABLE_PLUGINS=OFF -DBUILD_PSIMEDIA=OFF \
             -DUSE_KEYCHAIN=OFF -DUSE_HUNSPELL=ON \
             -DBUILD_TESTING=ON
+      - name: Verify paused device playback with FFmpeg
+        env:
+          QT_MEDIA_BACKEND: ffmpeg
+        run: ctest --test-dir build --output-on-failure --no-tests=error -R '^qite_video_resume$'
       - name: Cache statistics
         run: ccache --show-stats

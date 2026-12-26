@@ -238,6 +238,21 @@ static void queuedRanges(bool grouping, bool cancelLast = false, bool lateArriva
         check(!s, "sender session was not destroyed after termination");
     for (const auto &s : requestSessions)
         check(!s, "receiver session was not destroyed after termination");
+    if (cancelLast) {
+        // Simulate Play after a long pause. The cancelled range lost its
+        // entire physical session, but the account still owns the same pool.
+        association = nullptr;
+        cancelLast = false;
+        cancel.removeLast();
+        requestRange(2);
+        check(pumpUntil(alice, bob, [&] { return sessions == 2 && bool(releaseLast); }),
+              "resume did not initiate a fresh session for the cancelled range");
+        std::exchange(releaseLast, {})();
+        check(pumpUntil(alice, bob, [&] { return verified == 3; }), "resumed range was not verified");
+        check(received[2] == payload.mid(16384), "resume returned the wrong byte range");
+        pool.fileCompleted(file);
+        check(pumpUntil(alice, bob, [&] { return receipts == 3; }), "missing receipt after resume");
+    }
     onStanza = {};
     pumpUntil(alice, bob, [] { return false; }, 50);
 }

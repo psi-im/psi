@@ -1039,6 +1039,25 @@ void FileSharingDeviceOpener::close(QIODevice *dev)
     dev->deleteLater();
 }
 
+bool FileSharingDeviceOpener::reopenOnResume(const QUrl &url, QIODevice *device, qint64 pausedMs)
+{
+    // A failed reader cannot accept any more demand, even on a short pause.
+    if (auto reader = qobject_cast<FileReader *>(device))
+        if (reader->errorCode() != MediaChunkError::None)
+            return true;
+    if (pausedMs < FileSharingJingleSession::IdleBundleGraceMs)
+        return false;
+    auto item = acc->psi()->fileSharingManager()->item(urlToSourceId(url), acc);
+    if (!item || item->isCached() || !FileSharingChunkSource::localFile(item).isEmpty())
+        return false;
+    // Reopening the reader (or loopback URL) preserves the shared range
+    // cache while forcing fresh decoder demand after a Jingle idle timeout.
+    const auto sources = item->uris();
+    return std::any_of(sources.cbegin(), sources.cend(), [](const QString &source) {
+        return FileSourceSelector::type(source) == FileSourceSelector::Type::Jingle;
+    });
+}
+
 void FileSharingDeviceOpener::retry(const QUrl &url)
 {
     auto item = sharedItem(urlToSourceId(url).toString());
