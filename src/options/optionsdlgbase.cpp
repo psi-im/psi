@@ -18,6 +18,7 @@
  */
 
 #include "optionsdlgbase.h"
+#include "dialoggeometry.h"
 
 #include "common.h"
 #include "fancylabel.h"
@@ -27,6 +28,7 @@
 #include "psicon.h"
 #include "psiiconset.h"
 
+#include <QShowEvent>
 #include <QItemDelegate>
 #include <QLabel>
 #include <QLayout>
@@ -491,6 +493,13 @@ OptionsDlgBase::OptionsDlgBase(PsiCon *psi, QWidget *parent) : QDialog(parent)
     connect(buttonBox->button(QDialogButtonBox::Ok), SIGNAL(clicked()), SLOT(doOk()));
     connect(pb_apply, SIGNAL(clicked()), SLOT(doApply()));
     connect(buttonBox->button(QDialogButtonBox::Cancel), SIGNAL(clicked()), SLOT(reject()));
+}
+
+void OptionsDlgBase::showEvent(QShowEvent *event)
+{
+    QDialog::showEvent(event);
+    if (!event->spontaneous())
+        DialogGeometry::fitAfterShow(this);
 }
 
 OptionsDlgBase::~OptionsDlgBase()

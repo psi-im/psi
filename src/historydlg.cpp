@@ -577,15 +577,9 @@ HistoryDlg::HistoryDlg(const Jid &jid, PsiAccount *pa) :
     connect(searchProxy, SIGNAL(found(int)), this, SLOT(showFoundResult(int)));
     connect(searchProxy, SIGNAL(needRequest()), this, SLOT(startRequest()));
 
-    // workaround calendar size
-    int minWidth = ui_.calendar->minimumSizeHint().width();
-    if (minWidth > ui_.calendar->maximumWidth()) {
-        ui_.calendar->setMaximumWidth(minWidth);
-        ui_.contactList->setMaximumWidth(minWidth);
-        ui_.contactFilterEdit->setMaximumWidth(minWidth);
-        ui_.accountsBox->setMaximumWidth(minWidth);
-        ui_.buttonRefresh->setMaximumWidth(minWidth);
-    }
+    ui_.contactPane->setMinimumWidth(ui_.calendar->minimumSizeHint().width());
+    ui_.historySplitter->setStretchFactor(0, 0);
+    ui_.historySplitter->setStretchFactor(1, 1);
 
 #ifndef Q_OS_MACOS
     setWindowIcon(IconsetFactory::icon("psi/history").icon());
@@ -690,6 +684,13 @@ HistoryDlg::HistoryDlg(const Jid &jid, PsiAccount *pa) :
     connect(ui_.contactFilterEdit, SIGNAL(textChanged(QString)), proxy, SLOT(setFilterFixedString(QString)));
 
     setGeometryOptionPath(geometryOption);
+    const auto widthOption = QStringLiteral("options.ui.history.contact-list-width");
+    const int preferred = PsiOptions::instance()->getOption(widthOption, 220).toInt();
+    const int left = qMax(ui_.contactPane->minimumWidth(), preferred);
+    ui_.historySplitter->setSizes({ left, qMax(1, width() - left) });
+    connect(ui_.historySplitter, &QSplitter::splitterMoved, this, [this, widthOption] {
+        PsiOptions::instance()->setOption(widthOption, ui_.contactPane->width());
+    });
     setShortcuts();
 }
 

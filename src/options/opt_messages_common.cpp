@@ -45,6 +45,7 @@ QWidget *OptionsTabMsgCommon::widget()
     connect(d->ck_tabChats, &QCheckBox::toggled, d->cb_tabMdlClick, &QComboBox::setEnabled);
     connect(d->ck_tabChats, &QCheckBox::toggled, d->cb_tabDblClick, &QComboBox::setEnabled);
     connect(d->ck_tabChats, &QCheckBox::toggled, d->ck_showTabButtons, &QCheckBox::setEnabled);
+    connect(d->ck_tabChats, &QCheckBox::toggled, d->ck_minimizeOnClose, &QCheckBox::setEnabled);
     connect(d->ck_tabChats, &QCheckBox::toggled, d->ck_tabShortcuts, &QCheckBox::setEnabled);
 
     connect(d->pb_clearPartial, &QPushButton::clicked, this, [this, d] {
@@ -147,6 +148,7 @@ void OptionsTabMsgCommon::applyOptions()
         }
     }
 
+    o->setOption("options.ui.tabs.minimize-on-close", d->ck_minimizeOnClose->isChecked());
     if (d->ck_tabShortcuts->isEnabled())
         o->setOption("options.ui.tabs.use-tab-shortcuts", d->ck_tabShortcuts->isChecked());
     o->setOption("options.media.incomplete-max-age-days", d->sb_partialDays->value());
@@ -200,6 +202,8 @@ void OptionsTabMsgCommon::restoreOptions()
     if (!custom && d->cb_tabGrouping->count() == 6) {
         d->cb_tabGrouping->removeItem(5);
     }
+    d->ck_minimizeOnClose->setEnabled(d->ck_tabChats->isChecked());
+    d->ck_minimizeOnClose->setChecked(o->getOption("options.ui.tabs.minimize-on-close").toBool());
     d->ck_tabShortcuts->setChecked(o->getOption("options.ui.tabs.use-tab-shortcuts").toBool());
     d->ck_showPreviews->setChecked(o->getOption("options.ui.chat.show-previews").toBool());
     d->ck_showGroupchatPreviews->setChecked(o->getOption("options.ui.muc.show-previews").toBool());

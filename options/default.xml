@@ -148,6 +148,7 @@
                 <roster-width type="int">220</roster-width>
             </save>
             <history comment="History dialog options">
+                <contact-list-width type="int">220</contact-list-width>
                 <size comment="Remembered window size" type="QSize">
                     <width>640</width>
                     <height>480</height>
@@ -603,6 +604,7 @@ QLineEdit#le_status_text {
             <tabs>
                 <show-tab-icons type="bool">true</show-tab-icons>
                 <can-close-inactive-tab type="bool">true</can-close-inactive-tab>
+                <minimize-on-close type="bool">false</minimize-on-close>
                 <show-tab-close-buttons type="bool">true</show-tab-close-buttons>
                 <put-tabs-at-bottom type="bool">false</put-tabs-at-bottom>
                 <use-tabs type="bool">true</use-tabs>
