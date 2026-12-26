@@ -5,6 +5,7 @@
 #include <QImage>
 #include <QAbstractScrollArea>
 #include <QScrollBar>
+#include <QScreen>
 #include <QAction>
 #include <QContextMenuEvent>
 #include <QMenu>
@@ -719,6 +720,10 @@ public:
             for (int row = 0; row < list->count(); ++row)
                 if (list->item(row)->data(Qt::UserRole).toString() == "chat")
                     list->setCurrentRow(row);
+        auto *minimize = options->findChild<QCheckBox *>("ck_minimizeOnClose");
+        if (!minimize || minimize->isChecked() || !minimize->isEnabled())
+            return false;
+        minimize->setChecked(true);
         for (auto *tabs : options->findChildren<QTabWidget *>())
             for (int index = 0; index < tabs->count(); ++index)
                 if (tabs->tabText(index) == "Input")
@@ -1358,6 +1363,13 @@ public:
                 if (!widget->inherits("OptionsDlg"))
                     continue;
                 options = widget;
+                if (qEnvironmentVariableIsSet("PSI_UI_OVERSIZED_OPTIONS")) {
+                    const QRect area = options->screen()->availableGeometry();
+                    if (!area.contains(options->frameGeometry())) {
+                        fail("Restored Options frame exceeds the screen work area");
+                        return;
+                    }
+                }
                 if (qEnvironmentVariableIsSet("PSI_UI_OTR_TEST") && !checkedOtrSettings) {
                     if (!checkOtrSettings(widget))
                         return;
@@ -1627,6 +1639,14 @@ public:
                     fail("Escape did not cancel message selection or chat search");
                     return;
                 }
+                auto *window = chat->window();
+                if (!window->inherits("TabDlg") || window->close() || !window->isMinimized()
+                    || !chat || chat->window() != window) {
+                    fail("Closing the tabbed window did not minimize it with the chat intact");
+                    return;
+                }
+                window->showNormal();
+                qInfo("UI-PROBE TABS: window close preserved the active chat");
                 disable();
             }
         } else if (stage == 8) {

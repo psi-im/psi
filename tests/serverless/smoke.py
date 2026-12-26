@@ -40,6 +40,8 @@ with tempfile.TemporaryDirectory(prefix="psi-serverless-ui-") as temporary:
     if not otr_plugin and not os.environ.get("PSI_UI_DELETE_TEST"):
         # A saved history shortcut must not steal the correction key.
         (profile / "options.xml").write_text('''<options xmlns="http://psi-im.org/options" version="1.6">
+<options><ui><save><psi-options-dialog-size type="QSize"><width>4096</width><height>3000</height>
+</psi-options-dialog-size></save></ui></options>
 <shortcuts><chat><show-messagePrev type="QVariantList">
 <item type="QKeySequence">Up</item><item type="QKeySequence">Ctrl+Up</item>
 </show-messagePrev></chat></shortcuts></options>''')
@@ -87,6 +89,8 @@ with tempfile.TemporaryDirectory(prefix="psi-serverless-ui-") as temporary:
     if otr_plugin:
         environment["PSI_UI_OTR_TEST"] = "1"
     deleting = bool(environment.get("PSI_UI_DELETE_TEST"))
+    if not deleting and not otr_plugin:
+        environment["PSI_UI_OVERSIZED_OPTIONS"] = "1"
     if deleting:
         # Capture account shutdown/restart transitions only in the flaky test.
         environment["QT_LOGGING_RULES"] = ";".join(filter(None, (
