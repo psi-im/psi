@@ -839,7 +839,10 @@ bool PsiEncryptionController::fileExtensionFallbackNeeded(const XMPP::Jid &peer,
     const auto *method = client_->encryptionManager()->method(methodId);
     if (!method)
         return false;
-    if (!method->capabilities().testFlag(XMPP::EncryptionMethod::FullContent))
+    // OTR supports full content for live text but sends file links as body text.
+    // Preserve the extension when SFS metadata cannot travel with the link.
+    if (method->capabilities().testFlag(XMPP::EncryptionMethod::TextBodyOnly)
+        || !method->capabilities().testFlag(XMPP::EncryptionMethod::FullContent))
         return true;
 #ifdef IRIS_ENABLE_OMEMO
     if (method == omemoEncryption()) {

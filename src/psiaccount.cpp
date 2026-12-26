@@ -3391,8 +3391,16 @@ void PsiAccount::client_messageReceived(const Message &m)
     Message                      _m(m);
     if (_m.decryptionFailure() != Message::DecryptionFailure::None)
         _m.setBody(HistoryMessageExtras::decryptionFailureText(_m.decryptionFailure()));
-    Message                      dm = _m.displayMessage();
-    AccountIncomingMessage incoming(_m, d->client->currentEncryptionMetadata());
+    // Body-only providers can remove the outer EME marker while decrypting.
+    // Record successful decryption independently of sender authentication.
+    const auto *metadata = d->client->currentEncryptionMetadata();
+    if (metadata && !metadata->methodId.isEmpty() && !metadata->protocolOnly
+        && _m.forwarded().type() == Forwarding::ForwardedNone && !_m.wasEncrypted()) {
+        _m.setWasEncrypted(true);
+        _m.setEncryptionProtocol(metadata->methodId);
+    }
+    Message                dm = _m.displayMessage();
+    AccountIncomingMessage incoming(_m, metadata);
 #ifdef GROUPCHAT
     // Bind the sender before storage checks or asynchronous OpenPGP work.
     // A later occupant of the nick must not inherit a queued delivery.

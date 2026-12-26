@@ -1290,6 +1290,13 @@ public:
             stage = 30;
         } else if (stage >= 30 && stage <= 35) {
             omemoFileStep(alice);
+        } else if (stage == 36 && otr) {
+            const auto remoteCaption = alice ? QStringLiteral("omemo-ui-file-caption-bob")
+                                             : QStringLiteral("omemo-ui-file-caption-alice");
+            if (!otrRenderedMessages().contains(remoteCaption))
+                return;
+            qInfo("UI-PROBE OTR FILE CAPTION RECEIVED");
+            stage = 37;
         } else if (stage == 36 && omemoBarrier("private-open")) {
             stage = 41;
             // Exercise the room's actual occupant action, with the roster chat still open.

@@ -580,6 +580,10 @@ def run(args, base):
             if not marker("UI-PROBE OMEMO FILE CANCELLED"):
                 raise RuntimeError("File sharing cancellation was not exercised")
 
+            if otr:
+                wait_for(lambda: marker("UI-PROBE OTR FILE CAPTION RECEIVED"),
+                         "both live OTR file captions", processes)
+
             def received_share(role, renamed=False):
                 suffix = "-renamed" if renamed else ""
                 other = "bob" if role == "alice" else "alice"
@@ -594,6 +598,14 @@ def run(args, base):
                                            "xmpp:%?jingle;id=psi-omemo-%" if jingle else "aesgcm://%")).fetchall()
                 except sqlite3.OperationalError:
                     return None
+                if otr:
+                    # OTR messages carry no-permanent-store. Read only the redacted
+                    # transport path from the receiver's downloader diagnostics.
+                    if caption or links or cancelled:
+                        raise RuntimeError(f"{role}: OTR attachment persisted in history")
+                    log = (logs / (role + ".log")).read_text()
+                    path = re.search(r'source selected .*QUrl\("aesgcm://localhost:55324(/file_share/[a-zA-Z0-9./_-]+)"\)', log)
+                    return "https://localhost:55324" + path.group(1) if path else None
                 expected = 2 if renamed else 1
                 if cancelled or len(caption) > 1 or len(links) > expected:
                     raise RuntimeError(f"{role}: cancelled or duplicate encrypted file delivery")
@@ -629,7 +641,7 @@ def run(args, base):
             for role in roles:
                 other = "bob" if role == "alice" else "alice"
                 if not args.muc_jingle:
-                    wait_for(lambda: received_share(role), f"{role} encrypted attachment in EDB", processes, 30)
+                    wait_for(lambda: received_share(role), f"{role} encrypted attachment delivery", processes, 30)
                 clipboard = args.muc_jingle and other == "alice"
                 plain = (base / "clipboard.png" if clipboard else file_inputs[other]).read_bytes()
                 if not jingle:
