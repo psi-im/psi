@@ -8,6 +8,10 @@
 #include "widgets/iconselect.h"
 #include "iconset.h"
 #include <QAbstractButton>
+#include <QLineEdit>
+#include <QScrollArea>
+#include <QScrollBar>
+#include <QSet>
 #include <QFont>
 #include <QKeyEvent>
 #include <QTextCharFormat>
@@ -198,17 +202,14 @@ private slots:
         QTRY_VERIFY(picker.isVisible());
         auto *ranked = picker.findChild<QWidget *>(QStringLiteral("recentSelect"));
         QVERIFY(ranked);
-        auto *button = ranked->findChild<QAbstractButton *>();
-        QVERIFY(button);
-        button->click();
+        QVERIFY(ranked->findChildren<QAbstractButton *>().isEmpty());
+        QTest::mouseClick(ranked, Qt::LeftButton, Qt::NoModifier, QPoint(5, 5));
         QCOMPARE(reaction, emoji);
         QCOMPARE(composer.size(), 0);
         QVERIFY(!picker.isVisible());
         picker.popup(QPoint(50, 50));
         QTRY_VERIFY(picker.isVisible());
-        button = ranked->findChild<QAbstractButton *>();
-        QVERIFY(button);
-        button->click();
+        QTest::keyClick(ranked, Qt::Key_Return);
         QCOMPARE(composer.size(), 1);
         QCOMPARE(composer.first().first().toString(), emoji);
 
@@ -218,9 +219,158 @@ private slots:
         picker.close();
         picker.popup(QPoint(50, 50));
         QTRY_VERIFY(picker.isVisible());
-        ranked->findChild<QAbstractButton *>()->click();
+        QTest::mouseClick(ranked, Qt::LeftButton, Qt::NoModifier, QPoint(5, 5));
         QCOMPARE(composer.size(), 2);
         QVERIFY(reaction.isEmpty());
+    }
+
+    void paintedGridFiltersPackWithoutChildButtons()
+    {
+        Iconset pack;
+        QPixmap pixmap(24, 24);
+        pixmap.fill(Qt::green);
+        for (int i = 0; i < 2000; ++i) {
+            PsiIcon icon;
+            icon.setName(QStringLiteral("test%1").arg(i));
+            icon.setText({ PsiIcon::IconText(QString(), QStringLiteral(":face%1:").arg(i)) });
+            icon.setImpix(Impix(pixmap));
+            pack.setIcon(icon.name(), icon);
+        }
+        IconSelectPopup picker;
+        picker.setIconset(pack);
+        picker.popup(QPoint(50, 50));
+        QTRY_VERIFY(picker.isVisible());
+        auto *grid = picker.findChild<QWidget *>(QStringLiteral("emotsSelect"));
+        auto *search = picker.findChild<QLineEdit *>();
+        QVERIFY(grid && search);
+        QVERIFY(grid->findChildren<QWidget *>().isEmpty());
+        const int height = grid->sizeHint().height();
+        QSignalSpy composer(&picker, &IconSelectPopup::textSelected);
+        search->setText(QStringLiteral("missing"));
+        QTest::mouseClick(grid, Qt::LeftButton, Qt::NoModifier, QPoint(5, 5));
+        QCOMPARE(composer.size(), 0);
+        search->setText(QStringLiteral("FACE1999:"));
+        QVERIFY(grid->sizeHint().height() < height);
+        QVERIFY(grid->findChildren<QWidget *>().isEmpty());
+        QTest::keyClick(search, Qt::Key_Return);
+        QCOMPARE(composer.size(), 1);
+        QCOMPARE(composer.first().first().toString(), QStringLiteral(":face1999:"));
+    }
+
+    void visibleCopiesAnimateTogetherWithoutHover()
+    {
+        // Anim accepts a horizontal strip of square frames.
+        QImage strip(48, 24, QImage::Format_RGB32);
+        strip.fill(Qt::red);
+        for (int y = 0; y < 24; ++y)
+            for (int x = 24; x < 48; ++x)
+                strip.setPixelColor(x, y, Qt::blue);
+        QBuffer buffer;
+        QVERIFY(buffer.open(QIODevice::WriteOnly));
+        QVERIFY(strip.save(&buffer, "PNG"));
+        PsiIcon icon;
+        const auto code = QString::fromUtf8("👍");
+        icon.setName(QStringLiteral("thumb"));
+        icon.setText({ PsiIcon::IconText(QString(), code) });
+        icon.setAnim(Anim(buffer.data()));
+        QVERIFY(icon.isAnimated());
+        Iconset pack;
+        pack.setIcon(icon.name(), icon);
+        const auto *shared = pack.icon(icon.name());
+        QVERIFY(shared && shared->anim());
+        IconSelectPopup picker;
+        picker.setIconset(pack);
+        picker.restoreRanking({}, { code });
+        picker.popup(QPoint(50, 50));
+        QTRY_VERIFY(picker.isVisible());
+        auto *grid = picker.findChild<QWidget *>(QStringLiteral("emotsSelect"));
+        auto *recent = picker.findChild<QWidget *>(QStringLiteral("recentSelect"));
+        auto *search = picker.findChild<QLineEdit *>();
+        QVERIFY(grid && recent && search);
+        QVERIFY(!shared->anim()->paused());
+        QTRY_COMPARE(shared->frameNumber(), 1);
+        QCOMPARE(grid->grab().toImage().pixelColor(8, 8), QColor(Qt::blue));
+        QCOMPARE(recent->grab().toImage().pixelColor(8, 8), QColor(Qt::blue));
+        search->setText(QStringLiteral("absent"));
+        // The same icon remains visible in the ranked section.
+        QVERIFY(!shared->anim()->paused());
+        picker.close();
+        QVERIFY(shared->anim()->paused());
+        QCOMPARE(shared->frameNumber(), 0);
+    }
+
+    void animateVisibleRowsAndKeepGridOutOfFramePaints()
+    {
+        QImage strip(48, 24, QImage::Format_RGB32);
+        strip.fill(Qt::cyan);
+        QBuffer buffer;
+        QVERIFY(buffer.open(QIODevice::WriteOnly));
+        QVERIFY(strip.save(&buffer, "PNG"));
+        Iconset pack;
+        for (int i = 0; i < 256; ++i) {
+            PsiIcon icon;
+            icon.setName(QStringLiteral("animated%1").arg(i));
+            icon.setAnim(Anim(buffer.data()));
+            pack.setIcon(icon.name(), icon);
+        }
+        IconSelectPopup picker;
+        picker.setIconset(pack);
+        picker.popup(QPoint(50, 50));
+        QTRY_VERIFY(picker.isVisible());
+        auto *grid = picker.findChild<QWidget *>(QStringLiteral("emotsSelect"));
+        QVERIFY(grid);
+        auto *layer = grid->findChild<QWidget *>(QStringLiteral("emojiAnimationLayer"));
+        QVERIFY(layer && layer->isVisible());
+        QVERIFY(layer->testAttribute(Qt::WA_OpaquePaintEvent));
+        QVERIFY(layer->testAttribute(Qt::WA_TransparentForMouseEvents));
+        QCOMPARE(grid->findChildren<QWidget *>().size(), 1);
+        const auto running = [&] {
+            QSet<const PsiIcon *> result;
+            for (const auto *icon : picker.iconset())
+                if (icon->anim() && !icon->anim()->paused())
+                    result.insert(icon);
+            return result;
+        };
+        auto *area = picker.findChild<QScrollArea *>();
+        auto *search = picker.findChild<QLineEdit *>();
+        QVERIFY(area && search);
+        auto *bar = area->verticalScrollBar();
+        QTRY_VERIFY(bar->maximum() > 0);
+        const auto initial = running();
+        QVERIFY(initial.size() > 1 && initial.size() < pack.count());
+        struct Counter final : QObject {
+            int paints = 0;
+            bool eventFilter(QObject *, QEvent *e) override
+            {
+                if (e->type() == QEvent::Paint)
+                    ++paints;
+                return false;
+            }
+        } gridCounter, layerCounter;
+        grid->installEventFilter(&gridCounter);
+        layer->installEventFilter(&layerCounter);
+        QTRY_VERIFY(layerCounter.paints >= 2);
+        gridCounter.paints = layerCounter.paints = 0;
+        QTRY_VERIFY(layerCounter.paints >= 3);
+        QCOMPARE(gridCounter.paints, 0);
+        QTest::keyClick(grid, Qt::Key_Right);
+        QVERIFY(running() == initial);
+        bar->setValue(bar->maximum());
+        const auto bottom = running();
+        QVERIFY(bottom.size() > 1 && bottom.size() < pack.count());
+        QVERIFY(!(initial - bottom).isEmpty());
+        QVERIFY(!(bottom - initial).isEmpty());
+        bar->setValue(0);
+        QVERIFY(running() == initial);
+        search->setText(QStringLiteral("animated255"));
+        QCOMPARE(running().size(), 1);
+        search->setText(QStringLiteral("not-in-pack"));
+        QVERIFY(running().isEmpty());
+        search->clear();
+        QTRY_VERIFY(running() == initial);
+        QCOMPARE(grid->findChildren<QWidget *>().size(), 1);
+        picker.close();
+        QVERIFY(running().isEmpty());
     }
 
     void classicSmileysConvertOnlyCompleteTokens()
