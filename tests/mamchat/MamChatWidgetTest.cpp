@@ -6,6 +6,8 @@
 #include "filesharingmanager.h"
 #include "messagestyling.h"
 #include "qiteaudio.h"
+#include "qiteanimation.h"
+#include <QImageReader>
 #include "qitevideo.h"
 #include "widgets/ChatMessageBody.h"
 #include "widgets/ChatMessageText.h"
@@ -1386,6 +1388,126 @@ private slots:
         QVERIFY(preview->isVisible());
         QTest::mouseClick(preview, Qt::LeftButton);
         QCOMPARE(openedId, QStringLiteral("room-image"));
+    }
+
+    void animatedGifPreview_data()
+    {
+        QTest::addColumn<bool>("cached");
+        QTest::newRow("cached") << true;
+        QTest::newRow("download") << false;
+    }
+
+    void animatedGifPreview()
+    {
+        QFETCH(bool, cached);
+        if (!QImageReader::supportedImageFormats().contains("gif"))
+            QSKIP("GIF plugin unavailable");
+        QTemporaryDir dir;
+        QFile file(dir.filePath(QStringLiteral("cached-payload")));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        // A two-frame GIF, with no filename extension in the local cache.
+        file.write(QByteArray::fromBase64(
+            "R0lGODlhEAAQAIEAAP8AAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAHgAAACwAAAAAEAAQAAAIHQABCBxIsKDBgwgTKlzIsKHDhxAjSpxIsaLFgQEBACH5BAEeAAEALAAAAAAQABAAgQCAAAAAAAAAAAAAAAgdAAEIHEiwoMGDCBMqXMiwocOHECNKnEixosWBAQEAOw=="));
+        file.close();
+        FileSharingDeviceOpener opener;
+        FileSharingItem gif(QStringLiteral("image/gif"));
+        gif.cachedPath_ = file.fileName();
+        gif.preview_ = QImage(file.fileName());
+        QVERIFY(!gif.preview_.isNull());
+        gif.cached_ = cached;
+        gif.urlOnly_ = true;
+        gif.downloadsItself_ = true;
+        opener.items.insert(QStringLiteral("gif"), &gif);
+        auto &clock = ITEAnimationScheduler::instance();
+        const int before = clock.subscriptionCount();
+        ChatMessageText body;
+        body.setMediaOpener(&opener);
+        body.resize(240, 120);
+        body.setRichText(QStringLiteral(R"(<share id="gif" auto="5000"/>)"));
+        body.heightForWidth(180);
+        QCOMPARE(clock.subscriptionCount(), before);
+        body.show();
+        if (!cached) {
+            gif.cached_ = true;
+            emit gif.downloadFinished();
+        }
+        QTRY_COMPARE(clock.subscriptionCount(), before + 1);
+        auto greenFrame = [&] {
+            const auto shot = body.viewport()->grab().toImage();
+            for (int y = 0; y < shot.height(); ++y)
+                for (int x = 0; x < shot.width(); ++x)
+                    if (shot.pixelColor(x, y) == QColor(0, 128, 0))
+                        return true;
+            return false;
+        };
+        QTRY_VERIFY(greenFrame());
+        body.hide();
+        QCOMPARE(clock.subscriptionCount(), before);
+        body.show();
+        QTRY_COMPARE(clock.subscriptionCount(), before + 1);
+        body.setPlainMessage(QStringLiteral("replaced"));
+        QCOMPARE(clock.subscriptionCount(), before);
+
+        // Two large thumbnails form a gallery. Share one decoder across tiles.
+        gif.preview_ = gif.preview_.scaled(120, 120);
+        body.resize(360, 280);
+        body.setRichText(QStringLiteral(R"(<share id="gif"/> <share id="gif"/>)"));
+        QTRY_COMPARE(clock.subscriptionCount(), before + 2);
+        QTRY_VERIFY(greenFrame());
+        body.hide();
+        QCOMPARE(clock.subscriptionCount(), before);
+    }
+
+    void videoPreviewContextMenu_data()
+    {
+        QTest::addColumn<QString>("source");
+        QTest::addColumn<bool>("copyable");
+        QTest::newRow("https") << QStringLiteral("https://cdn.example.org/a%20b.mp4?k=abc%2Fdef&n=1") << true;
+        QTest::newRow("internal") << QStringLiteral("share:video") << false;
+        QTest::newRow("local") << QStringLiteral("file:///tmp/movie.mp4") << false;
+    }
+
+    void videoPreviewContextMenu()
+    {
+        QFETCH(QString, source);
+        QFETCH(bool, copyable);
+        FileSharingDeviceOpener opener, account;
+        opener.accounts.insert(QStringLiteral("account-a"), &account);
+        FileSharingItem video(QStringLiteral("video/mp4"));
+        video.source_ = QUrl(source);
+        video.urlOnly_ = true;
+        video.cached_ = false;
+        account.items.insert(QStringLiteral("movie"), &video);
+        MamChatWidget chat;
+        chat.resize(600, 450);
+        chat.setMediaOpener(&opener);
+        chat.setHistoryLoading(true);
+        chat.appendMessage(message(QStringLiteral("video-link"),
+                                   QStringLiteral(R"(<share id="movie" account="account-a"/>)")));
+        chat.show();
+        QTRY_VERIFY(chat.itemWidget(0));
+        auto *body = chat.itemWidget(0)->findChild<ChatMessageText *>();
+        QVERIFY(body);
+        QTRY_VERIFY(body->viewport()->isVisible());
+        QTRY_VERIFY(body->viewport()->findChild<QWidget *>(QStringLiteral("qite-video-player")));
+        auto *player = body->viewport()->findChild<QWidget *>(QStringLiteral("qite-video-player"));
+        QTRY_VERIFY(player->isVisible());
+        const QPoint center = player->rect().center();
+        auto *target = player->childAt(center);
+        if (!target)
+            target = player;
+        const QPoint global = player->mapToGlobal(center);
+        QContextMenuEvent event(QContextMenuEvent::Mouse, target->mapFromGlobal(global), global);
+        QApplication::sendEvent(target, &event);
+        auto *menu = chat.findChild<QMenu *>(QStringLiteral("mamMessageContextMenu"));
+        QVERIFY(menu);
+        auto *copy = menu->findChild<QAction *>(QStringLiteral("mamCopyVideoLink"));
+        QCOMPARE(bool(copy), copyable);
+        if (copy) {
+            copy->trigger();
+            QCOMPARE(QApplication::clipboard()->text(), source);
+        }
+        delete menu;
     }
 
     void imageContextMenuCopiesOnlyHttpLinks_data()

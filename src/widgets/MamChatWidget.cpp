@@ -5504,14 +5504,23 @@ QMenu *MamChatWidget::createMessageContextMenu(const QString &key, QWidget *targ
         }
         break;
     }
-    if (body && (target == body || target == body->viewport())) {
-        const QPoint point = body->viewport()->mapFromGlobal(globalPosition);
-        const auto format = body->imageAt(point);
-        if (format) {
+    // A code fence can split the message into several independent text views.
+    if (auto *prose = qobject_cast<ChatMessageText *>(selectedTextView.data());
+        prose && textWidgetClicked(prose)) {
+        const QPoint point = prose->viewport()->mapFromGlobal(globalPosition);
+        const auto object = prose->objectAt(point);
+        const auto videoLink = object ? object->stringProperty(PsiTextView::VideoLink) : QString();
+        if (!videoLink.isEmpty()) {
+            menu->addSeparator();
+            auto *copy = menu->addAction(tr("Copy link address"));
+            copy->setObjectName(QStringLiteral("mamCopyVideoLink"));
+            connect(copy, &QAction::triggered, this, [videoLink] { QApplication::clipboard()->setText(videoLink); });
+        } else if (object && object->isImageFormat()) {
+            const auto image = object->toImageFormat();
             const auto &message = items_.at(at).message;
             const QString html = message.hasReplyFallback() ? message.replyFormattedText() : message.formattedText();
-            const FullImage full = fullImage(*format, html, body, mediaOpener_);
-            const QString link = httpImageLink(*format, html, mediaOpener_);
+            const FullImage full = fullImage(image, html, prose, mediaOpener_);
+            const QString link = httpImageLink(image, html, mediaOpener_);
             if (!full.image.isNull() || !link.isEmpty()) {
                 menu->addSeparator();
                 if (!full.image.isNull()) {
@@ -5521,7 +5530,7 @@ QMenu *MamChatWidget::createMessageContextMenu(const QString &key, QWidget *targ
                             [image = full.image] { QApplication::clipboard()->setImage(image); });
                     auto *viewImage = menu->addAction(tr("View image"));
                     viewImage->setObjectName(QStringLiteral("mamViewImage"));
-                    connect(viewImage, &QAction::triggered, this, [this, full, name = format->name()] {
+                    connect(viewImage, &QAction::triggered, this, [this, full, name = image.name()] {
                         const QUrl source(name);
                         openMediaViewer(full.image, full.fileName,
                                         source.scheme() == QLatin1String("share") ? source.path() : QString());
@@ -5535,7 +5544,7 @@ QMenu *MamChatWidget::createMessageContextMenu(const QString &key, QWidget *targ
                 }
             }
         } else {
-            const QString link = body->anchorAt(point);
+            const QString link = prose->anchorAt(point);
             if (!link.isEmpty()) {
                 menu->addSeparator();
                 connect(menu->addAction(tr("Open link")), &QAction::triggered, this,

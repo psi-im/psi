@@ -3,6 +3,7 @@
 #include "ChatSelectionCopy.h"
 #include "ImageGridLayout.h"
 #include "psirichtext.h"
+#include "qiteanimation.h"
 #include "urlobject.h"
 
 #include <QAbstractTextDocumentLayout>
@@ -81,6 +82,83 @@ QSizeF fittedImageSize(QTextDocument *doc, const QTextImageFormat &image, qreal 
     return size;
 }
 
+// Only a painted GIF needs playback state. Leave the static document resource
+// intact for measuring, copy, saving and fallback when decoding fails.
+class GifPreviews final : public QObject {
+    Q_OBJECT
+public:
+    explicit GifPreviews(ChatMessageText *view) : QObject(view->viewport()), viewport_(view->viewport())
+    {
+        viewport_->installEventFilter(this);
+        connect(view->document(), &QTextDocument::contentsChanged, this, &GifPreviews::clear);
+    }
+
+    static QPixmap frame(QTextDocument *doc, int position, int tile,
+                         const QTextImageFormat &format, const QRectF &rect, QPainter *painter)
+    {
+        if (!format.hasProperty(PsiTextView::GifPreviewPath))
+            return {};
+        // The handlers are shared with sizing documents and print/export painters.
+        // Only a real chat viewport can own a live subscription.
+        auto *viewport = dynamic_cast<QWidget *>(painter->device());
+        auto *view = viewport ? qobject_cast<ChatMessageText *>(viewport->parentWidget()) : nullptr;
+        if (!view || view->viewport() != viewport || view->document() != doc)
+            return {};
+        const auto cell = painter->worldTransform().mapRect(rect).toAlignedRect();
+        if (!viewport->visibleRegion().intersects(cell))
+            return {};
+        auto *player = viewport->findChild<GifPreviews *>(QString(), Qt::FindDirectChildrenOnly);
+        if (!player)
+            player = new GifPreviews(view);
+        return player->current({ position, tile }, format, cell);
+    }
+
+private:
+    using Key = QPair<int, int>;
+    struct Entry {
+        ITEAnimationScheduler::Subscription id = 0;
+        QRect cell;
+    };
+    QWidget *viewport_;
+    QMap<Key, Entry> entries_;
+
+    QPixmap current(Key key, const QTextImageFormat &format, const QRect &cell)
+    {
+        auto &clock = ITEAnimationScheduler::instance();
+        auto &entry = entries_[key];
+        if (entry.cell == cell) {
+            if (!entry.id)
+                return {}; // A single-frame GIF or an unsupported file.
+            const auto frame = clock.pixmap(entry.id);
+            if (!frame.isNull())
+                return frame;
+        }
+        if (entry.id)
+            clock.unsubscribe(entry.id);
+        entry.cell = cell;
+        const QSize size(int(format.width()), int(format.height()));
+        entry.id = clock.subscribe(format.stringProperty(PsiTextView::GifPreviewPath), "gif", size, this,
+                                   [this, cell] { viewport_->update(cell); },
+                                   [this, cell] { return viewport_->visibleRegion().intersects(cell); });
+        return clock.pixmap(entry.id);
+    }
+
+    void clear()
+    {
+        for (const auto &entry : std::as_const(entries_))
+            if (entry.id)
+                ITEAnimationScheduler::instance().unsubscribe(entry.id);
+        entries_.clear();
+    }
+
+    bool eventFilter(QObject *, QEvent *event) override
+    {
+        if (event->type() == QEvent::Hide || event->type() == QEvent::Resize)
+            clear();
+        return false;
+    }
+};
+
 class FittingImageHandler final : public QObject, public QTextObjectInterface {
     Q_OBJECT
     Q_INTERFACES(QTextObjectInterface)
@@ -96,14 +174,17 @@ public:
         return fittedImageSize(doc, format.toImageFormat(), available, doc->property(MaximumImageHeight).toReal());
     }
 
-    void drawObject(QPainter *painter, const QRectF &rect, QTextDocument *doc, int, const QTextFormat &format) override
+    void drawObject(QPainter *painter, const QRectF &rect, QTextDocument *doc, int position,
+                    const QTextFormat &format) override
     {
-        const QImage bitmap = loadImage(doc, format.toImageFormat());
-        if (bitmap.isNull())
-            return;
+        const auto image = format.toImageFormat();
+        const auto frame = GifPreviews::frame(doc, position, 0, image, rect, painter);
         painter->save();
         painter->setRenderHint(QPainter::SmoothPixmapTransform);
-        painter->drawImage(rect, bitmap);
+        if (frame.isNull())
+            painter->drawImage(rect, loadImage(doc, image));
+        else
+            painter->drawPixmap(rect, frame, frame.rect());
         painter->restore();
     }
 };
@@ -192,7 +273,11 @@ public:
             const QRectF tile = QRectF(grid.items.at(i)).translated(rect.topLeft());
             QRectF fitted(QPointF(), QSizeF(bitmap.size()).scaled(tile.size(), Qt::KeepAspectRatio));
             fitted.moveCenter(tile.center());
-            painter->drawImage(fitted, bitmap);
+            const auto frame = GifPreviews::frame(doc, position, i, images.at(i), fitted, painter);
+            if (frame.isNull())
+                painter->drawImage(fitted, bitmap);
+            else
+                painter->drawPixmap(fitted, frame, frame.rect());
             // Keep the tile gap clear and outline the actual image, including
             // when its background matches the chat surface. The stroke stays
             // inside the image and does not affect measuring or hit testing.

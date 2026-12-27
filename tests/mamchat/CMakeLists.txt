@@ -150,6 +150,7 @@ add_executable(mam_chat_widget_test MamChatWidgetTest.cpp ../../psi.qrc ${LONG_L
     ${PSI_WIDGETS}/urlobject.h mock/urlobject.cpp
     mock/iconset.h
     mock/filesharingmanager.h mock/filesharingdownloader.h
+    ../../3rdparty/qite/libqite/qiteanimation.cpp
     ../../3rdparty/qite/libqite/qite.cpp
     ../../3rdparty/qite/libqite/qitemedia.cpp
     ../../3rdparty/qite/libqite/qiteaudio.cpp
