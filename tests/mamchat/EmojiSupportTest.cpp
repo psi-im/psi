@@ -2,6 +2,7 @@
 #include "anim.h"
 #include "qiteanimation.h"
 #include <QBuffer>
+#include <QImageReader>
 #include "widgets/EmojiSupport.h"
 #include "widgets/ReactionUsage.h"
 #include "widgets/iconselect.h"
@@ -81,6 +82,70 @@ private slots:
             QCOMPARE(clock.subscriptionCount(), baseline + 1);
         }
         QCOMPARE(clock.subscriptionCount(), baseline);
+    }
+
+    void lazyStripFrames()
+    {
+        QImage strip(64, 16, QImage::Format_RGB32);
+        const QColor colors[] = { Qt::red, Qt::blue, Qt::green, Qt::yellow };
+        for (int y = 0; y < strip.height(); ++y)
+            for (int x = 0; x < strip.width(); ++x)
+                strip.setPixelColor(x, y, colors[x / 16]);
+        QBuffer encoded;
+        QVERIFY(encoded.open(QIODevice::WriteOnly));
+        QVERIFY(strip.save(&encoded, "PNG"));
+        Anim original(encoded.data());
+        QCOMPARE(original.numFrames(), 4);
+        QCOMPARE(original.frameImage().size(), QSize(16, 16));
+        const auto &last = original.frame(3);
+        QCOMPARE(original.frame(1).image().pixelColor(0, 0), colors[1]);
+        QCOMPARE(last.image().pixelColor(0, 0), colors[3]);
+        QCOMPARE(original.frameNumber(), 0);
+        Anim copy(original);
+        copy.stripFirstFrame();
+        QCOMPARE(copy.numFrames(), 3);
+        QCOMPARE(copy.frameImage().pixelColor(0, 0), colors[1]);
+        QCOMPARE(original.numFrames(), 4);
+        QCOMPARE(original.frameImage().pixelColor(0, 0), colors[0]);
+        copy.unpause();
+        QTRY_COMPARE(copy.frameNumber(), 1);
+        copy.pause();
+        QCOMPARE(copy.frameImage().pixelColor(0, 0), colors[2]);
+        copy.unpause();
+        QTRY_COMPARE(copy.frameNumber(), 2);
+        QCOMPARE(copy.frameImage().pixelColor(0, 0), colors[3]);
+        copy.restart();
+        QCOMPARE(copy.frameNumber(), 0);
+        copy.stripFirstFrame();
+        copy.stripFirstFrame();
+        QCOMPARE(copy.numFrames(), 1);
+        QVERIFY(copy.paused());
+        QCOMPARE(copy.frameImage().pixelColor(0, 0), colors[3]);
+    }
+
+    void lazyGifPlayback()
+    {
+        if (!QImageReader::supportedImageFormats().contains("gif"))
+            QSKIP("GIF plugin unavailable");
+        // Same two-frame fixture as Qite's scheduler regression.
+        Anim gif(QByteArray::fromBase64(
+            "R0lGODlhEAAQAIEAAP8AAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAHgAAACwAAAAAEAAQAAAIHQABCBxIsKDBgwgTKlzIsKHDhxAjSpxIsaLFgQEBACH5BAEeAAEALAAAAAAQABAAgQCAAAAAAAAAAAAAAAgdAAEIHEiwoMGDCBMqXMiwocOHECNKnEixosWBAQEAOw=="));
+        QCOMPARE(gif.numFrames(), 2);
+        QCOMPARE(gif.frameImage().pixelColor(0, 0), QColor(Qt::red));
+        gif.unpause();
+        QTRY_COMPARE(gif.frameNumber(), 1);
+        gif.pause();
+        QVERIFY(gif.frameImage().pixelColor(0, 0).green() > 0);
+        QCOMPARE(gif.frame(0).image().pixelColor(0, 0), QColor(Qt::red));
+        gif.unpause();
+        QTRY_COMPARE(gif.frameNumber(), 0);
+        QTRY_COMPARE(gif.frameNumber(), 1);
+        gif.pause();
+        gif.restart();
+        QCOMPARE(gif.frameImage().pixelColor(0, 0), QColor(Qt::red));
+        gif.stripFirstFrame();
+        QCOMPARE(gif.numFrames(), 1);
+        QVERIFY(gif.frameImage().pixelColor(0, 0).green() > 0);
     }
 
     void rankingCoolsAndAgesAndRoundTrips()

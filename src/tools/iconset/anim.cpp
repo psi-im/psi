@@ -30,15 +30,16 @@
 #include <QObject>
 #include <QThread>
 #include <QPointer>
+#include <map>
+#include <memory>
 
 /**
  * \class Anim
  * \brief Class for handling animations
  *
- * Anim is a class that can load animations. Generally, it looks like
- * QMovie but it loads animations in one pass and stores it in memory.
- *
- * Each frame of Anim is stored as Impix.
+ * Keep the encoded source and the first frame between plays. During
+ * playback decode sequentially (including composited GIF frames) and
+ * discard old frames. Only explicit indexed requests pin extra frames.
  */
 
 static QThread *animMainThread = nullptr;
@@ -60,78 +61,138 @@ public:
         int   period = 100;
     };
 
-    QList<Frame> frames;
-    int          frame;
+    // QImageReader must keep its device across frames for delta images.
+    struct Decoder {
+        QBuffer buffer;
+        QImageReader reader;
+        int next = 0;
+        QImage sheet;
 
-public:
-    void init()
+        explicit Decoder(const QByteArray &data) : reader(&buffer)
+        {
+            buffer.setData(data);
+            buffer.open(QIODevice::ReadOnly);
+        }
+
+        bool read(int index, int tile, Frame &out)
+        {
+            if (tile) {
+                if (sheet.isNull())
+                    sheet = reader.read();
+                if (sheet.isNull())
+                    return false;
+                out.impix = sheet.copy(index * tile, 0, tile, tile);
+                out.period = 120;
+                return true;
+            }
+            QImage image;
+            while (next <= index) {
+                image = reader.read();
+                if (image.isNull())
+                    return false;
+                ++next;
+            }
+            if (image.isNull())
+                return false;
+            out.impix = image;
+            out.period = reader.nextImageDelay();
+            return true;
+        }
+    };
+
+    QByteArray source;
+    int count = 0;
+    int offset = 0;
+    int tile = 0;
+    int frame = 0;
+    Frame first;
+    Frame current;
+    std::unique_ptr<Decoder> decoder;
+    // frame(n) returns a reference. Keep explicitly requested frames stable
+    // even when another index is requested or playback advances.
+    mutable std::map<int, Frame> indexed;
+
+    Private() : paused(true), looping(0), loop(0)
     {
         if (animMainThread && animMainThread != QThread::currentThread())
             moveToThread(animMainThread);
-
-        looping = 0; // MNG movies doesn't have loop flag?
-        loop    = 0;
-        frame   = 0;
-        paused  = true;
     }
 
-    Private() { init(); }
-
-    Private(const Private &from) : QObject(), QSharedData()
+    Private(const Private &from) : Private()
     {
-        init();
-
         looping = from.looping;
-        loop    = from.loop;
-        frame   = from.frame;
-        frames  = from.frames;
-
+        loop = from.loop;
+        source = from.source;
+        count = from.count;
+        offset = from.offset;
+        tile = from.tile;
+        frame = from.frame;
+        first = from.first;
+        current = from.current;
         if (!from.paused)
             unpause();
     }
 
-    Private(const QByteArray *ba)
+    explicit Private(const QByteArray &data) : Private()
     {
-        init();
-
-        QBuffer buffer(const_cast<QByteArray *>(ba));
-        buffer.open(QBuffer::ReadOnly);
-        QImageReader reader(&buffer);
-
-        while (reader.canRead()) {
-            QImage image = reader.read();
-            if (!image.isNull()) {
-                Frame newFrame;
-                newFrame.impix  = Impix(image);
-                newFrame.period = reader.nextImageDelay();
-                frames.append(newFrame);
-            } else {
-                break;
-            }
+        Decoder input(data);
+        if (!input.reader.canRead())
+            return;
+        const bool animated = input.reader.supportsAnimation();
+        const int reported = input.reader.imageCount();
+        if (!input.read(0, 0, first))
+            return;
+        looping = input.reader.loopCount();
+        count = reported;
+        if (count <= 0) {
+            // Some sequential image plugins cannot report their frame count.
+            // Count without keeping a history, preserving numFrames().
+            count = 1;
+            while (input.reader.canRead() && !input.reader.read().isNull())
+                ++count;
         }
-
-        looping = reader.loopCount();
-
-        if (!reader.supportsAnimation() && (frames.count() == 1)) {
-            QImage frame = frames[0].impix.image();
-
-            // we're gonna slice the single image we've got if we're absolutely sure
-            // that it's can be cut into multiple frames
-            if ((frame.width() / frame.height() > 0) && !(frame.width() % frame.height())) {
-                int          h = frame.height();
-                QList<Frame> newFrames;
-
-                for (int i = 0; i < frame.width() / frame.height(); i++) {
-                    Frame newFrame;
-                    newFrame.impix  = Impix(frame.copy(i * h, 0, h, h));
-                    newFrame.period = 120;
-                    newFrames.append(newFrame);
-                }
-
-                frames  = newFrames;
+        if (!animated && count == 1) {
+            const auto &image = first.impix.image();
+            const int h = image.height();
+            if (h > 0 && image.width() > h && image.width() % h == 0) {
+                tile = h;
+                count = image.width() / h;
+                first.impix = image.copy(0, 0, h, h);
+                first.period = 120;
                 looping = 0;
             }
         }
+        if (count > 1)
+            source = data;
+    }
+
+    const Frame &displayed() const { return frame == 0 ? first : current; }
+
+    const Impix &at(int index) const
+    {
+        if (!index)
+            return first.impix;
+        const auto it = indexed.find(index);
+        if (it != indexed.end())
+            return it->second.impix;
+        Frame result;
+        if (index == frame)
+            result = current;
+        else if (index > 0 && index < count)
+            Decoder(source).read(offset + index, tile, result);
+        return indexed.emplace(index, result).first->second.impix;
+    }
+
+    void stripFirst()
+    {
+        Frame next;
+        if (count < 2 || !Decoder(source).read(offset + 1, tile, next))
+            return;
+        ++offset;
+        --count;
+        first = next;
+        indexed.clear();
+        restart();
     }
 
     void pause()
@@ -140,16 +201,17 @@ public:
         if (scheduler && subscription)
             scheduler->unsubscribe(subscription);
         subscription = 0;
+        decoder.reset();
     }
 
     int frameDelay() const
     {
-        return int(qMax<qint64>(0, qint64(frames.at(frame).period) * 100 / speed));
+        return int(qMax<qint64>(0, qint64(displayed().period) * 100 / speed));
     }
 
     void unpause()
     {
-        if (frames.isEmpty() || subscription || !QCoreApplication::instance() || QCoreApplication::closingDown())
+        if (count < 2 || subscription || !QCoreApplication::instance() || QCoreApplication::closingDown())
             return;
         // Packs may be decoded on workers. Playback belongs to the GUI thread.
         if (QThread::currentThread() != QCoreApplication::instance()->thread()) {
@@ -165,6 +227,8 @@ public:
     void restart()
     {
         frame = 0;
+        current = {};
+        decoder.reset();
         loop = 0;
         if (!paused) {
             pause();
@@ -172,7 +236,7 @@ public:
         }
     }
 
-    int numFrames() const { return frames.count(); }
+    int numFrames() const { return count; }
 
 signals:
     void areaChanged();
@@ -180,14 +244,24 @@ signals:
 private:
     int refresh()
     {
-        frame++;
-        if (frame >= numFrames()) {
+        if (frame + 1 == count) {
             frame = 0;
-
-            loop++;
-            if (looping > 0 && loop >= looping) {
+            current = {};
+            if (!tile)
+                decoder.reset();
+            if (looping > 0 && ++loop >= looping) {
                 pause();
                 loop = 0;
+            }
+        } else {
+            if (!decoder)
+                decoder = std::make_unique<Decoder>(source);
+            if (decoder->read(offset + frame + 1, tile, current)) {
+                ++frame;
+            } else {
+                // A truncated stream can report more frames than it contains.
+                pause();
+                restart();
             }
         }
 
@@ -207,7 +281,7 @@ Anim::Anim() { d = new Private(); }
 /**
  * Creates animation from QByteArray \a data.
  */
-Anim::Anim(const QByteArray &data) { d = new Private(&data); }
+Anim::Anim(const QByteArray &data) { d = new Private(data); }
 
 /**
  * Creates shared copy of Anim \a anim.
@@ -222,17 +296,17 @@ Anim::~Anim() { }
 /**
  * Returns QPixmap of current frame.
  */
-const QPixmap &Anim::framePixmap() const { return d->frames[d->frame].impix.pixmap(); }
+const QPixmap &Anim::framePixmap() const { return d->displayed().impix.pixmap(); }
 
 /**
  * Returns QImage of current frame.
  */
-const QImage &Anim::frameImage() const { return d->frames[d->frame].impix.image(); }
+const QImage &Anim::frameImage() const { return d->displayed().impix.image(); }
 
 /**
  * Returns Impix of current frame.
  */
-const Impix &Anim::frameImpix() const { return d->frames[d->frame].impix; }
+const Impix &Anim::frameImpix() const { return d->displayed().impix; }
 
 /**
  * Returns total number of frames in animation.
@@ -247,7 +321,7 @@ int Anim::frameNumber() const { return d->frame; }
 /**
  * Returns Impix of animation frame number \a n.
  */
-const Impix &Anim::frame(int n) const { return d->frames[n].impix; }
+const Impix &Anim::frame(int n) const { return d->at(n); }
 
 /**
  * Returns \c true if numFrames() == 0 and \c false otherwise.
@@ -343,13 +417,8 @@ void Anim::detach() { d.detach(); }
  */
 void Anim::stripFirstFrame()
 {
-    detach();
-    if (numFrames() > 1) {
-        d->frames.takeFirst();
-
-        if (!paused())
-            restart();
-    }
+    if (numFrames() > 1)
+        d->stripFirst();
 }
 
 /**
