@@ -30,6 +30,7 @@
 #include "accountconnectionguard.h"
 #include "accountincomingmessage.h"
 #include "accountoutgoingmessage.h"
+#include "selfchatecho.h"
 #include "historymessageextras.h"
 #include "accountmanagedlg.h"
 #include "accountmodifydlg.h"
@@ -484,6 +485,8 @@ static QList<ReconnectData> reconnectData()
 class PsiAccount::Private : public Alertable {
     Q_OBJECT
 public:
+    SelfChatEcho selfChatEcho;
+
     Private(PsiAccount *parent) : Alertable(parent), account(parent), xmlRingbuf(1000)
     {
         reconnectDelayTimer_ = new QTimer(this);
@@ -889,6 +892,9 @@ public slots:
 #endif
         if (encryptionController)
             encryptionController->appendPlaintextDiscovery(s);
+        // Record the final wire ID before the transport can return a copy.
+        if (SelfChatEcho::isDirectMessage(s))
+            selfChatEcho.remember(client->jid(), Jid(s.attribute(QStringLiteral("to"))), s.attribute(QStringLiteral("id")));
     }
 
     void pm_proxyRemoved(QString proxykey)
@@ -1269,6 +1275,13 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
                                                         Client::EncryptionSessionPurpose purpose) -> EncryptionJob * {
         const Jid from(stanza.attribute(QStringLiteral("from")));
         const Jid to(stanza.attribute(QStringLiteral("to")));
+        // The sending OMEMO device has no recipient key for its own local echo.
+        if (methodId == QStringLiteral("omemo") && SelfChatEcho::isDirectMessage(stanza)
+            && d->selfChatEcho.matches(from, to, stanza.attribute(QStringLiteral("id")))) {
+            auto *job = new EncryptionJob(d->client);
+            job->fail(EncryptionJob::Error::DuplicateMessage);
+            return job;
+        }
         const Jid peer
             = purpose == Client::EncryptionSessionPurpose::Carbon && from.bare() == d->client->jid().bare() ? to : from;
         if (!peer.isValid())
@@ -3391,7 +3404,10 @@ void PsiAccount::client_messageReceived(const Message &m)
         _m.setWasEncrypted(true);
         _m.setEncryptionProtocol(metadata->methodId);
     }
-    Message                dm = _m.displayMessage();
+    Message dm = _m.displayMessage();
+    if ((dm.type() == Message::Type::Chat || dm.type() == Message::Type::Normal)
+        && d->selfChatEcho.matches(dm.from(), dm.to(), dm.id()))
+        return;
     AccountIncomingMessage incoming(_m, metadata);
 #ifdef GROUPCHAT
     // Bind the sender before storage checks or asynchronous OpenPGP work.
