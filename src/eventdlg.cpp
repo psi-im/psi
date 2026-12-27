@@ -486,15 +486,13 @@ private slots:
     }
 
 public slots:
-    void addEmoticon(const PsiIcon *icon) { addEmoticon(icon->defaultText()); }
-
-    void addEmoticon(QString text)
+    void addEmoticon(QString text, QString iconName)
     {
         if (!dlg->isActiveWindow()) {
             return;
         }
 
-        PsiRichText::addEmoticon(mle, text);
+        PsiRichText::addEmoticon(mle, text, iconName);
     }
 
     void updateCounter() { lb_count->setNum(int(mle->getPlainText().length())); }
@@ -674,8 +672,8 @@ void EventDlg::init()
     }
 
     // icon select
-    // connect(d->psi->iconSelectPopup(), SIGNAL(iconSelected(const PsiIcon *)), d, SLOT(addEmoticon(const PsiIcon *)));
-    connect(d->psi->iconSelectPopup(), SIGNAL(textSelected(QString)), d, SLOT(addEmoticon(QString)));
+    connect(d->psi->iconSelectPopup(), SIGNAL(emoticonSelected(QString,QString)), d,
+            SLOT(addEmoticon(QString,QString)));
 
     d->tb_icon = new IconToolButton(this);
     d->tb_icon->setPsiIcon(IconsetFactory::iconPtr("psi/smile"));

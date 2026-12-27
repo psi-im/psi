@@ -443,7 +443,6 @@ QSizeF TextIconHandler::intrinsicSize(QTextDocument *doc, int posInDocument, con
 void TextIconHandler::drawObject(QPainter *painter, const QRectF &rect, QTextDocument *doc, int posInDocument,
                                  const QTextFormat &format)
 {
-    Q_UNUSED(doc);
     Q_UNUSED(posInDocument);
 
     const QTextCharFormat charFormat = format.toCharFormat();
@@ -466,8 +465,15 @@ void TextIconHandler::drawObject(QPainter *painter, const QRectF &rect, QTextDoc
         const bool smiley = format.boolProperty(TextIconFormat::Smiley);
         if (smiley && view_ && doc == view_->document())
             pixmap = frame(iconName, painter->worldTransform().mapRect(rect).toAlignedRect());
-        if (pixmap.isNull())
-            pixmap = IconsetFactory::iconPixmap(iconName, rect.size().toSize());
+        if (!pixmap.isNull()) {
+            // Scale live frames directly into the backing store.
+            painter->save();
+            painter->setRenderHint(QPainter::SmoothPixmapTransform);
+            painter->drawPixmap(rect, pixmap, pixmap.rect());
+            painter->restore();
+            return;
+        }
+        pixmap = IconsetFactory::iconPixmap(iconName, rect.size().toSize());
         if (pixmap.isNull() && smiley) {
             painter->drawText(rect, Qt::AlignCenter, iconText);
             return;

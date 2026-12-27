@@ -315,6 +315,19 @@ private slots:
         QVERIFY(!shared->anim()->paused());
         composer.clear();
         QTRY_VERIFY(shared->anim()->paused());
+        // Moving an icon outside a still-visible editor must also release it.
+        composer.resize(180, 80);
+        PsiRichText::addEmoticon(&composer, QStringLiteral(":wave:"), icon.name());
+        composer.insertPlainText(QString(40, QLatin1Char('\n')));
+        composer.moveCursor(QTextCursor::Start);
+        QTRY_VERIFY(!shared->anim()->paused());
+        composer.moveCursor(QTextCursor::End);
+        QTRY_VERIFY(shared->anim()->paused());
+        composer.moveCursor(QTextCursor::Start);
+        QTRY_VERIFY(!shared->anim()->paused());
+        composer.hide();
+        QVERIFY(shared->anim()->paused());
+        composer.clear();
         PsiRichText::addEmoticon(&composer, QString::fromUtf8("👍"));
         QCOMPARE(composer.toPlainText(), QString::fromUtf8("👍 "));
         pack.removeFromFactory();
