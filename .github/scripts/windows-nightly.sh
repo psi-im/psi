@@ -40,7 +40,7 @@ setup="${zips[0]%.zip}-setup.exe"
 [[ -s "$setup" ]]
 legacy=(win7/psi-plus-*-win7-x64-setup.exe)
 [[ ${#legacy[@]} == 1 && -s "${legacy[0]}" ]]
-cp "${legacy[0]}" psi-plus-nightly-win7-x64-setup.exe
+cp "${legacy[0]}" psi-plus-win7-x64-setup.exe
 python3 packaging/windows/make_update_manifest.py --version "$identity" --nightly-commit "$GITHUB_SHA" \
     --asset "${zips[0]}" --output "$manifest"
 printf '%s\n' "${PSI_UPDATE_SIGNING_PRIVATE_KEY_PEM:?}" | openssl dgst -sha256 -sign /dev/stdin -out "$manifest.sig" "$manifest"
@@ -58,7 +58,7 @@ fi
 gh api "$api/tags/$tag" | jq -e --arg name "$asset" --arg digest "sha256:$(jq -r .package.sha256 "$manifest")" \
     --argjson size "$(stat -c %s "$asset")" 'any(.assets[]; .name==$name and .digest==$digest and .size==$size)' >/dev/null
 cp "$setup" psi-plus-nightly-setup.exe
-for file in psi-plus-nightly-win7-x64-setup.exe psi-plus-nightly-setup.exe "$manifest.sig" "$manifest"; do
+for file in psi-plus-win7-x64-setup.exe psi-plus-nightly-setup.exe "$manifest.sig" "$manifest"; do
     gh release upload "$tag" "$file" -R "$GITHUB_REPOSITORY" --clobber
 done
 gh release download "$tag" -R "$GITHUB_REPOSITORY" -p "$manifest" -p "$manifest.sig" -D "$tmp/check"

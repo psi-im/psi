@@ -2,7 +2,7 @@
 
 Both Windows packages are x64. Releases ship a ZIP and an NSIS installer
 per profile. The Psi+ nightly publishes a separate
-`psi-plus-nightly-win7-x64-setup.exe` alongside the modern installer.
+`psi-plus-win7-x64-setup.exe` alongside the modern installer.
 
 * Windows 10/11 uses MSVC and Qt 6. Only this profile consumes the signed
   Windows update manifests.
