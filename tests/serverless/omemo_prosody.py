@@ -184,13 +184,16 @@ def test_png(role):
 def shared_room(args, base, clients, processes, env):
     # Both standalone clients have exited. Reuse their trusted identities and
     # sessions in one profile, without copying any room history or UI state.
+    # The roster probes were disconnected before the direct chat exchange.
+    for user in ("user01", "user02"):
+        clients.append(fixture(args.port, user))
     prepare_file_room(clients)
     home = base / "alice"
     ns = "{http://psi-im.org/options}"
     account_file = Path("profiles/default/accounts.xml")
-    xml = ET.parse(home / account_file)
+    xml = ET.parse(base / "alice.xml")
     accounts = xml.getroot().find(ns + "accounts")
-    bob = ET.parse(base / "bob" / account_file).getroot().find(ns + "accounts/" + ns + "a0")
+    bob = ET.parse(base / "bob.xml").getroot().find(ns + "accounts/" + ns + "a0")
     bob.tag = ns + "a1"
     accounts.append(bob)
     xml.write(home / account_file, encoding="utf-8")
@@ -281,6 +284,8 @@ def run(args, base):
                     account.find(ns + "id").text = "mam-bob"
                 ET.register_namespace("", "http://psi-im.org/options")
                 tree.write(path, encoding="utf-8")
+                # Keep the initial autologin settings independent of shutdown.
+                (base / (role + ".xml")).write_bytes(path.read_bytes())
             (home / "psirc").write_text("[General]\nlast_profile=default\nauto_open=true\nlast_lang=en\n")
             if session_only:
                 account_path = home / "profiles/default/accounts.xml"
