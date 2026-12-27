@@ -5,6 +5,7 @@
 #include "mucmanager.h"
 #include "pluginmethodadapter.h"
 #include "recordingstream.h"
+#include "selfchatecho.h"
 
 #include <QCryptographicHash>
 
@@ -250,6 +251,36 @@ struct Fixture {
 class MessageReceiptTest : public QObject {
     Q_OBJECT
 private slots:
+    void selfChatEchoRequiresKnownIdAndExactSendingResource()
+    {
+        QDomDocument doc;
+        auto stanza = doc.createElement(QStringLiteral("message"));
+        QVERIFY(SelfChatEcho::isDirectMessage(stanza));
+        stanza.setAttribute(QStringLiteral("type"), QStringLiteral("chat"));
+        QVERIFY(SelfChatEcho::isDirectMessage(stanza));
+        stanza.setAttribute(QStringLiteral("type"), QStringLiteral("error"));
+        QVERIFY(!SelfChatEcho::isDirectMessage(stanza));
+        stanza.setAttribute(QStringLiteral("type"), QStringLiteral("groupchat"));
+        QVERIFY(!SelfChatEcho::isDirectMessage(stanza));
+        QVERIFY(!SelfChatEcho::isDirectMessage(doc.createElement(QStringLiteral("iq"))));
+
+        SelfChatEcho echoes;
+        const Jid desktop("me@example.org/desktop"), phone("me@example.org/phone"), self("me@example.org");
+        const Jid peer("peer@example.org");
+        const auto id = QStringLiteral("local-id");
+        echoes.remember(desktop, peer, id);
+        QVERIFY(!echoes.matches(desktop, self, id));
+        echoes.remember(desktop, self, {});
+        QVERIFY(!echoes.matches(desktop, self, {}));
+        echoes.remember(desktop, self, id);
+        QVERIFY(echoes.matches(desktop, self, id));
+        QVERIFY(echoes.matches(desktop, desktop, id));
+        QVERIFY(!echoes.matches(phone, self, id));
+        QVERIFY(!echoes.matches(self, self, id));
+        QVERIFY(!echoes.matches(desktop, peer, id));
+        QVERIFY(!echoes.matches(desktop, self, QStringLiteral("other-id")));
+    }
+
     void privateRoomChatUsesInnerCarbonAndFullReceiptAddress()
     {
         Fixture f;
