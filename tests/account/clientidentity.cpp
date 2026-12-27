@@ -63,6 +63,10 @@ private slots:
             const auto fields = answer.elementsByTagName("field");
             for (int i = 0; i < fields.count(); ++i) {
                 const auto field = fields.at(i).toElement();
+                if (name == "XMPP") {
+                    const auto key = field.attribute("var");
+                    QVERIFY(key != "os" && key != "os_version" && key != "software_version");
+                }
                 if (field.attribute("var") == "software")
                     software = field.firstChildElement("value").text();
             }
@@ -92,6 +96,20 @@ private slots:
         QTRY_VERIFY(!presence().isNull());
         verify(presence(), "Other", profile.value("caps-node").toString());
         QCOMPARE(presence().attribute("ver"), changed.attribute("ver"));
+
+        // Client Switcher deliberately supplies empty, non-null strings here.
+        // Falling back to the account defaults would publish the original OS.
+        stream.written.clear();
+        const QVariantMap restricted { { "client-name", QStringLiteral("XMPP") },
+                                       { "client-version", QStringLiteral("") },
+                                       { "os-name", QStringLiteral("") },
+                                       { "os-version", QStringLiteral("") },
+                                       { "caps-node", QStringLiteral("https://xmpp.org/") } };
+        AccountClientIdentity::apply(client, restricted, defaults);
+        QTRY_VERIFY(!presence().isNull());
+        verify(presence(), "XMPP", "https://xmpp.org/");
+        QVERIFY(presence().attribute("ver") != changed.attribute("ver"));
+        QVERIFY(presence().attribute("ver") != original.attribute("ver"));
 
         stream.written.clear();
         AccountClientIdentity::apply(client, {}, defaults);
