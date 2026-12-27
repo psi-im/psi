@@ -196,7 +196,7 @@ def run(args, base):
     history = not pgp and not otr and (args.history or args.session_only)
     session_only = history and args.session_only
     jingle = args.no_upload or args.over_limit or args.muc_jingle
-    files = not pgp and not otr and (args.files or jingle)
+    files = args.files or jingle
     file_inputs = {}
     renamed_inputs = {}
     if files:
@@ -580,6 +580,10 @@ def run(args, base):
             if not marker("UI-PROBE OMEMO FILE CANCELLED"):
                 raise RuntimeError("File sharing cancellation was not exercised")
 
+            if otr:
+                wait_for(lambda: marker("UI-PROBE OTR FILE CAPTION RECEIVED"),
+                         "both live OTR file captions", processes)
+
             def received_share(role, renamed=False):
                 suffix = "-renamed" if renamed else ""
                 other = "bob" if role == "alice" else "alice"
@@ -594,6 +598,14 @@ def run(args, base):
                                            "xmpp:%?jingle;id=psi-omemo-%" if jingle else "aesgcm://%")).fetchall()
                 except sqlite3.OperationalError:
                     return None
+                if otr:
+                    # OTR messages carry no-permanent-store. Read only the redacted
+                    # transport path from the receiver's downloader diagnostics.
+                    if caption or links or cancelled:
+                        raise RuntimeError(f"{role}: OTR attachment persisted in history")
+                    log = (logs / (role + ".log")).read_text()
+                    path = re.search(r'source selected .*QUrl\("aesgcm://localhost:55324(/file_share/[a-zA-Z0-9./_-]+)"\)', log)
+                    return "https://localhost:55324" + path.group(1) if path else None
                 expected = 2 if renamed else 1
                 if cancelled or len(caption) > 1 or len(links) > expected:
                     raise RuntimeError(f"{role}: cancelled or duplicate encrypted file delivery")
@@ -622,14 +634,14 @@ def run(args, base):
                     if not any(element.tag.endswith("}media-type") and element.text == "image/png"
                                for sharing in sfs for element in ET.fromstring(sharing).iter()):
                         raise RuntimeError(f"{role}: OMEMO 2 lost original image MIME")
-                elif not parsed.path.lower().endswith(".png"):
+                elif args.profile == "legacy" and not parsed.path.lower().endswith(".png"):
                     raise RuntimeError(f"{role}: legacy encrypted URL lost the image extension")
                 return urllib.parse.urlunsplit(("https", parsed.netloc, parsed.path, parsed.query, ""))
 
             for role in roles:
                 other = "bob" if role == "alice" else "alice"
                 if not args.muc_jingle:
-                    wait_for(lambda: received_share(role), f"{role} encrypted attachment in EDB", processes, 30)
+                    wait_for(lambda: received_share(role), f"{role} encrypted attachment delivery", processes, 30)
                 clipboard = args.muc_jingle and other == "alice"
                 plain = (base / "clipboard.png" if clipboard else file_inputs[other]).read_bytes()
                 if not jingle:
@@ -695,7 +707,7 @@ def run(args, base):
                 if pending or any(process.poll() is not None for process in processes):
                     raise RuntimeError(f"Missing exit presence before shutdown: {pending}")
                 print("MUC_CLOSE_UNAVAILABLE_PASS tab=Alice window=Bob", flush=True)
-            print("OMEMO_UI_FILE_PASS", flush=True)
+            print(f"ENCRYPTED_UI_FILE_PASS profile={args.profile}", flush=True)
 
         (barriers / "finish").touch()
         for process in processes:
