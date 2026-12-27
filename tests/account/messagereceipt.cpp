@@ -349,18 +349,6 @@ private slots:
         QVERIFY(!echoes.confirm(early, Event::Received));
         QVERIFY(echoes.confirm(early, Event::ReceiptRequested));
         QVERIFY(!echoes.confirm(early, Event::ReceiptRequested));
-
-        QDomDocument doc;
-        const auto ns = QStringLiteral("urn:xmpp:carbons:2");
-        auto sent = doc.createElementNS(ns, QStringLiteral("sent"));
-        auto received = doc.createElementNS(ns, QStringLiteral("received"));
-        auto forwarded = doc.createElement(QStringLiteral("forwarded"));
-        auto message = doc.createElement(QStringLiteral("message"));
-        forwarded.appendChild(message);
-        sent.appendChild(forwarded);
-        QVERIFY(!SelfChatEcho::isReceivedCarbon(message));
-        received.appendChild(forwarded);
-        QVERIFY(SelfChatEcho::isReceivedCarbon(message));
     }
 
     void privateRoomChatUsesInnerCarbonAndFullReceiptAddress()

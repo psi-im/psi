@@ -107,6 +107,9 @@ public:
     QMap<QString, QString> selectedMethods() const;
     void                   setSelectedMethods(const QMap<QString, QString> &methods);
 
+    void accountDiscovered();
+    XMPP::Jid prepareMessageRoute(const QString &methodId, const XMPP::Jid &address,
+                                  XMPP::EncryptionContext &operation) const;
     XMPP::Jid    capabilityJid(const XMPP::Jid &jid) const;
     Availability availability(const QString &methodId, const XMPP::Jid &jid) const;
     QString      checkMessageSend(const QString &methodId, const XMPP::Jid &jid) const;
@@ -129,16 +132,12 @@ public:
     /**
      * Ask the user to resolve identities that currently block an encrypted
      * operation.  The callback receives true only when the operation can be
-     * retried without another pending trust decision. A non-zero deviceId
-     * restricts the decision to one sending device. RepairSession requests
-     * explicit approval to repair its session even when its key is trusted.
-     * The optional profile discriminator keeps equal numeric device ids
-     * from different protocol generations independent.
+     * retried without another pending trust decision. Incoming metadata
+     * identifies the sender device and its wire profile, when applicable.
      */
     bool requestTrustDecision(const QString &methodId, const XMPP::Jid &peer, bool includeOwnDevices,
                               QWidget *parent = nullptr, std::function<void(bool)> completion = {},
-                              quint32 deviceId = 0, const QString &profile = {},
-                              PsiOmemo::DeviceDecision purpose = PsiOmemo::DeviceDecision::VerifyIdentity);
+                              const XMPP::EncryptionMetadata &metadata = {});
 
 #ifdef IRIS_ENABLE_OMEMO
     bool omemoEnabled() const { return omemoEnabled_; }
@@ -158,6 +157,9 @@ signals:
     void encryptionError(const XMPP::Jid &jid, const QString &message);
 
 private:
+    bool requestDeviceDecision(const QString &methodId, const XMPP::Jid &peer, bool includeOwnDevices,
+                               QWidget *parent, std::function<void(bool)> completion,
+                               const XMPP::EncryptionMetadata &metadata, PsiOmemo::DeviceDecision purpose);
 #ifdef IRIS_ENABLE_OMEMO
     void registerOmemo();
     QString omemoAccountId_;

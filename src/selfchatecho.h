@@ -32,9 +32,7 @@ public:
         return from.full() + QChar(0) + (origin.isEmpty() ? id : origin);
     }
 
-    // A second encrypted envelope may reach Iris while the first copy
-    // is waiting for local history. Record delivery, never acceptance,
-    // until a decoded message has passed the history check.
+    // The delivery signal can precede the asynchronous history check.
     void noteEnvelope(const QString &key)
     {
         if (!key.isEmpty())
@@ -87,13 +85,6 @@ public:
         else
             entry->received = true;
         return entry->requested && entry->received;
-    }
-
-    static bool isReceivedCarbon(const QDomElement &message)
-    {
-        const auto carbon = message.parentNode().parentNode().toElement();
-        return carbon.namespaceURI() == QLatin1String("urn:xmpp:carbons:2")
-            && carbon.localName() == QLatin1String("received");
     }
 
 private:
