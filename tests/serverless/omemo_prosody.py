@@ -181,6 +181,38 @@ def test_png(role):
             + chunk(b"IDAT", zlib.compress(pixels)) + chunk(b"IEND", b""))
 
 
+def shared_room(args, base, clients, processes, env):
+    # Both standalone clients have exited. Reuse their trusted identities and
+    # sessions in one profile, without copying any room history or UI state.
+    # The roster probes were disconnected before the direct chat exchange.
+    for user in ("user01", "user02"):
+        clients.append(fixture(args.port, user))
+    prepare_file_room(clients)
+    home = base / "alice"
+    ns = "{http://psi-im.org/options}"
+    account_file = Path("profiles/default/accounts.xml")
+    xml = ET.parse(base / "alice.xml")
+    accounts = xml.getroot().find(ns + "accounts")
+    bob = ET.parse(base / "bob.xml").getroot().find(ns + "accounts/" + ns + "a0")
+    bob.tag = ns + "a1"
+    accounts.append(bob)
+    xml.write(home / account_file, encoding="utf-8")
+    source, = (base / "bob").rglob("omemo-mam-bob.sqlite")
+    target, = home.rglob("omemo-mam-runtime.sqlite")
+    with sqlite3.connect(source) as db, sqlite3.connect(target.with_name(source.name)) as dest:
+        db.backup(dest)
+
+    log = args.output / "shared.log"
+    with log.open("w") as output:
+        process = subprocess.Popen(["dbus-run-session", "--", str(args.psi.resolve()), "--profile=default"],
+                                   env=dict(env, PSI_UI_OMEMO_ROLE="shared"),
+                                   stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
+        processes.append(process)
+        if process.wait(timeout=135) or "UI-PROBE SHARED ROOM PASS" not in log.read_text():
+            raise RuntimeError("Two-account OMEMO room failed")
+    print("OMEMO_SHARED_ROOM_PASS", flush=True)
+
+
 def run(args, base):
     logs = args.output
     logs.mkdir(parents=True, exist_ok=True)
@@ -241,6 +273,19 @@ def run(args, base):
         for role, user in roles.items():
             home = base / role
             profile(home, args.port, "default", user, "ci-pass-" + user[-2:])
+            if args.shared_muc:
+                # The standard fixture gives both independent profiles the same ID.
+                ns = "{http://psi-im.org/options}"
+                path = home / "profiles/default/accounts.xml"
+                tree = ET.parse(path)
+                account = tree.getroot().find(ns + "accounts/" + ns + "a0")
+                account.find(ns + "name").text = role
+                if role == "bob":
+                    account.find(ns + "id").text = "mam-bob"
+                ET.register_namespace("", "http://psi-im.org/options")
+                tree.write(path, encoding="utf-8")
+                # Keep the initial autologin settings independent of shutdown.
+                (base / (role + ".xml")).write_bytes(path.read_bytes())
             (home / "psirc").write_text("[General]\nlast_profile=default\nauto_open=true\nlast_lang=en\n")
             if session_only:
                 account_path = home / "profiles/default/accounts.xml"
@@ -290,6 +335,8 @@ def run(args, base):
                        LANG="C.UTF-8", PSI_UI_OMEMO_ROLE=role,
                        PSI_UI_OMEMO_PROFILE=args.profile, PSI_UI_OMEMO_BARRIERS=str(barriers),
                        QT_LOGGING_RULES="psi.omemo.trust.debug=true")
+            if args.shared_muc and role == "alice":
+                shared_env = env.copy()
             if history:
                 env["PSI_UI_OMEMO_HISTORY"] = "1"
             if jingle:
@@ -754,6 +801,8 @@ def run(args, base):
                 raise RuntimeError("Psi exited unsuccessfully")
         if not marker("UI-PROBE PASS: first-contact OMEMO"):
             raise RuntimeError("Missing GUI pass marker")
+        if args.shared_muc:
+            shared_room(args, base, clients, processes, shared_env)
         if session_only:
             # Verify the actual DB after shutdown's final write barrier, not
             # only the in-process residency counters.
@@ -795,6 +844,8 @@ def main():
                         help="Test bounded encrypted history with account logging disabled")
     parser.add_argument("--over-limit", action="store_true",
                         help="Verify JinglePub when files exceed the advertised HTTP upload limit")
+    parser.add_argument("--shared-muc", action="store_true",
+                        help="Verify both encrypted room echoes with two accounts in one process")
     parser.add_argument("--solo-muc", action="store_true",
                         help="Send as the first and last occupant of a members-only OMEMO room")
     parser.add_argument("--muc-jingle", action="store_true",
