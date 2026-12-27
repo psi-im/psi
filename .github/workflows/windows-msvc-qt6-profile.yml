@@ -155,10 +155,7 @@ jobs:
 
       - name: Install NSIS for packaging
         if: inputs.package
-        run: |
-          choco install nsis --no-progress -y
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          "${env:ProgramFiles(x86)}\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+        uses: Ri0n/ci-toolkit/actions/setup-nsis@7443a783c6a39e9b85fb3cd11bc841affba9ee34
 
       - name: Download dependency SDK
         env:

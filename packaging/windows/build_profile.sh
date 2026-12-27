@@ -275,8 +275,8 @@ unzip -t "$zip_file"
 
 # Use the host compiler without adding UCRT64 DLLs to the MINGW64 search path.
 # Older images and local builds may still provide makensis on PATH.
-nsis_compiler=makensis
-if [[ -x /ucrt64/bin/makensis.exe ]]; then
+nsis_compiler=${MAKENSIS:-makensis}
+if [[ -z "${MAKENSIS:-}" && -x /ucrt64/bin/makensis.exe ]]; then
     nsis_compiler=/ucrt64/bin/makensis.exe
 fi
 "$nsis_compiler" \
