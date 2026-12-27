@@ -116,6 +116,50 @@ QWidget *OptionsTabSecurity::widget()
     accountStatus_->setWordWrap(true);
     layout->addWidget(accountStatus_);
 
+#ifdef IRIS_ENABLE_OMEMO
+    // Keep these controls reachable even when the OMEMO provider is absent.
+    auto *actions = new QHBoxLayout;
+    toggleOmemo_ = new QPushButton(w_);
+    deletePep_ = new QPushButton(tr("Delete OMEMO data from server…"), w_);
+    actions->addWidget(toggleOmemo_);
+    actions->addWidget(deletePep_);
+    actions->addStretch();
+    layout->addLayout(actions);
+    connect(toggleOmemo_, &QPushButton::clicked, w_, [this] {
+        QPointer<PsiAccount> account = currentAccount();
+        if (!account)
+            return;
+        auto *controller = account->encryptionController();
+        if (!controller || controller->omemoCleanupRunning())
+            return;
+        const bool enable = !controller->omemoEnabled();
+        if (!enable && QMessageBox::question(w_, tr("Disable OMEMO"),
+                tr("Disable OMEMO now for %1 on this client? Local keys and published data will be kept. "
+                   "New OMEMO messages cannot be decrypted while disabled.").arg(account->jid().bare()),
+                QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes)
+            return;
+        if (account && account == currentAccount() && !controller->setOmemoEnabled(enable))
+            QMessageBox::warning(w_, tr("OMEMO"), tr("Could not change the account's OMEMO settings."));
+    });
+    connect(deletePep_, &QPushButton::clicked, w_, [this] {
+        QPointer<PsiAccount> account = currentAccount();
+        if (!account || !account->isAvailable())
+            return;
+        const auto jid = account->jid().bare();
+        QMessageBox box(QMessageBox::Warning, tr("Delete OMEMO data"),
+                        tr("Disable OMEMO here and delete the Legacy and OMEMO 2 device lists and public key "
+                           "bundles for ALL devices of %1 from the server? This cannot be undone. "
+                           "Local keys will be kept. Other active clients may publish their data again.").arg(jid),
+                        QMessageBox::Cancel, w_);
+        box.setTextFormat(Qt::PlainText);
+        auto *remove = box.addButton(tr("Delete from server"), QMessageBox::DestructiveRole);
+        box.setDefaultButton(QMessageBox::Cancel);
+        box.exec();
+        if (box.clickedButton() == remove && account && account == currentAccount() && account->jid().bare() == jid)
+            account->encryptionController()->deleteOmemoPep();
+    });
+#endif
+
     methodTabs_ = new QTabWidget(w_);
     layout->addWidget(methodTabs_, 1);
 
@@ -408,6 +452,8 @@ void OptionsTabSecurity::refreshAccounts()
 
 void OptionsTabSecurity::updateControllerConnections()
 {
+    disconnect(cleanupConnection_);
+    disconnect(activityConnection_);
     disconnect(methodsConnection_);
     disconnect(stateConnection_);
     disconnect(errorConnection_);
@@ -417,6 +463,15 @@ void OptionsTabSecurity::updateControllerConnections()
     if (!controller || !w_)
         return;
 
+#ifdef IRIS_ENABLE_OMEMO
+    cleanupConnection_ = connect(controller, &PsiEncryptionController::omemoCleanupFinished, w_,
+                                 [this](bool success, const QString &details) {
+        refresh();
+        accountStatus_->setText(success ? tr("Server cleanup completed. OMEMO remains disabled.")
+                                        : tr("Server cleanup incomplete. %1").arg(details));
+    });
+    activityConnection_ = connect(account, &PsiAccount::updatedActivity, w_, [this] { refreshOmemo(); });
+#endif
     methodsConnection_ = connect(controller, &PsiEncryptionController::methodsChanged, w_, [this]() {
         if (!changingTrust_)
             refresh();
@@ -566,6 +621,16 @@ void OptionsTabSecurity::refreshOmemo()
     auto *account    = currentAccount();
     auto *controller = account ? account->encryptionController() : nullptr;
     auto *omemo      = controller ? controller->omemoEncryption() : nullptr;
+    const bool supported = controller && !account->isServerless();
+    const bool busy = supported && controller->omemoCleanupRunning();
+    toggleOmemo_->setVisible(supported);
+    deletePep_->setVisible(supported);
+    toggleOmemo_->setEnabled(supported && !busy);
+    toggleOmemo_->setText(supported && controller->omemoEnabled() ? tr("Disable OMEMO…") : tr("Enable OMEMO"));
+    deletePep_->setEnabled(supported && !busy && account->isAvailable());
+    deletePep_->setToolTip(tr("Connect this account to manage its published data."));
+    if (busy)
+        accountStatus_->setText(tr("Deleting OMEMO data from the server…"));
     if (!omemo) {
         ownDeviceId_->setText(tr("OMEMO is unavailable in this build."));
         setUpOmemo_->setEnabled(false);

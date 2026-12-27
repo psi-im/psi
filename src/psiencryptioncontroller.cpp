@@ -24,6 +24,7 @@
 #ifdef IRIS_ENABLE_OMEMO
 #include "iris/xmpp_omemo.h"
 #include "psiomemostorage.h"
+#include "omemopepcleanup.h"
 #include "widgets/KeyTreeWidget.h"
 #endif
 
@@ -52,6 +53,7 @@
 namespace {
 constexpr auto OpenPgpMethodId = "openpgp";
 #ifdef IRIS_ENABLE_OMEMO
+constexpr auto DisabledAccounts = "plugins.options.omemo.disabled-accounts";
 Q_LOGGING_CATEGORY(omemoTrustLog, "psi.omemo.trust", QtWarningMsg)
 #endif
 
@@ -406,62 +408,10 @@ PsiEncryptionController::PsiEncryptionController(PsiAccount *account, XMPP::Clie
     if (omemoStorage_->isOpen()) {
         legacyOmemoEnabled_  = omemoStorage_->legacyEnabledJids();
         legacyOmemoDisabled_ = omemoStorage_->legacyDisabledJids();
-        omemo_               = new XMPP::OmemoEncryption(client_, omemoStorage_.get(), omemoStorage_.get(), this);
-        // Psi uses explicit device verification. Unknown identities are learned
-        // so their fingerprints can be shown, but they cannot be used for a
-        // newly built outgoing session until the user makes a decision.
-        omemo_->setNewIdentityTrustLevel(XMPP::EncryptionTrustLevel::Undecided);
-        omemo_->setAcceptedSessionBuildingTrustLevels(XMPP::EncryptionTrustLevel::ManuallyTrusted
-                                                      | XMPP::EncryptionTrustLevel::Authenticated);
-
-        // Preserve historical trust decisions from the old OMEMO plugin.
-        for (const auto &device : omemo_->devices()) {
-            if (device.identityKey.isEmpty() || !device.protocols.testFlag(XMPP::OmemoProtocol::Legacy))
-                continue;
-            const auto legacyTrust = omemoStorage_->legacyTrust(device.owner.bare(), device.id);
-            if (!legacyTrust || device.trust != XMPP::EncryptionTrustLevel::Undecided)
-                continue;
-            switch (*legacyTrust) {
-            case PsiOmemoStorage::LegacyTrust::Trusted:
-                omemo_->setTrustLevel(device.owner, device.identityKey, XMPP::EncryptionTrustLevel::ManuallyTrusted);
-                break;
-            case PsiOmemoStorage::LegacyTrust::Untrusted:
-                omemo_->setTrustLevel(device.owner, device.identityKey, XMPP::EncryptionTrustLevel::Distrusted);
-                break;
-            case PsiOmemoStorage::LegacyTrust::Undecided:
-                break;
-            }
-        }
-
-        connect(omemo_, &XMPP::OmemoEncryption::trustChanged, this,
-                [this](const XMPP::Jid &owner, const QByteArray &identityKey, XMPP::EncryptionTrustLevel level) {
-                    qCDebug(omemoTrustLog)
-                        << "trust-saved owner=" << owner.bare() << "level=" << int(level) << "key-tag="
-                        << QCryptographicHash::hash(identityKey, QCryptographicHash::Sha256).toHex().left(12);
-                    if (!omemoStorage_ || !omemo_)
-                        return;
-                    for (const auto &device : omemo_->devices(owner)) {
-                        if (device.identityKey != identityKey
-                            || !device.protocols.testFlag(XMPP::OmemoProtocol::Legacy))
-                            continue;
-                        const auto legacy = level == XMPP::EncryptionTrustLevel::Distrusted
-                            ? PsiOmemoStorage::LegacyTrust::Untrusted
-                            : (level == XMPP::EncryptionTrustLevel::Undecided ? PsiOmemoStorage::LegacyTrust::Undecided
-                                                                              : PsiOmemoStorage::LegacyTrust::Trusted);
-                        omemoStorage_->setLegacyTrust(owner.bare(), device.id, legacy);
-                    }
-                    emit methodStateChanged(XMPP::OmemoEncryption::methodId());
-                });
-        connect(omemo_, &XMPP::OmemoEncryption::deviceChanged, this,
-                [this](const XMPP::Jid &, uint32_t) { emit methodStateChanged(XMPP::OmemoEncryption::methodId()); });
-        connect(omemo_, &XMPP::OmemoEncryption::deviceRemoved, this,
-                [this](const XMPP::Jid &, uint32_t) { emit methodStateChanged(XMPP::OmemoEncryption::methodId()); });
-        connect(omemo_, &XMPP::OmemoEncryption::readyChanged, this,
-                [this](bool) { emit methodStateChanged(XMPP::OmemoEncryption::methodId()); });
-        connect(omemo_, &XMPP::OmemoEncryption::profileStateChanged, this,
-                [this](XMPP::OmemoProtocol) { emit methodStateChanged(XMPP::OmemoEncryption::methodId()); });
-        connect(omemo_, &XMPP::OmemoEncryption::warning, this,
-                [this](const QString &message) { emit encryptionError({}, message); });
+        omemoAccountId_ = accountId;
+        omemoEnabled_ = !PsiOptions::instance()->getOption(DisabledAccounts, QStringList()).toStringList().contains(accountId);
+        if (omemoEnabled_)
+            registerOmemo();
     } else {
         qWarning() << "Could not open OMEMO storage:" << omemoStorage_->errorString();
     }
@@ -1421,6 +1371,123 @@ bool PsiEncryptionController::requestTrustDecision(const QString &methodId, cons
 }
 
 #ifdef IRIS_ENABLE_OMEMO
+void PsiEncryptionController::registerOmemo()
+{
+    omemo_ = new XMPP::OmemoEncryption(client_, omemoStorage_.get(), omemoStorage_.get(), this);
+    // Psi uses explicit device verification. Unknown identities are learned
+    // so their fingerprints can be shown, but they cannot be used for a
+    // newly built outgoing session until the user makes a decision.
+    omemo_->setNewIdentityTrustLevel(XMPP::EncryptionTrustLevel::Undecided);
+    omemo_->setAcceptedSessionBuildingTrustLevels(XMPP::EncryptionTrustLevel::ManuallyTrusted
+                                                  | XMPP::EncryptionTrustLevel::Authenticated);
+
+    // Preserve historical trust decisions from the old OMEMO plugin.
+    for (const auto &device : omemo_->devices()) {
+        if (device.identityKey.isEmpty() || !device.protocols.testFlag(XMPP::OmemoProtocol::Legacy))
+            continue;
+        const auto legacyTrust = omemoStorage_->legacyTrust(device.owner.bare(), device.id);
+        if (!legacyTrust || device.trust != XMPP::EncryptionTrustLevel::Undecided)
+            continue;
+        switch (*legacyTrust) {
+        case PsiOmemoStorage::LegacyTrust::Trusted:
+            omemo_->setTrustLevel(device.owner, device.identityKey, XMPP::EncryptionTrustLevel::ManuallyTrusted);
+            break;
+        case PsiOmemoStorage::LegacyTrust::Untrusted:
+            omemo_->setTrustLevel(device.owner, device.identityKey, XMPP::EncryptionTrustLevel::Distrusted);
+            break;
+        case PsiOmemoStorage::LegacyTrust::Undecided:
+            break;
+        }
+    }
+
+    connect(omemo_, &XMPP::OmemoEncryption::trustChanged, this,
+            [this](const XMPP::Jid &owner, const QByteArray &identityKey, XMPP::EncryptionTrustLevel level) {
+                qCDebug(omemoTrustLog)
+                    << "trust-saved owner=" << owner.bare() << "level=" << int(level) << "key-tag="
+                    << QCryptographicHash::hash(identityKey, QCryptographicHash::Sha256).toHex().left(12);
+                if (!omemoStorage_ || !omemo_)
+                    return;
+                for (const auto &device : omemo_->devices(owner)) {
+                    if (device.identityKey != identityKey
+                        || !device.protocols.testFlag(XMPP::OmemoProtocol::Legacy))
+                        continue;
+                    const auto legacy = level == XMPP::EncryptionTrustLevel::Distrusted
+                        ? PsiOmemoStorage::LegacyTrust::Untrusted
+                        : (level == XMPP::EncryptionTrustLevel::Undecided ? PsiOmemoStorage::LegacyTrust::Undecided
+                                                                          : PsiOmemoStorage::LegacyTrust::Trusted);
+                    omemoStorage_->setLegacyTrust(owner.bare(), device.id, legacy);
+                }
+                emit methodStateChanged(XMPP::OmemoEncryption::methodId());
+            });
+    connect(omemo_, &XMPP::OmemoEncryption::deviceChanged, this,
+            [this](const XMPP::Jid &, uint32_t) { emit methodStateChanged(XMPP::OmemoEncryption::methodId()); });
+    connect(omemo_, &XMPP::OmemoEncryption::deviceRemoved, this,
+            [this](const XMPP::Jid &, uint32_t) { emit methodStateChanged(XMPP::OmemoEncryption::methodId()); });
+    connect(omemo_, &XMPP::OmemoEncryption::readyChanged, this,
+            [this](bool) { emit methodStateChanged(XMPP::OmemoEncryption::methodId()); });
+    connect(omemo_, &XMPP::OmemoEncryption::profileStateChanged, this,
+            [this](XMPP::OmemoProtocol) { emit methodStateChanged(XMPP::OmemoEncryption::methodId()); });
+    connect(omemo_, &XMPP::OmemoEncryption::warning, this,
+            [this](const QString &message) { emit encryptionError({}, message); });
+}
+
+bool PsiEncryptionController::setOmemoEnabled(bool enabled)
+{
+    if (cleanupRunning_ || omemoAccountId_.isEmpty() || !omemoStorage_ || !omemoStorage_->isOpen())
+        return false;
+    if (enabled == omemoEnabled_)
+        return true;
+    auto *options = PsiOptions::instance();
+    const auto previous = options->getOption(DisabledAccounts, QStringList()).toStringList();
+    auto disabled = previous;
+    disabled.removeAll(omemoAccountId_);
+    if (!enabled)
+        disabled.append(omemoAccountId_);
+    options->setOption(DisabledAccounts, disabled);
+    // Never start a destructive PEP operation until the opt-out is durable.
+    if (!options->saveNow()) {
+        options->setOption(DisabledAccounts, previous);
+        return false;
+    }
+
+    omemoEnabled_ = enabled;
+    if (enabled) {
+        registerOmemo();
+        if (account_->isAvailable())
+            setUpOmemo();
+    } else {
+        if (trustReview_)
+            trustReview_->reject();
+        // Stop bundle maintenance and device-list event handlers before deletion.
+        // Keep storage and explicit chat selections. A previously encrypted
+        // chat must not silently fall back to plaintext.
+        auto *old = std::exchange(omemo_, nullptr);
+        client_->encryptionManager()->unregisterMethod(old);
+        delete old;
+    }
+    emit methodsChanged();
+    return true;
+}
+
+void PsiEncryptionController::deleteOmemoPep()
+{
+    if (cleanupRunning_)
+        return;
+    if (!account_->isAvailable() || !client_->hasStream() || !client_->jid().compare(account_->jid(), false)
+        || !setOmemoEnabled(false)) {
+        emit omemoCleanupFinished(false, tr("Connect the account and make sure its settings can be saved."));
+        return;
+    }
+    cleanupRunning_ = true;
+    auto *task = new PsiOmemo::PepCleanup(client_);
+    connect(task, &XMPP::Task::finished, this, [this, task] {
+        cleanupRunning_ = false;
+        emit omemoCleanupFinished(task->success(), task->statusString());
+    });
+    emit methodsChanged();
+    task->go(true);
+}
+
 XMPP::OmemoEncryption *PsiEncryptionController::omemoEncryption() const { return omemo_; }
 
 void PsiEncryptionController::setUpOmemo(const QString &deviceLabel)
