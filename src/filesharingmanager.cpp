@@ -751,9 +751,11 @@ void FileSharingManager::fillMessageView(MessageView &mv, const Message &m, PsiA
     // Views may download files by themselves only up to this size.
     const quint64 autoLimit = autoDownloadLimit(m, acc);
     const QString autoAttr  = autoLimit ? QString::fromLatin1(" auto=\"%1\"").arg(autoLimit) : QString();
-    const QString previewAttr = MediaDownloadPolicy::previewsEnabled(mediaDownloadSettings(),
-                                    m.type() == Message::Type::Groupchat)
-        ? QString() : QStringLiteral(" preview=\"false\"");
+    const bool previews = MediaDownloadPolicy::previewsEnabled(mediaDownloadSettings(),
+                                                               m.type() == Message::Type::Groupchat);
+    if (!previews && !files.isEmpty() && files.first().previewOnly)
+        return;
+    const QString previewAttr = previews ? QString() : QStringLiteral(" preview=\"false\"");
 
     QString tailReferences;
     QString desc = m.body();

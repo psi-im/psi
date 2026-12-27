@@ -152,6 +152,48 @@ private slots:
         QVERIFY(incoming.references().isEmpty());
     }
 
+    void standaloneVideoIsOnlyAPlaybackPreview()
+    {
+        for (const auto &url : { QStringLiteral("https://samplelib.com/mp4/sample-10s.mp4"),
+                                 QStringLiteral("https://cdn.example.org/clip.MP4?token=a%2Fb&v=2") }) {
+            Message message;
+            message.setBody(QStringLiteral("  ") + url + QStringLiteral("  "));
+            QVERIFY(!MessageFileShares::hasFileShares(message));
+            QVERIFY(MessageFileShares::collect(message).files.isEmpty());
+            const auto files = MessageFileShares::forDisplay(message).files;
+            QCOMPARE(files.size(), 1);
+            const auto &file = files.first();
+            QVERIFY(file.previewOnly);
+            QVERIFY(file.manualFetch);
+            QCOMPARE(file.url(), QUrl(url));
+            QCOMPARE(file.reference.begin(), 2);
+            QCOMPARE(file.reference.end(), int(url.size()) + 1);
+            QVERIFY(message.urlList().isEmpty());
+
+            message.urlAdd(Url(url));
+            const auto announced = MessageFileShares::forDisplay(message).files;
+            QCOMPARE(announced.size(), 1);
+            QVERIFY(!announced.first().previewOnly);
+            QVERIFY(!announced.first().manualFetch);
+        }
+    }
+
+    void standaloneVideoDoesNotOverrideTextOrProtocolPolicy()
+    {
+        for (const auto &body : { "Watch https://example.org/movie.mp4", "https://example.org/movie.mp4 caption",
+                                  "https://example.org/?name=movie.mp4", "https://example.org/movie.mp4.html",
+                                  "https://example.org/page", "file:///tmp/movie.mp4", "https://user:pass@host/movie.mp4" }) {
+            Message message;
+            message.setBody(QString::fromLatin1(body));
+            QVERIFY(MessageFileShares::forDisplay(message).files.isEmpty());
+        }
+        Message blocked;
+        const QString url = QStringLiteral("http://example.org/movie.mp4");
+        blocked.setBody(url);
+        blocked.addFileSharing(sharing({ url }, false));
+        QVERIFY(MessageFileShares::forDisplay(blocked).files.isEmpty());
+    }
+
     void urlWithinTextStaysALink()
     {
         const QString url = "https://example.org/article";

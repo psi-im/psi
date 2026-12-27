@@ -40,6 +40,7 @@ struct FileShare {
     QString         description;         // the OOB description of that URL, if any
     bool            manualFetch = false; // XEP-0447: not to be fetched without the user asking
     bool            fromOob     = false; // OOB-only announcement; the view chooses its placement
+    bool            previewOnly = false; // Inferred from body text. Keep the original link when previews are disabled.
 
     // A file known by its hashes.
     bool hasContentHashes() const;

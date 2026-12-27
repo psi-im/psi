@@ -7,6 +7,7 @@
 #include "oobmediapolicy.h"
 
 #include <QCryptographicHash>
+#include <QMimeDatabase>
 #include <QSet>
 #include <algorithm>
 #include <optional>
@@ -403,6 +404,28 @@ Result forDisplay(const XMPP::Message &message)
 {
     auto       result = collect(message);
     const auto body   = message.body();
+    // Pasting a direct video URL into chat does not generate XEP-0066.
+    // Keep this strictly in the display projection. Never reinterpret a
+    // rejected protocol attachment as a less restricted body-only link.
+    if (result.files.isEmpty() && !hasFileShares(message)) {
+        const auto text = body.trimmed();
+        if (text.startsWith(QLatin1String("https://"), Qt::CaseInsensitive)
+            || text.startsWith(QLatin1String("http://"), Qt::CaseInsensitive)) {
+            const auto url = OobMediaPolicy::normalizedHttpSource(text);
+            if (url.isValid() && url.userInfo().isEmpty() && !url.fileName().isEmpty()
+                && QMimeDatabase().mimeTypeForFile(url.fileName(), QMimeDatabase::MatchExtension)
+                       .name().startsWith(QLatin1String("video/"))) {
+                FileShare preview;
+                preview.reference = XMPP::Reference(XMPP::Reference::Data, text);
+                const int at = body.indexOf(text);
+                preview.reference.setRange(at, at + int(text.size()) - 1);
+                preview.manualFetch = true;
+                preview.previewOnly = true;
+                result.files.append(preview);
+            }
+        }
+        return result;
+    }
     for (auto it = result.files.begin(); it != result.files.end();) {
         if (!it->fromOob) {
             ++it;
