@@ -5793,6 +5793,8 @@ void PsiAccount::sendMessageInternal(Message &m, bool log, XMPP::EncryptedSessio
         return;
     }
 
+    // Use the final body after outgoing plugins have transformed it.
+    MessageFileShares::addMediaLinkOob(m);
     d->client->sendMessage(m);
     finishSentMessage(m, log, {}, delivery);
 }
@@ -5919,7 +5921,15 @@ void PsiAccount::sendEncryptedMessage(const Message &message, bool log, const QS
     }
     QElapsedTimer sendTimer;
     sendTimer.start();
+    // Iris messages are explicitly shared. Remove the generated extension
+    // after synchronous serialization so a trust retry starts from the body.
+    const bool addedOob = !d->encryptionController->fileExtensionFallbackNeeded(trustPeer, methodId)
+        && MessageFileShares::addMediaLinkOob(sent);
+    if (addedOob)
+        operation.setBodyOnlyFallback();
     auto *job = d->client->sendMessageEncrypted(sent, session, operation);
+    if (addedOob)
+        sent.urlsClear();
     qCDebug(chatSendTiming) << "synchronousSendMs" << sendTimer.elapsed() << "finished" << job->isFinished();
     if (transient)
         session->close();

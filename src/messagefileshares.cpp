@@ -7,6 +7,7 @@
 #include "oobmediapolicy.h"
 
 #include <QCryptographicHash>
+#include <QMimeDatabase>
 #include <QSet>
 #include <algorithm>
 #include <optional>
@@ -14,6 +15,27 @@
 
 namespace MessageFileShares {
 namespace {
+    enum class MediaLink { None, Image, Player };
+
+    // A filename hint is enough to offer a preview. Do not probe arbitrary
+    // URLs or promote links embedded in prose to file announcements.
+    MediaLink standaloneMedia(const XMPP::Message &message, const QString &text)
+    {
+        if ((!text.startsWith(QLatin1String("https://"), Qt::CaseInsensitive)
+             && !text.startsWith(QLatin1String("http://"), Qt::CaseInsensitive))
+            || hasFileShares(message))
+            return MediaLink::None;
+        const auto url = OobMediaPolicy::normalizedHttpSource(text);
+        if (!url.isValid() || !url.userInfo().isEmpty() || url.fileName().isEmpty())
+            return MediaLink::None;
+        const auto mime = QMimeDatabase().mimeTypeForFile(url.fileName(), QMimeDatabase::MatchExtension).name();
+        if (mime.startsWith(QLatin1String("image/")))
+            return MediaLink::Image;
+        if (mime.startsWith(QLatin1String("video/")) || mime.startsWith(QLatin1String("audio/")))
+            return MediaLink::Player;
+        return MediaLink::None;
+    }
+
     bool omemoPublication(const QString &id)
     {
         return id.startsWith(QLatin1String("psi-omemo-")) && id.size() == 42
@@ -399,10 +421,36 @@ Result collect(const XMPP::Message &message)
     return result;
 }
 
+bool addMediaLinkOob(XMPP::Message &message)
+{
+    const auto text = message.body().trimmed();
+    if (standaloneMedia(message, text) == MediaLink::None)
+        return false;
+    // Preserve the complete original URL, including signed query strings.
+    message.urlAdd(XMPP::Url(text));
+    return true;
+}
+
 Result forDisplay(const XMPP::Message &message)
 {
     auto       result = collect(message);
     const auto body   = message.body();
+    // A body-only client may omit XEP-0066. Do not alter stored protocol
+    // ordinals or reinterpret a rejected attachment as an ordinary URL.
+    if (result.files.isEmpty()) {
+        const auto text = body.trimmed();
+        const auto kind = standaloneMedia(message, text);
+        if (kind != MediaLink::None) {
+            FileShare preview;
+            preview.reference = XMPP::Reference(XMPP::Reference::Data, text);
+            const int at = body.indexOf(text);
+            preview.reference.setRange(at, at + int(text.size()) - 1);
+            preview.manualFetch = kind == MediaLink::Player;
+            preview.previewOnly = true;
+            result.files.append(preview);
+        }
+        return result;
+    }
     for (auto it = result.files.begin(); it != result.files.end();) {
         if (!it->fromOob) {
             ++it;

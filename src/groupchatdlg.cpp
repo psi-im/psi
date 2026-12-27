@@ -3646,12 +3646,19 @@ void GCMainDlg::sendEncryptedGroupchat(const Message &message, const QString &me
         }
     }
     Message sent = message;
+    const bool addedOob = !controller->fileExtensionFallbackNeeded(jid(), methodId)
+        && MessageFileShares::addMediaLinkOob(sent);
+    if (addedOob)
+        context.setBodyOnlyFallback();
     if (sent.id().isEmpty())
         sent.setId(client->genUniqueId());
     const QPointer<QObject> scope = roomEncryptionScope_;
     QElapsedTimer encryption;
     encryption.start();
-    auto *job = client->sendEncrypted(sent.toStanza(&client->stream()).element(), roomEncryptionSession_.data(), context);
+    const auto stanza = sent.toStanza(&client->stream());
+    if (addedOob)
+        sent.urlsClear(); // The original message shares its data with sent.
+    auto *job = client->sendEncrypted(stanza.element(), roomEncryptionSession_.data(), context);
     const auto finished = [this, scope, job, message, methodId, members, allowTrustPrompt, encryption, id = sent.id()] {
         if (scope && job->success() && roomSendTiming().isDebugEnabled()) {
             qCDebug(roomSendTiming) << "encryptAndSendMs" << encryption.elapsed();

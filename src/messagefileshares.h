@@ -40,6 +40,7 @@ struct FileShare {
     QString         description;         // the OOB description of that URL, if any
     bool            manualFetch = false; // XEP-0447: not to be fetched without the user asking
     bool            fromOob     = false; // OOB-only announcement; the view chooses its placement
+    bool            previewOnly = false; // Inferred from body text. Keep the original link when previews are disabled.
 
     // A file known by its hashes.
     bool hasContentHashes() const;
@@ -55,6 +56,10 @@ struct Result {
 // Stable protocol order: file references, then SFS, then remaining HTTP(S) OOB.
 // Does not infer body ranges or apply presentation filtering.
 Result collect(const XMPP::Message &message);
+
+// Add XEP-0066 only for a standalone media link without existing metadata.
+// The original body remains a complete fallback for text-only clients.
+bool addMediaLinkOob(XMPP::Message &message);
 
 // Presentation projection: leave OOB URLs embedded in prose as ordinary links,
 // locate standalone URLs and apply file-sharing fallback ranges in the body.
