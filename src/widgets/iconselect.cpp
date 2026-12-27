@@ -29,6 +29,7 @@
 #include <QHelpEvent>
 #include <QKeyEvent>
 #include <QPaintEvent>
+#include <QRegion>
 #include <QToolTip>
 #include <QtMath>
 #include <algorithm>
@@ -101,78 +102,110 @@ void drawIconFrame(QPainter &painter, const QRect &target, const QPixmap &pix)
     painter.drawPixmap(QStyle::alignedRect(Qt::LeftToRight, Qt::AlignCenter, size, target), pix);
 }
 
-// The grid owns at most one of these, allocated on the first animated hover.
-// An opaque tile lets Qt repaint a frame without propagating damage to the
-// scroll area and its grid. Mouse input still belongs to the grid.
-class AnimatedTile final : public QWidget {
+// One mouse-transparent surface per grid. The mask leaves static cells and
+// gaps on the parent. Qt coalesces frame damage into a single paint region.
+class AnimationLayer final : public QWidget {
 public:
-    explicit AnimatedTile(QWidget *grid) : QWidget(grid)
+    explicit AnimationLayer(QWidget *grid) : QWidget(grid)
     {
-        setObjectName(QStringLiteral("animatedEmojiTile"));
+        setObjectName(QStringLiteral("emojiAnimationLayer"));
         setAttribute(Qt::WA_TransparentForMouseEvents);
         setAttribute(Qt::WA_OpaquePaintEvent);
-    }
-
-    void play(PsiIcon *icon, const QRect &target)
-    {
-        setGeometry(target);
-        icon_ = icon;
-        changed_ = connect(icon, &PsiIcon::pixmapChanged, this, [this] { update(); });
-        icon->activated(false);
-        show();
     }
 
     void stop()
     {
         hide();
-        disconnect(changed_);
-        if (icon_)
-            icon_->stop();
-        icon_.clear();
+        for (auto &entry : playing_)
+            release(entry);
+        playing_.clear();
+    }
+
+    void sync(const QHash<PsiIcon *, QRect> &visible)
+    {
+        if (visible.isEmpty()) {
+            stop();
+            return;
+        }
+        for (auto it = playing_.begin(); it != playing_.end();) {
+            if (!visible.contains(it.key())) {
+                release(it.value());
+                it = playing_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        QRegion cells;
+        for (auto it = visible.cbegin(); it != visible.cend(); ++it) {
+            auto *icon = it.key();
+            cells += it.value();
+            auto &entry = playing_[icon];
+            entry.target = it.value();
+            if (entry.icon)
+                continue;
+            entry.icon = icon;
+            entry.changed = connect(icon, &PsiIcon::pixmapChanged, this, [this, icon] {
+                const auto current = playing_.constFind(icon);
+                if (current != playing_.cend())
+                    update(current->target);
+            });
+            icon->activated(false);
+        }
+        setGeometry(parentWidget()->rect());
+        if (mask() != cells)
+            setMask(cells);
+        show();
+        update();
+    }
+
+    void highlight(const QRect &target)
+    {
+        if (target == selected_)
+            return;
+        update(selected_);
+        selected_ = target;
+        update(selected_);
     }
 
 protected:
-    void changeEvent(QEvent *event) override
+    void paintEvent(QPaintEvent *event) override
     {
-        if (event->type() == QEvent::PaletteChange || event->type() == QEvent::StyleChange
-            || event->type() == QEvent::FontChange || event->type() == QEvent::LayoutDirectionChange)
-            background_ = {};
-        QWidget::changeEvent(event);
-    }
-
-    void paintEvent(QPaintEvent *) override
-    {
-        const auto ratio = devicePixelRatioF();
-        const QSize pixels(qCeil(width() * ratio), qCeil(height() * ratio));
-        if (background_.size() != pixels || background_.devicePixelRatio() != ratio) {
-            background_ = QPixmap(pixels);
-            background_.setDevicePixelRatio(ratio);
-            auto color = palette().color(QPalette::Window);
-            color.setAlpha(255);
-            background_.fill(color);
-            QPainter cache(&background_);
+        QPainter painter(this);
+        auto color = palette().color(QPalette::Window);
+        color.setAlpha(255);
+        painter.fillRect(event->rect(), color);
+        if (event->region().intersects(selected_)) {
             QStyleOptionMenuItem option;
             option.initFrom(parentWidget());
-            option.rect = rect();
+            option.rect = selected_;
             option.state |= QStyle::State_Selected | QStyle::State_Enabled;
-            style()->drawControl(QStyle::CE_MenuItem, &option, &cache, parentWidget());
+            style()->drawControl(QStyle::CE_MenuItem, &option, &painter, parentWidget());
         }
-        QPainter painter(this);
-        painter.drawPixmap(0, 0, background_);
-        if (icon_)
-            drawIconFrame(painter, rect(), icon_->frameImpix().pixmap());
+        for (const auto &entry : std::as_const(playing_)) {
+            if (entry.icon && event->region().intersects(entry.target))
+                drawIconFrame(painter, entry.target, entry.icon->frameImpix().pixmap());
+        }
     }
 
 private:
-    QPointer<PsiIcon> icon_;
-    QMetaObject::Connection changed_;
-    QPixmap background_;
+    struct Entry {
+        QPointer<PsiIcon> icon;
+        QRect target;
+        QMetaObject::Connection changed;
+    };
+    void release(Entry &entry)
+    {
+        disconnect(entry.changed);
+        if (entry.icon)
+            entry.icon->stop();
+    }
+    QHash<PsiIcon *, Entry> playing_;
+    QRect selected_;
 };
 
 }
 
-// A single painted surface per section. Item pointers belong to the shared
-// iconset or the process-wide Unicode registry. Only one animation is active.
+// Item pointers belong to the shared iconset or the Unicode registry.
 class IconSelect : public QWidget {
     Q_OBJECT
 
@@ -185,7 +218,7 @@ public:
         connect(menu, &IconSelectPopup::textSelected, this, &IconSelect::closeMenu);
     }
 
-    ~IconSelect() override { highlight(-1); }
+    ~IconSelect() override { stopAnimations(); }
 
     void setIconset(const Iconset &pack)
     {
@@ -288,7 +321,7 @@ private:
     bool ready_ = false;
     bool reactionOnly_ = false;
     bool sorted_ = true;
-    AnimatedTile *tileLayer_ = nullptr;
+    AnimationLayer *layer_ = nullptr;
 
     QList<PsiIcon *> sortEmojis() const;
     QSizeF computeIconSize() const;
@@ -296,6 +329,7 @@ private:
 
     void reset()
     {
+        stopAnimations();
         highlight(-1);
         pressed_ = -1;
         matches_.clear();
@@ -368,6 +402,7 @@ private:
         updateGeometry();
         update();
         emit updatedGeometry();
+        syncAnimations();
     }
 
     const Item &itemAt(int index) const { return items_[matches_.at(index)]; }
@@ -388,26 +423,52 @@ private:
         return x / step < columns_ && index < matches_.size() && cell(index).contains(point) ? index : -1;
     }
 
+    void stopAnimations()
+    {
+        if (layer_)
+            layer_->stop();
+    }
+
+    void syncAnimations()
+    {
+        if (!isVisible() || !parentWidget() || matches_.isEmpty()) {
+            stopAnimations();
+            return;
+        }
+        // The scroll area's viewport is the grid's direct parent. Include
+        // partial rows but never start a decoder for a fully clipped cell.
+        const QRect visible = rect().intersected(parentWidget()->rect().translated(-pos()));
+        QHash<PsiIcon *, QRect> animated;
+        if (!visible.isEmpty()) {
+            const int first = visible.top() / (tile_ + 1) * columns_;
+            const int end = qMin(int(matches_.size()), (visible.bottom() / (tile_ + 1) + 1) * columns_);
+            for (int i = first; i < end; ++i) {
+                auto *icon = itemAt(i).icon;
+                if (icon && icon->isAnimated() && visible.intersects(cell(i)))
+                    animated.insert(icon, cell(i));
+            }
+        }
+        if (!layer_ && !animated.isEmpty())
+            layer_ = new AnimationLayer(this);
+        if (layer_) {
+            layer_->sync(animated);
+            layer_->highlight(active_ < 0 ? QRect() : cell(active_));
+        }
+    }
+
     void highlight(int index)
     {
         if (index == active_)
             return;
         if (active_ >= 0)
             update(cell(active_));
-        if (tileLayer_)
-            tileLayer_->stop();
         active_ = index;
-        if (index < 0)
-            return;
-        emit highlighted();
-        auto *icon = itemAt(index).icon;
-        if (icon && icon->isAnimated()) {
-            if (!tileLayer_)
-                tileLayer_ = new AnimatedTile(this);
-            tileLayer_->play(icon, cell(index));
-            return;
+        if (layer_)
+            layer_->highlight(index < 0 ? QRect() : cell(index));
+        if (index >= 0) {
+            emit highlighted();
+            update(cell(index));
         }
-        update(cell(index));
     }
 
     void paintEvent(QPaintEvent *event) override
@@ -468,16 +529,43 @@ private:
         return true;
     }
 
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (object == parentWidget() && event->type() == QEvent::Resize)
+            syncAnimations();
+        return QWidget::eventFilter(object, event);
+    }
+
+    void showEvent(QShowEvent *event) override
+    {
+        QWidget::showEvent(event);
+        parentWidget()->installEventFilter(this);
+        syncAnimations();
+    }
+
+    void hideEvent(QHideEvent *event) override
+    {
+        if (parentWidget())
+            parentWidget()->removeEventFilter(this);
+        stopAnimations();
+        clearHover();
+        QWidget::hideEvent(event);
+    }
+
+    void moveEvent(QMoveEvent *event) override
+    {
+        QWidget::moveEvent(event);
+        syncAnimations();
+    }
+
     void resizeEvent(QResizeEvent *event) override
     {
         QWidget::resizeEvent(event);
-        if (active_ >= 0 && tileLayer_ && !tileLayer_->isHidden())
-            tileLayer_->setGeometry(cell(active_));
+        syncAnimations();
     }
 
     void mouseMoveEvent(QMouseEvent *event) override { highlight(indexAt(event->pos())); }
     void leaveEvent(QEvent *) override { highlight(-1); }
-    void hideEvent(QHideEvent *) override { clearHover(); }
     void keyPressEvent(QKeyEvent *event) override
     {
         if (!navigate(event->key()))
