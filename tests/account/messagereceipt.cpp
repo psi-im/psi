@@ -294,6 +294,10 @@ private slots:
         const auto id = QStringLiteral("client-id");
         const auto origin = QStringLiteral("origin");
         const auto key = SelfChatEcho::siblingKey(phone, origin, id);
+        echoes.noteEnvelope(key);
+        QVERIFY(!echoes.seen(key));
+        QVERIFY(echoes.consumeEnvelope(key));
+        QVERIFY(!echoes.consumeEnvelope(key));
         echoes.rememberSibling(key, id);
         QVERIFY(echoes.seen(SelfChatEcho::siblingKey(phone, origin, QStringLiteral("rewritten"))));
         QVERIFY(!echoes.seen(SelfChatEcho::siblingKey(desktop, origin, id)));

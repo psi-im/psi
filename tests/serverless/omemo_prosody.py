@@ -447,11 +447,13 @@ def run(args, base):
                 path = base / role / "profiles/default/history/history.db"
                 with sqlite3.connect(f"file:{path.resolve()}?mode=ro", uri=True) as db:
                     rows = db.execute(
-                        "SELECT e.m_text,e.direction,e.extra_data FROM events e JOIN contacts c ON c.id=e.contact_id "
+                        "SELECT e.m_text,e.direction,e.extra_data,e.message_flags FROM events e JOIN contacts c ON c.id=e.contact_id "
                         "WHERE c.jid='user01@localhost' AND e.m_text IN (?,?)", tuple(expected)).fetchall()
                 if len(rows) != len({r[0] for r in rows}):
                     raise RuntimeError(f"{role}: duplicate self-chat history")
-                for body, direction, extras in rows:
+                for body, direction, extras, flags in rows:
+                    if role == "bob" and not (flags & 2):  # MessageState::Delivered
+                        return False
                     if direction != EDB_OUTGOING or bool(json.loads(extras or "{}").get("psi:encrypted")) != expected[body]:
                         raise RuntimeError(f"{role}: incorrect direction or encryption for {body}")
                 return len(rows) == 2

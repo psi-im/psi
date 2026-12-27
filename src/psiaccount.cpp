@@ -1312,14 +1312,17 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
             const auto key = SelfChatEcho::siblingKey(from,
                 origin.namespaceURI() == QStringLiteral("urn:xmpp:sid:0") ? origin.attribute(QStringLiteral("id")) : QString(),
                 stanza.attribute(QStringLiteral("id")));
+            const bool received = direct || SelfChatEcho::isReceivedCarbon(stanza);
             // Only successfully processed messages populate this cache.
             if (d->selfChatEcho.seen(key)) {
-                if (direct || SelfChatEcho::isReceivedCarbon(stanza))
+                if (received)
                     d->projectDelivery(from, d->selfChatEcho.takeDelivery(key));
                 auto *job = new EncryptionJob(d->client);
                 job->fail(EncryptionJob::Error::DuplicateMessage);
                 return job;
             }
+            if (received)
+                d->selfChatEcho.noteEnvelope(key);
         }
         // The sending OMEMO device has no recipient key for its own local echo.
         if (methodId == QStringLiteral("omemo") && SelfChatEcho::isDirectMessage(stanza)
@@ -3627,7 +3630,7 @@ void PsiAccount::checkLocalMessage(const AccountIncomingMessage &incoming, std::
     const bool local = incoming.message.forwarded().type() == Forwarding::ForwardedCarbonsSent
         || siblingChat(incoming.message, d->client->jid())
         || (message.from().compare(jid(), false) && !message.to().compare(jid(), false));
-    const auto peer = local ? message.to().bare() : message.from().bare();
+    const auto peer = local && !message.to().isEmpty() ? message.to().bare() : message.from().bare();
     if (peer.isEmpty()) {
         finished(false);
         return;
@@ -3725,7 +3728,7 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
 
     const bool sibling = siblingChat(_m, d->client->jid());
     const auto key = sibling ? SelfChatEcho::siblingKey(dm.from(), dm.originId(), dm.id()) : QString();
-    const bool received = sibling && !selfMessage;
+    const bool received = sibling && (d->selfChatEcho.consumeEnvelope(key) || !selfMessage);
     if (sibling && d->selfChatEcho.seen(key)) {
         if (received)
             d->projectDelivery(dm.from(), d->selfChatEcho.takeDelivery(key));

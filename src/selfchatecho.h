@@ -32,6 +32,16 @@ public:
         return from.full() + QChar(0) + (origin.isEmpty() ? id : origin);
     }
 
+    // A second encrypted envelope may reach Iris while the first copy
+    // is waiting for local history. Record delivery, never acceptance,
+    // until a decoded message has passed the history check.
+    void noteEnvelope(const QString &key)
+    {
+        if (!key.isEmpty())
+            received_.insert(key, new bool(true));
+    }
+    bool consumeEnvelope(const QString &key) { return received_.remove(key); }
+
     bool seen(const QString &key) const { return siblings_.contains(key); }
     void rememberSibling(const QString &key, const QString &id)
     {
@@ -92,6 +102,7 @@ private:
         bool      requested = false;
         bool      received  = false;
     };
+    QCache<QString, bool> received_ { 256 };
     QCache<QString, QString> siblings_ { 256 };
     QCache<QString, Entry> senders_ { 256 };
 };
