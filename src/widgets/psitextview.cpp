@@ -40,6 +40,16 @@
 #include "textutil.h"
 #include "urlobject.h"
 
+// Only attach local paths from the file cache, never paths parsed from message HTML.
+static void setGifPreview(QTextImageFormat &format, FileSharingItem *item)
+{
+    if (item->mimeType() == QLatin1String("image/gif")) {
+        const auto path = item->localFilePath();
+        if (!path.isEmpty())
+            format.setProperty(PsiTextView::GifPreviewPath, path);
+    }
+}
+
 // Quoted lines ("> text", XEP-0393 block quotes) become blocks with this
 // property, their nesting level, indented and drawn with bars as in a quote.
 constexpr int QuoteLevelProperty = QTextFormat::UserProperty + 0x51;
@@ -186,7 +196,12 @@ span.emojis {
 
               if (previews && item->mimeType().startsWith(QLatin1String("video/"))) {
                   item->autoDownload(autoLimit);
-                  return { d->videoCtrl->makeFormat(source, opener, QSize(320, 220), true), "" };
+                  auto format = d->videoCtrl->makeFormat(source, opener, QSize(320, 220), true);
+                  const auto link = item->simpleSource();
+                  if (link.isValid() && !link.host().isEmpty()
+                      && (link.scheme() == QLatin1String("https") || link.scheme() == QLatin1String("http")))
+                      format.setProperty(VideoLink, link.toString(QUrl::FullyEncoded));
+                  return { format, "" };
               }
 
               if (previews && item->mimeType().startsWith("image/")) {
@@ -209,6 +224,7 @@ span.emojis {
                       if (!img.isNull()) {
                           fmt.setWidth(img.width());
                           fmt.setHeight(img.height());
+                          setGifPreview(fmt, item);
                           return { fmt, "" };
                       }
                       // An item may be cached but its image cannot be decoded.
@@ -256,6 +272,7 @@ span.emojis {
                           format.setWidth(image.width());
                           format.setHeight(image.height());
                           // Replace the complete marker range atomically.
+                          setGifPreview(format, item);
                           replacement.insertImage(format);
                           if (doScroll)
                               QTimer::singleShot(0, this, &PsiTextView::scrollToBottom);

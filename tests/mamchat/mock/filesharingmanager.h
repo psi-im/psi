@@ -18,6 +18,7 @@ public:
     QString                mimeType() const { return mime_; }
     QString                displayName() const { return QStringLiteral("test.7z"); }
     QString                fileName() const { return cachedPath_; }
+    QString                localFilePath() const { return cachedPath_; }
     bool                   isCached() const { return cached_; }
     bool                   isUrlOnly() const { return urlOnly_; }
     QImage                 preview(const QSize &) const { return preview_; }
