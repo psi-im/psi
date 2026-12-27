@@ -25,16 +25,19 @@
 #include "ReactionUsage.h"
 #include <QAction>
 #include "iconset.h"
-// #include "qdebug.h"
 
-#include <QAbstractButton>
+#include <QHelpEvent>
+#include <QKeyEvent>
+#include <QPaintEvent>
+#include <QToolTip>
+#include <QtMath>
+#include <algorithm>
+#include <utility>
 #include <QApplication>
 #include <QEvent>
-#include <QLabel>
-#include <QLayout>
 #include <QMouseEvent>
 #include <QPainter>
-#include <QQueue>
+#include <QVector>
 #include <QPointer>
 #include <QScreen>
 #include <QScrollArea>
@@ -45,21 +48,12 @@
 
 #include <cmath>
 #include <deque>
-#include <optional>
+
 
 namespace {
 struct Item {
     PsiIcon                    *icon  = nullptr;
     const EmojiRegistry::Emoji *emoji = nullptr;
-
-    bool operator==(const Item &other) const
-    {
-        if (emoji)
-            return emoji == other.emoji;
-        if (icon != nullptr && other.icon != nullptr)
-            return icon->name() == other.icon->name();
-        return false;
-    }
 };
 using List = std::deque<Item>;
 
@@ -98,245 +92,324 @@ QHash<QString, PsiIcon *> hashedIconset(const Iconset &is)
 
 }
 
-//----------------------------------------------------------------------------
-// IconSelectButton
-//----------------------------------------------------------------------------
-
-//! \if _hide_doc_
-/**
-    \class IconSelectButton
-    \brief This button is used by IconSelect and displays one PsiIcon
-*/
-class IconSelectButton : public QAbstractButton {
-    Q_OBJECT
-
-private:
-    Item  item_;
-    QSize s;
-    QSize maxIconSize;
-    bool  animated;
-
-public:
-    IconSelectButton(QWidget *parent) : QAbstractButton(parent)
-    {
-        item_    = {};
-        animated = false;
-    }
-
-    ~IconSelectButton()
-    {
-        iconStop();
-
-        if (item_.icon) {
-            delete item_.icon;
-            item_.icon = nullptr;
-        }
-    }
-
-    // const PsiIcon *icon() const { return ic; }
-
-    void setItem(const Item &newItem, const QSize &maxSize = {})
-    {
-        iconStop();
-        if (item_.icon) {
-            delete item_.icon;
-        }
-        item_       = newItem;
-        maxIconSize = maxSize;
-        if (item_.icon) {
-            item_.icon = new PsiIcon(*(const_cast<PsiIcon *>(item_.icon)));
-        } else {
-            setText(item_.emoji->code);
-            setToolTip(item_.emoji->name);
-        }
-    }
-
-    const Item &item() const { return item_; }
-
-    QSize sizeHint() const { return s; }
-    void  setSizeHint(QSize sh) { s = sh; }
-
-signals:
-    void iconSelected(const PsiIcon *);
-    void textSelected(QString);
-
-private:
-    void iconStart()
-    {
-        if (item_.icon) {
-            connect(item_.icon, SIGNAL(pixmapChanged()), SLOT(iconUpdated()));
-            if (!animated) {
-                item_.icon->activated(false);
-                animated = true;
-            }
-
-            if (!item_.icon->text().isEmpty()) {
-                // and list of possible variants in the ToolTip
-                QStringList toolTip;
-                for (const PsiIcon::IconText &t : item_.icon->text()) {
-                    toolTip += t.text;
-                }
-
-                QString toolTipText = toolTip.join(", ");
-                if (toolTipText.length() > 30)
-                    toolTipText = toolTipText.left(30) + "...";
-
-                setToolTip(toolTipText);
-            }
-        }
-    }
-
-    void iconStop()
-    {
-        if (item_.icon) {
-            disconnect(item_.icon, nullptr, this, nullptr);
-            if (animated) {
-                item_.icon->stop();
-                animated = false;
-            }
-        }
-    }
-
-#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
-    void enterEvent(QEvent *)
-#else
-    void enterEvent(QEnterEvent *)
-#endif
-    {
-        iconStart();
-        setFocus();
-        update();
-    } // focus follows mouse mode
-    void leaveEvent(QEvent *)
-    {
-        iconStop();
-        clearFocus();
-        update();
-    }
-
-private slots:
-    void iconUpdated() { update(); }
-
-private:
-    // reimplemented
-    void paintEvent(QPaintEvent *)
-    {
-        QPainter                  p(this);
-        QFlags<QStyle::StateFlag> flags = QStyle::State_Active | QStyle::State_Enabled;
-
-        if (hasFocus())
-            flags |= QStyle::State_Selected;
-
-        QStyleOptionMenuItem opt;
-        opt.palette = palette();
-        opt.state   = flags;
-        opt.font    = font();
-        opt.rect    = rect();
-        style()->drawControl(QStyle::CE_MenuItem, &opt, &p, this);
-
-        if (item_.icon) {
-            QPixmap pix = item_.icon->pixmap(maxIconSize);
-            if (pix.width() > maxIconSize.width() || pix.height() > maxIconSize.height()) {
-                pix = pix.scaled(maxIconSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-            }
-            p.drawPixmap((width() - pix.width()) / 2, (height() - pix.height()) / 2, pix);
-        } else {
-            p.drawText(opt.rect, Qt::AlignVCenter | Qt::AlignCenter, text());
-        }
-    }
-};
-//! \endif
-
-//----------------------------------------------------------------------------
-// IconSelect -- the widget that does all dirty work
-//----------------------------------------------------------------------------
-
+// A single painted surface per section. Item pointers belong to the shared
+// iconset or the process-wide Unicode registry. Only one animation is active.
 class IconSelect : public QWidget {
     Q_OBJECT
 
-private:
-    IconSelectPopup *menu;
-
-    Iconset             is;
-    std::optional<List> icons_; // when set this will rendered instead of Iconset
-
-    std::optional<int> rowSize_; // explicit row size in columns
-    QSizeF             preferredIconSize_;
-
-    QGridLayout *grid;
-    QString      titleFilter;
-    bool         shown;
-    bool         emojiSorting;
-    bool         reactionOnly_ = false;
-
-signals:
-    void updatedGeometry();
-    void selected(IconSelectButton *);
-
 public:
-    IconSelect(IconSelectPopup *parentMenu, const char *objectName);
-    ~IconSelect();
-
-    void                  setIconset(const Iconset &);
-    inline const Iconset &iconset() const { return is; }
-
-    void                              setIcons(const List &);
-    inline const std::optional<List> &icons() const { return icons_; }
-
-    inline void setEmojiSortingEnabled(bool enabled) { emojiSorting = enabled; }
-    void        setTitleFilter(const QString &title);
-    void setReactionOnly(bool enabled)
+    IconSelect(IconSelectPopup *popup, const char *name) : QWidget(popup), menu(popup)
     {
-        if (reactionOnly_ == enabled)
-            return;
-        reactionOnly_ = enabled;
-        if (is.count()) {
-            rowSize_.reset();
-            shown = false;
-            updateGrid();
+        setObjectName(QLatin1String(name));
+        setMouseTracking(true);
+        setFocusPolicy(Qt::StrongFocus);
+        connect(menu, &IconSelectPopup::textSelected, this, &IconSelect::closeMenu);
+    }
+
+    ~IconSelect() override { highlight(-1); }
+
+    void setIconset(const Iconset &pack)
+    {
+        reset();
+        is = pack;
+        if (menu->isVisible())
+            prepare();
+    }
+
+    const Iconset &iconset() const { return is; }
+    void setEmojiSortingEnabled(bool enabled)
+    {
+        if (sorted_ != enabled) {
+            sorted_ = enabled;
+            reset();
+            if (menu->isVisible())
+                prepare();
         }
     }
 
-    inline void               setRowSize(int rs) { rowSize_ = rs; }
-    inline std::optional<int> rowSize() const { return rowSize_; }
-
-    inline QSizeF preferredIconSize() const { return preferredIconSize_; }
-    inline void   setPreferredIconSize(const QSizeF &size) { preferredIconSize_ = size; }
-
-protected:
-    QList<PsiIcon *>         sortEmojis() const;
-    void                     noIcons();
-    void                     createLayout();
-    void                     updateGrid();
-    std::pair<QSizeF, QSize> computeIconSize() const;
-
-    void paintEvent(QPaintEvent *)
+    void setReactionOnly(bool enabled)
     {
-        QPainter p(this);
-
-        QStyleOptionMenuItem opt;
-        opt.palette = palette();
-        opt.rect    = rect();
-        style()->drawControl(QStyle::CE_MenuEmptyArea, &opt, &p, this);
+        if (reactionOnly_ != enabled && !is.isEmpty())
+            reset();
+        reactionOnly_ = enabled;
+        prepare();
     }
 
-protected slots:
+    void setIcons(const List &items, const IconSelect &source)
+    {
+        reset();
+        recent_ = true;
+        // Hold the same implicitly shared pack as the main grid.
+        is = source.iconset();
+        columns_ = source.columns_;
+        tile_ = source.tile_;
+        emojiFont_ = source.emojiFont_;
+        items_ = items;
+        applyFilter();
+    }
+
+    void setTitleFilter(const QString &text)
+    {
+        filter_ = text;
+        if (ready_)
+            applyFilter();
+    }
+
+    QSize sizeHint() const override { return hint_; }
+    QSize minimumSizeHint() const override { return hint_; }
+    void clearHover() { pressed_ = -1; highlight(-1); }
+
+    bool navigate(int key)
+    {
+        if (matches_.isEmpty())
+            return false;
+        int next = active_;
+        switch (key) {
+        case Qt::Key_Left: next += isRightToLeft() ? 1 : -1; break;
+        case Qt::Key_Right: next += isRightToLeft() ? -1 : 1; break;
+        case Qt::Key_Down: next += columns_; break;
+        case Qt::Key_Up: next -= columns_; break;
+        case Qt::Key_Return:
+        case Qt::Key_Enter:
+        case Qt::Key_Space:
+            emit selected(itemAt(active_ < 0 ? 0 : active_));
+            return true;
+        default: return false;
+        }
+        next = active_ < 0 ? 0 : qBound(0, next, int(matches_.size()) - 1);
+        const auto target = cell(next);
+        emit reveal(target);
+        highlight(next);
+        return true;
+    }
+
+signals:
+    void updatedGeometry();
+    void selected(Item item);
+    void reveal(QRect rect);
+
+private:
+    IconSelectPopup *menu;
+    Iconset is;
+    List items_;
+    QVector<int> matches_;
+    QFont emojiFont_;
+    QString filter_;
+    QSize hint_;
+    int tile_ = 1;
+    int columns_ = 1;
+    int active_ = -1;
+    int pressed_ = -1;
+    bool recent_ = false;
+    bool ready_ = false;
+    bool reactionOnly_ = false;
+    bool sorted_ = true;
+    QPointer<PsiIcon> playing_;
+    QMetaObject::Connection animation_;
+
+    QList<PsiIcon *> sortEmojis() const;
+    QSizeF computeIconSize() const;
     void closeMenu();
+
+    void reset()
+    {
+        highlight(-1);
+        pressed_ = -1;
+        matches_.clear();
+        items_.clear();
+        ready_ = false;
+    }
+
+    void prepare()
+    {
+        if (ready_)
+            return;
+        const auto size = computeIconSize();
+        emojiFont_ = qApp->font();
+        EmojiSupport::applyLegacyFamily(emojiFont_);
+        emojiFont_.setPixelSize(qMax(1, qRound(size.height())));
+        if (!is.isEmpty()) {
+            const auto icons = sorted_ ? sortEmojis() : QList<PsiIcon *>(is.begin(), is.end());
+            for (auto *icon : icons)
+                if (!reactionOnly_ || !reactionText(icon).isEmpty())
+                    items_.push_back({ icon, nullptr });
+        }
+        // Classic-only packs cannot supply XEP-0444 reactions.
+        if (items_.empty()) {
+            const QFontMetrics metrics(emojiFont_);
+            const auto &registry = EmojiRegistry::instance();
+            for (auto it = registry.begin(); it != registry.end(); ++it) {
+#ifdef Q_OS_WIN
+                if (it.subGroup().name == QStringLiteral("country-flag"))
+                    continue;
+#endif
+                const auto rect = metrics.boundingRect((*it).code);
+                if (!rect.isEmpty() && rect.width() < rect.height() * 1.4 && rect.height() < rect.width() * 1.4)
+                    items_.push_back({ nullptr, &*it });
+            }
+        }
+        tile_ = qMax(1, qCeil(qMax(size.width(), size.height()))) + 4;
+        const auto screen = menu->screen()->availableGeometry();
+        const int limit = qMin(screen.width(), screen.height()) / 3;
+        columns_ = qMax(1, qMin(qCeil(std::sqrt(double(items_.size()))), limit / (tile_ + 1)));
+        ready_ = true;
+        applyFilter();
+    }
+
+    bool matches(const Item &item) const
+    {
+        if (filter_.isEmpty())
+            return true;
+        auto contains = [this](const QString &s) { return s.contains(filter_, Qt::CaseInsensitive); };
+        if (item.emoji)
+            return contains(item.emoji->name) || contains(item.emoji->code);
+        if (contains(item.icon->name()))
+            return true;
+        for (const auto &alias : item.icon->text())
+            if (contains(alias.text))
+                return true;
+        return false;
+    }
+
+    void applyFilter()
+    {
+        highlight(-1);
+        pressed_ = -1;
+        matches_.clear();
+        matches_.reserve(int(items_.size()));
+        for (int i = 0; i < int(items_.size()); ++i)
+            if (matches(items_[i]))
+                matches_.append(i);
+        const int rows = (int(matches_.size()) + columns_ - 1) / columns_;
+        hint_ = QSize(columns_ * (tile_ + 1), qMax(recent_ ? 0 : 1, rows) * (tile_ + 1));
+        updateGeometry();
+        update();
+        emit updatedGeometry();
+    }
+
+    const Item &itemAt(int index) const { return items_[matches_.at(index)]; }
+    QRect cell(int index) const
+    {
+        const int step = tile_ + 1;
+        return QStyle::visualRect(layoutDirection(), rect(),
+                                  QRect(index % columns_ * step, index / columns_ * step, tile_, tile_));
+    }
+
+    int indexAt(QPoint point) const
+    {
+        if (!rect().contains(point))
+            return -1;
+        const int x = isRightToLeft() ? width() - 1 - point.x() : point.x();
+        const int step = tile_ + 1;
+        const int index = point.y() / step * columns_ + x / step;
+        return x / step < columns_ && index < matches_.size() && cell(index).contains(point) ? index : -1;
+    }
+
+    void highlight(int index)
+    {
+        if (index == active_)
+            return;
+        if (active_ >= 0)
+            update(cell(active_));
+        disconnect(animation_);
+        if (playing_)
+            playing_->stop();
+        playing_.clear();
+        active_ = index;
+        if (index < 0)
+            return;
+        auto *icon = itemAt(index).icon;
+        if (icon && icon->isAnimated()) {
+            playing_ = icon;
+            animation_ = connect(icon, &PsiIcon::pixmapChanged, this, [this] {
+                if (active_ >= 0)
+                    update(cell(active_));
+            });
+            icon->activated(false);
+        }
+        update(cell(index));
+    }
+
+    void paintEvent(QPaintEvent *event) override
+    {
+        QPainter painter(this);
+        painter.setFont(emojiFont_);
+        QStyleOptionMenuItem option;
+        option.initFrom(this);
+        style()->drawControl(QStyle::CE_MenuEmptyArea, &option, &painter, this);
+        if (matches_.isEmpty() && !recent_) {
+            painter.setFont(font());
+            painter.drawText(rect(), Qt::AlignCenter, tr("No icons available"));
+            return;
+        }
+        const int first = event->rect().top() / (tile_ + 1) * columns_;
+        const int end = qMin(int(matches_.size()), (event->rect().bottom() / (tile_ + 1) + 1) * columns_);
+        for (int i = first; i < end; ++i) {
+            const auto target = cell(i);
+            if (!event->region().intersects(target))
+                continue;
+            if (i == active_) {
+                option.rect = target;
+                option.state |= QStyle::State_Selected | QStyle::State_Enabled;
+                style()->drawControl(QStyle::CE_MenuItem, &option, &painter, this);
+            }
+            const auto &item = itemAt(i);
+            if (item.icon) {
+                const QSize bounds(tile_ - 4, tile_ - 4);
+                const auto pix = item.icon->pixmap(bounds);
+                QSize size = pix.size() / pix.devicePixelRatio();
+                if (size.width() > bounds.width() || size.height() > bounds.height())
+                    size.scale(bounds, Qt::KeepAspectRatio);
+                painter.setRenderHint(QPainter::SmoothPixmapTransform);
+                painter.drawPixmap(QStyle::alignedRect(layoutDirection(), Qt::AlignCenter, size, target), pix);
+            } else {
+                painter.drawText(target, Qt::AlignCenter, item.emoji->code);
+            }
+        }
+    }
+
+    bool event(QEvent *event) override
+    {
+        if (event->type() != QEvent::ToolTip)
+            return QWidget::event(event);
+        auto *help = static_cast<QHelpEvent *>(event);
+        const int index = indexAt(help->pos());
+        if (index < 0) {
+            QToolTip::hideText();
+            return true;
+        }
+        const auto &item = itemAt(index);
+        QStringList labels;
+        if (item.icon) {
+            for (const auto &alias : item.icon->text())
+                labels << alias.text;
+        } else {
+            labels << item.emoji->name;
+        }
+        QToolTip::showText(help->globalPos(), labels.join(QStringLiteral(", ")).toHtmlEscaped(), this, cell(index));
+        return true;
+    }
+
+    void mouseMoveEvent(QMouseEvent *event) override { highlight(indexAt(event->pos())); }
+    void leaveEvent(QEvent *) override { highlight(-1); }
+    void hideEvent(QHideEvent *) override { highlight(-1); pressed_ = -1; }
+    void keyPressEvent(QKeyEvent *event) override
+    {
+        if (!navigate(event->key()))
+            QWidget::keyPressEvent(event);
+    }
+    void mousePressEvent(QMouseEvent *event) override
+    {
+        pressed_ = event->button() == Qt::LeftButton ? indexAt(event->pos()) : -1;
+        highlight(pressed_);
+    }
+    void mouseReleaseEvent(QMouseEvent *event) override
+    {
+        const int index = std::exchange(pressed_, -1);
+        if (index >= 0 && event->button() == Qt::LeftButton && index == indexAt(event->pos()))
+            emit selected(itemAt(index));
+    }
 };
-
-IconSelect::IconSelect(IconSelectPopup *parentMenu, const char *objectName) : QWidget(parentMenu)
-{
-    setObjectName(QLatin1String(objectName));
-    menu = parentMenu;
-    connect(menu, SIGNAL(textSelected(QString)), SLOT(closeMenu()));
-
-    grid = nullptr;
-    noIcons();
-
-    Q_UNUSED(shown)
-}
-
-IconSelect::~IconSelect() { }
 
 void IconSelect::closeMenu()
 {
@@ -349,144 +422,9 @@ void IconSelect::closeMenu()
     menu->close();
 }
 
-void IconSelect::createLayout()
+QSizeF IconSelect::computeIconSize() const
 {
-    Q_ASSERT(!grid);
-    grid        = new QGridLayout(this);
-    auto margin = style()->pixelMetric(QStyle::PM_MenuPanelWidth, nullptr, this);
-    grid->setContentsMargins(margin, margin, margin, margin);
-    grid->setSpacing(1);
-}
-
-void IconSelect::noIcons()
-{
-    createLayout();
-    QLabel *lbl = new QLabel(this);
-    grid->addWidget(lbl, 0, 0);
-    lbl->setText(tr("No icons available"));
-    emit updatedGeometry();
-}
-
-void IconSelect::setIconset(const Iconset &iconset)
-{
-    rowSize_           = {};
-    preferredIconSize_ = {};
-    is                 = iconset;
-    shown              = false; // we need to recompute geometry
-    updateGrid();
-}
-
-void IconSelect::setIcons(const List &l)
-{
-    // rowSize_ = {};
-    icons_ = l;
-    shown  = false;
-    updateGrid();
-}
-
-void IconSelect::updateGrid()
-{
-    blockSignals(true);
-    // delete all children
-    if (grid) {
-        delete grid;
-        grid = nullptr;
-
-        QObjectList list = children();
-        qDeleteAll(list);
-    }
-
-    // first we need to find optimal size for elements and don't forget about
-    // taking too much screen space
-    auto [iconSize, maxPrefSize] = computeIconSize();
-    preferredIconSize_           = iconSize;
-
-    // make emoji font
-    auto font = qApp->font();
-    EmojiSupport::applyLegacyFamily(font);
-    font.setPixelSize(std::round(iconSize.height()));
-
-    List toRender;
-    if (icons_.has_value()) {
-        toRender = *icons_;
-    } else if (is.count() > 0) {
-        auto sorted = sortEmojis();
-        for (auto *icon : sorted)
-            if (!reactionOnly_ || !reactionText(icon).isEmpty())
-                toRender.push_back(Item { icon, nullptr });
-    }
-    // Classic-only packs have no valid XEP-0444 reaction. Fall back to Unicode
-    // for reactions instead of offering choices that cannot be sent.
-    if (!icons_.has_value() && toRender.empty()) {
-        QSizeF      totalSize;
-        auto const &er = EmojiRegistry::instance();
-        for (auto it = er.begin(); it != er.end(); ++it) {
-#ifdef Q_OS_WIN
-            if (it.subGroup().name == QStringLiteral("country-flag")) {
-                continue;
-            }
-#endif
-            auto const &emoji = *it;
-            if (titleFilter.isEmpty() || emoji.name.contains(titleFilter)) {
-                auto rect = QFontMetrics(font).boundingRect(emoji.code);
-                if (!rect.isEmpty() && rect.width() < rect.height() * 1.4 && rect.height() < rect.width() * 1.4) {
-                    totalSize += rect.size();
-                    toRender.push_back(Item { nullptr, &emoji });
-                    if (!titleFilter.isEmpty() && toRender.size() == 40) {
-                        break;
-                    }
-                }
-            }
-        }
-        if (!toRender.empty()) {
-            iconSize = totalSize / toRender.size();
-        }
-    }
-
-    const int margin   = 2;
-    int       tileSize = int(qMax(iconSize.width(), iconSize.height())) + 2 * margin;
-
-    QRect r       = menu->screen()->availableGeometry();
-    int   maxSize = qMin(r.width(), r.height()) / 3;
-
-    if (!rowSize_.has_value()) {
-        rowSize_       = int(ceil(std::sqrt(double(toRender.size()))));
-        int maxColumns = int(maxSize / tileSize);
-        rowSize_       = *rowSize_ > maxColumns ? maxColumns : *rowSize_;
-    }
-
-    // qDebug() << objectName() << " tileSize=" << tileSize << " rowSize=" << *rowSize_;
-
-    // now, fill grid with elements
-    createLayout();
-
-    int row    = 0;
-    int column = 0;
-    for (auto const &item : toRender) {
-        IconSelectButton *b = new IconSelectButton(this);
-        b->setFont(font);
-        b->setItem(item, maxPrefSize);
-        b->setFixedSize(QSize(tileSize, tileSize));
-        // b->setSizeHint(QSize(tileSize, tileSize));
-        connect(b, &QAbstractButton::clicked, this, [b, this]() { emit selected(b); });
-        grid->addWidget(b, row, column);
-
-        if (++column >= *rowSize_) {
-            ++row;
-            column = 0;
-        }
-    }
-
-    blockSignals(false);
-    if (!shown) {
-        shown = true;
-        emit updatedGeometry();
-    }
-}
-
-std::pair<QSizeF, QSize> IconSelect::computeIconSize() const
-{
-    QSizeF iconSize;
+    QSizeF iconSize(0, 0);
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
     const auto fontSz = qApp->fontMetrics().height();
 #else
@@ -509,33 +447,10 @@ std::pair<QSizeF, QSize> IconSelect::computeIconSize() const
             iconSize += scaledIconSize(icon);
         }
         iconSize /= is.count();
-    } else if (icons_.has_value()) {
-        int cnt = 0;
-        for (auto const &icon : std::as_const(*icons_)) {
-            if (icon.icon) {
-                iconSize += scaledIconSize(icon.icon);
-                cnt++;
-            }
-        }
-        if (cnt) {
-            iconSize /= cnt;
-        }
     }
-
-    if (iconSize.isEmpty()) {
-        if (!preferredIconSize_.isEmpty()) {
-            iconSize = preferredIconSize_;
-        } else {
-            iconSize = { fontSz * 2.0, fontSz * 2.0 };
-        }
-    }
-    return { iconSize, maxPrefSize };
-}
-
-void IconSelect::setTitleFilter(const QString &title)
-{
-    titleFilter = title;
-    updateGrid();
+    if (iconSize.isEmpty())
+        iconSize = { fontSz * 2.0, fontSz * 2.0 };
+    return iconSize;
 }
 
 QList<PsiIcon *> IconSelect::sortEmojis() const
@@ -592,7 +507,6 @@ public:
 
     IconSelect    *recentSel_    = nullptr;
     QWidgetAction *recentAction_ = nullptr;
-    // QScrollArea   *recentScrollArea_ = nullptr;
 
     IconSelect    *emotsSel_        = nullptr;
     QWidgetAction *emotsAction_     = nullptr;
@@ -622,46 +536,32 @@ public:
             if (it != registry.end())
                 list.push_back(Item { nullptr, &*it });
         }
-        recentSel_->setPreferredIconSize(emotsSel_->preferredIconSize());
-        recentSel_->setIcons(list);
+        recentSel_->setIcons(list, *emotsSel_);
+        recentAction_->setVisible(!list.empty());
     }
 
-public slots:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (object == findBar_ && event->type() == QEvent::KeyPress) {
+            const auto key = static_cast<QKeyEvent *>(event)->key();
+            if (key == Qt::Key_Down || key == Qt::Key_Up || key == Qt::Key_Return || key == Qt::Key_Enter)
+                return emotsSel_->navigate(key);
+        }
+        return QObject::eventFilter(object, event);
+    }
+
     void updatedGeometry()
     {
-        emotsAction_->setDefaultWidget(emotsScrollArea_);
-        QRect r         = emotsScrollArea_->screen()->availableGeometry();
-        int   maxSize   = qMin(r.width(), r.height()) / 3;
-        int   vBarWidth = emotsScrollArea_->verticalScrollBar()->isEnabled()
-              ? emotsScrollArea_->verticalScrollBar()->sizeHint().rwidth()
-              : 0;
-        emotsScrollArea_->setMinimumWidth(emotsSel_->sizeHint().rwidth() + vBarWidth);
-        emotsScrollArea_->setMinimumHeight(qMin(emotsSel_->sizeHint().rheight(), maxSize));
-        emotsScrollArea_->setFrameShadow(QFrame::Plain);
-
-        if (emotsSel_->rowSize()) {
-            recentSel_->setRowSize(*emotsSel_->rowSize());
-        }
-        recentAction_->setDefaultWidget(recentSel_);
-        parent_->removeAction(emotsAction_);
-        parent_->removeAction(recentAction_);
-
-        parent_->addAction(recentAction_);
-        parent_->addAction(emotsAction_);
-        findBar_->setFocus();
+        const auto screen = parent_->screen()->availableGeometry();
+        const int limit = qMin(screen.width(), screen.height()) / 3;
+        const auto hint = emotsSel_->sizeHint();
+        const int bar = emotsScrollArea_->verticalScrollBar()->sizeHint().width();
+        const int frame = emotsScrollArea_->frameWidth() * 2;
+        emotsScrollArea_->setFixedSize(hint.width() + bar + frame, qMin(hint.height(), limit) + frame);
     }
 
-    void updateRecentGeometry()
+    void selected(Item item)
     {
-        parent_->removeAction(recentAction_);
-        parent_->insertAction(emotsAction_, recentAction_);
-    }
-
-    void selected(IconSelectButton *btn)
-    {
-        btn->clearFocus();
-
-        const auto &item = btn->item();
         if (reactionSelected) {
             const QString emoji = item.icon ? reactionText(item.icon) : item.emoji->code;
             if (emoji.isEmpty())
@@ -680,7 +580,11 @@ public slots:
         emit parent_->textSelected(text);
     }
 
-    void setTitleFilter(const QString &filter) { emotsSel_->setTitleFilter(filter); }
+    void setTitleFilter(const QString &filter)
+    {
+        emotsSel_->setTitleFilter(filter);
+        emotsScrollArea_->verticalScrollBar()->setValue(0);
+    }
 };
 
 IconSelectPopup::IconSelectPopup(QWidget *parent) : QMenu(parent), d(new Private(this))
@@ -697,7 +601,8 @@ IconSelectPopup::IconSelectPopup(QWidget *parent) : QMenu(parent), d(new Private
 
     d->recentSel_    = new IconSelect(this, "recentSelect");
     d->recentAction_ = new QWidgetAction(this);
-    connect(d->recentSel_, &IconSelect::updatedGeometry, d, &IconSelectPopup::Private::updateRecentGeometry);
+    d->recentAction_->setDefaultWidget(d->recentSel_);
+    addAction(d->recentAction_);
     connect(d->recentSel_, &IconSelect::selected, d, &IconSelectPopup::Private::selected);
 
     d->emotsSel_ = new IconSelect(this, "emotsSelect");
@@ -708,11 +613,17 @@ IconSelectPopup::IconSelectPopup(QWidget *parent) : QMenu(parent), d(new Private
     d->emotsScrollArea_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     d->emotsScrollArea_->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     d->emotsScrollArea_->setWidgetResizable(true);
-    d->emotsScrollArea_->setSizeAdjustPolicy(QAbstractScrollArea::AdjustToContents);
+    d->emotsScrollArea_->setSizeAdjustPolicy(QAbstractScrollArea::AdjustIgnored);
     connect(d->emotsSel_, &IconSelect::updatedGeometry, d, &IconSelectPopup::Private::updatedGeometry);
     connect(d->emotsSel_, &IconSelect::selected, d, &IconSelectPopup::Private::selected);
 
-    d->updatedGeometry();
+    d->emotsAction_->setDefaultWidget(d->emotsScrollArea_);
+    addAction(d->emotsAction_);
+    d->findBar_->installEventFilter(d);
+    connect(d->emotsScrollArea_->verticalScrollBar(), &QScrollBar::valueChanged, d->emotsSel_, &IconSelect::clearHover);
+    connect(d->emotsSel_, &IconSelect::reveal, this, [this](const QRect &cell) {
+        d->emotsScrollArea_->ensureVisible(cell.center().x(), cell.center().y(), 0, cell.height() / 2 + 1);
+    });
     connect(this, &QMenu::aboutToShow, this, [this] {
         d->emotsSel_->setReactionOnly(bool(d->reactionSelected));
         d->updateRanked();
@@ -723,10 +634,11 @@ IconSelectPopup::~IconSelectPopup() { }
 
 void IconSelectPopup::setIconset(const Iconset &i)
 {
-    d->recentSel_->setIcons({}); // Release old pack references before replacing it.
     d->emotsSel_->setIconset(i);
+    d->recentSel_->setIcons({}, *d->emotsSel_);
     d->iconsByText = hashedIconset(d->emotsSel_->iconset());
-    d->updateRanked();
+    if (isVisible())
+        d->updateRanked();
 }
 
 const Iconset &IconSelectPopup::iconset() const { return d->emotsSel_->iconset(); }
@@ -744,7 +656,8 @@ void IconSelectPopup::restoreRanking(const QByteArray &data, const QStringList &
         }
         d->ranking.seedIfEmpty(PsiEmoji::defaultReactionSeedNames());
     }
-    d->updateRanked();
+    if (isVisible())
+        d->updateRanked();
 }
 
 QByteArray IconSelectPopup::rankingData() const
