@@ -22,8 +22,9 @@ struct Selection {
 // property values. Never use substring matches (e.g. video1 and video10).
 inline QByteArray nativeId(const QByteArray &id)
 {
+    // moc misparses the embedded quotes in a raw string when scanning this header.
     static const QRegularExpression property(
-        QStringLiteral(R"re((?:^|\s)(?:device|device-path|device-id|path)=(?:"([^"]+)"|(\S+)))re"));
+        QStringLiteral("(?:^|\\s)(?:device|device-path|device-id|path)=(?:\"([^\"]+)\"|(\\S+))"));
     const auto m   = property.match(QString::fromUtf8(id));
     QByteArray key = id;
     if (m.hasMatch()) {
