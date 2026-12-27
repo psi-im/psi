@@ -202,6 +202,15 @@ def shared_room(args, base, clients, processes, env):
     with sqlite3.connect(source) as db, sqlite3.connect(target.with_name(source.name)) as dest:
         db.backup(dest)
 
+    # Use the exact same accounts on restart. Let Psi persist its own options.
+    login = (home / account_file).read_bytes()
+    legacy = "eu.siacs.conversations.axolotl"
+    clients[0].send(f"<iq type='get' id='before'><pubsub xmlns='http://jabber.org/protocol/pubsub'>"
+                    f"<items node='{legacy}.devicelist'/></pubsub></iq>")
+    ids = [el.attrib["id"] for el in ET.fromstring(clients[0].iq("before")).iter("{"+legacy+"}device")]
+    if not ids or not devices_ready(clients[0], "omemo2"):
+        raise RuntimeError("Missing initial OMEMO devices")
+
     log = args.output / "shared.log"
     with log.open("w") as output:
         process = subprocess.Popen(["dbus-run-session", "--", str(args.psi.resolve()), "--profile=default"],
@@ -211,6 +220,30 @@ def shared_room(args, base, clients, processes, env):
         if process.wait(timeout=135) or "UI-PROBE SHARED ROOM PASS" not in log.read_text():
             raise RuntimeError("Two-account OMEMO room failed")
     print("OMEMO_SHARED_ROOM_PASS", flush=True)
+    (home / account_file).write_bytes(login)
+    log = args.output / "cleanup-restart.log"
+    with log.open("w") as output:
+        process = subprocess.Popen(["dbus-run-session", "--", str(args.psi.resolve()), "--profile=default"],
+                                   env=dict(env, PSI_UI_OMEMO_ROLE="cleanup-restart"),
+                                   stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
+        processes.append(process)
+        if process.wait(timeout=135) or "UI-PROBE OMEMO ACCOUNT PASS" not in log.read_text():
+            raise RuntimeError("Account OMEMO settings did not survive restart")
+    nodes = ["urn:xmpp:omemo:2:devices", "urn:xmpp:omemo:2:bundles", legacy + ".devicelist"]
+    nodes.extend(legacy + ".bundles:" + device for device in ids)
+    for node in nodes:
+        clients[0].send(f"<iq type='get' id='after'><pubsub xmlns='http://jabber.org/protocol/pubsub'>"
+                        f"<items node='{node}'/></pubsub></iq>")
+        try:
+            clients[0].iq("after")
+        except RuntimeError as error:
+            if "item-not-found" in str(error):
+                continue
+            raise
+        raise RuntimeError(f"Unexpected OMEMO node after restart: {node}")
+    if not all(devices_ready(clients[1], profile) for profile in ("legacy", "omemo2")):
+        raise RuntimeError("Cleanup affected the second account")
+    print("OMEMO_ACCOUNT_CLEANUP_PASS", flush=True)
 
 
 def run(args, base):

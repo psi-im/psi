@@ -109,6 +109,7 @@ QWidget *OptionsTabSecurity::widget()
     auto *accountLayout = new QHBoxLayout;
     accountLayout->addWidget(new QLabel(tr("Account:"), w_));
     accounts_ = new QComboBox(w_);
+    accounts_->setObjectName("securityAccount");
     accountLayout->addWidget(accounts_, 1);
     layout->addLayout(accountLayout);
 
@@ -121,6 +122,9 @@ QWidget *OptionsTabSecurity::widget()
     auto *actions = new QHBoxLayout;
     toggleOmemo_ = new QPushButton(w_);
     deletePep_ = new QPushButton(tr("Delete OMEMO data from server…"), w_);
+    toggleOmemo_->setObjectName("toggleAccountOmemo");
+    deletePep_->setObjectName("deleteAccountOmemoPep");
+    accountStatus_->setObjectName("securityAccountStatus");
     actions->addWidget(toggleOmemo_);
     actions->addWidget(deletePep_);
     actions->addStretch();

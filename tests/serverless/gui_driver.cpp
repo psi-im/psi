@@ -871,8 +871,94 @@ public:
         }
     }
 
+    void cleanupStep(bool restart)
+    {
+        if (!options) {
+            for (auto *widget : QApplication::topLevelWidgets()) {
+                if (widget->inherits("OptionsDlg")) {
+                    options = widget;
+                    for (auto *list : widget->findChildren<QListWidget *>())
+                        for (int row = 0; row < list->count(); ++row)
+                            if (list->item(row)->data(Qt::UserRole).toString() == "security")
+                                list->setCurrentRow(row);
+                    return;
+                }
+            }
+            if (stage == 3) {
+                for (auto *widget : QApplication::topLevelWidgets()) {
+                    if (widget->inherits("MainWin")) {
+                        stage = 4;
+                        QMetaObject::invokeMethod(widget, "doOptions", Qt::QueuedConnection);
+                        return;
+                    }
+                }
+            }
+            return;
+        }
+        auto *accounts = options->findChild<QComboBox *>("securityAccount");
+        auto *button = options->findChild<QPushButton *>("deleteAccountOmemoPep");
+        auto *toggle = options->findChild<QPushButton *>("toggleAccountOmemo");
+        auto *status = options->findChild<QLabel *>("securityAccountStatus");
+        if (!accounts || !button || !toggle || !status || accounts->count() != 2)
+            return;
+        const int alice = accounts->findData("mam-runtime");
+        const int bob = accounts->findData("mam-bob");
+        if (alice < 0 || bob < 0 || !accounts->itemText(alice).contains("user01@localhost")) {
+            fail("Unexpected cleanup fixture accounts");
+            return;
+        }
+        if (stage == 4) {
+            accounts->setCurrentIndex(alice);
+            if (!button->isEnabled())
+                return;
+            if (!restart) {
+                stage = 5;
+                QTimer::singleShot(0, this, [this] {
+                    auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+                    if (box && box->text().contains("user01@localhost")) {
+                        for (auto *action : box->buttons()) {
+                            if (box->buttonRole(action) == QMessageBox::DestructiveRole) {
+                                action->click();
+                                return;
+                            }
+                        }
+                    }
+                    fail("Expected account-specific deletion confirmation");
+                });
+                button->click();
+                return;
+            }
+        }
+        if (!restart && !button->isEnabled())
+            return;
+        if (!restart && !status->text().startsWith("Server cleanup completed")) {
+            qCritical() << status->text();
+            fail("Server cleanup failed");
+            return;
+        }
+        if (toggle->text() != "Enable OMEMO") {
+            fail("Alice still has OMEMO enabled");
+            return;
+        }
+        accounts->setCurrentIndex(bob);
+        if (toggle->text() != "Disable OMEMO…") {
+            fail("Bob lost OMEMO");
+            return;
+        }
+        timer.stop();
+        qInfo("UI-PROBE OMEMO ACCOUNT PASS");
+        options->close();
+        for (auto *widget : QApplication::topLevelWidgets())
+            if (widget->inherits("MainWin"))
+                QMetaObject::invokeMethod(widget, "closeProgram", Qt::QueuedConnection);
+    }
+
     void sharedRoomStep()
     {
+        if (stage >= 3) {
+            cleanupStep(false);
+            return;
+        }
         const auto first = QStringLiteral("shared-room-first");
         const auto second = QStringLiteral("shared-room-second");
         if (stage == 0) {
@@ -923,11 +1009,8 @@ public:
                 fail("Could not send from the second room window");
             return;
         }
-        timer.stop();
         qInfo("UI-PROBE SHARED ROOM PASS");
-        for (auto *widget : QApplication::topLevelWidgets())
-            if (widget->inherits("MainWin"))
-                QMetaObject::invokeMethod(widget, "closeProgram", Qt::QueuedConnection);
+        stage = 3;
     }
 
     void omemoStep()
@@ -936,6 +1019,19 @@ public:
                                   || qEnvironmentVariableIsSet("PSI_UI_OMEMO_FILE")) ? 420000 : 120000)) {
             qCritical().noquote() << "UI-PROBE OMEMO RENDERED:" << otrRenderedMessages();
             fail("First-contact OMEMO timed out");
+            return;
+        }
+        if (qEnvironmentVariable("PSI_UI_OMEMO_ROLE") == "cleanup-restart") {
+            if (stage == 0) {
+                int rooms = 0;
+                for (auto *widget : QApplication::allWidgets())
+                    if (widget->inherits("GCMainDlg") && widget->isVisible())
+                        ++rooms;
+                if (rooms != 2)
+                    return;
+                stage = 3;
+            }
+            cleanupStep(true);
             return;
         }
         if (qEnvironmentVariable("PSI_UI_OMEMO_ROLE") == "shared") {
