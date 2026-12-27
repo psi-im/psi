@@ -871,12 +871,75 @@ public:
         }
     }
 
+    void sharedRoomStep()
+    {
+        const auto first = QStringLiteral("shared-room-first");
+        const auto second = QStringLiteral("shared-room-second");
+        if (stage == 0) {
+            QList<QWidget *> rooms;
+            for (auto *room : QApplication::allWidgets())
+                if (room->inherits("GCMainDlg") && room->isVisible())
+                    rooms.append(room);
+            if (rooms.size() != 2)
+                return;
+            for (auto *room : rooms) {
+                auto *menu = encryptionMenu(room);
+                if (!menu || !QMetaObject::invokeMethod(menu, "aboutToShow", Qt::DirectConnection))
+                    return;
+                if (!hasEncryptionSelection(menu, QStringLiteral("omemo"))) {
+                    for (auto *action : menu->actions()) {
+                        if (action->isEnabled() && action->data().toString() == "omemo") {
+                            action->trigger();
+                            break;
+                        }
+                    }
+                    return;
+                }
+            }
+            fileRoom = rooms.first();
+            rosterChat = rooms.last();
+            stage = 1;
+            if (!sendChatMessage(fileRoom, first))
+                fail("Could not send from the first room window");
+            return;
+        }
+        if (!fileRoom || !rosterChat || fileRoom == rosterChat) {
+            fail("Lost one of the two account windows");
+            return;
+        }
+        for (auto *room : { fileRoom.data(), rosterChat.data() }) {
+            chat = room;
+            const auto bodies = visibleRoomBodies();
+            if (bodies.count(first) > 1 || bodies.count(second) > 1) {
+                fail("Duplicate OMEMO room echo");
+                return;
+            }
+            if (!bodies.contains(first) || (stage == 2 && !bodies.contains(second)))
+                return;
+        }
+        if (stage == 1) {
+            stage = 2;
+            if (!sendChatMessage(rosterChat, second))
+                fail("Could not send from the second room window");
+            return;
+        }
+        timer.stop();
+        qInfo("UI-PROBE SHARED ROOM PASS");
+        for (auto *widget : QApplication::topLevelWidgets())
+            if (widget->inherits("MainWin"))
+                QMetaObject::invokeMethod(widget, "closeProgram", Qt::QueuedConnection);
+    }
+
     void omemoStep()
     {
         if (elapsed.elapsed() > ((qEnvironmentVariableIsSet("PSI_UI_OMEMO_HISTORY")
                                   || qEnvironmentVariableIsSet("PSI_UI_OMEMO_FILE")) ? 420000 : 120000)) {
             qCritical().noquote() << "UI-PROBE OMEMO RENDERED:" << otrRenderedMessages();
             fail("First-contact OMEMO timed out");
+            return;
+        }
+        if (qEnvironmentVariable("PSI_UI_OMEMO_ROLE") == "shared") {
+            sharedRoomStep();
             return;
         }
         const bool alice = qEnvironmentVariable("PSI_UI_OMEMO_ROLE") == "alice";
