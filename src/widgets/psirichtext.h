@@ -17,6 +17,8 @@
  *
  */
 
+#pragma once
+
 #include <QTextCursor>
 #include <QTextDocument>
 #include <QVariant>
@@ -36,6 +38,8 @@ public:
     using ParsersMap = QMap<QString, Parser>;
 
     static void install(QTextDocument *doc);
+    static void installAnimatedIcons(QTextEdit *view);
+    static void restoreIconText(QTextDocument *doc);
     static void recolorLinks(QTextDocument *doc, const QColor &color);
     // Reapply a theme font without overwriting explicit code/monospace families.
     static void applyBaseFont(QTextDocument *doc, const QFont &font);
@@ -66,7 +70,7 @@ public:
                            const ParsersMap &parsers = ParsersMap(), QTextCursor *inserted = nullptr);
     static void insertTextFragment(QTextDocument *doc, QTextCursor &cursor, const QString &text,
                                    const ParsersMap &parsers = ParsersMap(), QTextCursor *inserted = nullptr);
-    static void addEmoticon(QTextEdit *textEdit, const QString &emoticon);
+    static void addEmoticon(QTextEdit *textEdit, const QString &emoticon, const QString &iconName = {});
     static void setAllowedImageDirs(const QStringList &);
 
     static void markAutoForeground(QTextCursor cursor, const QColor &currentColor, int kind, const QVariant &data = {});

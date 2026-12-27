@@ -747,6 +747,7 @@ public:
         }
         const QString text = item.icon ? item.icon->defaultText() : item.emoji->code;
         parent_->recordUse(rankingText(item));
+        emit parent_->emoticonSelected(text, item.icon ? item.icon->name() : QString());
         if (item.icon)
             emit parent_->iconSelected(item.icon);
         emit parent_->textSelected(text);

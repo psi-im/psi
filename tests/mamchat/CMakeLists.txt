@@ -100,6 +100,7 @@ add_test(NAME mam_archive_peer_policy COMMAND mam_archive_peer_policy_test)
 add_executable(mam_emoji_support_test EmojiSupportTest.cpp
     ${PSI_WIDGETS}/emojiregistry.cpp ${PSI_WIDGETS}/emojiregistry.h
     ${PSI_WIDGETS}/EmojiSupport.cpp ${PSI_WIDGETS}/EmojiSupport.h
+    ${PSI_WIDGETS}/psirichtext.cpp
     ${PSI_WIDGETS}/iconselect.cpp ${PSI_WIDGETS}/iconselect.h
     ${PSI_WIDGETS}/actionlineedit.cpp ${PSI_WIDGETS}/actionlineedit.h
     ../../src/tools/iconset/iconset.cpp ../../src/tools/iconset/iconset.h
@@ -107,9 +108,11 @@ add_executable(mam_emoji_support_test EmojiSupportTest.cpp
     ../../3rdparty/qite/libqite/qiteanimation.cpp
     ../../src/svgiconengine.cpp ../../src/svgiconengine.h)
 target_compile_definitions(mam_emoji_support_test PRIVATE NO_ICONSET_SOUND NO_ICONSET_ZIP)
-target_include_directories(mam_emoji_support_test PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../../src
-    ${CMAKE_CURRENT_LIST_DIR}/../../3rdparty/qite/libqite
-    ${CMAKE_CURRENT_LIST_DIR}/../../src/tools/iconset)
+target_include_directories(mam_emoji_support_test PRIVATE
+    ${CMAKE_CURRENT_LIST_DIR}/../../src/tools/iconset
+    ${CMAKE_CURRENT_LIST_DIR}/mock
+    ${CMAKE_CURRENT_LIST_DIR}/../../src
+    ${CMAKE_CURRENT_LIST_DIR}/../../3rdparty/qite/libqite)
 target_link_libraries(mam_emoji_support_test PRIVATE
     Qt${QT_DEFAULT_MAJOR_VERSION}::Widgets Qt${QT_DEFAULT_MAJOR_VERSION}::Test
     Qt${QT_DEFAULT_MAJOR_VERSION}::Svg Qt${QT_DEFAULT_MAJOR_VERSION}::Xml)
@@ -145,6 +148,7 @@ add_executable(mam_chat_widget_test MamChatWidgetTest.cpp ../../psi.qrc ${LONG_L
     ${PSI_WIDGETS}/psicodehighlight.cpp
     ${PSI_WIDGETS}/psitextview.cpp ${PSI_WIDGETS}/psitextview.h
     ${PSI_WIDGETS}/urlobject.h mock/urlobject.cpp
+    mock/iconset.h
     mock/filesharingmanager.h mock/filesharingdownloader.h
     ../../3rdparty/qite/libqite/qite.cpp
     ../../3rdparty/qite/libqite/qitemedia.cpp

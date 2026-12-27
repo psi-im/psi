@@ -53,6 +53,7 @@ public:
     void hideEvent(QHideEvent *e) override;
 signals:
     void iconSelected(const PsiIcon *);
+    void emoticonSelected(QString text, QString iconName);
     void textSelected(QString);
     void rankingChanged();
 

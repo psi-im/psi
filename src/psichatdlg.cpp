@@ -1110,8 +1110,8 @@ void PsiChatDlg::initToolButtons()
         } else if (name == QString::fromLatin1("chat_add_contact")) {
             connect(action, SIGNAL(triggered()), SLOT(addContact()));
         } else if (name == QString::fromLatin1("chat_icon")) {
-            connect(account()->psi()->iconSelectPopup(), SIGNAL(textSelected(QString)), this,
-                    SLOT(addEmoticon(QString)));
+            connect(account()->psi()->iconSelectPopup(), SIGNAL(emoticonSelected(QString,QString)), this,
+                    SLOT(addEmoticon(QString,QString)));
             action->setMenu(account()->psi()->iconSelectPopup());
             ui_.tb_emoticons->setMenu(account()->psi()->iconSelectPopup());
         } else if (name == QString::fromLatin1("chat_voice")) {
@@ -1741,7 +1741,7 @@ void PsiChatDlg::buildMenu()
 #endif
 }
 
-void PsiChatDlg::updateCounter() { ui_.lb_count->setNum(int(chatEdit()->toPlainText().length())); }
+void PsiChatDlg::updateCounter() { ui_.lb_count->setNum(int(chatEdit()->messageText().length())); }
 
 bool PsiChatDlg::isPgpEncryptionEnabled() const
 {
@@ -1822,7 +1822,7 @@ void PsiChatDlg::doSend()
 {
     tabCompletion.reset();
     if (mCmdSite_.isActive()) {
-        QString str = chatEdit()->toPlainText();
+        QString str = chatEdit()->messageText();
         if (!mCmdManager_.processCommand(str)) {
             appendSysMsg(tr("Error: Can not parse command: ") + TextUtil::escape(str));
         }

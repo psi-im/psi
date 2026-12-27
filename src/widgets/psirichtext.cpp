@@ -30,6 +30,8 @@
 #include <QList>
 #include <QPainter>
 #include <QQueue>
+#include <QPointer>
+#include <QScrollBar>
 #include <QRegularExpression>
 #include <QTextCharFormat>
 #include <QTextCursor>
@@ -122,7 +124,8 @@ public:
         IconMinHeight = QTextFormat::UserProperty + 6,
         IconMaxWidth  = QTextFormat::UserProperty + 7,
         IconMaxHeight = QTextFormat::UserProperty + 8,
-        IconFontSize  = QTextFormat::UserProperty + 9
+        IconFontSize  = QTextFormat::UserProperty + 9,
+        Smiley        = QTextFormat::UserProperty + 10
     };
 };
 
@@ -162,8 +165,6 @@ TextIconFormat::TextIconFormat(const QString &iconName, const QString &text, std
     if (fontSize) {
         QTextFormat::setProperty(IconFontSize, QVariant::fromValue<HtmlSize>(*fontSize));
     }
-
-    // TODO: handle animations
 }
 
 //----------------------------------------------------------------------------
@@ -176,13 +177,95 @@ class TextIconHandler : public QObject, public QTextObjectInterface {
     Q_OBJECT
     Q_INTERFACES(QTextObjectInterface)
 public:
-    TextIconHandler(QObject *parent = nullptr);
+    explicit TextIconHandler(QObject *parent, QTextEdit *view = nullptr) : QObject(parent), view_(view) { }
+    ~TextIconHandler() override { clear(); }
 
     virtual QSizeF intrinsicSize(QTextDocument *doc, int posInDocument, const QTextFormat &format);
     virtual void   drawObject(QPainter *painter, const QRectF &rect, QTextDocument *doc, int posInDocument,
                               const QTextFormat &format);
 
 private:
+    struct Playback {
+        QPointer<PsiIcon> icon;
+        QMetaObject::Connection changed;
+        QRegion cells;
+
+        void release()
+        {
+            QObject::disconnect(changed);
+            if (icon)
+                icon->stop();
+        }
+    };
+    QTextEdit *view_;
+    QHash<QString, Playback> playing_;
+    bool watching_ = false;
+
+    void clear()
+    {
+        for (auto &entry : playing_)
+            entry.release();
+        playing_.clear();
+    }
+
+    // Positions are in viewport coordinates. Let the next paint repopulate them
+    // without restarting the animation on every keystroke or scroll.
+    void invalidate()
+    {
+        if (playing_.isEmpty())
+            return;
+        for (auto &entry : playing_)
+            entry.cells = QRegion();
+        view_->viewport()->update();
+    }
+
+    bool eventFilter(QObject *, QEvent *event) override
+    {
+        if (event->type() == QEvent::Hide)
+            clear();
+        else if (event->type() == QEvent::Resize)
+            invalidate();
+        return false;
+    }
+
+    QPixmap frame(const QString &name, const QRect &cell)
+    {
+        auto *viewport = view_->viewport();
+        const auto *asset = IconsetFactory::iconPtr(name);
+        if (!asset || !asset->isAnimated() || !viewport->visibleRegion().intersects(cell))
+            return {};
+        if (!watching_) {
+            watching_ = true;
+            viewport->installEventFilter(this);
+            connect(view_->document(), &QTextDocument::contentsChanged, this, &TextIconHandler::invalidate);
+            for (auto *bar : { view_->horizontalScrollBar(), view_->verticalScrollBar() })
+                connect(bar, &QScrollBar::valueChanged, this, &TextIconHandler::invalidate);
+        }
+        auto &entry = playing_[name];
+        if (entry.icon != asset) {
+            entry.release();
+            // Iconset owns mutable PsiIcons. Share its reference-counted playback
+            // with other views and the picker without copying the decoder.
+            entry.icon = const_cast<PsiIcon *>(asset);
+            entry.changed = connect(asset, &PsiIcon::pixmapChanged, this, [this, name] {
+                auto it = playing_.find(name);
+                if (it == playing_.end())
+                    return;
+                auto *viewport = view_->viewport();
+                const auto dirty = it->cells & viewport->visibleRegion();
+                if (dirty.isEmpty()) {
+                    auto inactive = playing_.take(name);
+                    inactive.release();
+                } else {
+                    viewport->update(dirty);
+                }
+            });
+            entry.icon->activated(false);
+        }
+        entry.cells += cell;
+        return asset->frameImpix().pixmap();
+    }
+
     QFont adjustFontSize(const QTextCharFormat charFormat)
     {
         auto propHeight    = charFormat.property(TextIconFormat::IconHeight);
@@ -236,7 +319,6 @@ private:
     }
 };
 
-TextIconHandler::TextIconHandler(QObject *parent) : QObject(parent) { }
 
 QSizeF TextIconHandler::intrinsicSize(QTextDocument *doc, int posInDocument, const QTextFormat &format)
 {
@@ -252,7 +334,8 @@ QSizeF TextIconHandler::intrinsicSize(QTextDocument *doc, int posInDocument, con
     if (!iconName.isEmpty()) {
         icon = IconsetFactory::iconPtr(iconName);
         if (!icon) {
-            // qWarning("invalid icon: %s", qPrintable(iconName));
+            if (format.boolProperty(TextIconFormat::Smiley))
+                return QFontMetricsF(charFormat.font()).boundingRect(iconText).size();
             return {};
         }
         ret       = icon->size();
@@ -379,7 +462,16 @@ void TextIconHandler::drawObject(QPainter *painter, const QRectF &rect, QTextDoc
         painter->setFont(font);
         painter->drawText(rect, Qt::AlignCenter, iconText);
     } else {
-        auto pixmap      = IconsetFactory::iconPixmap(iconName, rect.size().toSize());
+        QPixmap pixmap;
+        const bool smiley = format.boolProperty(TextIconFormat::Smiley);
+        if (smiley && view_ && doc == view_->document())
+            pixmap = frame(iconName, painter->worldTransform().mapRect(rect).toAlignedRect());
+        if (pixmap.isNull())
+            pixmap = IconsetFactory::iconPixmap(iconName, rect.size().toSize());
+        if (pixmap.isNull() && smiley) {
+            painter->drawText(rect, Qt::AlignCenter, iconText);
+            return;
+        }
         auto alignedSize = rect.size().toSize();
         if (alignedSize != pixmap.size()) {
             pixmap = pixmap.scaled(alignedSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
@@ -425,6 +517,16 @@ void PsiRichText::install(QTextDocument *doc)
     }
 
     doc->documentLayout()->registerHandler(IconFormatType, handler);
+#endif
+}
+
+void PsiRichText::installAnimatedIcons(QTextEdit *view)
+{
+#ifndef WIDGET_PLUGIN
+    auto *handler = new TextIconHandler(view->viewport(), view);
+    view->document()->documentLayout()->registerHandler(IconFormatType, handler);
+#else
+    install(view->document());
 #endif
 }
 
@@ -713,6 +815,7 @@ static QString convertIconsToObjectReplacementCharacters(const QStringView &text
                                                  std::move(minWidth), std::move(minHeight), std::move(maxWidth),
                                                  std::move(maxHeight), std::move(valign), std::move(fontSize));
                 if (iconType == QLatin1String("smiley")) {
+                    format->setProperty(TextIconFormat::Smiley, true);
                     // QTextEdit shows the tool tip of a character format on hover.
                     // Keep the original alias for iconset smileys and use the
                     // Unicode description for emoji rendered as text objects.
@@ -981,27 +1084,50 @@ QString PsiRichText::convertToPlainText(const QTextDocument *doc)
     return result;
 }
 
-/**
- * Adds \a emoticon to \a textEdit.
- */
-void PsiRichText::addEmoticon(QTextEdit *textEdit, const QString &emoticon)
+// Expand aliases on a detached document for rich clipboard and XHTML export.
+void PsiRichText::restoreIconText(QTextDocument *doc)
 {
-    Q_ASSERT(textEdit);
+    QTextCursor cursor(doc);
+    while (!(cursor = doc->find(QString(QChar::ObjectReplacementCharacter), cursor)).isNull()) {
+        auto format = cursor.charFormat();
+        if (format.objectType() != IconFormatType)
+            continue;
+        const auto alias = format.stringProperty(TextIconFormat::IconText);
+        format.clearProperty(QTextFormat::ObjectType);
+        format.clearProperty(QTextFormat::TextToolTip);
+        format.clearProperty(QTextFormat::TextVerticalAlignment);
+        for (int key = TextIconFormat::IconName; key <= TextIconFormat::Smiley; ++key)
+            format.clearProperty(key);
+        cursor.insertText(alias, format);
+    }
+}
+
+void PsiRichText::addEmoticon(QTextEdit *textEdit, const QString &emoticon, const QString &iconName)
+{
     if (!textEdit || emoticon.isEmpty())
         return;
 
-    QString                text      = emoticon + ' ';
-    QTextCursor            cursor    = textEdit->textCursor();
-    PsiRichText::Selection selection = PsiRichText::saveSelection(textEdit, cursor);
-
-    cursor.movePosition(QTextCursor::Left, QTextCursor::KeepAnchor, 1);
-    if (!cursor.selectedText().isEmpty() && !cursor.selectedText().at(0).isSpace()) {
-        text = " " + text;
+    auto cursor = textEdit->textCursor();
+    const int start = cursor.selectionStart();
+    auto plain = cursor.charFormat();
+    if (plain.objectType() != QTextFormat::NoObject)
+        plain = QTextCharFormat();
+    cursor.beginEditBlock();
+    if (start && !cursor.document()->characterAt(start - 1).isSpace())
+        cursor.insertText(QStringLiteral(" "), plain);
+    if (iconName.isEmpty()) {
+        cursor.insertText(emoticon, plain);
+    } else {
+        auto format = plain;
+        format.merge(TextIconFormat(iconName, emoticon, {}, {}, {}, HtmlSize { 1.25f, HtmlSize::Em }, {},
+                                    HtmlSize { 1.7f, HtmlSize::Em }, QTextCharFormat::AlignBottom));
+        format.setProperty(TextIconFormat::Smiley, true);
+        format.setToolTip(emoticon);
+        cursor.insertText(QString(QChar::ObjectReplacementCharacter), format);
     }
-
-    textEdit->insertPlainText(text);
-
-    PsiRichText::restoreSelection(textEdit, cursor, selection);
+    cursor.insertText(QStringLiteral(" "), plain);
+    cursor.endEditBlock();
+    textEdit->setTextCursor(cursor);
 }
 
 void PsiRichText::setAllowedImageDirs(const QStringList &dirs) { allowedImageDirs = dirs; }

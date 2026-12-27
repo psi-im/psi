@@ -63,6 +63,7 @@ public:
 
     static bool       checkSpellingGloballyEnabled();
     void              setCheckSpelling(bool);
+    QString           messageText() const;
     QString           getTextToSend();
     XMPP::HTMLElement toHTMLElement();
     bool              isCorrection() { return !_correctionId.isEmpty(); }
@@ -113,6 +114,7 @@ protected:
     void initActions();
     void setShortcuts();
     void setEditText(const QString &text);
+    QMimeData *createMimeDataFromSelection() const override;
     void insertFromMimeData(const QMimeData *source);
     bool canInsertFromMimeData(const QMimeData *source) const;
 

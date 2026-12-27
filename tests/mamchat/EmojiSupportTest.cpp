@@ -6,6 +6,7 @@
 #include "widgets/EmojiSupport.h"
 #include "widgets/ReactionUsage.h"
 #include "widgets/iconselect.h"
+#include "widgets/psirichtext.h"
 #include "iconset.h"
 #include <QAbstractButton>
 #include <QLineEdit>
@@ -195,6 +196,7 @@ private slots:
         QCOMPARE(picker.reactionPixmap(emoji, QSize(16, 16)).toImage().pixelColor(0, 0), QColor(Qt::red));
         picker.setIconset(pack(Qt::blue));
         QCOMPARE(picker.reactionPixmap(emoji, QSize(16, 16)).toImage().pixelColor(0, 0), QColor(Qt::blue));
+        QSignalSpy selected(&picker, &IconSelectPopup::emoticonSelected);
         QSignalSpy composer(&picker, &IconSelectPopup::textSelected);
         QObject target;
         QString reaction;
@@ -206,11 +208,15 @@ private slots:
         QTest::mouseClick(ranked, Qt::LeftButton, Qt::NoModifier, QPoint(5, 5));
         QCOMPARE(reaction, emoji);
         QCOMPARE(composer.size(), 0);
+        QCOMPARE(selected.size(), 0);
         QVERIFY(!picker.isVisible());
         picker.popup(QPoint(50, 50));
         QTRY_VERIFY(picker.isVisible());
         QTest::keyClick(ranked, Qt::Key_Return);
         QCOMPARE(composer.size(), 1);
+        QCOMPARE(selected.size(), 1);
+        QCOMPARE(selected.first().at(0).toString(), emoji);
+        QCOMPARE(selected.first().at(1).toString(), QStringLiteral("thumb"));
         QCOMPARE(composer.first().first().toString(), emoji);
 
         // Dismissal cannot leave a stale reaction destination on the next use.
@@ -255,6 +261,63 @@ private slots:
         QTest::keyClick(search, Qt::Key_Return);
         QCOMPARE(composer.size(), 1);
         QCOMPARE(composer.first().first().toString(), QStringLiteral(":face1999:"));
+    }
+
+    void inlineSmileysPreserveTextAndSharePlayback()
+    {
+        QImage strip(40, 20, QImage::Format_RGB32);
+        strip.fill(Qt::red);
+        for (int y = 0; y < 20; ++y)
+            for (int x = 20; x < 40; ++x)
+                strip.setPixelColor(x, y, Qt::blue);
+        QBuffer buffer;
+        QVERIFY(buffer.open(QIODevice::WriteOnly));
+        QVERIFY(strip.save(&buffer, "PNG"));
+        PsiIcon icon;
+        icon.setName(QStringLiteral("test/wave"));
+        icon.setAnim(Anim(buffer.data()));
+        Iconset pack;
+        pack.setIcon(icon.name(), icon);
+        pack.addToFactory();
+        const auto *shared = IconsetFactory::iconPtr(icon.name());
+        QVERIFY(shared && shared->anim());
+        QTextEdit message, composer;
+        PsiRichText::installAnimatedIcons(&message);
+        PsiRichText::installAnimatedIcons(&composer);
+        PsiRichText::setText(message.document(), QStringLiteral(R"(<icon name="test/wave" text=":wave:" type="smiley">)"));
+        composer.setAcceptRichText(false);
+        composer.setPlainText(QStringLiteral("hi"));
+        composer.moveCursor(QTextCursor::End);
+        PsiRichText::addEmoticon(&composer, QStringLiteral(":wave:"), icon.name());
+        QCOMPARE(composer.toPlainText().count(QChar::ObjectReplacementCharacter), 1);
+        QCOMPARE(PsiRichText::convertToPlainText(composer.document()), QStringLiteral("hi :wave: "));
+        QScopedPointer<QTextDocument> copy(composer.document()->clone());
+        PsiRichText::restoreIconText(copy.data());
+        QCOMPARE(copy->toPlainText(), QStringLiteral("hi :wave: "));
+        QVERIFY(copy->toHtml().contains(QStringLiteral(":wave:")));
+        composer.undo();
+        QCOMPARE(composer.toPlainText(), QStringLiteral("hi"));
+        composer.redo();
+        QVERIFY(shared->anim()->paused());
+        message.show();
+        composer.show();
+        QTRY_VERIFY(!shared->anim()->paused());
+        auto hasBlue = [](QTextEdit &view) {
+            const auto image = view.viewport()->grab().toImage();
+            for (int y = 0; y < image.height(); ++y)
+                for (int x = 0; x < image.width(); ++x)
+                    if (image.pixelColor(x, y) == QColor(Qt::blue))
+                        return true;
+            return false;
+        };
+        QTRY_VERIFY(hasBlue(message) && hasBlue(composer));
+        message.hide();
+        QVERIFY(!shared->anim()->paused());
+        composer.clear();
+        QTRY_VERIFY(shared->anim()->paused());
+        PsiRichText::addEmoticon(&composer, QString::fromUtf8("👍"));
+        QCOMPARE(composer.toPlainText(), QString::fromUtf8("👍 "));
+        pack.removeFromFactory();
     }
 
     void visibleCopiesAnimateTogetherWithoutHover()
