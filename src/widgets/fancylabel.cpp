@@ -334,11 +334,7 @@ const QString &FancyLabel::help() const { return d->helpStr; }
 
 QPixmap FancyLabel::pixmap() const
 {
-#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
     return d->pix->pixmap(Qt::ReturnByValue);
-#else
-    return *d->pix->pixmap();
-#endif
 }
 
 const QColor &FancyLabel::colorFrom() const { return d->from; }

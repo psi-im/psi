@@ -517,11 +517,7 @@ public:
             metadataSignalled = true;
         }
         setError(networkError, reason);
-#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
         emit errorOccurred(networkError);
-#else
-        emit error(networkError);
-#endif
         finish();
     }
 

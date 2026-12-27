@@ -468,11 +468,7 @@ QStringList getQtPluginPathEnvVar()
 #else
         QLatin1Char pathSep(':');
 #endif
-#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
         QStringList paths = QString::fromLatin1(val).split(pathSep, Qt::SkipEmptyParts);
-#else
-        QStringList paths = QString::fromLatin1(val).split(pathSep, QString::SkipEmptyParts);
-#endif
         for (const QString &path : std::as_const(paths)) {
             QString canonicalPath = QDir(path).canonicalPath();
             if (!canonicalPath.isEmpty() && !out.contains(canonicalPath))
@@ -544,11 +540,7 @@ PSI_EXPORT_FUNC int main(int argc, char *argv[])
 #endif
 #endif
 
-    // NOTE: Qt 4.5 compatibility note: please don't move this call.
-    //   instead, upgrade to QCA 2.0.2, which fixes the bug in the right
-    //   place.
     QCA::Initializer init;
-    // END NOTE
 
 #ifdef Q_OS_MACOS
     CocoaInitializer cocoaInitializer;
@@ -581,7 +573,7 @@ PSI_EXPORT_FUNC int main(int argc, char *argv[])
 #endif
     QApplication::addLibraryPath(ApplicationInfo::homeDir(ApplicationInfo::DataLocation));
     QApplication::setQuitOnLastWindowClosed(false);
-#if QT_VERSION >= QT_VERSION_CHECK(5, 10, 0) && QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
     QCoreApplication::setAttribute(Qt::AA_DisableWindowContextHelpButton, true);
 #endif
 

@@ -39,12 +39,8 @@ QWidget *OptionsTabInput::widget()
     w_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 
     availableDicts_ = SpellChecker::instance()->getAllLanguages();
-#if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
     auto list     = LanguageManager::bestUiMatch(availableDicts_);
     defaultLangs_ = QSet<LanguageManager::LangId>(list.begin(), list.end());
-#else
-    defaultLangs_ = LanguageManager::bestUiMatch(availableDicts_).toSet();
-#endif
     d->isSpellCheck->setToolTip(tr("Check this option if you want your spelling to be checked"));
 
     connect(d->isSpellCheck, &QCheckBox::toggled, this, &OptionsTabInput::itemToggled);
@@ -122,13 +118,7 @@ void OptionsTabInput::updateDictLists()
     PsiOptions *o             = PsiOptions::instance();
     QStringList newLoadedList = o->getOption(DICTS_OPTION)
                                     .toString()
-                                    .split(QRegularExpression("\\s+"),
-#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
-                                           Qt::SkipEmptyParts
-#else
-                                           QString::SkipEmptyParts
-#endif
-                                    );
+                                    .split(QRegularExpression("\\s+"), Qt::SkipEmptyParts);
     QSet<LanguageManager::LangId> newLoadedSet;
     for (auto &l : newLoadedList) {
         auto id = LanguageManager::fromString(l);

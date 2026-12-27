@@ -38,9 +38,7 @@
 #include <cmath>
 #include <QRegularExpression>
 #include <QTextStream>
-#if QT_VERSION >= QT_VERSION_CHECK(5, 10, 0)
 #include <QRandomGenerator>
-#endif
 
 WbWidget::WbWidget(XMPP::Jingle::SXE::Document *document, QWidget *parent) : QGraphicsView(parent)
 {
@@ -554,11 +552,7 @@ void WbWidget::addToIdLess(const QDomElement &element)
         idlessItems_.append(item);
 
         // Try adding the 'id' attribute after a random delay of 0 to 2s
-#if QT_VERSION >= QT_VERSION_CHECK(5, 10, 0)
         QTimer::singleShot(QRandomGenerator::global()->bounded(2000), this, SLOT(addIds()));
-#else
-        QTimer::singleShot(2000 * qrand() / RAND_MAX, this, SLOT(addIds()));
-#endif
     }
 }
 

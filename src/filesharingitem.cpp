@@ -689,9 +689,7 @@ void FileSharingItem::checkRemote()
     // As in Conversations: the size of the stored bytes, not of an encoding.
     request.setRawHeader("Accept-Encoding", "identity");
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
-#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
     request.setTransferTimeout(30000);
-#endif
     auto *reply = _acc->psi()->networkAccessManager()->head(request);
     connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
     connect(reply, &QNetworkReply::finished, this, [this, reply, encrypted]() {

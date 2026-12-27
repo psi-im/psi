@@ -650,7 +650,7 @@ QStringList allCountryNames()
         const auto country = static_cast<QLocale::Country>(i);
         QString    code;
         QString    name;
-#if QT_VERSION > QT_VERSION_CHECK(6, 2, 0)
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
         code = QLocale::territoryToCode(country);
         name = QLocale::territoryToString(country);
 #else

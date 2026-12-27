@@ -9,7 +9,7 @@ public:
     struct LangId {
         quint16 language = QLocale::AnyLanguage;
         quint16 country  = QLocale::AnyCountry;
-        quint8  script   = QLocale::AnyScript; // in qt-5.9.2 it's less than 256
+        quint8  script   = QLocale::AnyScript;
     };
 
     static LangId                         fromString(const QString &langDesc);

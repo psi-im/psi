@@ -450,11 +450,7 @@ public:
                                                : QString());
             req.setRawHeader("Range", range.toLatin1());
         }
-#if QT_VERSION >= QT_VERSION_CHECK(5, 9, 0)
         req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
-#elif QT_VERSION >= QT_VERSION_CHECK(5, 6, 0)
-        req.setAttribute(QNetworkRequest::FollowRedirectsAttribute, true);
-#endif
         reply = acc->psi()->networkAccessManager()->get(req);
         connect(reply, &QNetworkReply::downloadProgress, this, [this](qint64, qint64) { emit activity(); });
         reply->setReadBufferSize(encrypted ? 256 * 1024 : 4 * 1024 * 1024);
@@ -511,11 +507,7 @@ public:
             else
                 emit readyRead();
         });
-#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
         connect(reply, &QNetworkReply::errorOccurred,
-#else
-        connect(reply, static_cast<void (QNetworkReply::*)(QNetworkReply::NetworkError)>(&QNetworkReply::error),
-#endif
                 [=](QNetworkReply::NetworkError code) { qDebug("reply errored %d", code); });
         connect(reply, &QNetworkReply::finished, this, [this]() {
             qDebug("FSD reply is finished. error code=%d. bytes available=%lld", reply->error(),

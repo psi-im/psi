@@ -330,18 +330,12 @@ void GAdvancedWidget::Private::restoreGeometry()
 void GAdvancedWidget::Private::restoreGeometry(QRect savedGeometry)
 {
     QRect geom = savedGeometry;
-#if QT_VERSION >= QT_VERSION_CHECK(5, 10, 0)
     QScreen *screen;
     if (!(screen = QApplication::screenAt(geom.topLeft()))) {
         qWarning("Failed to find screen for coords %dx%d", geom.topLeft().x(), geom.topLeft().y());
         return;
     }
     QRect r = screen->geometry();
-#else
-    QDesktopWidget *pdesktop = QApplication::desktop();
-    int             nscreen  = pdesktop->screenNumber(geom.topLeft());
-    QRect           r        = pdesktop->screenGeometry(nscreen);
-#endif
     // if the coordinates are out of the desktop bounds, reset to the top left
     int pad = 10;
     if (geom.left() < r.left())
@@ -497,27 +491,10 @@ void GAdvancedWidget::showWithoutActivation()
     if (d->parentWidget_->isVisible())
         return;
 
-    // TODO: look at Qt::WA_ShowWithoutActivating that was introduced
-    // in Qt 4.4.0, maybe it'll provide a simpler alternative to this
-    // windows-specific code
-
-    /*#ifdef Q_OS_WIN
-        HWND foregroundWindow = GetForegroundWindow();
-    #endif*/
-
     bool showWithoutActivating = d->parentWidget_->testAttribute(Qt::WA_ShowWithoutActivating);
     d->parentWidget_->setAttribute(Qt::WA_ShowWithoutActivating, true);
     d->parentWidget_->show();
     d->parentWidget_->setAttribute(Qt::WA_ShowWithoutActivating, showWithoutActivating);
-
-    /*#ifdef Q_OS_WIN
-        if (foregroundWindow) {
-            // the first step is to make sure we're the topmost window
-            // otherwise step two doesn't seem to have any effect at all
-            ForceForegroundWindow((HWND)d->parentWidget_->winId());
-            ForceForegroundWindow(foregroundWindow);
-        }
-    #endif*/
 }
 
 void GAdvancedWidget::changeEvent(QEvent *event)

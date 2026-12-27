@@ -202,9 +202,6 @@ void    soundPlay(const QString &);
 
 extern Qt::WindowFlags psi_dialog_flags;
 
-// like QT_VERSION, but runtime
-int qVersionInt();
-
 class Activity;
 QString activityIconName(const Activity &);
 

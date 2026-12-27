@@ -63,9 +63,7 @@ QNetworkRequest requestFor(const QUrl& url)
                          QNetworkRequest::AlwaysNetwork);
     request.setRawHeader("Cache-Control", "no-cache, no-store");
     request.setRawHeader("User-Agent", "Psi-Windows-Updater/1");
-#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
     request.setTransferTimeout(120000);
-#endif
     return request;
 }
 

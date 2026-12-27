@@ -23,7 +23,6 @@
 #include "psitiplabel.h"
 
 #include <QApplication>
-// #include <QDesktopWidget>
 #include <QHash>
 #include <QKeyEvent>
 #include <QPointer>
@@ -97,16 +96,12 @@ ToolTipPosition::ToolTipPosition(const QPoint &_pos, const QWidget *_w) : pos(_p
 
 QPoint ToolTipPosition::calculateTipPosition(const QWidget *label) const
 {
-#if QT_VERSION >= QT_VERSION_CHECK(5, 10, 0)
     QScreen *s;
     if (!(s = QApplication::screenAt(pos))) {
         qWarning("Failed to find screen for coords %dx%d", pos.x(), pos.y());
         return QPoint(0, 0);
     }
     QRect screen = s->geometry();
-#else
-    QRect screen = QApplication::desktop()->screenGeometry(pos);
-#endif
 
     QPoint p = pos;
     p += QPoint(2,

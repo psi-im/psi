@@ -855,11 +855,7 @@ bool OverlayScrollBarManager::eventFilter(QObject* watched, QEvent* event)
         // wheelEvent decides the distance, e.g. LongListWidget's text lines).
         auto* wheel = static_cast<QWheelEvent*>(event);
         QWidget* viewport = state->area->viewport();
-#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
         const QPointF global = wheel->globalPosition();
-#else
-        const QPointF global = wheel->globalPosF();
-#endif
         QWheelEvent forwarded(QPointF(viewport->mapFromGlobal(global.toPoint())),
                               global,
                               wheel->pixelDelta(),

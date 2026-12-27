@@ -528,11 +528,7 @@ bool PsiIconset::loadClients()
                 }
                 ClientIconCheck ic   = { iconName, QStringList() };
                 QString         caps = line.mid(iconName.length());
-#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
                 const auto &cList = caps.split(QLatin1Char(','), Qt::SkipEmptyParts);
-#else
-                const auto &cList = caps.split(QLatin1Char(','), QString::SkipEmptyParts);
-#endif
                 for (const QString &c : cList) {
                     QString ct = c.trimmed();
                     if (ct.length()) {

@@ -80,11 +80,7 @@ void OptionsTabStatusPep::restoreOptions()
     d->tuneExtensions->setText(tuneFilters_);
     QStringList controllers = psi_->tuneManager()->controllerNames();
     QString     tmpBL       = o->getOption(tuneControllerFilterOptionPath).toString();
-#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
     blackList_ = tmpBL.split(QRegularExpression("[,]\\s*"), Qt::SkipEmptyParts);
-#else
-    blackList_ = tmpBL.split(QRegularExpression("[,]\\s*"), QString::SkipEmptyParts);
-#endif
     for (const QString &name : std::as_const(controllers)) {
         QCheckBox *cb      = new QCheckBox(name);
         QString    caption = name + " controller";
