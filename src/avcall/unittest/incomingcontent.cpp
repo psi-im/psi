@@ -169,8 +169,9 @@ int main(int argc, char **argv)
     QCA::Initializer qca;
     if (qEnvironmentVariableIsSet("PSI_TEST_REQUIRE_DTLS")) {
 #ifdef Q_OS_WIN
-        check(QCA::isSupported("dtls-srtp", QStringLiteral("qca-wincrypto")),
-              "Required native QCA DTLS-SRTP provider not available");
+        const auto provider = qEnvironmentVariable("PSI_TEST_DTLS_PROVIDER");
+        check(!provider.isEmpty() && QCA::isSupported("dtls-srtp", provider),
+              "Required Windows QCA DTLS-SRTP provider not available");
 #else
         check(QCA::isSupported("dtls"), "Required QCA DTLS provider not available");
 #endif
