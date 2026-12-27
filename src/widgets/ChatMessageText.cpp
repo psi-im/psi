@@ -93,12 +93,17 @@ public:
         connect(view->document(), &QTextDocument::contentsChanged, this, &GifPreviews::clear);
     }
 
-    static QPixmap frame(ChatMessageText *view, QTextDocument *doc, int position, int tile,
+    static QPixmap frame(QTextDocument *doc, int position, int tile,
                          const QTextImageFormat &format, const QRectF &rect, QPainter *painter)
     {
-        if (!format.hasProperty(PsiTextView::GifPreviewPath) || doc != view->document())
+        if (!format.hasProperty(PsiTextView::GifPreviewPath))
             return {};
-        auto *viewport = view->viewport();
+        // The handlers are shared with sizing documents and print/export painters.
+        // Only a real chat viewport can own a live subscription.
+        auto *viewport = dynamic_cast<QWidget *>(painter->device());
+        auto *view = viewport ? qobject_cast<ChatMessageText *>(viewport->parentWidget()) : nullptr;
+        if (!view || view->viewport() != viewport || view->document() != doc)
+            return {};
         const auto cell = painter->worldTransform().mapRect(rect).toAlignedRect();
         if (!viewport->visibleRegion().intersects(cell))
             return {};
@@ -173,13 +178,13 @@ public:
                     const QTextFormat &format) override
     {
         const auto image = format.toImageFormat();
-        const auto frame = GifPreviews::frame(static_cast<ChatMessageText *>(parent()), doc, position, 0, image, rect, painter);
-        const QImage bitmap = frame.isNull() ? loadImage(doc, image) : frame.toImage();
-        if (bitmap.isNull())
-            return;
+        const auto frame = GifPreviews::frame(doc, position, 0, image, rect, painter);
         painter->save();
         painter->setRenderHint(QPainter::SmoothPixmapTransform);
-        painter->drawImage(rect, bitmap);
+        if (frame.isNull())
+            painter->drawImage(rect, loadImage(doc, image));
+        else
+            painter->drawPixmap(rect, frame, frame.rect());
         painter->restore();
     }
 };
@@ -268,8 +273,7 @@ public:
             const QRectF tile = QRectF(grid.items.at(i)).translated(rect.topLeft());
             QRectF fitted(QPointF(), QSizeF(bitmap.size()).scaled(tile.size(), Qt::KeepAspectRatio));
             fitted.moveCenter(tile.center());
-            const auto frame = GifPreviews::frame(static_cast<ChatMessageText *>(parent()), doc, position, i,
-                                                  images.at(i), fitted, painter);
+            const auto frame = GifPreviews::frame(doc, position, i, images.at(i), fitted, painter);
             if (frame.isNull())
                 painter->drawImage(fitted, bitmap);
             else
@@ -330,8 +334,10 @@ ChatMessageText::ChatMessageText(QWidget *parent) : PsiTextView(parent)
             if (value != 0)
                 bar->setValue(0);
         });
-    document()->documentLayout()->registerHandler(QTextFormat::ImageObject, new FittingImageHandler(this));
-    document()->documentLayout()->registerHandler(ImageGridObject, new ImageGridHandler(this));
+    static auto *images = new FittingImageHandler(qApp);
+    document()->documentLayout()->registerHandler(QTextFormat::ImageObject, images);
+    static auto *grids = new ImageGridHandler(qApp);
+    document()->documentLayout()->registerHandler(ImageGridObject, grids);
     auto policy = QSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
     policy.setHeightForWidth(true);
     setSizePolicy(policy);

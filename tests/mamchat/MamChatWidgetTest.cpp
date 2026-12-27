@@ -1447,6 +1447,15 @@ private slots:
         QTRY_COMPARE(clock.subscriptionCount(), before + 1);
         body.setPlainMessage(QStringLiteral("replaced"));
         QCOMPARE(clock.subscriptionCount(), before);
+
+        // Two large thumbnails form a gallery. Share one decoder across tiles.
+        gif.preview_ = gif.preview_.scaled(120, 120);
+        body.resize(360, 280);
+        body.setRichText(QStringLiteral(R"(<share id="gif"/> <share id="gif"/>)"));
+        QTRY_COMPARE(clock.subscriptionCount(), before + 2);
+        QTRY_VERIFY(greenFrame());
+        body.hide();
+        QCOMPARE(clock.subscriptionCount(), before);
     }
 
     void videoPreviewContextMenu_data()
@@ -1480,10 +1489,16 @@ private slots:
         auto *body = chat.itemWidget(0)->findChild<ChatMessageText *>();
         QVERIFY(body);
         QTRY_VERIFY(body->viewport()->isVisible());
-        const QPoint point = body->cursorRect(QTextCursor(body->document())).topLeft() + QPoint(20, 20);
-        QVERIFY(body->objectAt(point));
-        QContextMenuEvent event(QContextMenuEvent::Mouse, point, body->viewport()->mapToGlobal(point));
-        QApplication::sendEvent(body->viewport(), &event);
+        QTRY_VERIFY(body->viewport()->findChild<QWidget *>(QStringLiteral("qite-video-player")));
+        auto *player = body->viewport()->findChild<QWidget *>(QStringLiteral("qite-video-player"));
+        QTRY_VERIFY(player->isVisible());
+        const QPoint center = player->rect().center();
+        auto *target = player->childAt(center);
+        if (!target)
+            target = player;
+        const QPoint global = player->mapToGlobal(center);
+        QContextMenuEvent event(QContextMenuEvent::Mouse, target->mapFromGlobal(global), global);
+        QApplication::sendEvent(target, &event);
         auto *menu = chat.findChild<QMenu *>(QStringLiteral("mamMessageContextMenu"));
         QVERIFY(menu);
         auto *copy = menu->findChild<QAction *>(QStringLiteral("mamCopyVideoLink"));
