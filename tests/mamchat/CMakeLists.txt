@@ -104,9 +104,11 @@ add_executable(mam_emoji_support_test EmojiSupportTest.cpp
     ${PSI_WIDGETS}/actionlineedit.cpp ${PSI_WIDGETS}/actionlineedit.h
     ../../src/tools/iconset/iconset.cpp ../../src/tools/iconset/iconset.h
     ../../src/tools/iconset/anim.cpp ../../src/tools/iconset/anim.h
+    ../../3rdparty/qite/libqite/qiteanimation.cpp
     ../../src/svgiconengine.cpp ../../src/svgiconengine.h)
 target_compile_definitions(mam_emoji_support_test PRIVATE NO_ICONSET_SOUND NO_ICONSET_ZIP)
 target_include_directories(mam_emoji_support_test PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../../src
+    ${CMAKE_CURRENT_LIST_DIR}/../../3rdparty/qite/libqite
     ${CMAKE_CURRENT_LIST_DIR}/../../src/tools/iconset)
 target_link_libraries(mam_emoji_support_test PRIVATE
     Qt${QT_DEFAULT_MAJOR_VERSION}::Widgets Qt${QT_DEFAULT_MAJOR_VERSION}::Test

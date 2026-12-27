@@ -21,13 +21,15 @@
 
 #include "iconset.h"
 
-// #include <QApplication>
+#include "qiteanimation.h"
+
+#include <QCoreApplication>
 #include <QBuffer>
 #include <QImage>
 #include <QImageReader>
 #include <QObject>
 #include <QThread>
-#include <QTimer>
+#include <QPointer>
 
 /**
  * \class Anim
@@ -45,13 +47,10 @@ static QThread *animMainThread = nullptr;
 class Anim::Private : public QObject, public QSharedData {
     Q_OBJECT
 public:
-    QTimer *frametimer;
-
-    bool empty;
+    QPointer<ITEAnimationScheduler> scheduler;
+    ITEAnimationScheduler::Subscription subscription = 0;
     bool paused;
-
-    int speed;
-    int lasttimerinterval;
+    static constexpr int speed = 120;
 
     int looping, loop;
 
@@ -67,15 +66,8 @@ public:
 public:
     void init()
     {
-        frametimer = new QTimer();
-        if (animMainThread && animMainThread != QThread::currentThread()) {
-            frametimer->moveToThread(animMainThread);
+        if (animMainThread && animMainThread != QThread::currentThread())
             moveToThread(animMainThread);
-        }
-        QObject::connect(frametimer, SIGNAL(timeout()), this, SLOT(refresh()));
-
-        speed             = 120;
-        lasttimerinterval = -1;
 
         looping = 0; // MNG movies doesn't have loop flag?
         loop    = 0;
@@ -89,15 +81,12 @@ public:
     {
         init();
 
-        speed             = from.speed;
-        lasttimerinterval = from.lasttimerinterval;
-        looping           = from.looping;
-        loop              = from.loop;
-        frame             = from.frame;
-        paused            = from.paused;
-        frames            = from.frames;
+        looping = from.looping;
+        loop    = from.loop;
+        frame   = from.frame;
+        frames  = from.frames;
 
-        if (!paused)
+        if (!from.paused)
             unpause();
     }
 
@@ -145,52 +134,51 @@ public:
         }
     }
 
-    ~Private()
-    {
-        if (frametimer)
-            delete frametimer;
-    }
-
     void pause()
     {
         paused = true;
-        frametimer->stop();
+        if (scheduler && subscription)
+            scheduler->unsubscribe(subscription);
+        subscription = 0;
+    }
+
+    int frameDelay() const
+    {
+        return int(qMax<qint64>(0, qint64(frames.at(frame).period) * 100 / speed));
     }
 
     void unpause()
     {
-        paused = false;
-        restartTimer();
+        if (frames.isEmpty() || subscription || !QCoreApplication::instance() || QCoreApplication::closingDown())
+            return;
+        // Packs may be decoded on workers. Playback belongs to the GUI thread.
+        if (QThread::currentThread() != QCoreApplication::instance()->thread()) {
+            if (thread() == QCoreApplication::instance()->thread())
+                QMetaObject::invokeMethod(this, [this] { unpause(); }, Qt::QueuedConnection);
+            return;
+        }
+        scheduler = &ITEAnimationScheduler::instance();
+        subscription = scheduler->subscribeFrames(this, frameDelay(), [this] { return refresh(); });
+        paused = !subscription;
     }
 
     void restart()
     {
         frame = 0;
-        if (!paused)
-            restartTimer();
+        loop = 0;
+        if (!paused) {
+            pause();
+            unpause();
+        }
     }
 
     int numFrames() const { return frames.count(); }
 
-    void restartTimer()
-    {
-        if (!paused && speed > 0) {
-            int frameperiod = frames[frame].period;
-            int i           = frameperiod >= 0 ? frameperiod * 100 / speed : 0;
-            if (i != lasttimerinterval || !frametimer->isActive()) {
-                lasttimerinterval = i;
-                frametimer->start(i);
-            }
-        } else {
-            frametimer->stop();
-        }
-    }
-
 signals:
     void areaChanged();
 
-public slots:
-    void refresh()
+private:
+    int refresh()
     {
         frame++;
         if (frame >= numFrames()) {
@@ -198,14 +186,15 @@ public slots:
 
             loop++;
             if (looping > 0 && loop >= looping) {
-                frame = numFrames() - 1;
                 pause();
-                restart();
+                loop = 0;
             }
         }
 
+        // A receiver may stop, restart or destroy this animation synchronously.
+        const int delay = paused ? -1 : frameDelay();
         emit areaChanged();
-        restartTimer();
+        return delay;
     }
 };
 //! \endif

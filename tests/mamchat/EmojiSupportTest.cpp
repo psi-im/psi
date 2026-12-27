@@ -1,4 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
+#include "anim.h"
+#include "qiteanimation.h"
+#include <QBuffer>
 #include "widgets/EmojiSupport.h"
 #include "widgets/ReactionUsage.h"
 #include "widgets/iconselect.h"
@@ -46,6 +49,40 @@ class EmojiSupportTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void sharedIconClock()
+    {
+        QImage strip(32, 16, QImage::Format_RGB32);
+        strip.fill(Qt::green);
+        QBuffer encoded;
+        QVERIFY(encoded.open(QIODevice::WriteOnly));
+        QVERIFY(strip.save(&encoded, "PNG"));
+        auto &clock = ITEAnimationScheduler::instance();
+        const int baseline = clock.subscriptionCount();
+        {
+            PsiIcon first;
+            first.setAnim(Anim(encoded.data()));
+            QVERIFY(first.isAnimated());
+            PsiIcon &second = first; // Two views reference the same pack entry.
+            QCOMPARE(clock.subscriptionCount(), baseline);
+            first.activated(false);
+            second.activated(false);
+            QCOMPARE(clock.subscriptionCount(), baseline + 1);
+            QSignalSpy frames(&second, &PsiIcon::pixmapChanged);
+            first.stop();
+            QCOMPARE(clock.subscriptionCount(), baseline + 1);
+            QTRY_VERIFY(!frames.isEmpty());
+            QVERIFY(!first.anim()->paused());
+            second.stop();
+            QCOMPARE(clock.subscriptionCount(), baseline);
+            QCOMPARE(first.frameNumber(), 0);
+            Anim independent(encoded.data());
+            independent.unpause();
+            independent.restart();
+            QCOMPARE(clock.subscriptionCount(), baseline + 1);
+        }
+        QCOMPARE(clock.subscriptionCount(), baseline);
+    }
+
     void rankingCoolsAndAgesAndRoundTrips()
     {
         PsiEmoji::ReactionUsageModel usage(16);
