@@ -26,7 +26,9 @@ public:
     bool matches(const XMPP::Jid &from, const XMPP::Jid &to, const QString &id) const
     {
         const auto *entry = senders_.object(id);
-        return entry && entry->sender == from && entry->sender.compare(to, false);
+        // Some servers return self-addressed messages without a to attribute.
+        // The cached ID already identifies a send to our own account.
+        return entry && entry->sender == from && (to.isEmpty() || entry->sender.compare(to, false));
     }
 
     // A synchronous transport can return the echo before the send completes.
