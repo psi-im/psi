@@ -137,6 +137,8 @@ QWidget *OptionsTabSecurity::widget()
     knownKeys_->setColumnCount(5);
     knownKeys_->setHeaderLabels({ tr("User"), tr("Device ID"), tr("Profile"), tr("Trust"), tr("Fingerprint") });
     knownKeys_->setRootIsDecorated(false);
+    knownKeys_->sortByColumn(0, Qt::AscendingOrder);
+    knownKeys_->setSortingEnabled(true);
     knownKeys_->setSelectionBehavior(QAbstractItemView::SelectRows);
     knownKeys_->setSelectionMode(QAbstractItemView::ExtendedSelection);
     knownKeysLayout->addWidget(knownKeys_, 1);
@@ -179,6 +181,8 @@ QWidget *OptionsTabSecurity::widget()
     ownDevices_->setColumnCount(4);
     ownDevices_->setHeaderLabels({ tr("Device"), tr("Device ID"), tr("Profile"), tr("Fingerprint") });
     ownDevices_->setRootIsDecorated(false);
+    ownDevices_->sortByColumn(0, Qt::AscendingOrder);
+    ownDevices_->setSortingEnabled(true);
     ownDevices_->setSelectionBehavior(QAbstractItemView::SelectRows);
     ownDevices_->setSelectionMode(QAbstractItemView::SingleSelection);
     ownDevicesLayout->addWidget(ownDevices_, 1);
@@ -591,9 +595,8 @@ void OptionsTabSecurity::refreshOmemo()
     for (const auto &device : omemo->devices()) {
         if (device.identityKey.isEmpty())
             continue;
-        auto *item = new QTreeWidgetItem(knownKeys_);
+        auto *item = new DeviceKeyItem(knownKeys_, device.id);
         item->setText(0, device.owner.bare());
-        item->setText(1, QString::number(device.id));
         item->setText(2, omemoProtocolText(device.protocol));
         item->setText(3, trustText(device.trust));
         item->setText(4, formatFingerprint(device.identityKey));
@@ -605,9 +608,8 @@ void OptionsTabSecurity::refreshOmemo()
     for (const auto &device : omemo->devices(account->jid().bare())) {
         if (!device.active || device.id == omemo->ownDeviceId())
             continue;
-        auto *item = new QTreeWidgetItem(ownDevices_);
+        auto *item = new DeviceKeyItem(ownDevices_, device.id);
         item->setText(0, device.label.isEmpty() ? tr("Unnamed device") : device.label);
-        item->setText(1, QString::number(device.id));
         item->setText(2, omemoProtocolText(device.protocol));
         item->setText(3, formatFingerprint(device.identityKey));
         item->setToolTip(3, legacyTooltip(device.identityKey));

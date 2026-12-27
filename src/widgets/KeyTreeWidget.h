@@ -53,4 +53,20 @@ private:
     bool columnsFitted_ = false;
 };
 
+// Keep device identifiers ungrouped even in locales with digit separators.
+class DeviceKeyItem final : public QTreeWidgetItem {
+public:
+    DeviceKeyItem(QTreeWidget *tree, quint32 id) : QTreeWidgetItem(tree)
+    {
+        setText(1, QString::number(id));
+    }
+
+    bool operator<(const QTreeWidgetItem &other) const override
+    {
+        if (treeWidget() && treeWidget()->sortColumn() == 1)
+            return text(1).toUInt() < other.text(1).toUInt();
+        return QTreeWidgetItem::operator<(other);
+    }
+};
+
 #endif // KEYTREEWIDGET_H
