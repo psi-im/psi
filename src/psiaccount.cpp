@@ -487,6 +487,28 @@ class PsiAccount::Private : public Alertable {
 public:
     SelfChatEcho selfChatEcho;
 
+    void noteSelfChatDelivery(const Jid &peer, const QString &id, SelfChatEcho::Event event)
+    {
+        if (!selfChatEcho.confirm(id, event))
+            return;
+
+        // Project the echo as a local delivery receipt. Never send it back
+        // over XMPP or treat it as an archive ID or a displayed marker.
+        Message receipt(client->jid());
+        receipt.setFrom(peer);
+        receipt.setType(Message::Type::Chat);
+        receipt.setTimeStamp(QDateTime::currentDateTime());
+        receipt.setMessageReceipt(ReceiptReceived);
+        receipt.setMessageReceiptId(id);
+        MessageEvent::Ptr stored(new MessageEvent(receipt, account));
+        stored->setOriginLocal(false);
+        account->logEvent(peer, stored, EDB::Contact);
+
+        const auto update = MessageView::receiptMessage(id);
+        for (auto *chat : account->findChatDialogs(peer, false))
+            chat->dispatchMessage(update);
+    }
+
     Private(PsiAccount *parent) : Alertable(parent), account(parent), xmlRingbuf(1000)
     {
         reconnectDelayTimer_ = new QTimer(this);
@@ -1278,6 +1300,9 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
         // The sending OMEMO device has no recipient key for its own local echo.
         if (methodId == QStringLiteral("omemo") && SelfChatEcho::isDirectMessage(stanza)
             && d->selfChatEcho.matches(from, to, stanza.attribute(QStringLiteral("id")))) {
+            if (purpose == Client::EncryptionSessionPurpose::Message
+                || (purpose == Client::EncryptionSessionPurpose::Carbon && SelfChatEcho::isReceivedCarbon(stanza)))
+                d->noteSelfChatDelivery(from, stanza.attribute(QStringLiteral("id")), SelfChatEcho::Event::Received);
             auto *job = new EncryptionJob(d->client);
             job->fail(EncryptionJob::Error::DuplicateMessage);
             return job;
@@ -3406,8 +3431,12 @@ void PsiAccount::client_messageReceived(const Message &m)
     }
     Message dm = _m.displayMessage();
     if ((dm.type() == Message::Type::Chat || dm.type() == Message::Type::Normal)
-        && d->selfChatEcho.matches(dm.from(), dm.to(), dm.id()))
+        && d->selfChatEcho.matches(dm.from(), dm.to(), dm.id())) {
+        if (_m.forwarded().type() == Forwarding::ForwardedNone
+            || _m.forwarded().type() == Forwarding::ForwardedCarbonsReceived)
+            d->noteSelfChatDelivery(dm.from(), dm.id(), SelfChatEcho::Event::Received);
         return;
+    }
     AccountIncomingMessage incoming(_m, metadata);
 #ifdef GROUPCHAT
     // Bind the sender before storage checks or asynchronous OpenPGP work.
@@ -5804,6 +5833,9 @@ void PsiAccount::finishSentMessage(const Message &sent, bool log, const QString 
     } else if (delivery) {
         delivery->finishHistoryCommit(0);
     }
+
+    if (sent.messageReceipt() == ReceiptRequest && sent.to().compare(d->client->jid(), false))
+        d->noteSelfChatDelivery(sent.to(), sent.id(), SelfChatEcho::Event::ReceiptRequested);
 
     // don't sound when sending groupchat messages or message events
     if (sent.type() != Message::Type::Groupchat && !sent.body().isEmpty() && log)

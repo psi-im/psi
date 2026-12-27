@@ -281,6 +281,39 @@ private slots:
         QVERIFY(!echoes.matches(desktop, self, QStringLiteral("other-id")));
     }
 
+    void selfChatEchoConfirmsDeliveryOnceInEitherOrder()
+    {
+        using Event = SelfChatEcho::Event;
+        const Jid desktop("me@example.org/desktop"), self("me@example.org");
+        const auto id = QStringLiteral("outgoing");
+        SelfChatEcho echoes;
+        QVERIFY(!echoes.confirm(id, Event::Received));
+        echoes.remember(desktop, self, id);
+        QVERIFY(!echoes.confirm(id, Event::ReceiptRequested));
+        QVERIFY(echoes.confirm(id, Event::Received));
+        QVERIFY(!echoes.confirm(id, Event::Received));
+        QVERIFY(echoes.matches(desktop, self, id));
+
+        const auto early = QStringLiteral("early");
+        echoes.remember(desktop, self, early);
+        QVERIFY(!echoes.confirm(early, Event::Received));
+        QVERIFY(!echoes.confirm(early, Event::Received));
+        QVERIFY(echoes.confirm(early, Event::ReceiptRequested));
+        QVERIFY(!echoes.confirm(early, Event::ReceiptRequested));
+
+        QDomDocument doc;
+        const auto ns = QStringLiteral("urn:xmpp:carbons:2");
+        auto sent = doc.createElementNS(ns, QStringLiteral("sent"));
+        auto received = doc.createElementNS(ns, QStringLiteral("received"));
+        auto forwarded = doc.createElement(QStringLiteral("forwarded"));
+        auto message = doc.createElement(QStringLiteral("message"));
+        forwarded.appendChild(message);
+        sent.appendChild(forwarded);
+        QVERIFY(!SelfChatEcho::isReceivedCarbon(message));
+        received.appendChild(forwarded);
+        QVERIFY(SelfChatEcho::isReceivedCarbon(message));
+    }
+
     void privateRoomChatUsesInnerCarbonAndFullReceiptAddress()
     {
         Fixture f;
