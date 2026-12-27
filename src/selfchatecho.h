@@ -20,15 +20,42 @@ public:
     void remember(const XMPP::Jid &sender, const XMPP::Jid &recipient, const QString &id)
     {
         if (!id.isEmpty() && !sender.resource().isEmpty() && sender.compare(recipient, false))
-            senders_.insert(id, new XMPP::Jid(sender));
+            senders_.insert(id, new Entry { sender });
     }
 
     bool matches(const XMPP::Jid &from, const XMPP::Jid &to, const QString &id) const
     {
-        const auto *sender = senders_.object(id);
-        return sender && *sender == from && sender->compare(to, false);
+        const auto *entry = senders_.object(id);
+        return entry && entry->sender == from && entry->sender.compare(to, false);
+    }
+
+    // A synchronous transport can return the echo before the send completes.
+    // Only a received carbon or direct delivery counts, never a sent carbon.
+    enum class Event { ReceiptRequested, Received };
+    bool confirm(const QString &id, Event event)
+    {
+        auto *entry = senders_.object(id);
+        if (!entry || (entry->requested && entry->received))
+            return false;
+        if (event == Event::ReceiptRequested)
+            entry->requested = true;
+        else
+            entry->received = true;
+        return entry->requested && entry->received;
+    }
+
+    static bool isReceivedCarbon(const QDomElement &message)
+    {
+        const auto carbon = message.parentNode().parentNode().toElement();
+        return carbon.namespaceURI() == QLatin1String("urn:xmpp:carbons:2")
+            && carbon.localName() == QLatin1String("received");
     }
 
 private:
-    QCache<QString, XMPP::Jid> senders_ { 256 };
+    struct Entry {
+        XMPP::Jid sender;
+        bool      requested = false;
+        bool      received  = false;
+    };
+    QCache<QString, Entry> senders_ { 256 };
 };
