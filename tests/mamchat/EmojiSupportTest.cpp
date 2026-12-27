@@ -3,6 +3,8 @@
 #include "widgets/ReactionUsage.h"
 #include "widgets/iconselect.h"
 #include "iconset.h"
+#include "anim.h"
+#include <QBuffer>
 #include <QAbstractButton>
 #include <QLineEdit>
 #include <QFont>
@@ -150,6 +152,50 @@ private slots:
         QTest::keyClick(search, Qt::Key_Return);
         QCOMPARE(composer.size(), 1);
         QCOMPARE(composer.first().first().toString(), QStringLiteral(":face1999:"));
+    }
+
+    void animatedPickerOnlyMovesTheHighlightedCopy()
+    {
+        // Anim accepts a horizontal strip of square frames.
+        QImage strip(48, 24, QImage::Format_RGB32);
+        strip.fill(Qt::red);
+        for (int y = 0; y < 24; ++y)
+            for (int x = 24; x < 48; ++x)
+                strip.setPixelColor(x, y, Qt::blue);
+        QBuffer buffer;
+        QVERIFY(buffer.open(QIODevice::WriteOnly));
+        QVERIFY(strip.save(&buffer, "PNG"));
+        PsiIcon icon;
+        const auto code = QString::fromUtf8("👍");
+        icon.setName(QStringLiteral("thumb"));
+        icon.setText({ PsiIcon::IconText(QString(), code) });
+        icon.setAnim(Anim(buffer.data()));
+        QVERIFY(icon.isAnimated());
+        Iconset pack;
+        pack.setIcon(icon.name(), icon);
+        const auto *shared = pack.icon(icon.name());
+        QVERIFY(shared && shared->anim());
+        IconSelectPopup picker;
+        picker.setIconset(pack);
+        picker.restoreRanking({}, { code });
+        picker.popup(QPoint(50, 50));
+        QTRY_VERIFY(picker.isVisible());
+        auto *grid = picker.findChild<QWidget *>(QStringLiteral("emotsSelect"));
+        auto *recent = picker.findChild<QWidget *>(QStringLiteral("recentSelect"));
+        auto *search = picker.findChild<QLineEdit *>();
+        QVERIFY(grid && recent && search);
+        QTest::keyClick(grid, Qt::Key_Down);
+        QVERIFY(!shared->anim()->paused());
+        QTRY_COMPARE(shared->frameNumber(), 1);
+        QCOMPARE(grid->grab().toImage().pixelColor(8, 8), QColor(Qt::blue));
+        QCOMPARE(recent->grab().toImage().pixelColor(8, 8), QColor(Qt::red));
+        search->setText(QStringLiteral("absent"));
+        QVERIFY(shared->anim()->paused());
+        QCOMPARE(shared->frameNumber(), 0);
+        QTest::keyClick(recent, Qt::Key_Down);
+        QVERIFY(!shared->anim()->paused());
+        picker.close();
+        QVERIFY(shared->anim()->paused());
     }
 
     void classicSmileysConvertOnlyCompleteTokens()
