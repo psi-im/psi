@@ -189,18 +189,15 @@ span.emojis {
               const quint64 autoLimit = attrs.value(QLatin1String("auto")).toULongLong();
               const bool previews = attrs.value(QLatin1String("preview")) != QLatin1String("false");
 
-              if (previews && item->mimeType().startsWith(QLatin1String("audio/"))) {
+              const bool audio = item->mimeType().startsWith(QLatin1String("audio/"));
+              if (previews && (audio || item->mimeType().startsWith(QLatin1String("video/")))) {
                   item->autoDownload(autoLimit);
-                  return { d->voiceMsgCtrl->makeFormat(source, opener, true), "" };
-              }
-
-              if (previews && item->mimeType().startsWith(QLatin1String("video/"))) {
-                  item->autoDownload(autoLimit);
-                  auto format = d->videoCtrl->makeFormat(source, opener, QSize(320, 220), true);
+                  auto format = audio ? d->voiceMsgCtrl->makeFormat(source, opener, true)
+                                      : d->videoCtrl->makeFormat(source, opener, QSize(320, 220), true);
                   const auto link = item->simpleSource();
                   if (link.isValid() && !link.host().isEmpty()
                       && (link.scheme() == QLatin1String("https") || link.scheme() == QLatin1String("http")))
-                      format.setProperty(VideoLink, link.toString(QUrl::FullyEncoded));
+                      format.setProperty(audio ? AudioLink : VideoLink, link.toString(QUrl::FullyEncoded));
                   return { format, "" };
               }
 

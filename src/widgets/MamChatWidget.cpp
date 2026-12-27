@@ -5509,12 +5509,14 @@ QMenu *MamChatWidget::createMessageContextMenu(const QString &key, QWidget *targ
         prose && textWidgetClicked(prose)) {
         const QPoint point = prose->viewport()->mapFromGlobal(globalPosition);
         const auto object = prose->objectAt(point);
-        const auto videoLink = object ? object->stringProperty(PsiTextView::VideoLink) : QString();
-        if (!videoLink.isEmpty()) {
+        const bool audio = object && object->hasProperty(PsiTextView::AudioLink);
+        const auto property = audio ? PsiTextView::AudioLink : PsiTextView::VideoLink;
+        const auto mediaLink = object ? object->stringProperty(property) : QString();
+        if (!mediaLink.isEmpty()) {
             menu->addSeparator();
             auto *copy = menu->addAction(tr("Copy link address"));
-            copy->setObjectName(QStringLiteral("mamCopyVideoLink"));
-            connect(copy, &QAction::triggered, this, [videoLink] { QApplication::clipboard()->setText(videoLink); });
+            copy->setObjectName(audio ? QStringLiteral("mamCopyAudioLink") : QStringLiteral("mamCopyVideoLink"));
+            connect(copy, &QAction::triggered, this, [mediaLink] { QApplication::clipboard()->setText(mediaLink); });
         } else if (object && object->isImageFormat()) {
             const auto image = object->toImageFormat();
             const auto &message = items_.at(at).message;

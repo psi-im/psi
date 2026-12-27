@@ -1458,52 +1458,70 @@ private slots:
         QCOMPARE(clock.subscriptionCount(), before);
     }
 
-    void videoPreviewContextMenu_data()
+    void mediaPreviewContextMenu_data()
     {
+        QTest::addColumn<bool>("audio");
         QTest::addColumn<QString>("source");
         QTest::addColumn<bool>("copyable");
-        QTest::newRow("https") << QStringLiteral("https://cdn.example.org/a%20b.mp4?k=abc%2Fdef&n=1") << true;
-        QTest::newRow("internal") << QStringLiteral("share:video") << false;
-        QTest::newRow("local") << QStringLiteral("file:///tmp/movie.mp4") << false;
+        QTest::newRow("https") << false << QStringLiteral("https://cdn.example.org/a%20b.mp4?k=abc%2Fdef&n=1") << true;
+        QTest::newRow("internal") << false << QStringLiteral("share:video") << false;
+        QTest::newRow("local") << false << QStringLiteral("file:///tmp/movie.mp4") << false;
+        QTest::newRow("audio-https") << true << QStringLiteral("https://cdn.example.org/a%20b.ogg?k=abc%2Fdef&n=1") << true;
+        QTest::newRow("audio-http") << true << QStringLiteral("http://cdn.example.org/song.mp3") << true;
+        QTest::newRow("audio-internal") << true << QStringLiteral("share:audio") << false;
+        QTest::newRow("audio-local") << true << QStringLiteral("file:///tmp/voice.ogg") << false;
+        QTest::newRow("audio-no-host") << true << QStringLiteral("https:/voice.ogg") << false;
     }
 
-    void videoPreviewContextMenu()
+    void mediaPreviewContextMenu()
     {
+        QFETCH(bool, audio);
         QFETCH(QString, source);
         QFETCH(bool, copyable);
         FileSharingDeviceOpener opener, account;
         opener.accounts.insert(QStringLiteral("account-a"), &account);
-        FileSharingItem video(QStringLiteral("video/mp4"));
-        video.source_ = QUrl(source);
-        video.urlOnly_ = true;
-        video.cached_ = false;
-        account.items.insert(QStringLiteral("movie"), &video);
+        FileSharingItem media(audio ? QStringLiteral("audio/ogg") : QStringLiteral("video/mp4"));
+        media.source_ = QUrl(source);
+        media.urlOnly_ = true;
+        media.cached_ = false;
+        account.items.insert(QStringLiteral("media"), &media);
         MamChatWidget chat;
         chat.resize(600, 450);
         chat.setMediaOpener(&opener);
         chat.setHistoryLoading(true);
-        chat.appendMessage(message(QStringLiteral("video-link"),
-                                   QStringLiteral(R"(<share id="movie" account="account-a"/>)")));
+        chat.appendMessage(message(QStringLiteral("media-link"),
+                                   QStringLiteral(R"(<share id="media" account="account-a"/>)")));
         chat.show();
         QTRY_VERIFY(chat.itemWidget(0));
         auto *body = chat.itemWidget(0)->findChild<ChatMessageText *>();
         QVERIFY(body);
         QTRY_VERIFY(body->viewport()->isVisible());
-        QTRY_VERIFY(body->viewport()->findChild<QWidget *>(QStringLiteral("qite-video-player")));
-        auto *player = body->viewport()->findChild<QWidget *>(QStringLiteral("qite-video-player"));
-        QTRY_VERIFY(player->isVisible());
-        const QPoint center = player->rect().center();
-        auto *target = player->childAt(center);
-        if (!target)
-            target = player;
-        const QPoint global = player->mapToGlobal(center);
+        QWidget *target = body->viewport();
+        QPoint global;
+        if (audio) {
+            // Qite paints the audio controls directly on the text viewport.
+            const auto point = body->cursorRect(QTextCursor(body->document())).topLeft() + QPoint(8, 8);
+            QVERIFY(body->objectAt(point).has_value());
+            global = target->mapToGlobal(point);
+        } else {
+            QTRY_VERIFY(target->findChild<QWidget *>(QStringLiteral("qite-video-player")));
+            auto *player = target->findChild<QWidget *>(QStringLiteral("qite-video-player"));
+            QTRY_VERIFY(player->isVisible());
+            const QPoint center = player->rect().center();
+            target = player->childAt(center);
+            if (!target)
+                target = player;
+            global = player->mapToGlobal(center);
+        }
         QContextMenuEvent event(QContextMenuEvent::Mouse, target->mapFromGlobal(global), global);
         QApplication::sendEvent(target, &event);
         auto *menu = chat.findChild<QMenu *>(QStringLiteral("mamMessageContextMenu"));
         QVERIFY(menu);
-        auto *copy = menu->findChild<QAction *>(QStringLiteral("mamCopyVideoLink"));
+        const auto actionName = audio ? QStringLiteral("mamCopyAudioLink") : QStringLiteral("mamCopyVideoLink");
+        auto *copy = menu->findChild<QAction *>(actionName);
         QCOMPARE(bool(copy), copyable);
         if (copy) {
+            QApplication::clipboard()->clear();
             copy->trigger();
             QCOMPARE(QApplication::clipboard()->text(), source);
         }
