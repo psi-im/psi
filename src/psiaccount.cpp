@@ -26,6 +26,7 @@
 #include "psiaccount.h"
 #include "Certificates/CertificateDisplayDialog.h"
 #include "Certificates/CertificateHelpers.h"
+#include "accountclientidentity.h"
 #include "accountconnectionguard.h"
 #include "accountincomingmessage.h"
 #include "accountoutgoingmessage.h"
@@ -2041,18 +2042,9 @@ void PsiAccount::setUserAccount(const UserAccount &_acc)
 
 void PsiAccount::updateClientVersionInfo()
 {
-    const auto cvPropGet = [this](const char *prop, const QString &defValue) {
-        auto it = d->clientVersionInfo.find(QLatin1String(prop));
-        auto ret
-            = it != d->clientVersionInfo.end() && it.value().canConvert<QString>() ? it.value().toString() : defValue;
-        return ret.isNull() ? defValue : ret;
-    };
-
-    d->client->setOSName(cvPropGet("os-name", SystemInfo::instance()->osName()));
-    d->client->setOSVersion(cvPropGet("os-version", SystemInfo::instance()->osVersion()));
-    d->client->setClientName(cvPropGet("client-name", ApplicationInfo::name()));
-    d->client->setClientVersion(cvPropGet("client-version", ApplicationInfo::version()));
-    d->client->setCaps(CapsSpec(cvPropGet("caps-node", ApplicationInfo::capsNode()), QCryptographicHash::Sha1));
+    AccountClientIdentity::apply(*d->client, d->clientVersionInfo,
+                                 { ApplicationInfo::name(), ApplicationInfo::version(), SystemInfo::instance()->osName(),
+                                   SystemInfo::instance()->osVersion(), ApplicationInfo::capsNode() });
 }
 
 void PsiAccount::deleteQueueFile()

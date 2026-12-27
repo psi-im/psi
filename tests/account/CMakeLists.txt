@@ -95,6 +95,14 @@ if(ACCOUNT_IRIS_TARGET)
     add_test(NAME account_chat_message_content COMMAND account_chat_message_content_test)
     set_tests_properties(account_chat_message_content PROPERTIES TIMEOUT 15)
 
+    add_executable(account_caps_identity_test clientidentity.cpp)
+    set_target_properties(account_caps_identity_test PROPERTIES AUTOMOC ON)
+    target_include_directories(account_caps_identity_test PRIVATE ../../src)
+    target_link_libraries(account_caps_identity_test PRIVATE ${ACCOUNT_IRIS_TARGET}
+        ${ACCOUNT_IRIS_STATIC_CYCLE} Qt${QT_DEFAULT_MAJOR_VERSION}::Xml Qt${QT_DEFAULT_MAJOR_VERSION}::Test)
+    add_test(NAME account_caps_identity COMMAND account_caps_identity_test)
+    set_tests_properties(account_caps_identity PROPERTIES TIMEOUT 20)
+
     add_executable(account_caps_disk_cache_test capsdiskcachetest.cpp ../../src/psicapsregsitry.cpp)
     set_target_properties(account_caps_disk_cache_test PROPERTIES AUTOMOC ON)
     target_include_directories(account_caps_disk_cache_test PRIVATE ../../src)
