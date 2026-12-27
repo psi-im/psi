@@ -13,7 +13,7 @@ pacman --noconfirm -S --needed \
     mingw-w64-x86_64-ccache \
     mingw-w64-x86_64-cmake \
     mingw-w64-x86_64-ninja \
-    mingw-w64-x86_64-nsis \
+    mingw-w64-ucrt-x86_64-nsis \
     mingw-w64-x86_64-pkgconf \
     mingw-w64-x86_64-python \
     mingw-w64-x86_64-minizip \

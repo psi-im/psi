@@ -96,11 +96,19 @@ jobs:
             mingw-w64-x86_64-ccache
             mingw-w64-x86_64-cmake
             mingw-w64-x86_64-ninja
-            mingw-w64-x86_64-nsis
             mingw-w64-x86_64-pkgconf
             mingw-w64-x86_64-python
             mingw-w64-x86_64-minizip
             mingw-w64-x86_64-openssl
+
+      # NSIS runs on the build host only. Keep UCRT64 out of the target toolchain's PATH.
+      - name: Install NSIS for packaging
+        if: inputs.package
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          pacman --noconfirm -S --needed mingw-w64-ucrt-x86_64-nsis
+          /ucrt64/bin/makensis.exe -VERSION
 
       # MSYS2 stopped building libsrtp for the deprecated MINGW64 environment
       # (2.8.1 exists only for UCRT64/CLANG64). Its last MINGW64 build is still

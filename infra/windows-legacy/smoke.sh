@@ -11,9 +11,10 @@ pacman -Q mingw-w64-x86_64-qt5-base mingw-w64-x86_64-qt5-tools \
 test "$(pacman -Q mingw-w64-x86_64-qt5-base)" = \
     'mingw-w64-x86_64-qt5-base 5.15.19+kde+r96-4'
 
-for tool in cmake ninja ccache git python makensis objdump zip unzip pkg-config; do
+for tool in cmake ninja ccache git python objdump zip unzip pkg-config; do
     command -v "$tool"
 done
+/ucrt64/bin/makensis.exe -VERSION
 # Qt5 tools are sometimes suffixed in MSYS2.
 test -f /mingw64/bin/windeployqt.exe || test -f /mingw64/bin/windeployqt-qt5.exe
 test -f /mingw64/lib/cmake/Qt5Keychain/Qt5KeychainConfig.cmake
