@@ -998,6 +998,7 @@ void ChatDlg::incomingMessage(const Message &m, RttDelivery rtt, const MessageEv
             }
         }
     }
+    const bool local = (delivery && delivery->originLocal()) || m.forwarded().type() == Forwarding::ForwardedCarbonsSent;
     historyState = false;
     if (dm.body().isEmpty() && dm.subject().isEmpty() && !MessageFileShares::hasFileShares(dm)) {
         // Event message
@@ -1011,12 +1012,12 @@ void ChatDlg::incomingMessage(const Message &m, RttDelivery rtt, const MessageEv
             setContactChatState(dm.chatState());
         }
         MessageView protocol(MessageView::System);
-        if (MessageView::protocolMessage(dm, m.forwarded().type() == Forwarding::ForwardedCarbonsSent, protocol))
+        if (MessageView::protocolMessage(dm, local, protocol))
             displayMessage(protocol);
     } else {
         // Only conversational messages change the implicit reply thread.
         if (matchingResource && !dm.spooled() && dm.replaceId().isEmpty()
-            && m.forwarded().type() != Forwarding::ForwardedCarbonsSent)
+            && !local)
             currentThread_ = dm.thread();
         // Check if user requests event messages
         sendComposingEvents_ = dm.containsEvent(ComposingEvent);
@@ -1028,7 +1029,7 @@ void ChatDlg::incomingMessage(const Message &m, RttDelivery rtt, const MessageEv
         } else {
             setContactChatState(XMPP::StateNone);
         }
-        appendMessage(m, m.forwarded().type() == Forwarding::ForwardedCarbonsSent, 0, {}, {}, delivery);
+        appendMessage(m, local, 0, {}, {}, delivery);
     }
 }
 
@@ -1119,7 +1120,7 @@ void ChatDlg::appendMessage(const Message &m, bool local, qint64 historyId, cons
     mv.setRetractionTargetId(MessageView::retractionTarget(dm));
     // A local echo of a message being sent learns its encryption state later
     // (outgoingMessageSecurity); received and stored messages know it now.
-    if (!local || historyId > 0 || !archiveId.isEmpty())
+    if (!local || historyId > 0 || !archiveId.isEmpty() || dm.wasEncrypted())
         mv.setEncrypted(dm.wasEncrypted(), dm.encryptionProtocol());
     mv.setHistoryId(historyId);
     mv.setMessageState(messageState);

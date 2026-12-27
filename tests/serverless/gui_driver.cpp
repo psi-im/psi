@@ -1013,12 +1013,77 @@ public:
         stage = 3;
     }
 
+    void selfChatStep(bool sender)
+    {
+        const QString peer = QStringLiteral("user01@localhost");
+        const QString plain = QStringLiteral("self-chat-plain");
+        const QString encrypted = QStringLiteral("omemo-ui-self-chat");
+        if (reviewOmemo(QStringLiteral("Your account (%1)").arg(peer), false))
+            return;
+        if (stage == 0 && omemoBarrier("chat")) {
+            stage = 1;
+            if (!QDesktopServices::openUrl(QUrl("xmpp:" + peer + "?message;type=chat")))
+                fail("Cannot open self chat");
+        } else if (stage == 1) {
+            for (auto *widget : QApplication::allWidgets()) {
+                if (!widget->inherits("ChatDlg") || !widget->isVisible() || !composer(widget))
+                    continue;
+                chat = widget;
+                stage = 2;
+                qInfo("SELF CHAT READY");
+                return;
+            }
+        } else if (stage == 2 && omemoBarrier("plain")) {
+            stage = 3;
+            if (sender && !sendChatMessage(chat, plain))
+                fail("Cannot send plaintext to self");
+        } else if (stage == 3 && visibleRoomBodies().contains(plain)) {
+            stage = 4;
+            qInfo("SELF CHAT PLAIN");
+        } else if (stage == 4 && omemoBarrier("encrypt")) {
+            if (!sender) {
+                stage = 6;
+                return;
+            }
+            auto *menu = encryptionMenu(chat);
+            if (!menu || !QMetaObject::invokeMethod(menu, "aboutToShow", Qt::DirectConnection))
+                return;
+            for (auto *action : menu->actions()) {
+                if (action->data().toString() == QStringLiteral("omemo") && action->isEnabled()) {
+                    stage = 5;
+                    action->trigger();
+                    return;
+                }
+            }
+        } else if (stage == 5) {
+            stage = 6;
+            if (!sendChatMessage(chat, encrypted))
+                fail("Cannot send OMEMO to self");
+        } else if (stage == 6 && visibleRoomBodies().contains(encrypted)) {
+            stage = 7;
+            qInfo("SELF CHAT ENCRYPTED");
+        } else if (stage == 7 && omemoBarrier("verify")) {
+            stage = 8;
+            QTimer::singleShot(1000, chat, [this, plain, encrypted] {
+                const auto bodies = visibleRoomBodies();
+                if (bodies.count(plain) != 1 || bodies.count(encrypted) != 1)
+                    fail("Expected one copy of each self message");
+                else
+                    qInfo("SELF CHAT VERIFIED");
+            });
+        }
+    }
+
     void omemoStep()
     {
         if (elapsed.elapsed() > ((qEnvironmentVariableIsSet("PSI_UI_OMEMO_HISTORY")
                                   || qEnvironmentVariableIsSet("PSI_UI_OMEMO_FILE")) ? 420000 : 120000)) {
             qCritical().noquote() << "UI-PROBE OMEMO RENDERED:" << otrRenderedMessages();
             fail("First-contact OMEMO timed out");
+            return;
+        }
+        if (qEnvironmentVariableIsSet("PSI_UI_SELF_CHAT")) {
+            selfChatStep(qEnvironmentVariable("PSI_UI_OMEMO_ROLE") == "alice");
             return;
         }
         if (qEnvironmentVariable("PSI_UI_OMEMO_ROLE") == "cleanup-restart") {

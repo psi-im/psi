@@ -17,6 +17,49 @@ public:
         return type.isEmpty() || type == QLatin1String("normal") || type == QLatin1String("chat");
     }
 
+    // A sibling resource can send to our bare JID. Direct delivery may
+    // omit "to", but a carbon for another conversation must never match.
+    static bool sibling(const XMPP::Jid &owner, const XMPP::Jid &from, const XMPP::Jid &to, bool direct)
+    {
+        return !from.resource().isEmpty() && from != owner && from.compare(owner, false)
+            && ((direct && to.isEmpty()) || to.compare(owner, false));
+    }
+
+    static QString siblingKey(const XMPP::Jid &from, const QString &origin, const QString &id)
+    {
+        if (origin.isEmpty() && id.isEmpty())
+            return {};
+        return from.full() + QChar(0) + (origin.isEmpty() ? id : origin);
+    }
+
+    // A second encrypted envelope may reach Iris while the first copy
+    // is waiting for local history. Record delivery, never acceptance,
+    // until a decoded message has passed the history check.
+    void noteEnvelope(const QString &key)
+    {
+        if (!key.isEmpty())
+            received_.insert(key, new bool(true));
+    }
+    bool consumeEnvelope(const QString &key) { return received_.remove(key); }
+
+    bool seen(const QString &key) const { return siblings_.contains(key); }
+    void rememberSibling(const QString &key, const QString &id)
+    {
+        if (!key.isEmpty())
+            siblings_.insert(key, new QString(id));
+    }
+
+    // Keep the key for replay suppression after consuming the receipt.
+    QString takeDelivery(const QString &key)
+    {
+        auto *id = siblings_.object(key);
+        if (!id)
+            return {};
+        QString result;
+        result.swap(*id);
+        return result;
+    }
+
     void remember(const XMPP::Jid &sender, const XMPP::Jid &recipient, const QString &id)
     {
         if (!id.isEmpty() && !sender.resource().isEmpty() && sender.compare(recipient, false))
@@ -59,5 +102,7 @@ private:
         bool      requested = false;
         bool      received  = false;
     };
+    QCache<QString, bool> received_ { 256 };
+    QCache<QString, QString> siblings_ { 256 };
     QCache<QString, Entry> senders_ { 256 };
 };

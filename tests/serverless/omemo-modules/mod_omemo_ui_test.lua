@@ -44,7 +44,8 @@ local function audit_message(event)
         end
         return
     end
-    if not ((from == "user01@localhost" and to == "user02@localhost")
+    if not ((from == "user01@localhost" and to == from)
+        or (from == "user01@localhost" and to == "user02@localhost")
         or (from == "user02@localhost" and to == "user01@localhost")) then return end
     if stanza:get_child("rtt", "urn:xmpp:rtt:0") then
         module:log("error", "OMEMO_UI_PLAINTEXT_RTT %s %s", from, to)

@@ -89,7 +89,7 @@ def verify_upload_limit(client, inputs):
     print(f"OMEMO_UI_UPLOAD_LIMIT limit={limits[0]} sizes={sizes}", flush=True)
 
 
-def devices_ready(client, wire_profile):
+def devices_ready(client, wire_profile, minimum=1):
     node = ("eu.siacs.conversations.axolotl.devicelist" if wire_profile == "legacy"
             else "urn:xmpp:omemo:2:devices")
     client.send(f"<iq type='get' id='devices-check'><pubsub xmlns='http://jabber.org/protocol/pubsub'>"
@@ -98,7 +98,7 @@ def devices_ready(client, wire_profile):
         response = ET.fromstring(client.iq("devices-check"))
     except RuntimeError:
         return False
-    return any(element.tag.endswith("}device") for element in response.iter())
+    return len({e.get("id") for e in response.iter() if e.tag.endswith("}device") and e.get("id")}) >= minimum
 
 
 def signed_presence_ready(client, user, require_signature=True):
@@ -252,6 +252,8 @@ def run(args, base):
     barriers = base / "barriers"
     barriers.mkdir()
     roles = {"alice": "user01", "bob": "user02"}
+    if args.self_chat:
+        roles["bob"] = roles["alice"]
     processes = []
     clients = []
     keyrings = {}
@@ -295,7 +297,7 @@ def run(args, base):
             if require_key_filter:
                 keyrings["mixed"] = base / "mixed-key"
                 mixed_id, mixed_key = generate_key(keyrings["mixed"], "Mixed import probe <mixed@localhost>")
-        for user in roles.values():
+        for user in dict.fromkeys(roles.values()):
             clients.append(fixture(args.port, user))
         if args.muc_jingle or args.solo_muc:
             prepare_file_room(clients, args.solo_muc)
@@ -306,6 +308,9 @@ def run(args, base):
         for role, user in roles.items():
             home = base / role
             profile(home, args.port, "default", user, "ci-pass-" + user[-2:])
+            if args.self_chat:
+                path = home / "profiles/default/accounts.xml"
+                path.write_text(path.read_text().replace("psi-runtime", "psi-" + role))
             if args.shared_muc:
                 # The standard fixture gives both independent profiles the same ID.
                 ns = "{http://psi-im.org/options}"
@@ -368,6 +373,11 @@ def run(args, base):
                        LANG="C.UTF-8", PSI_UI_OMEMO_ROLE=role,
                        PSI_UI_OMEMO_PROFILE=args.profile, PSI_UI_OMEMO_BARRIERS=str(barriers),
                        QT_LOGGING_RULES="psi.omemo.trust.debug=true")
+            if args.self_chat:
+                env["PSI_UI_SELF_CHAT"] = "1"
+                if role == "bob":
+                    # Serialize initial publication to avoid racing two empty PEP lists.
+                    wait_for(lambda: devices_ready(clients[0], args.profile), "first device", processes)
             if args.shared_muc and role == "alice":
                 shared_env = env.copy()
             if history:
@@ -421,6 +431,41 @@ def run(args, base):
 
         def marker(text):
             return all(text in (logs / (role + ".log")).read_text() for role in roles)
+
+        if args.self_chat:
+            wait_for(lambda: devices_ready(clients[0], args.profile, 2), "two own devices", processes)
+            clients.pop().close()
+            (barriers / "chat").touch()
+            wait_for(lambda: marker("SELF CHAT READY"), "two self chats", processes)
+            (barriers / "plain").touch()
+            wait_for(lambda: marker("SELF CHAT PLAIN"), "plaintext on both resources", processes)
+            (barriers / "encrypt").touch()
+            wait_for(lambda: marker("SELF CHAT ENCRYPTED"), "decrypted text on both resources", processes)
+            expected = {"self-chat-plain": False, "omemo-ui-self-chat": True}
+
+            def committed(role):
+                path = base / role / "profiles/default/history/history.db"
+                with sqlite3.connect(f"file:{path.resolve()}?mode=ro", uri=True) as db:
+                    rows = db.execute(
+                        "SELECT e.m_text,e.direction,e.extra_data,e.message_flags FROM events e JOIN contacts c ON c.id=e.contact_id "
+                        "WHERE c.jid='user01@localhost' AND e.m_text IN (?,?)", tuple(expected)).fetchall()
+                if len(rows) != len({r[0] for r in rows}):
+                    raise RuntimeError(f"{role}: duplicate self-chat history")
+                for body, direction, extras, flags in rows:
+                    if role == "bob" and not (flags & 2):  # MessageState::Delivered
+                        return False
+                    if direction != EDB_OUTGOING or bool(json.loads(extras or "{}").get("psi:encrypted")) != expected[body]:
+                        raise RuntimeError(f"{role}: incorrect direction or encryption for {body}")
+                return len(rows) == 2
+
+            wait_for(lambda: all(committed(role) for role in roles), "outgoing self-chat rows", processes)
+            (barriers / "verify").touch()
+            wait_for(lambda: marker("SELF CHAT VERIFIED"), "stable single UI copies", processes)
+            for role in roles:
+                if not committed(role):
+                    raise RuntimeError("Self-chat history changed")
+            print("SELF_CHAT_PASS=" + args.profile, flush=True)
+            return
 
         if pgp or otr:
             for client, (role, user) in zip(clients, roles.items()):
@@ -871,6 +916,7 @@ def main():
     parser.add_argument("--port", type=int, default=55323)
     parser.add_argument("--profile", choices=("legacy", "omemo2", "openpgp", "openpgp-ox", "otr"), required=True)
     parser.add_argument("--plugin", type=Path, help="Real plugin library for OpenPGP or OTR")
+    parser.add_argument("--self-chat", action="store_true")
     parser.add_argument("--history", action="store_true",
                         help="Assert committed encrypted history eviction and restoration (OMEMO profiles)")
     parser.add_argument("--session-only", action="store_true",
