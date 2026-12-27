@@ -251,7 +251,7 @@ jobs:
             # must not hide an upload failure or session-only regression.
             cases+=(omemo2:shared-muc omemo2:muc-jingle omemo2:solo-muc)
             for profile in legacy omemo2; do
-              for scenario in no-upload over-limit files history session-only; do
+              for scenario in self-chat no-upload over-limit files history session-only; do
                 cases+=("$profile:$scenario")
               done
             done
@@ -268,7 +268,10 @@ jobs:
             output="$RUNNER_TEMP/encryption-ui/$profile-$scenario"
             mkdir -p "$output"
             config="$GITHUB_WORKSPACE/tests/serverless/omemo-prosody.cfg.lua"
-            if [[ "$scenario" == no-upload || "$scenario" == muc-jingle || "$scenario" == solo-muc || "$scenario" == shared-muc ]]; then
+            if [[ "$scenario" == self-chat ]]; then
+              sed 's/modules_enabled = {/modules_enabled = { "carbons";/' "$config" > "$output/self.cfg.lua"
+              config="$output/self.cfg.lua"
+            elif [[ "$scenario" == no-upload || "$scenario" == muc-jingle || "$scenario" == solo-muc || "$scenario" == shared-muc ]]; then
               sed '/^Component "upload.localhost"/,$d' "$config" > "$output/no-upload.cfg.lua"
               config="$output/no-upload.cfg.lua"
               if [[ "$scenario" != no-upload ]]; then
@@ -310,8 +313,12 @@ jobs:
             if [[ "$profile" == openpgp ]]; then ns=jabber:x:encrypted; fi
             if [[ "$profile" == openpgp-ox ]]; then ns=urn:xmpp:openpgp:0; fi
             if [[ "$profile" == otr ]]; then ns=urn:xmpp:otr:0; fi
-            grep -F "OMEMO_UI_WIRE user01@localhost user02@localhost $ns" "$output/prosody.log" || failed=1
-            grep -F "OMEMO_UI_WIRE user02@localhost user01@localhost $ns" "$output/prosody.log" || failed=1
+            if [[ "$scenario" == self-chat ]]; then
+              grep -F "OMEMO_UI_WIRE user01@localhost user01@localhost $ns" "$output/prosody.log" || failed=1
+            else
+              grep -F "OMEMO_UI_WIRE user01@localhost user02@localhost $ns" "$output/prosody.log" || failed=1
+              grep -F "OMEMO_UI_WIRE user02@localhost user01@localhost $ns" "$output/prosody.log" || failed=1
+            fi
             if [[ "$scenario" == shared-muc ]]; then
               for user in user01 user02; do
                 grep -F "OMEMO_UI_MUC $user@localhost groupchat" "$output/prosody.log" || failed=1

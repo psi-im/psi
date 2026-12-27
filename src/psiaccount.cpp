@@ -492,6 +492,13 @@ public:
         if (!selfChatEcho.confirm(id, event))
             return;
 
+        projectDelivery(peer, id);
+    }
+
+    void projectDelivery(const Jid &peer, const QString &id)
+    {
+        if (id.isEmpty())
+            return;
         // Project the echo as a local delivery receipt. Never send it back
         // over XMPP or treat it as an archive ID or a displayed marker.
         Message receipt(client->jid());
@@ -1297,6 +1304,23 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
                                                         Client::EncryptionSessionPurpose purpose) -> EncryptionJob * {
         const Jid from(stanza.attribute(QStringLiteral("from")));
         const Jid to(stanza.attribute(QStringLiteral("to")));
+        const bool direct = purpose == Client::EncryptionSessionPurpose::Message;
+        if (methodId == QStringLiteral("omemo") && SelfChatEcho::isDirectMessage(stanza)
+            && (direct || purpose == Client::EncryptionSessionPurpose::Carbon)
+            && SelfChatEcho::sibling(d->client->jid(), from, to, direct)) {
+            const auto origin = stanza.firstChildElement(QStringLiteral("origin-id"));
+            const auto key = SelfChatEcho::siblingKey(from,
+                origin.namespaceURI() == QStringLiteral("urn:xmpp:sid:0") ? origin.attribute(QStringLiteral("id")) : QString(),
+                stanza.attribute(QStringLiteral("id")));
+            // Only successfully processed messages populate this cache.
+            if (d->selfChatEcho.seen(key)) {
+                if (direct || SelfChatEcho::isReceivedCarbon(stanza))
+                    d->projectDelivery(from, d->selfChatEcho.takeDelivery(key));
+                auto *job = new EncryptionJob(d->client);
+                job->fail(EncryptionJob::Error::DuplicateMessage);
+                return job;
+            }
+        }
         // The sending OMEMO device has no recipient key for its own local echo.
         if (methodId == QStringLiteral("omemo") && SelfChatEcho::isDirectMessage(stanza)
             && d->selfChatEcho.matches(from, to, stanza.attribute(QStringLiteral("id")))) {
@@ -3566,6 +3590,19 @@ void PsiAccount::wbRequest(const Jid &j, int id)
 }
 #endif
 
+static bool siblingChat(const Message &message, const Jid &owner)
+{
+    const auto dm = message.displayMessage();
+    const auto type = message.forwarded().type();
+    const bool direct = type == Forwarding::ForwardedNone;
+    return (direct || message.forwarded().isCarbons())
+        && (dm.type() == Message::Type::Chat || dm.type() == Message::Type::Normal)
+        && !message.mamResult().isValid() && message.decryptionFailure() == Message::DecryptionFailure::None
+        && dm.decryptionFailure() == Message::DecryptionFailure::None
+        && !dm.hasMUCUser() && (!dm.body().isEmpty() || dm.containsHTML() || MessageFileShares::hasFileShares(dm))
+        && SelfChatEcho::sibling(owner, dm.from(), dm.to(), direct);
+}
+
 /**
  * Handles the passed Message \param m. Also message's type could be modified
  * here, if certain options are set.
@@ -3588,6 +3625,7 @@ void PsiAccount::checkLocalMessage(const AccountIncomingMessage &incoming, std::
         return;
     }
     const bool local = incoming.message.forwarded().type() == Forwarding::ForwardedCarbonsSent
+        || siblingChat(incoming.message, d->client->jid())
         || (message.from().compare(jid(), false) && !message.to().compare(jid(), false));
     const auto peer = local ? message.to().bare() : message.from().bare();
     if (peer.isEmpty()) {
@@ -3685,6 +3723,14 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
     }
 #endif
 
+    const bool sibling = siblingChat(_m, d->client->jid());
+    const auto key = sibling ? SelfChatEcho::siblingKey(dm.from(), dm.originId(), dm.id()) : QString();
+    const bool received = sibling && !selfMessage;
+    if (sibling && d->selfChatEcho.seen(key)) {
+        if (received)
+            d->projectDelivery(dm.from(), d->selfChatEcho.takeDelivery(key));
+        return;
+    }
     Jid                   dj = _m.displayJid();
     QList<UserListItem *> ul;
     if (!selfMessage) {
@@ -3744,12 +3790,17 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
 
         // A live direct message can establish or restore the outgoing method.
         // Base the choice on the successful decryption result.
-        if (d->encryptionController && !roomPrivate && !selfMessage
+        if (d->encryptionController && !roomPrivate && (!selfMessage || sibling)
             && !groupchats().contains(dj.bare())
             && _m.invite().isEmpty() && _m.mucInvites().isEmpty() && _m.rosterExchangeItems().isEmpty()) {
             const bool followPeer
                 = PsiOptions::instance()->getOption(PsiEncryptionController::FollowPeerOption, true).toBool();
-            if (const auto method = incoming.directReplyMethod(followPeer, d->client->jid())) {
+            // A sent carbon may be the only usable copy from our other device.
+            const auto method = selfMessage
+                ? AccountIncomingMessage(dm, incoming.encryption ? &*incoming.encryption : nullptr)
+                      .directReplyMethod(followPeer, d->client->jid())
+                : incoming.directReplyMethod(followPeer, d->client->jid());
+            if (method) {
                 if (method->isEmpty()) {
                     if (!d->encryptionController->selectedMethod(dj).isEmpty())
                         d->encryptionController->setSelectedMethod(dj, {});
@@ -3834,8 +3885,12 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
         ? HistoryArchive::ciphertextIdentity(incoming.encryption->methodId, incoming.encryption->ciphertextFingerprint)
         : QString();
     MessageEvent::Ptr me(new MessageEvent(m, this, ciphertextIdentity));
-    me->setOriginLocal(selfMessage);
+    me->setOriginLocal(selfMessage || sibling);
+    if (sibling)
+        d->selfChatEcho.rememberSibling(key, dm.id());
     handleEvent(me, IncomingStanza, &incoming, !content.normal);
+    if (received)
+        d->projectDelivery(dm.from(), d->selfChatEcho.takeDelivery(key));
 }
 
 void PsiAccount::client_subscription(const Jid &j, const QString &str, const QString &nick)
@@ -6319,7 +6374,7 @@ void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationTy
     if (me) {
         const Message &m           = me->message();
         const Message  dm          = m.displayMessage();
-        bool           selfMessage = m.forwarded().type() == Forwarding::ForwardedCarbonsSent;
+        const bool     selfMessage = me->originLocal() || m.forwarded().type() == Forwarding::ForwardedCarbonsSent;
         auto rtt = incoming ? incoming->rttDelivery() : RttDelivery::None;
         if (rtt != RttDelivery::None
             && (!isConnected() || !loggedIn() || dm.from().resource().isEmpty()

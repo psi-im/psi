@@ -281,6 +281,30 @@ private slots:
         QVERIFY(!echoes.matches(desktop, self, QStringLiteral("other-id")));
     }
 
+    void siblingSelfChatIdentityAndDelivery()
+    {
+        const Jid desktop("me@example.org/desktop"), phone("me@example.org/phone"), self("me@example.org");
+        QVERIFY(SelfChatEcho::sibling(desktop, phone, self, false));
+        QVERIFY(SelfChatEcho::sibling(desktop, phone, {}, true));
+        QVERIFY(!SelfChatEcho::sibling(desktop, phone, {}, false));
+        QVERIFY(!SelfChatEcho::sibling(desktop, phone, Jid("other@example.org"), false));
+        QVERIFY(!SelfChatEcho::sibling(desktop, desktop, self, true));
+        QVERIFY(!SelfChatEcho::sibling(desktop, self, self, true));
+        SelfChatEcho echoes;
+        const auto id = QStringLiteral("client-id");
+        const auto origin = QStringLiteral("origin");
+        const auto key = SelfChatEcho::siblingKey(phone, origin, id);
+        echoes.rememberSibling(key, id);
+        QVERIFY(echoes.seen(SelfChatEcho::siblingKey(phone, origin, QStringLiteral("rewritten"))));
+        QVERIFY(!echoes.seen(SelfChatEcho::siblingKey(desktop, origin, id)));
+        QVERIFY(!echoes.seen(SelfChatEcho::siblingKey(phone, {}, id)));
+        QCOMPARE(echoes.takeDelivery(key), id);
+        QVERIFY(echoes.takeDelivery(key).isEmpty());
+        QVERIFY(echoes.seen(key));
+        echoes.rememberSibling(SelfChatEcho::siblingKey(phone, {}, {}), {});
+        QVERIFY(!echoes.seen({}));
+    }
+
     void selfChatEchoWithOmittedRecipient()
     {
         SelfChatEcho echoes;
