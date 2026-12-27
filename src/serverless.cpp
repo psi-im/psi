@@ -34,14 +34,12 @@ QHostAddress addressForInterface(const QString &name)
         return addressForInterface(QNetworkInterface::interfaceFromName(name));
     QHostAddress ipv6;
     auto         interfaces = QNetworkInterface::allInterfaces();
-#if QT_VERSION >= QT_VERSION_CHECK(5, 11, 0)
     std::stable_sort(interfaces.begin(), interfaces.end(), [](const auto &a, const auto &b) {
         const auto physical = [](const auto &networkInterface) {
             return networkInterface.type() == QNetworkInterface::Ethernet || networkInterface.type() == QNetworkInterface::Wifi;
         };
         return physical(a) && !physical(b);
     });
-#endif
     for (const auto &networkInterface : interfaces) {
         if (networkInterface.flags().testFlag(QNetworkInterface::IsLoopBack)
             || networkInterface.flags().testFlag(QNetworkInterface::IsPointToPoint))

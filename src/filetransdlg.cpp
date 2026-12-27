@@ -1124,11 +1124,7 @@ public:
 
         QFontMetrics fm(p->font());
         int          ty = ((height - fm.height()) / 2) + fm.ascent() + y;
-#if QT_VERSION >= QT_VERSION_CHECK(5, 11, 0)
         int textwidth = fm.horizontalAdvance(s);
-#else
-        int textwidth = fm.width(s);
-#endif
         int center = xoff + (xsize / 2);
 
         p->save();
@@ -1167,22 +1163,14 @@ public:
 
     QString chopString(const QString &s, const QFontMetrics &fm, int len) const
     {
-#if QT_VERSION >= QT_VERSION_CHECK(5, 11, 0)
         if (fm.horizontalAdvance(s) <= len)
-#else
-        if (fm.width(s) <= len)
-#endif
             return s;
 
         QString str;
         uint    n = uint(s.length());
         do {
             str = s.mid(0, int(--n)) + "...";
-#if QT_VERSION >= QT_VERSION_CHECK(5, 11, 0)
         } while (n > 0 && fm.horizontalAdvance(str) > len);
-#else
-        } while (n > 0 && fm.width(str) > len);
-#endif
         return str;
     }
 
@@ -1246,11 +1234,7 @@ public:
         p->setFont(boldFont);
         p->drawText(tm, tt, flabel);
         p->drawText(tm, tb, plabel);
-#if QT_VERSION >= QT_VERSION_CHECK(5, 11, 0)
         _w = qMax(fmbold.horizontalAdvance(flabel), fmbold.horizontalAdvance(plabel));
-#else
-        _w = qMax(fmbold.width(flabel), fmbold.width(plabel));
-#endif
         int left = col1 - _w;
         p->setFont(font);
         p->drawText(tm + _w, tt, chopString(name, fm, left));
@@ -1258,11 +1242,7 @@ public:
 
         // rate
         QString slabel = FileTransDlg::tr("Status") + ": ";
-#if QT_VERSION >= QT_VERSION_CHECK(5, 11, 0)
         _w = fmbold.horizontalAdvance(slabel);
-#else
-        _w = fmbold.width(slabel);
-#endif
         p->setFont(boldFont);
         p->drawText(px, tb, slabel);
         left = pw - _w;
@@ -1310,34 +1290,18 @@ public:
             QFontMetrics fm(fbold);
             QString      fl = FileTransDlg::tr("File") + ": ";
             QString      pl = (sending ? FileTransDlg::tr("To") : FileTransDlg::tr("From")) + ": ";
-#if QT_VERSION >= QT_VERSION_CHECK(5, 11, 0)
             int w = qMax(fm.horizontalAdvance(fl), fm.horizontalAdvance(pl));
-#else
-            int w = qMax(fm.width(fl), fm.width(pl));
-#endif
             fm = QFontMetrics(font());
-#if QT_VERSION >= QT_VERSION_CHECK(5, 11, 0)
             w += qMax(fm.horizontalAdvance(name), fm.horizontalAdvance(peer));
-#else
-            w += qMax(fm.width(name), fm.width(peer));
-#endif
             return w;
         }
         if (col == 2) {
             QFont fbold = font();
             fbold.setBold(true);
             QFontMetrics fm(fbold);
-#if QT_VERSION >= QT_VERSION_CHECK(5, 11, 0)
             int w = fm.horizontalAdvance(FileTransDlg::tr("Status") + ": ");
-#else
-            int w = fm.width(FileTransDlg::tr("Status") + ": ");
-#endif
             fm = QFontMetrics(font());
-#if QT_VERSION >= QT_VERSION_CHECK(5, 11, 0)
             w += fm.horizontalAdvance(rate);
-#else
-            w += fm.width(rate);
-#endif
             return w;
         }
         return 0;

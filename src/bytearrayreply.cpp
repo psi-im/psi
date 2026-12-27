@@ -70,9 +70,5 @@ bool ByteArrayReply::open(OpenMode mode)
 
 void ByteArrayReply::signalError()
 {
-#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
     emit errorOccurred(error());
-#else
-    emit error(error());
-#endif
 }

@@ -208,11 +208,7 @@ void DiscoListView::resizeEvent(QResizeEvent *e)
     QTreeWidget::resizeEvent(e);
 
     QHeaderView *h = header();
-#if QT_VERSION >= QT_VERSION_CHECK(5, 11, 0)
     h->resizeSection(2, h->fontMetrics().horizontalAdvance(headerItem()->text(2)) * 2);
-#else
-    h->resizeSection(2, h->fontMetrics().width(headerItem()->text(2)) * 2);
-#endif
     float remainingWidth = viewport()->width() - h->sectionSize(2);
     h->resizeSection(1, int(remainingWidth * 0.3f));
     h->resizeSection(0, int(remainingWidth * 0.7f));

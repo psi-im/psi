@@ -1041,11 +1041,7 @@ void HistoryDlg::exportHistory()
             if (e->type() == PsiEvent::Message) {
                 MessageEvent::Ptr me = e.staticCast<MessageEvent>();
                 stream << QString("[%1] <%2>: ").arg(ts, nick) /* << endl*/;
-#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
                 QStringList lines = me->message().body().split('\n', Qt::KeepEmptyParts);
-#else
-                QStringList lines = me->message().body().split('\n', QString::KeepEmptyParts);
-#endif
                 for (const QString &str : std::as_const(lines)) {
                     QStringList sub = wrapString(str, 72);
                     for (const QString &str2 : std::as_const(sub)) {
@@ -1055,11 +1051,7 @@ void HistoryDlg::exportHistory()
             } else {
                 continue;
             }
-#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
             stream << txt << Qt::endl;
-#else
-            stream << txt << endl;
-#endif
         }
         delete h;
 
@@ -1508,11 +1500,7 @@ void HistoryDlg::getNext()
 
 void HistoryDlg::getDate()
 {
-#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
     const QDateTime ts = ui_.calendar->selectedDate().startOfDay();
-#else
-    const QDateTime ts(ui_.calendar->selectedDate(), QTime(0, 0));
-#endif
     d->calendarAnchor = ts;
     if (serverMode()) {
         beginServerHistory(ui_.searchField->text().trimmed(), ts);

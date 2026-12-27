@@ -739,8 +739,8 @@ void ChatEdit::insertFromMimeData(const QMimeData *source)
             emit fileSharingRequested(source);
         return;
     }
-// dirty hacks to make text drag-n-drop work in OS Linux with Qt>=5.11
-#if defined(Q_OS_LINUX) && (QT_VERSION >= QT_VERSION_CHECK(5, 11, 0))
+    // Handle text drops explicitly on Linux.
+#if defined(Q_OS_LINUX)
     if (source->hasText()) {
         textCursor().insertText(obtainSourceText());
         return;

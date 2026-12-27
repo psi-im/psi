@@ -52,18 +52,14 @@ void SvgIconEngine::virtual_hook(int id, void *data)
         *reinterpret_cast<QString *>(data) = name;
         break;
 #endif
-#if QT_VERSION >= QT_VERSION_CHECK(5, 7, 0)
     case QIconEngine::IsNullHook:
         *reinterpret_cast<bool *>(data) = !(renderer && renderer->isValid());
         break;
-#endif
-#if QT_VERSION >= QT_VERSION_CHECK(5, 9, 0)
     case QIconEngine::ScaledPixmapHook: {
         auto arg    = reinterpret_cast<ScaledPixmapArgument *>(data);
         arg->pixmap = pixmap(arg->size * arg->scale, arg->mode, arg->state);
         break;
     }
-#endif
     }
 }
 

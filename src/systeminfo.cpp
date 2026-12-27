@@ -40,9 +40,6 @@
 #endif
 #endif
 
-#if QT_VERSION < QT_VERSION_CHECK(5, 9, 0)
-#error "Minimal supported version of Qt in this file is 5.9.0"
-#endif
 
 #if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
 static QString lsbRelease(const QStringList &args)
@@ -212,7 +209,6 @@ SystemInfo::SystemInfo() : QObject(QCoreApplication::instance())
 
 #elif defined(Q_OS_MACOS)
     os_str_.clear();
-#if QT_VERSION >= QT_VERSION_CHECK(5, 12, 5)
     const auto current = QOperatingSystemVersion::current();
     os_name_str_       = current.name();
     os_version_str_    = QString::number(current.majorVersion());
@@ -234,43 +230,6 @@ SystemInfo::SystemInfo() : QObject(QCoreApplication::instance())
     } else if (current >= QOperatingSystemVersion::OSXElCapitan) {
         os_version_str_ += " (El Capitan)";
     }
-#else
-    QSysInfo::MacVersion v = QSysInfo::MacintoshVersion;
-    switch (v) {
-    case 0x0011: // QSysInfo::MV_10_15 should not be used for compatibility reasons
-        os_name_str_    = "macOS";
-        os_version_str_ = "10.15 (Catalina)";
-        break;
-    case 0x0010: // QSysInfo::MV_10_14 should not be used for compatibility reasons
-        os_name_str_    = "macOS";
-        os_version_str_ = "10.14 (Mojave)";
-        break;
-    case 0x000F: // QSysInfo::MV_10_13 should not be used for compatibility reasons
-        os_name_str_    = "macOS";
-        os_version_str_ = "10.13 (High Sierra)";
-        break;
-    case 0x000E: // QSysInfo::MV_10_12 should not be used for compatibility reasons
-        os_name_str_    = "macOS";
-        os_version_str_ = "10.12 (Sierra)";
-        break;
-    case 0x000D: // QSysInfo::MV_10_11 should not be used for compatibility reasons
-        os_name_str_    = "Mac OS X";
-        os_version_str_ = "10.11 (El Capitan)";
-        break;
-    case 0x000C: // QSysInfo::MV_10_10 should not be used for compatibility reasons
-        os_name_str_    = "Mac OS X";
-        os_version_str_ = "10.10 (Yosemite)";
-        break;
-    case 0x000B: // QSysInfo::MV_10_9 should not be used for compatibility reasons
-        os_name_str_    = "Mac OS X";
-        os_version_str_ = "10.9 (Mavericks)";
-        break;
-    default:
-        os_version_str_ = QSysInfo::productVersion();
-        os_name_str_    = QSysInfo::productType();
-        os_str_         = QSysInfo::prettyProductName();
-    }
-#endif
     if (os_str_.isEmpty()) {
         os_str_ = os_name_str_ + " " + os_version_str_;
     }
@@ -310,7 +269,7 @@ SystemInfo::SystemInfo() : QObject(QCoreApplication::instance())
             break;
         }
     } else {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 3, 0)
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
         if (current >= QOperatingSystemVersion::Windows11) {
             os_version_str_ = "11";
         } else

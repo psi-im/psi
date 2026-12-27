@@ -7312,11 +7312,7 @@ void PsiAccount::pgp_verifyFinished()
 
             ur.setPublicKeyID(signature.publicKeyId);
             ur.setPgpVerifyStatus(signature.identityResult);
-#if QT_VERSION >= QT_VERSION_CHECK(5, 8, 0)
             ur.setSigTimestamp(QDateTime::fromSecsSinceEpoch(signature.sigTimestamp));
-#else
-            ur.setSigTimestamp(QDateTime::fromMSecsSinceEpoch(signature.sigTimestamp * 1000));
-#endif
 
             if (u->publicKeyID().isEmpty() && PsiOptions::instance()->getOption("options.pgp.auto-assign").toBool()) {
                 if (!signature.publicKeyId.isEmpty()) {

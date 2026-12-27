@@ -790,11 +790,7 @@ void ProxyManager::pd_applyList(const ProxyItemList &list, int x)
     }
 
     // and remove removed
-#if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
     const auto keys = QSet<QString>(old.begin(), old.end()) - current;
-#else
-    const auto keys = old.toSet() - current;
-#endif
     for (const QString &key : keys) {
         d->o->removeOption("proxies." + key, true);
         emit proxyRemoved(key);

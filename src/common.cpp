@@ -569,41 +569,6 @@ bool ToolbarPrefs::operator==(const ToolbarPrefs &other) const
     // extraOffset == other.extraOffset;
 }
 
-int versionStringToInt(const char *version)
-{
-    QString str = QString::fromLatin1(version);
-#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
-    QStringList parts = str.split('.', Qt::KeepEmptyParts);
-#else
-    QStringList parts = str.split('.', QString::KeepEmptyParts);
-#endif
-    if (parts.count() != 3) {
-        return 0;
-    }
-
-    int versionInt = 0;
-    for (int n = 0; n < 3; ++n) {
-        bool ok;
-        int  x = parts[n].toInt(&ok);
-        if (ok && x >= 0 && x <= 0xff) {
-            versionInt <<= 8;
-            versionInt += x;
-        } else {
-            return 0;
-        }
-    }
-    return versionInt;
-}
-
-int qVersionInt()
-{
-    static int out = -1;
-    if (out == -1) {
-        out = versionStringToInt(qVersion());
-    }
-    return out;
-}
-
 QString activityIconName(const Activity &activity)
 {
     if (activity.type() == Activity::Unknown) {

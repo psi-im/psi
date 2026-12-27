@@ -126,11 +126,7 @@ public:
         p->drawText(rect, groupName);
         if (slimGroups_ && !(o.state & QStyle::State_Selected)) {
             QFontMetrics fm(f);
-#if QT_VERSION >= QT_VERSION_CHECK(5, 11, 0)
             int x = fm.horizontalAdvance(groupName) + 8;
-#else
-            int x = fm.width(groupName) + 8;
-#endif
             int width = rect.width();
             if (x < width - 8) {
                 int h = rect.y() + (rect.height() / 2) - 1;
