@@ -1,15 +1,15 @@
 # Windows packaging
 
-Windows release packaging is x64-only. There are two build profiles which use
-the same source code, staging logic, dependency walker, and NSIS script:
+Both Windows packages are x64. Releases ship a ZIP and an NSIS installer
+per profile. The Psi+ nightly publishes a separate
+`psi-plus-nightly-win7-x64-setup.exe` alongside the modern installer.
 
-* `modern` (`win10-x64` artifacts): current Windows 10/11 baseline. This is the
-  required CI profile and is free to adopt newer Windows APIs behind normal
-  compile/runtime guards.
-* `legacy-win7` (`win7-x64` artifacts): `_WIN32_WINNT=0x0601` / `WINVER=0x0601`
-  plus a stricter PE dependency audit. This profile is intentionally best-effort
-  and must not block normal development when legacy compatibility eventually
-  becomes impossible.
+* Windows 10/11 uses MSVC and Qt 6. Only this profile consumes the signed
+  Windows update manifests.
+* Windows 7 SP1 and 8.x use the MinGW Qt 5.15 profile (`legacy-win7`).
+  The SDK builds the QCA revision pinned by Iris with OpenSSL and Windows
+  SSPI. WinCrypto is forbidden. The installer uses CI Toolkit's MSYS2 NSIS
+  compiler. This build excludes PsiMedia and external plugins.
 
 Jump Lists do not require a modern-only build: Psi currently uses the Windows 7
 shell interfaces (`ITaskbarList3`, `ICustomDestinationList`, `IShellLink`). New

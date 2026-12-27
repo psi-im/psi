@@ -12,7 +12,7 @@ and manual dispatch:
 - `ubuntu.yml`, `fedora.yml`: Linux Qt6 BASIC.
 - `macos-intel.yml`: macOS Intel (x86_64) Qt6 BASIC using osxcross on `ubuntu-24.04`.
 - `windows-msvc-qt6.yml`: Windows 10/11 Qt6.
-- `windows-msys2-qt5.yml`: Windows 7 Qt5 compatibility.
+- `windows-msys2-qt5.yml`: Windows 7 Qt5 compatibility. A missing Qt5 SDK on a PR is built as a read-only artifact and tested with Psi+ packaging. Manual dispatch also tests packaging.
 - `dependency-lock.yml`: lightweight lock and CI contract checks (PRs to
   master). No additional AI-branch push run. The release gate requires a
   successful result for the exact master commit, so a master path filter
@@ -58,11 +58,11 @@ lock unless a manual revision override is supplied.
 | `source-packaging.yml` | Source packaging/lock PRs, dispatch or release call |
 | `macos-packaging.yml` | Dispatch or reusable release call |
 | `windows-msvc-qt6-packaging.yml` | Windows packaging/profile PRs (build-only), dispatch or reusable release call; artifact `psi-windows-msvc-qt612-x64` |
-| `windows-nightly.yml` | Scheduled checks and manual dispatch on master. Publish signed Psi+ updates for new revisions at most once per 24 hours after packaging and smoke tests. |
+| `windows-nightly.yml` | Scheduled checks and manual dispatch on master. Publish a separate Win7 NSIS installer and signed modern Psi+ updates for new revisions at most once per 24 hours after packaging and smoke tests. |
 | `appimage-packaging.yml` | Reusable call only |
 | `macos-profile.yml`, `windows-msvc-qt6-profile.yml`, `windows-msys2-qt5-profile.yml` | Reusable calls only |
 | `windows-sdk-preflight.yml` | Read-only reusable preflight shared by the two Windows CI workflows; PRs require the locked SDK asset to exist |
-| `windows-sdk-msvc-qt6.yml`, `windows-sdk-msys2-qt5.yml` | Manual SDK rebuild or reusable call from master/manual CI when SDK is missing; only the separate publish job has write permissions |
+| `windows-sdk-msvc-qt6.yml`, `windows-sdk-msys2-qt5.yml` | Manual SDK rebuild or reusable call from master/manual CI when SDK is missing; only the separate publish job has write permissions. The read-only `windows-sdk-msys2-qt5-build.yml` also serves PRs |
 | `psi-1.6-beta1-release.yml`, `psi-1.6-beta2-release.yml` | Historical beta release branches and dispatch; retained for historical release entry points |
 
 GitHub's create event cannot be filtered by branch in the event declaration;

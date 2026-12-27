@@ -49,16 +49,34 @@ rm -rf "$build_dir" "$stage_dir" "$l10n_dir"
 
 # Psi translations are packaging input, not a CI compile dependency.
 if [[ "$package_enabled" == ON ]]; then
-    git clone --depth 1 --filter=blob:none --sparse \
-        https://github.com/psi-im/psi-l10n.git "$l10n_dir"
+    git init "$l10n_dir"
+    git -C "$l10n_dir" fetch --depth 1 https://github.com/psi-im/psi-l10n.git "${PSI_L10N_REF:?}"
     git -C "$l10n_dir" sparse-checkout set translations
+    git -C "$l10n_dir" checkout --detach FETCH_HEAD
     l10n_revision=$(git -C "$l10n_dir" rev-parse HEAD)
 else
     mkdir -p "$l10n_dir/translations"
     l10n_revision=not-packaged
 fi
 
-cmake -S . -B "$build_dir" -G Ninja \
+test -f "$sdk_dir/lib/qca3-qt5/crypto/libqca-ossl.dll"
+test -z "$(find "$sdk_dir" -iname '*qca-wincrypto*.dll' -print -quit)"
+app=psi
+icon=app.ico
+version_args=()
+if [[ "$package_enabled" == ON ]]; then
+    if [[ -n "${RELEASE_VERSION:-}" ]]; then
+        cmake "-DPSI_RELEASE_VERSION=$RELEASE_VERSION" -P cmake/modules/psi-release-version.cmake
+        version_args=("-DPSI_VERSION=$RELEASE_VERSION")
+    else
+        app=psi-plus
+        icon=app-plus.ico
+        version_args=(-DPSI_PLUS=ON)
+        nsis_profile+=(-DPSI_PLUS)
+    fi
+fi
+
+cmake -S . "${version_args[@]}" -B "$build_dir" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="$stage_dir" \
     "-DCMAKE_PREFIX_PATH=$sdk_dir;/mingw64" \
@@ -94,7 +112,9 @@ configure_log="$output_dir/configure-$profile.log"
 grep -F 'QCA: selected system QCA 3' "$configure_log"
 grep -F 'Found UsrSCTP' "$configure_log"
 grep -Eq 'Found (PkgConfig::)?OmemoC|libomemo-c' "$configure_log"
-grep -Eq '^-- Git Version [0-9]' "$configure_log"
+if [[ -z "${RELEASE_VERSION:-}" ]]; then
+    grep -Eq '^-- Git Version [0-9]' "$configure_log"
+fi
 ! grep -F 'Git Version windows-sdk-' "$configure_log"
 grep -Eq '^BUNDLED_IRIS:BOOL=ON$' "$build_dir/CMakeCache.txt"
 grep -Eq '^IRIS_BUNDLED_QCA:BOOL=OFF$' "$build_dir/CMakeCache.txt"
@@ -112,7 +132,6 @@ if [[ "$build_testing" == ON ]]; then
     # Tests execute outside the deployed application tree.
     export QCA_PLUGIN_PATH="$(cygpath -w "$sdk_dir/lib/qca3-qt5")"
     export PSI_TEST_REQUIRE_DTLS=1
-    test -f "$sdk_dir/lib/qca3-qt5/crypto/libqca-wincrypto.dll"
     echo "CTest QCA_PLUGIN_PATH: $QCA_PLUGIN_PATH"
 
 
@@ -153,11 +172,11 @@ if [[ "$package_enabled" != ON ]]; then
 fi
 
 cmake --install "$build_dir"
-test -f "$stage_dir/psi.exe"
+test -f "$stage_dir/$app.exe"
 
-echo "Stripping debug sections from $stage_dir/psi.exe"
-strip --strip-debug "$stage_dir/psi.exe"
-! objdump -h "$stage_dir/psi.exe" | grep -Eq '[.]debug(_|$)'
+echo "Stripping debug sections from $stage_dir/$app.exe"
+strip --strip-debug "$stage_dir/$app.exe"
+! objdump -h "$stage_dir/$app.exe" | grep -Eq '[.]debug(_|$)'
 
 test -n "$(find "$stage_dir/translations" -maxdepth 1 -type f -name 'psi_*.qm' -print -quit)"
 
@@ -179,6 +198,7 @@ if [[ ! -f /mingw64/bin/windeployqt.exe ]]; then
 fi
 
 python packaging/windows/prepare_package.py \
+    --executable "$app.exe" \
     --profile "$profile" \
     --root "$stage_dir" \
     --sdk "$sdk_dir" \
@@ -225,7 +245,10 @@ Compiler baseline: _WIN32_WINNT=$winver, WINVER=$winver
 Translations: psi-im/psi-l10n $l10n_revision
 EOF
 
-package_base="psi-${app_version}-${package_os}-x64"
+if [[ -n "${RELEASE_VERSION:-}" ]]; then
+    [[ "$app_version" == "$RELEASE_VERSION" ]]
+fi
+package_base="$app-${app_version}-${package_os}-x64"
 zip_file="$output_dir/${package_base}.zip"
 setup_file="$output_dir/${package_base}-setup.exe"
 manifest="$output_dir/uninstall-$profile.nsh"
@@ -287,7 +310,7 @@ fi
     -DSOURCE_DIR="$(cygpath -aw "$stage_dir")" \
     -DUNINSTALL_MANIFEST="$(cygpath -aw "$manifest")" \
     -DOUTPUT_FILE="$(cygpath -aw "$setup_file")" \
-    -DAPP_ICON="$(cygpath -aw "$source_dir/win32/app.ico")" \
+    -DAPP_ICON="$(cygpath -aw "$source_dir/win32/$icon")" \
     -DLICENSE_FILE="$(cygpath -aw "$source_dir/COPYING")" \
     packaging/windows/psi.nsi
 

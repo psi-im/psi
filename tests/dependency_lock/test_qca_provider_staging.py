@@ -63,6 +63,21 @@ class QcaProviderStagingTests(unittest.TestCase):
             packager.copy_sdk_runtime(self.sdk, self.stage)
         self.assertEqual(len(list((self.stage / "qtplugins/crypto").glob("*.dll"))), 3)
 
+    def test_win7_requires_openssl_and_sspi_without_wincrypto(self):
+        self.add("libqca-wingss.dll")
+        self.add("libqca-wincrypto.dll")
+        legacy = PACKAGERS[0]
+        legacy.copy_sdk_runtime(self.sdk, self.stage)
+        with self.assertRaisesRegex(SystemExit, "ossl"):
+            legacy.verify_legacy_providers(self.stage)
+        (self.plugins / "libqca-wincrypto.dll").unlink()
+        self.add("libqca-ossl.dll")
+        legacy.copy_sdk_runtime(self.sdk, self.stage)
+        legacy.verify_legacy_providers(self.stage)
+        (self.stage / "libqca-wincrypto.dll").touch()
+        with self.assertRaisesRegex(SystemExit, "WinCrypto"):
+            legacy.verify_legacy_providers(self.stage)
+
     def test_legacy_fallback_without_native_provider(self):
         self.add("libqca-ossl.dll", b"legacy")
         (self.stage / "crypto").mkdir()

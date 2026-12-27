@@ -37,16 +37,27 @@ jobs:
       sdk_tag: ${{ needs.check-sdk.outputs.sdk_tag }}
       force_rebuild: false
 
+  preview-sdk:
+    name: Test unpublished Qt5 SDK without publishing
+    needs: check-sdk
+    if: github.event_name == 'pull_request' && needs.check-sdk.outputs.exists == 'false'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/windows-sdk-msys2-qt5-build.yml
+    with:
+      sdk_archive: ${{ needs.check-sdk.outputs.sdk_archive }}
+
   legacy-win7:
     name: Compile and test legacy Windows 7 Qt5
     needs:
       - check-sdk
       - build-sdk
+      - preview-sdk
     if: >-
       always() &&
       needs.check-sdk.result == 'success' &&
       needs.check-sdk.outputs.run_ci == 'true' &&
-      (needs.check-sdk.outputs.exists == 'true' || needs.build-sdk.result == 'success')
+      (needs.check-sdk.outputs.exists == 'true' || needs.build-sdk.result == 'success' || needs.preview-sdk.result == 'success')
     permissions:
       contents: read
     uses: ./.github/workflows/windows-msys2-qt5-profile.yml
@@ -54,6 +65,7 @@ jobs:
       profile: legacy-win7
       allow_failure: false
       run_tests: true
-      package: false
+      package: ${{ needs.preview-sdk.result == 'success' || github.event_name == 'workflow_dispatch' }}
+      use_sdk_artifact: ${{ needs.preview-sdk.result == 'success' }}
       sdk_tag: ${{ needs.check-sdk.outputs.sdk_tag }}
       sdk_archive: ${{ needs.check-sdk.outputs.sdk_archive }}

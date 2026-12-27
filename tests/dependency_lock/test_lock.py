@@ -249,7 +249,12 @@ class DependencyLockTests(unittest.TestCase):
         self.assertIn("add_library(qhttp", qhttp_cmake)
         self.assertIn("STATIC", qhttp_cmake)
         self.assertIn("target_compile_definitions(qhttp PUBLIC QHTTP_EXPORT)", qhttp_cmake)
-        self.assertIn("package: false", win5)
+        self.assertIn("package: ${{ needs.preview-sdk.result == 'success' || github.event_name == 'workflow_dispatch' }}", win5)
+        for workflow in ("psi-release.yml", "windows-nightly.yml"):
+            win7 = (root / workflow).read_text()
+            self.assertIn("uses: ./.github/workflows/windows-msys2-qt5-profile.yml", win7)
+            self.assertIn("profile: legacy-win7\n      package: true", win7)
+            self.assertIn("name: psi-windows-legacy-win7-x64", win7)
         self.assertIn("run_tests: true", win5)
         self.assertIn("package: false", win6)
         self.assertIn("ccache", (root / "windows-msvc-qt6-profile.yml").read_text())
