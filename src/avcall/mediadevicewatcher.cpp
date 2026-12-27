@@ -15,6 +15,7 @@
  */
 
 #include "mediadevicewatcher.h"
+#include "mediadevices.h"
 
 #include "../psimedia/psimedia.h"
 #include "avcall.h"
@@ -83,4 +84,13 @@ void MediaDeviceWatcher::selectInputDevices(const std::optional<QString> &audioI
         _configuration.videoInDeviceId = *videoInput;
     emit inputDevicePreferencesChanged(_configuration.audioInDeviceId, _configuration.videoInDeviceId);
     emit updated();
+}
+
+MediaConfiguration MediaDeviceWatcher::configuration() const
+{
+    auto result = _configuration;
+    result.audioInDeviceId = MediaDevices::callId(MediaDevices::Microphone, result.audioInDeviceId);
+    result.audioOutDeviceId = MediaDevices::callId(MediaDevices::Speakers, result.audioOutDeviceId);
+    result.videoInDeviceId = MediaDevices::callId(MediaDevices::Camera, result.videoInDeviceId);
+    return result;
 }

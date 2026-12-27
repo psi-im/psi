@@ -6,6 +6,7 @@
 #include "opt_appearance.h"
 #include "opt_application.h"
 #include "opt_events.h"
+#include "opt_media.h"
 #include "opt_messages.h"
 #ifdef PSI_PLUGINS
 #include "opt_plugins.h"
@@ -62,6 +63,7 @@ OptionsDlg::OptionsDlg(PsiCon *psi, QWidget *parent) : OptionsDlgBase(psi, paren
     // tabs.append( new OptionsTabIconsetEmoticons(this) );
     // tabs.append( new OptionsTabGroupchat(this) );
     tabs.append(new OptionsTabSound(this));
+    tabs.append(new OptionsTabMedia(this));
     tabs.append(new OptionsTabToolbars(this));
 #ifdef PSI_PLUGINS
     tabs.append(new OptionsTabPlugins(this));

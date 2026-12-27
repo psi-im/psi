@@ -48,7 +48,7 @@ public:
     void selectDevices(const QString &audioInput, const QString &audioOutput, const QString &videoInput);
     // User selection from a call updates defaults for future calls, not other calls' capture.
     void selectInputDevices(const std::optional<QString> &audioInput, const std::optional<QString> &videoInput);
-    inline const MediaConfiguration &configuration() const { return _configuration; }
+    MediaConfiguration configuration() const;
 
     inline QList<PsiMedia::Device>      audioInputDevices() { return _features.audioInputDevices(); }
     inline QList<PsiMedia::Device>      audioOutputDevices() { return _features.audioOutputDevices(); }

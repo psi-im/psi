@@ -904,6 +904,12 @@ QLineEdit#le_status_text {
                 <audio-output type="QString"/>
                 <audio-input type="QString"/>
                 <video-input type="QString"/>
+                <qt-audio-input type="QString"/>
+                <qt-audio-output type="QString"/>
+                <qt-video-input type="QString"/>
+                <qt-audio-input-separate type="bool">false</qt-audio-input-separate>
+                <qt-audio-output-separate type="bool">false</qt-audio-output-separate>
+                <qt-video-input-separate type="bool">false</qt-video-input-separate>
             </devices>
         </media>
         <history comment="General history options">
