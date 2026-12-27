@@ -124,7 +124,7 @@ PsiTextView::PsiTextView(QWidget *parent) : QTextEdit(parent)
     d = new Private(this);
 
     setReadOnly(true);
-    PsiRichText::install(document());
+    PsiRichText::installAnimatedIcons(this);
     /* TODO For some reason this doesn't work. please reveiw and fix
 
     document()->addResource(QTextDocument::StyleSheetResource, QUrl(QLatin1String("psi.css")), R"style(

@@ -1345,12 +1345,12 @@ bool ChatDlg::eventFilter(QObject *obj, QEvent *event)
     return QWidget::eventFilter(obj, event);
 }
 
-void ChatDlg::addEmoticon(QString text)
+void ChatDlg::addEmoticon(QString text, QString iconName)
 {
     if (!isActiveTab())
         return;
 
-    PsiRichText::addEmoticon(chatEdit(), text);
+    PsiRichText::addEmoticon(chatEdit(), text, iconName);
 }
 
 /**

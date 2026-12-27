@@ -18,6 +18,9 @@
  */
 
 #include "msgmle.h"
+#include "psirichtext.h"
+#include <QTextDocumentFragment>
+#include <memory>
 
 #include "htmltextcontroller.h"
 #include "iconset.h"
@@ -253,6 +256,7 @@ private:
 ChatEdit::ChatEdit(QWidget *parent) :
     QTextEdit(parent), layout_(nullptr), recButton_(nullptr), overlay_(nullptr), timeout_(TIMEOUT)
 {
+    PsiRichText::installAnimatedIcons(this);
     controller_  = new HTMLTextController(this);
     capitalizer_ = new CapitalLettersController(this);
 
@@ -670,7 +674,7 @@ void ChatEdit::showHistoryMessagePrev()
     if (!typedMsgsHistory.isEmpty() && typedMsgsIndex > 0) {
         // Save the draft before entering sent-message history.
         if (typedMsgsIndex == typedMsgsHistory.size())
-            currentText = toPlainText();
+            currentText = messageText();
         --typedMsgsIndex;
         showMessageHistory();
     }
@@ -788,15 +792,43 @@ void ChatEdit::clearMessageHistory()
     updateCorrectionActions();
 }
 
+QMimeData *ChatEdit::createMimeDataFromSelection() const
+{
+    const auto cursor = textCursor();
+    if (!cursor.selectedText().contains(QChar::ObjectReplacementCharacter))
+        return QTextEdit::createMimeDataFromSelection();
+
+    QTextDocument copy;
+    QTextCursor(&copy).insertFragment(cursor.selection());
+    PsiRichText::restoreIconText(&copy);
+    auto *mime = new QMimeData;
+    mime->setText(copy.toPlainText());
+    mime->setHtml(copy.toHtml());
+    return mime;
+}
+
+QString ChatEdit::messageText() const
+{
+    const auto text = toPlainText();
+    return text.contains(QChar::ObjectReplacementCharacter) ? PsiRichText::convertToPlainText(document()) : text;
+}
+
 QString ChatEdit::getTextToSend()
 {
-    return toPlainText().trimmed();
+    return messageText().trimmed();
 }
 
 XMPP::HTMLElement ChatEdit::toHTMLElement()
 {
     XMPP::HTMLElement elem;
-    QString           html      = toHtml();
+    QString html;
+    if (toPlainText().contains(QChar::ObjectReplacementCharacter)) {
+        std::unique_ptr<QTextDocument> copy(document()->clone());
+        PsiRichText::restoreIconText(copy.get());
+        html = copy->toHtml();
+    } else {
+        html = toHtml();
+    }
     int               index     = html.indexOf("<body");
     int               lastIndex = html.lastIndexOf("</body>");
     if (index == -1 || lastIndex == -1)
@@ -897,7 +929,7 @@ void ChatEdit::cancelCorrection()
 void ChatEdit::startCorrection(const QString messageId, const QString &text)
 {
     if (!isCorrection())
-        correctionDraft_ = toPlainText();
+        correctionDraft_ = messageText();
     _correctionId = messageId;
     setProperty("correction", true);
     setEditText(text);

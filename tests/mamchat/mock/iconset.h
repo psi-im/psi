@@ -4,10 +4,18 @@
 
 // Asset boundary only: the tests compile the real PsiRichText parser,
 // QTextObjectInterface and painter, without application iconset discovery.
-class PsiIcon {
+class PsiIcon : public QObject {
+    Q_OBJECT
 public:
+    bool isAnimated() const { return false; }
+    void activated(bool) { }
+    void stop() { }
+    const PsiIcon &frameImpix() const { return *this; }
+    QPixmap pixmap() const { return {}; }
     QSize size() const { return QSize(16, 16); }
     bool  isScalable() const { return true; }
+signals:
+    void pixmapChanged();
 };
 class IconsetFactory {
 public:
@@ -27,3 +35,4 @@ public:
         return pixmap;
     }
 };
+

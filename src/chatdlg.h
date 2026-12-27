@@ -161,7 +161,7 @@ private slots:
     void         setContactChatState(XMPP::ChatState s);
     void         logSelectionChanged();
     void         capsChanged(const XMPP::Jid &);
-    void         addEmoticon(QString text);
+    void         addEmoticon(QString text, QString iconName);
     void         initComposing();
     void         setComposing();
     void         getHistory();

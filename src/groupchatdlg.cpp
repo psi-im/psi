@@ -309,14 +309,12 @@ public:
     ChatEdit *mle() const { return dlg->ui_.mle->chatEdit(); }
 
 public slots:
-    void addEmoticon(const PsiIcon *icon) { addEmoticon(icon->defaultText()); }
-
-    void addEmoticon(QString text)
+    void addEmoticon(QString text, QString iconName)
     {
         if (!dlg->isActiveTab())
             return;
 
-        PsiRichText::addEmoticon(mle(), text);
+        PsiRichText::addEmoticon(mle(), text, iconName);
     }
 
     void sp_result(StatusPingTask::Result res, QString id)
@@ -1189,7 +1187,7 @@ GCMainDlg::GCMainDlg(PsiAccount *pa, const Jid &j, TabManager *tabManager) :
         } else if (name == QString::fromLatin1("gchat_html_text")) {
             connect(action, &QAction::triggered, d->mle(), &ChatEdit::doHTMLTextMenu);
         } else if (name == QString::fromLatin1("gchat_icon")) {
-            connect(account()->psi()->iconSelectPopup(), SIGNAL(textSelected(QString)), d, SLOT(addEmoticon(QString)));
+            connect(account()->psi()->iconSelectPopup(), SIGNAL(emoticonSelected(QString,QString)), d, SLOT(addEmoticon(QString,QString)));
             action->setMenu(pa->psi()->iconSelectPopup());
             ui_.tb_emoticons->setMenu(pa->psi()->iconSelectPopup());
         } else if (name == QString::fromLatin1("gchat_info")) {
