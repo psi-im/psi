@@ -67,6 +67,7 @@ private:
     KeyTreeWidget *ownDevices_        = nullptr;
     QPushButton  *toggleOmemo_ = nullptr;
     QPushButton  *deletePep_ = nullptr;
+    QPushButton  *showQr_            = nullptr;
     QPushButton  *setUpOmemo_        = nullptr;
     QPushButton  *trustKey_          = nullptr;
     QPushButton  *distrustKey_       = nullptr;

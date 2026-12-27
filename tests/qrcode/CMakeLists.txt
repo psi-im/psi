@@ -1,0 +1,6 @@
+find_package(Qt${QT_DEFAULT_MAJOR_VERSION} REQUIRED COMPONENTS Gui Test)
+add_executable(qr_code_test qrcode.cpp)
+set_target_properties(qr_code_test PROPERTIES AUTOMOC ON CXX_STANDARD 17)
+target_link_libraries(qr_code_test PRIVATE psi_qrcode Qt${QT_DEFAULT_MAJOR_VERSION}::Test)
+add_test(NAME qr_code_generator COMMAND qr_code_test)
+set_tests_properties(qr_code_generator PROPERTIES TIMEOUT 20)

@@ -12,6 +12,8 @@
 
 #include "opt_security.h"
 #include "omemodevicedecision.h"
+#include "omemoverificationuri.h"
+#include "qrcode/qrcodedialog.h"
 
 #include "iris/xmpp_omemo.h"
 #include "psiaccount.h"
@@ -213,7 +215,27 @@ QWidget *OptionsTabSecurity::widget()
     ownDeviceLabel_ = new QLineEdit(identityGroup);
     identityLayout->addRow(tr("Device ID:"), ownDeviceId_);
     identityLayout->addRow(tr("Device name:"), ownDeviceLabel_);
-    identityLayout->addRow(tr("Fingerprint:"), ownFingerprint_);
+    auto *fingerprintRow = new QHBoxLayout;
+    fingerprintRow->addWidget(ownFingerprint_, 1);
+    showQr_ = new QPushButton(tr("Show QR code…"), identityGroup);
+    showQr_->setEnabled(false);
+    fingerprintRow->addWidget(showQr_);
+    identityLayout->addRow(tr("Fingerprint:"), fingerprintRow);
+#ifdef IRIS_ENABLE_OMEMO
+    connect(showQr_, &QPushButton::clicked, w_, [this] {
+        auto *account = currentAccount();
+        auto *controller = account ? account->encryptionController() : nullptr;
+        auto *omemo = controller ? controller->omemoEncryption() : nullptr;
+        if (!omemo)
+            return;
+        const auto jid = account->jid().bare();
+        const auto id = omemo->ownDeviceId();
+        const auto uri = PsiOmemo::verificationUri(jid, id, omemo->legacyFingerprint(omemo->ownIdentityKey()));
+        if (!uri.isEmpty())
+            PsiQrCode::showDialog(w_, tr("Verify OMEMO device"),
+                                  tr("%1\nDevice %2 · Legacy OMEMO fingerprint").arg(jid).arg(id), uri);
+    });
+#endif
     identityLayout->addRow(tr("Published profiles:"), omemoProfiles_);
     setUpOmemo_ = new QPushButton(identityGroup);
     identityLayout->addRow(setUpOmemo_);
@@ -609,6 +631,7 @@ void OptionsTabSecurity::refreshMethods()
 
 void OptionsTabSecurity::refreshOmemo()
 {
+    showQr_->setEnabled(false);
     ownDeviceId_->clear();
     ownFingerprint_->clear();
     ownFingerprint_->setToolTip({});
@@ -649,6 +672,8 @@ void OptionsTabSecurity::refreshOmemo()
         return PsiOmemo::legacyFingerprintTooltip(omemo, identity);
     };
     ownFingerprint_->setToolTip(legacyTooltip(omemo->ownIdentityKey()));
+    showQr_->setEnabled(!PsiOmemo::verificationUri(account->jid().bare(), omemo->ownDeviceId(),
+                                                   omemo->legacyFingerprint(omemo->ownIdentityKey())).isEmpty());
     ownDeviceLabel_->setEnabled(true);
     ownDeviceLabel_->setText(omemo->isReady() ? omemo->ownDeviceLabel() : QStringLiteral("Psi"));
     setUpOmemo_->setEnabled(true);
