@@ -36,7 +36,7 @@ def roster_empty(client):
     return not ET.fromstring(client.iq("empty-roster")).findall(".//{jabber:iq:roster}item")
 
 
-def prepare_file_room(clients):
+def prepare_file_room(clients, solo=False):
     room = "files@rooms.localhost"
     owner = clients[0]
     owner.send(f"<presence to='{room}/Setup'><x xmlns='http://jabber.org/protocol/muc'/></presence>")
@@ -59,7 +59,8 @@ def prepare_file_room(clients):
                "<item jid='user02@localhost' affiliation='owner'/></query></iq>")
     owner.iq("grant")
     owner.send(f"<presence to='{room}/Setup' type='unavailable'/>")
-    for client, nick in zip(clients, ("Alice", "Bob")):
+    owner.until(b"</presence>")
+    for client, nick in zip(clients, ("Alice",) if solo else ("Alice", "Bob")):
         client.send("<iq type='set' id='bookmarks'><query xmlns='jabber:iq:private'>"
                     f"<storage xmlns='storage:bookmarks'><conference jid='{room}' autojoin='true' name='Files'>"
                     f"<nick>{nick}</nick></conference></storage></query></iq>")
@@ -231,8 +232,8 @@ def run(args, base):
                 mixed_id, mixed_key = generate_key(keyrings["mixed"], "Mixed import probe <mixed@localhost>")
         for user in roles.values():
             clients.append(fixture(args.port, user))
-        if args.muc_jingle:
-            prepare_file_room(clients)
+        if args.muc_jingle or args.solo_muc:
+            prepare_file_room(clients, args.solo_muc)
         if args.over_limit:
             verify_upload_limit(clients[0], file_inputs)
         if not all(roster_empty(client) for client in clients):
@@ -564,6 +565,44 @@ def run(args, base):
                 raise RuntimeError("Missing eviction proof")
             print("OMEMO_UI_HISTORY_PASS", flush=True)
 
+        if args.solo_muc:
+            def alice_marker(label):
+                return label in (logs / "alice.log").read_text()
+
+            (barriers / "solo").touch()
+            (barriers / "room-start").touch()
+            wait_for(lambda: alice_marker("UI-PROBE OMEMO ROOM READY"), "Alice alone in room", processes)
+            (barriers / "room-original").touch()
+            wait_for(lambda: alice_marker("UI-PROBE OMEMO ROOM ORIGINAL"), "first occupant echo", processes)
+            # Bob remains affiliated between visits. Check both encrypted history
+            # entries from the server, including actual coverage of Bob's account.
+            visitor = fixture(args.port, "user02")
+            clients.append(visitor)
+            room = "files@rooms.localhost/Visitor"
+            for visit in range(2):
+                visitor.send(f"<presence to='{room}'><x xmlns='http://jabber.org/protocol/muc'>"
+                             "<history maxstanzas='1'/></x></presence>")
+                visitor.until(b"110")
+                packet = visitor.until(b"</message>")
+                start = packet.rfind(b"<message ")
+                if start < 0:
+                    raise RuntimeError("Missing room history")
+                message = ET.fromstring(packet[start:])
+                keys = message.findall(".//{urn:xmpp:omemo:2}keys")
+                if (message.get("from") != "files@rooms.localhost/Alice"
+                        or not any(k.get("jid") == "user02@localhost" and len(k) for k in keys)):
+                    raise RuntimeError("Missing encrypted history for absent member")
+                if visit == 0:
+                    first_id = message.get("id")
+                    visitor.send(f"<presence to='{room}' type='unavailable'/>")
+                    visitor.until(b"unavailable")
+                    visitor.until(b"</presence>")
+                    (barriers / "solo-last").touch()
+                    wait_for(lambda: alice_marker("UI-PROBE SOLO LAST"), "last occupant echo", processes)
+                elif message.get("id") == first_id:
+                    raise RuntimeError("Replayed first room message instead of the last")
+            print("OMEMO_SOLO_MUC_PASS first-and-last", flush=True)
+
         if args.muc_jingle:
             (barriers / "room-start").touch()
             wait_for(lambda: marker("UI-PROBE OMEMO ROOM READY"), "both encrypted room windows", processes)
@@ -756,6 +795,8 @@ def main():
                         help="Test bounded encrypted history with account logging disabled")
     parser.add_argument("--over-limit", action="store_true",
                         help="Verify JinglePub when files exceed the advertised HTTP upload limit")
+    parser.add_argument("--solo-muc", action="store_true",
+                        help="Send as the first and last occupant of a members-only OMEMO room")
     parser.add_argument("--muc-jingle", action="store_true",
                         help="Share files and exchange private messages in an OMEMO 2 room without HTTP Upload")
     parser.add_argument("--no-upload", action="store_true",

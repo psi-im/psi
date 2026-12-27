@@ -1218,7 +1218,7 @@ public:
             stage = 20;
         } else if (stage >= 20 && stage <= 22) {
             omemoHistoryStep(alice);
-        } else if (stage == 9 && omemoBarrier("room-start")) {
+        } else if (stage == 9 && (alice || !omemoBarrier("solo")) && omemoBarrier("room-start")) {
             for (auto *room : QApplication::allWidgets()) {
                 if (!room->inherits("GCMainDlg") || !room->isVisible())
                     continue;
@@ -1250,6 +1250,13 @@ public:
         } else if (stage == 45 && visibleRoomBodies().contains(QStringLiteral("omemo-ui-room-original"))) {
             qInfo("UI-PROBE OMEMO ROOM ORIGINAL");
             stage = 46;
+        } else if (stage == 46 && omemoBarrier("solo-last")) {
+            stage = 51;
+            if (!sendChatMessage(chat, QStringLiteral("omemo-ui-room-last")))
+                fail("Could not send as last occupant");
+        } else if (stage == 51 && visibleRoomBodies().contains(QStringLiteral("omemo-ui-room-last"))) {
+            qInfo("UI-PROBE SOLO LAST");
+            stage = 49;
         } else if (stage == 46 && omemoBarrier("room-edit")) {
             stage = 47;
             if (alice) {
