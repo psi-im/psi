@@ -158,9 +158,17 @@ bool AccountIncomingMessage::isPlaintextDirectMessage() const
     return !encryption && !message.wasEncrypted() && !message.displayMessage().wasEncrypted() && isLiveDirectMessage();
 }
 
-std::optional<QString> AccountIncomingMessage::directReplyMethod(bool followPeer) const
+std::optional<QString> AccountIncomingMessage::directReplyMethod(bool followPeer, const XMPP::Jid &local) const
 {
     if (!followPeer || !isLiveDirectMessage())
+        return std::nullopt;
+    // In a self-chat only another resource can set our reply preference.
+    // A server echo may omit the recipient or outlive the recent ID cache.
+    const auto dm = message.displayMessage();
+    if (dm.from().compare(local, false)
+        && (dm.from().resource().isEmpty() || dm.from() == local || local.resource().isEmpty()
+            || (!dm.to().isEmpty() && !dm.to().compare(local, false)) || message.mamResult().isValid()
+            || dm.decryptionFailure() != XMPP::Message::DecryptionFailure::None))
         return std::nullopt;
     if (const auto *metadata = liveEncryption(); metadata && !metadata->methodId.isEmpty())
         return metadata->methodId;

@@ -3744,12 +3744,12 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
 
         // A live direct message can establish or restore the outgoing method.
         // Base the choice on the successful decryption result.
-        if (d->encryptionController && !roomPrivate && !selfMessage && dj.bare() != jid().bare()
+        if (d->encryptionController && !roomPrivate && !selfMessage
             && !groupchats().contains(dj.bare())
             && _m.invite().isEmpty() && _m.mucInvites().isEmpty() && _m.rosterExchangeItems().isEmpty()) {
             const bool followPeer
                 = PsiOptions::instance()->getOption(PsiEncryptionController::FollowPeerOption, true).toBool();
-            if (const auto method = incoming.directReplyMethod(followPeer)) {
+            if (const auto method = incoming.directReplyMethod(followPeer, d->client->jid())) {
                 if (method->isEmpty()) {
                     if (!d->encryptionController->selectedMethod(dj).isEmpty())
                         d->encryptionController->setSelectedMethod(dj, {});

@@ -281,6 +281,27 @@ private slots:
         QVERIFY(!echoes.matches(desktop, self, QStringLiteral("other-id")));
     }
 
+    void selfChatEchoWithOmittedRecipient()
+    {
+        SelfChatEcho echoes;
+        const Jid desktop("me@example.org/Psi"), phone("me@example.org/Jiddy");
+        const auto id = QStringLiteral("encrypted-marker");
+        echoes.remember(desktop, Jid("me@example.org"), id);
+
+        QDomDocument doc;
+        auto message = doc.createElement(QStringLiteral("message"));
+        message.setAttribute(QStringLiteral("type"), QStringLiteral("chat"));
+        message.setAttribute(QStringLiteral("from"), desktop.full());
+        message.setAttribute(QStringLiteral("id"), id);
+        message.appendChild(doc.createElementNS(QStringLiteral("urn:xmpp:omemo:2"), QStringLiteral("encrypted")));
+        QVERIFY(SelfChatEcho::isDirectMessage(message));
+        const Jid to(message.attribute(QStringLiteral("to")));
+        QVERIFY(echoes.matches(Jid(message.attribute(QStringLiteral("from"))), to, message.attribute(QStringLiteral("id"))));
+        QVERIFY(!echoes.matches(phone, to, id));
+        QVERIFY(!echoes.matches(desktop, to, QStringLiteral("unknown")));
+        QVERIFY(!echoes.matches(desktop, Jid("other@example.org"), id));
+    }
+
     void selfChatEchoConfirmsDeliveryOnceInEitherOrder()
     {
         using Event = SelfChatEcho::Event;
@@ -959,32 +980,63 @@ private slots:
         QVERIFY(!usesAutomaticContactEncryption(groupchat));
     }
 
+    void selfChatFollowsOnlyLiveTextFromAnotherResource()
+    {
+        const Jid local("alice@example.test/Psi"), phone("alice@example.test/Jiddy");
+        Message message;
+        message.setType(Message::Type::Chat);
+        message.setFrom(phone);
+        message.setBody(QStringLiteral("Hello"));
+        message.setMarkable(true);
+        const auto method = AccountIncomingMessage(message).directReplyMethod(true, local);
+        QVERIFY(method && method->isEmpty());
+        QVERIFY(!AccountIncomingMessage(message).directReplyMethod(false, local));
+
+        EncryptionMetadata metadata;
+        metadata.methodId = QStringLiteral("omemo");
+        metadata.sender = phone;
+        const auto encrypted = AccountIncomingMessage(message, &metadata).directReplyMethod(true, local);
+        QVERIFY(encrypted && *encrypted == metadata.methodId);
+
+        message.setFrom(local);
+        QVERIFY(!AccountIncomingMessage(message).directReplyMethod(true, local));
+        message.setFrom(Jid(local.bare()));
+        QVERIFY(!AccountIncomingMessage(message).directReplyMethod(true, local));
+        message.setFrom(phone);
+        message.setSpooled(true);
+        QVERIFY(!AccountIncomingMessage(message).directReplyMethod(true, local));
+        message.setSpooled(false);
+        message.setBody(QString());
+        message.setDisplayedMarkerId(QStringLiteral("previous"));
+        QVERIFY(!AccountIncomingMessage(message).directReplyMethod(true, local));
+    }
+
     void directReplyEncryptionPreference()
     {
         Fixture f;
         auto message = f.request();
         message.setType(Message::Type::Chat);
         const AccountIncomingMessage plain(message);
-        QVERIFY(!plain.directReplyMethod(false));
-        const auto disable = plain.directReplyMethod(true);
+        QVERIFY(!plain.directReplyMethod(false, f.client.jid()));
+        const auto disable = plain.directReplyMethod(true, f.client.jid());
         QVERIFY(disable && disable->isEmpty());
 
         EncryptionMetadata metadata;
         metadata.methodId = QStringLiteral("omemo");
         metadata.sender   = message.from();
         const AccountIncomingMessage encrypted(message, &metadata);
-        QVERIFY(!encrypted.directReplyMethod(false));
+        QVERIFY(!encrypted.directReplyMethod(false, f.client.jid()));
         QVERIFY(encrypted.liveEncryption());
-        const auto enable = encrypted.directReplyMethod(true);
+        const auto enable = encrypted.directReplyMethod(true, f.client.jid());
         QVERIFY(enable && *enable == metadata.methodId);
 
         metadata.details.insert(QStringLiteral("archiveReplay"), true);
-        QVERIFY(!AccountIncomingMessage(message, &metadata).directReplyMethod(true));
+        QVERIFY(!AccountIncomingMessage(message, &metadata).directReplyMethod(true, f.client.jid()));
         message.setSpooled(true);
-        QVERIFY(!AccountIncomingMessage(message).directReplyMethod(true));
+        QVERIFY(!AccountIncomingMessage(message).directReplyMethod(true, f.client.jid()));
         message.setSpooled(false);
         message.setType(Message::Type::Groupchat);
-        QVERIFY(!AccountIncomingMessage(message).directReplyMethod(true));
+        QVERIFY(!AccountIncomingMessage(message).directReplyMethod(true, f.client.jid()));
     }
 
     void fileFallbackDoesNotDisableEncryptedReplies()
@@ -995,25 +1047,25 @@ private slots:
         const auto url = QStringLiteral("https://example.test/file.png");
         message.setBody(url);
         message.urlAdd(Url(url));
-        QVERIFY(!AccountIncomingMessage(message).directReplyMethod(true));
+        QVERIFY(!AccountIncomingMessage(message).directReplyMethod(true, f.client.jid()));
 
         Message outer(f.client.jid());
         Forwarding carbon;
         carbon.setType(Forwarding::ForwardedCarbonsReceived);
         carbon.setMessage(message);
         outer.setForwarded(carbon);
-        QVERIFY(!AccountIncomingMessage(outer).directReplyMethod(true));
+        QVERIFY(!AccountIncomingMessage(outer).directReplyMethod(true, f.client.jid()));
 
         message.setUrlList({});
         message.setReferences({ Reference(Reference::Data, url) });
-        QVERIFY(!AccountIncomingMessage(message).directReplyMethod(true));
+        QVERIFY(!AccountIncomingMessage(message).directReplyMethod(true, f.client.jid()));
         EncryptionMetadata metadata;
         metadata.methodId = QStringLiteral("omemo");
         metadata.sender   = message.from();
         const AccountIncomingMessage encrypted(message, &metadata);
-        const auto method = encrypted.directReplyMethod(true);
+        const auto method = encrypted.directReplyMethod(true, f.client.jid());
         QVERIFY(method && *method == metadata.methodId);
-        QVERIFY(!encrypted.directReplyMethod(false));
+        QVERIFY(!encrypted.directReplyMethod(false, f.client.jid()));
 
         message.setReferences({});
         Jingle::FileTransfer::File file;
@@ -1026,11 +1078,11 @@ private slots:
         share.setFile(file);
         share.setSources(sources);
         message.addFileSharing(share);
-        QVERIFY(!AccountIncomingMessage(message).directReplyMethod(true));
+        QVERIFY(!AccountIncomingMessage(message).directReplyMethod(true, f.client.jid()));
 
         message.setFileSharings({});
         message.setBody(QStringLiteral("Ordinary chat"));
-        const auto plain = AccountIncomingMessage(message).directReplyMethod(true);
+        const auto plain = AccountIncomingMessage(message).directReplyMethod(true, f.client.jid());
         QVERIFY(plain && plain->isEmpty());
     }
 

@@ -37,7 +37,7 @@ struct AccountIncomingMessage {
     bool isLiveDirectMessage() const;
     bool isPlaintextDirectMessage() const;
     // No value keeps the current selection. An empty method requests plaintext.
-    std::optional<QString> directReplyMethod(bool followPeer) const;
+    std::optional<QString> directReplyMethod(bool followPeer, const XMPP::Jid &local) const;
     // Accepted direct text that is safe to expose to a live relay observer.
     bool isRelayableText() const;
     // Protocol observations must be original live plaintext, not forwarded,
