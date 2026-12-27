@@ -1018,7 +1018,7 @@ public:
         const QString peer = QStringLiteral("user01@localhost");
         const QString plain = QStringLiteral("self-chat-plain");
         const QString encrypted = QStringLiteral("omemo-ui-self-chat");
-        if (reviewOmemo(peer, false))
+        if (reviewOmemo(QStringLiteral("Your account (%1)").arg(peer), false))
             return;
         if (stage == 0 && omemoBarrier("chat")) {
             stage = 1;
