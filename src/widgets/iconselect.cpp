@@ -157,7 +157,11 @@ public:
 
     QSize sizeHint() const override { return hint_; }
     QSize minimumSizeHint() const override { return hint_; }
-    void clearHover() { pressed_ = -1; highlight(-1); }
+    void clearHover()
+    {
+        pressed_ = -1;
+        highlight(-1);
+    }
 
     bool navigate(int key)
     {
@@ -186,6 +190,7 @@ public:
 signals:
     void updatedGeometry();
     void selected(Item item);
+    void highlighted();
     void reveal(QRect rect);
 
 private:
@@ -318,6 +323,7 @@ private:
         active_ = index;
         if (index < 0)
             return;
+        emit highlighted();
         auto *icon = itemAt(index).icon;
         if (icon && icon->isAnimated()) {
             playing_ = icon;
@@ -356,7 +362,10 @@ private:
             const auto &item = itemAt(i);
             if (item.icon) {
                 const QSize bounds(tile_ - 4, tile_ - 4);
-                const auto pix = item.icon->pixmap(bounds);
+                // The same PsiIcon may also be active in recents or a chat.
+                // Repainting an idle cell must never expose that animation.
+                const auto pix = i != active_ && item.icon->isAnimated()
+                    ? item.icon->impix().pixmap() : item.icon->pixmap(bounds);
                 QSize size = pix.size() / pix.devicePixelRatio();
                 if (size.width() > bounds.width() || size.height() > bounds.height())
                     size.scale(bounds, Qt::KeepAspectRatio);
@@ -392,7 +401,7 @@ private:
 
     void mouseMoveEvent(QMouseEvent *event) override { highlight(indexAt(event->pos())); }
     void leaveEvent(QEvent *) override { highlight(-1); }
-    void hideEvent(QHideEvent *) override { highlight(-1); pressed_ = -1; }
+    void hideEvent(QHideEvent *) override { clearHover(); }
     void keyPressEvent(QKeyEvent *event) override
     {
         if (!navigate(event->key()))
@@ -434,9 +443,8 @@ QSizeF IconSelect::computeIconSize() const
     auto maxPrefSize       = QSize(maxPrefTileHeight, maxPrefTileHeight);
 
     auto scaledIconSize = [&maxPrefSize](auto icon) {
-        auto pix     = icon->pixmap(maxPrefSize);
-        auto pixSize = pix.size();
-        if (pix.width() > maxPrefSize.width() || pix.height() > maxPrefSize.height()) {
+        auto pixSize = icon->size(maxPrefSize);
+        if (pixSize.width() > maxPrefSize.width() || pixSize.height() > maxPrefSize.height()) {
             pixSize.scale(maxPrefSize, Qt::KeepAspectRatio);
         }
         return pixSize;
@@ -606,6 +614,8 @@ IconSelectPopup::IconSelectPopup(QWidget *parent) : QMenu(parent), d(new Private
     connect(d->recentSel_, &IconSelect::selected, d, &IconSelectPopup::Private::selected);
 
     d->emotsSel_ = new IconSelect(this, "emotsSelect");
+    connect(d->recentSel_, &IconSelect::highlighted, d->emotsSel_, &IconSelect::clearHover);
+    connect(d->emotsSel_, &IconSelect::highlighted, d->recentSel_, &IconSelect::clearHover);
     d->emotsSel_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     d->emotsAction_     = new QWidgetAction(this);
     d->emotsScrollArea_ = new QScrollArea(this);
@@ -707,6 +717,8 @@ void IconSelectPopup::popupForReaction(const QPoint &where, QObject *context,
 
 void IconSelectPopup::hideEvent(QHideEvent *event)
 {
+    d->recentSel_->clearHover();
+    d->emotsSel_->clearHover();
     d->reactionSelected = {};
     d->reactionContext.clear();
     QMenu::hideEvent(event);
