@@ -46,6 +46,7 @@ public:
     void load(XMPP::Client *client);
     bool newProfile();
     bool save(QString file);
+    bool saveNow() { return !autoFile_.isEmpty() && save(autoFile_); }
     void autoSave(bool autoSave, QString autoFile = "");
     void resetOption(const QString &name);
 

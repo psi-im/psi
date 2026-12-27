@@ -141,12 +141,17 @@ public:
                               PsiOmemo::DeviceDecision purpose = PsiOmemo::DeviceDecision::VerifyIdentity);
 
 #ifdef IRIS_ENABLE_OMEMO
+    bool omemoEnabled() const { return omemoEnabled_; }
+    bool omemoCleanupRunning() const { return cleanupRunning_; }
+    bool setOmemoEnabled(bool enabled);
+    void deleteOmemoPep();
     XMPP::OmemoEncryption *omemoEncryption() const;
     void                   setUpOmemo(const QString &deviceLabel = {});
 #endif
 
 signals:
     void methodsChanged();
+    void omemoCleanupFinished(bool success, const QString &details);
     void methodStateChanged(const QString &methodId);
     void peerAvailabilityChanged(const XMPP::Jid &jid);
     void selectedMethodChanged(const XMPP::Jid &jid, const QString &methodId);
@@ -154,6 +159,10 @@ signals:
 
 private:
 #ifdef IRIS_ENABLE_OMEMO
+    void registerOmemo();
+    QString omemoAccountId_;
+    bool omemoEnabled_ = false;
+    bool cleanupRunning_ = false;
     class TrustReviewDialog;
     bool enqueueTrustReview(std::function<QList<XMPP::OmemoDeviceInfo>()> collect,
                             PsiOmemo::DeviceDecision purpose, QWidget *parent,

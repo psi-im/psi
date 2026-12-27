@@ -56,6 +56,15 @@ if(ACCOUNT_IRIS_TARGET)
 
     if(IRIS_ENABLE_OMEMO)
         find_package(Qt${QT_DEFAULT_MAJOR_VERSION} REQUIRED COMPONENTS Sql)
+        add_executable(account_omemo_cleanup_test omemopepcleanup.cpp)
+        target_compile_definitions(account_omemo_cleanup_test PRIVATE IRIS_ENABLE_OMEMO)
+        set_target_properties(account_omemo_cleanup_test PROPERTIES AUTOMOC ON)
+        target_include_directories(account_omemo_cleanup_test PRIVATE ../../src)
+        target_link_libraries(account_omemo_cleanup_test PRIVATE ${ACCOUNT_IRIS_TARGET}
+            ${ACCOUNT_IRIS_STATIC_CYCLE} Qt${QT_DEFAULT_MAJOR_VERSION}::Xml Qt${QT_DEFAULT_MAJOR_VERSION}::Test)
+        add_test(NAME account_omemo_cleanup COMMAND account_omemo_cleanup_test)
+        set_tests_properties(account_omemo_cleanup PROPERTIES TIMEOUT 20)
+
         add_executable(account_omemo_storage_test omemostoragetest.cpp
             ../../src/omemodevicedecision.cpp ../../src/psiomemostorage.cpp)
         target_compile_definitions(account_omemo_storage_test PRIVATE IRIS_ENABLE_OMEMO)

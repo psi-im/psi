@@ -65,6 +65,8 @@ private:
     QLineEdit    *ownDeviceLabel_    = nullptr;
     KeyTreeWidget *knownKeys_         = nullptr;
     KeyTreeWidget *ownDevices_        = nullptr;
+    QPushButton  *toggleOmemo_ = nullptr;
+    QPushButton  *deletePep_ = nullptr;
     QPushButton  *setUpOmemo_        = nullptr;
     QPushButton  *trustKey_          = nullptr;
     QPushButton  *distrustKey_       = nullptr;
@@ -75,6 +77,8 @@ private:
     QCheckBox    *requireEndToEnd_   = nullptr;
     QRadioButton *disabledByDefault_ = nullptr;
 
+    QMetaObject::Connection cleanupConnection_;
+    QMetaObject::Connection activityConnection_;
     QMetaObject::Connection methodsConnection_;
     QMetaObject::Connection stateConnection_;
     QMetaObject::Connection errorConnection_;
