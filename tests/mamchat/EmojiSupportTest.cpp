@@ -4,6 +4,7 @@
 #include "widgets/iconselect.h"
 #include "iconset.h"
 #include <QAbstractButton>
+#include <QLineEdit>
 #include <QFont>
 #include <QKeyEvent>
 #include <QTextCharFormat>
@@ -96,17 +97,14 @@ private slots:
         QTRY_VERIFY(picker.isVisible());
         auto *ranked = picker.findChild<QWidget *>(QStringLiteral("recentSelect"));
         QVERIFY(ranked);
-        auto *button = ranked->findChild<QAbstractButton *>();
-        QVERIFY(button);
-        button->click();
+        QVERIFY(ranked->findChildren<QAbstractButton *>().isEmpty());
+        QTest::mouseClick(ranked, Qt::LeftButton, Qt::NoModifier, QPoint(5, 5));
         QCOMPARE(reaction, emoji);
         QCOMPARE(composer.size(), 0);
         QVERIFY(!picker.isVisible());
         picker.popup(QPoint(50, 50));
         QTRY_VERIFY(picker.isVisible());
-        button = ranked->findChild<QAbstractButton *>();
-        QVERIFY(button);
-        button->click();
+        QTest::keyClick(ranked, Qt::Key_Return);
         QCOMPARE(composer.size(), 1);
         QCOMPARE(composer.first().first().toString(), emoji);
 
@@ -116,9 +114,42 @@ private slots:
         picker.close();
         picker.popup(QPoint(50, 50));
         QTRY_VERIFY(picker.isVisible());
-        ranked->findChild<QAbstractButton *>()->click();
+        QTest::mouseClick(ranked, Qt::LeftButton, Qt::NoModifier, QPoint(5, 5));
         QCOMPARE(composer.size(), 2);
         QVERIFY(reaction.isEmpty());
+    }
+
+    void paintedGridFiltersPackWithoutChildButtons()
+    {
+        Iconset pack;
+        QPixmap pixmap(24, 24);
+        pixmap.fill(Qt::green);
+        for (int i = 0; i < 2000; ++i) {
+            PsiIcon icon;
+            icon.setName(QStringLiteral("test%1").arg(i));
+            icon.setText({ PsiIcon::IconText(QString(), QStringLiteral(":face%1:").arg(i)) });
+            icon.setImpix(Impix(pixmap));
+            pack.setIcon(icon.name(), icon);
+        }
+        IconSelectPopup picker;
+        picker.setIconset(pack);
+        picker.popup(QPoint(50, 50));
+        QTRY_VERIFY(picker.isVisible());
+        auto *grid = picker.findChild<QWidget *>(QStringLiteral("emotsSelect"));
+        auto *search = picker.findChild<QLineEdit *>();
+        QVERIFY(grid && search);
+        QVERIFY(grid->findChildren<QWidget *>().isEmpty());
+        const int height = grid->sizeHint().height();
+        QSignalSpy composer(&picker, &IconSelectPopup::textSelected);
+        search->setText(QStringLiteral("missing"));
+        QTest::mouseClick(grid, Qt::LeftButton, Qt::NoModifier, QPoint(5, 5));
+        QCOMPARE(composer.size(), 0);
+        search->setText(QStringLiteral("FACE1999:"));
+        QVERIFY(grid->sizeHint().height() < height);
+        QVERIFY(grid->findChildren<QWidget *>().isEmpty());
+        QTest::keyClick(search, Qt::Key_Return);
+        QCOMPARE(composer.size(), 1);
+        QCOMPARE(composer.first().first().toString(), QStringLiteral(":face1999:"));
     }
 
     void classicSmileysConvertOnlyCompleteTokens()
