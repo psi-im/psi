@@ -198,6 +198,62 @@ private slots:
         QVERIFY(shared->anim()->paused());
     }
 
+    void animationRepaintsOnlyOneTileInDensePack()
+    {
+        QImage strip(48, 24, QImage::Format_RGB32);
+        strip.fill(Qt::cyan);
+        QBuffer buffer;
+        QVERIFY(buffer.open(QIODevice::WriteOnly));
+        QVERIFY(strip.save(&buffer, "PNG"));
+        Iconset pack;
+        for (int i = 0; i < 256; ++i) {
+            PsiIcon icon;
+            icon.setName(QStringLiteral("animated%1").arg(i));
+            icon.setAnim(Anim(buffer.data()));
+            pack.setIcon(icon.name(), icon);
+        }
+        IconSelectPopup picker;
+        picker.setIconset(pack);
+        picker.popup(QPoint(50, 50));
+        QTRY_VERIFY(picker.isVisible());
+        auto *grid = picker.findChild<QWidget *>(QStringLiteral("emotsSelect"));
+        QVERIFY(grid);
+        QTest::keyClick(grid, Qt::Key_Down);
+        auto *layer = grid->findChild<QWidget *>(QStringLiteral("animatedEmojiTile"));
+        QVERIFY(layer && layer->isVisible());
+        QVERIFY(layer->testAttribute(Qt::WA_OpaquePaintEvent));
+        QVERIFY(layer->testAttribute(Qt::WA_TransparentForMouseEvents));
+        QCOMPARE(grid->findChildren<QWidget *>().size(), 1);
+        const auto running = [&] {
+            int count = 0;
+            for (const auto *icon : picker.iconset())
+                if (icon->anim() && !icon->anim()->paused())
+                    ++count;
+            return count;
+        };
+        QCOMPARE(running(), 1);
+        struct Counter final : QObject {
+            int paints = 0;
+            bool eventFilter(QObject *, QEvent *e) override
+            {
+                if (e->type() == QEvent::Paint)
+                    ++paints;
+                return false;
+            }
+        } gridCounter, layerCounter;
+        grid->installEventFilter(&gridCounter);
+        layer->installEventFilter(&layerCounter);
+        QTRY_VERIFY(layerCounter.paints >= 2);
+        gridCounter.paints = layerCounter.paints = 0;
+        QTRY_VERIFY(layerCounter.paints >= 3);
+        QCOMPARE(gridCounter.paints, 0);
+        QTest::keyClick(grid, Qt::Key_Right);
+        QCOMPARE(running(), 1);
+        QCOMPARE(grid->findChildren<QWidget *>().size(), 1);
+        picker.close();
+        QCOMPARE(running(), 0);
+    }
+
     void classicSmileysConvertOnlyCompleteTokens()
     {
         const auto smile = EmojiSupport::completedClassicSmiley(QStringView(QStringLiteral("hello :-)")));

@@ -90,6 +90,85 @@ QHash<QString, PsiIcon *> hashedIconset(const Iconset &is)
     return isIcons;
 }
 
+void drawIconFrame(QPainter &painter, const QRect &target, const QPixmap &pix)
+{
+    const auto bounds = target.adjusted(2, 2, -2, -2).size();
+    QSize size = pix.size() / pix.devicePixelRatio();
+    if (size.width() > bounds.width() || size.height() > bounds.height()) {
+        size.scale(bounds, Qt::KeepAspectRatio);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    }
+    painter.drawPixmap(QStyle::alignedRect(Qt::LeftToRight, Qt::AlignCenter, size, target), pix);
+}
+
+// The grid owns at most one of these, allocated on the first animated hover.
+// An opaque tile lets Qt repaint a frame without propagating damage to the
+// scroll area and its grid. Mouse input still belongs to the grid.
+class AnimatedTile final : public QWidget {
+public:
+    explicit AnimatedTile(QWidget *grid) : QWidget(grid)
+    {
+        setObjectName(QStringLiteral("animatedEmojiTile"));
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setAttribute(Qt::WA_OpaquePaintEvent);
+    }
+
+    void play(PsiIcon *icon, const QRect &target)
+    {
+        setGeometry(target);
+        icon_ = icon;
+        changed_ = connect(icon, &PsiIcon::pixmapChanged, this, [this] { update(); });
+        icon->activated(false);
+        show();
+    }
+
+    void stop()
+    {
+        hide();
+        disconnect(changed_);
+        if (icon_)
+            icon_->stop();
+        icon_.clear();
+    }
+
+protected:
+    void changeEvent(QEvent *event) override
+    {
+        if (event->type() == QEvent::PaletteChange || event->type() == QEvent::StyleChange
+            || event->type() == QEvent::FontChange || event->type() == QEvent::LayoutDirectionChange)
+            background_ = {};
+        QWidget::changeEvent(event);
+    }
+
+    void paintEvent(QPaintEvent *) override
+    {
+        const auto ratio = devicePixelRatioF();
+        const QSize pixels(qCeil(width() * ratio), qCeil(height() * ratio));
+        if (background_.size() != pixels || background_.devicePixelRatio() != ratio) {
+            background_ = QPixmap(pixels);
+            background_.setDevicePixelRatio(ratio);
+            auto color = palette().color(QPalette::Window);
+            color.setAlpha(255);
+            background_.fill(color);
+            QPainter cache(&background_);
+            QStyleOptionMenuItem option;
+            option.initFrom(parentWidget());
+            option.rect = rect();
+            option.state |= QStyle::State_Selected | QStyle::State_Enabled;
+            style()->drawControl(QStyle::CE_MenuItem, &option, &cache, parentWidget());
+        }
+        QPainter painter(this);
+        painter.drawPixmap(0, 0, background_);
+        if (icon_)
+            drawIconFrame(painter, rect(), icon_->frameImpix().pixmap());
+    }
+
+private:
+    QPointer<PsiIcon> icon_;
+    QMetaObject::Connection changed_;
+    QPixmap background_;
+};
+
 }
 
 // A single painted surface per section. Item pointers belong to the shared
@@ -209,8 +288,7 @@ private:
     bool ready_ = false;
     bool reactionOnly_ = false;
     bool sorted_ = true;
-    QPointer<PsiIcon> playing_;
-    QMetaObject::Connection animation_;
+    AnimatedTile *tileLayer_ = nullptr;
 
     QList<PsiIcon *> sortEmojis() const;
     QSizeF computeIconSize() const;
@@ -316,22 +394,18 @@ private:
             return;
         if (active_ >= 0)
             update(cell(active_));
-        disconnect(animation_);
-        if (playing_)
-            playing_->stop();
-        playing_.clear();
+        if (tileLayer_)
+            tileLayer_->stop();
         active_ = index;
         if (index < 0)
             return;
         emit highlighted();
         auto *icon = itemAt(index).icon;
         if (icon && icon->isAnimated()) {
-            playing_ = icon;
-            animation_ = connect(icon, &PsiIcon::pixmapChanged, this, [this] {
-                if (active_ >= 0)
-                    update(cell(active_));
-            });
-            icon->activated(false);
+            if (!tileLayer_)
+                tileLayer_ = new AnimatedTile(this);
+            tileLayer_->play(icon, cell(index));
+            return;
         }
         update(cell(index));
     }
@@ -361,16 +435,11 @@ private:
             }
             const auto &item = itemAt(i);
             if (item.icon) {
-                const QSize bounds(tile_ - 4, tile_ - 4);
-                // The same PsiIcon may also be active in recents or a chat.
-                // Repainting an idle cell must never expose that animation.
-                const auto pix = i != active_ && item.icon->isAnimated()
-                    ? item.icon->impix().pixmap() : item.icon->pixmap(bounds);
-                QSize size = pix.size() / pix.devicePixelRatio();
-                if (size.width() > bounds.width() || size.height() > bounds.height())
-                    size.scale(bounds, Qt::KeepAspectRatio);
-                painter.setRenderHint(QPainter::SmoothPixmapTransform);
-                painter.drawPixmap(QStyle::alignedRect(layoutDirection(), Qt::AlignCenter, size, target), pix);
+                // Animated duplicates in recents, the grid or a chat share
+                // a source. This static surface always paints its poster.
+                const auto pix = item.icon->isAnimated() ? item.icon->impix().pixmap()
+                    : item.icon->pixmap(QSize(tile_ - 4, tile_ - 4));
+                drawIconFrame(painter, target, pix);
             } else {
                 painter.drawText(target, Qt::AlignCenter, item.emoji->code);
             }
@@ -397,6 +466,13 @@ private:
         }
         QToolTip::showText(help->globalPos(), labels.join(QStringLiteral(", ")).toHtmlEscaped(), this, cell(index));
         return true;
+    }
+
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QWidget::resizeEvent(event);
+        if (active_ >= 0 && tileLayer_ && !tileLayer_->isHidden())
+            tileLayer_->setGeometry(cell(active_));
     }
 
     void mouseMoveEvent(QMouseEvent *event) override { highlight(indexAt(event->pos())); }
