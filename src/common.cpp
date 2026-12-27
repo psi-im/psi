@@ -18,6 +18,7 @@
  */
 
 #include "common.h"
+#include "avcall/mediadevices.h"
 
 #ifdef Q_OS_MACOS
 #include "CocoaUtilities/cocoacommon.h"
@@ -44,6 +45,7 @@
 #include <QRegularExpression>
 #include <QScreen>
 #include <QSoundEffect>
+#include <utility>
 #include <QUrl>
 #include <QUuid>
 
@@ -303,12 +305,20 @@ void soundPlay(const QString &s)
 #endif
 
     static QHash<QString, QSoundEffect *> effects;
-    auto                                  effect = effects.value(s);
+    static QByteArray output;
+    const auto selected = MediaDevices::qtId(MediaDevices::Speakers);
+    if (output != selected) {
+        for (auto *cached : std::as_const(effects))
+            cached->deleteLater();
+        effects.clear();
+        output = selected;
+    }
+    auto *effect = effects.value(s);
     if (!effect) {
         if (fullPath.isEmpty() && (fullPath = existingFullResourcePath(s)).isEmpty()) {
             return;
         }
-        effect = effects[s] = new QSoundEffect(qApp);
+        effect = effects[s] = MediaDevices::soundEffect(output, qApp);
         effect->setSource(QUrl::fromLocalFile(fullPath));
     }
     effect->play();

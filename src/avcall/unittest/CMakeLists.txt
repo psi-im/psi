@@ -53,3 +53,7 @@ target_link_libraries(avcall_screenpicker_test PRIVATE psimedia Qt${QT_DEFAULT_M
 set_target_properties(avcall_screenpicker_test PROPERTIES AUTOMOC ON)
 add_test(NAME avcall_screenpicker COMMAND avcall_screenpicker_test)
 set_tests_properties(avcall_screenpicker PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 20)
+
+add_executable(avcall_devicepairing_test devicepairing.cpp)
+target_link_libraries(avcall_devicepairing_test PRIVATE Qt${QT_DEFAULT_MAJOR_VERSION}::Core)
+add_test(NAME avcall_devicepairing_test COMMAND avcall_devicepairing_test)

@@ -26,6 +26,7 @@ list(APPEND HEADERS
     opt_roster_main.h
     opt_roster_muc.h
     opt_groupchat.h
+    opt_media.h
     opt_sound.h
     opt_messages.h
     opt_messages_common.h
@@ -64,6 +65,7 @@ list(APPEND SOURCES
     opt_roster_main.cpp
     opt_roster_muc.cpp
     opt_shortcuts.cpp
+    opt_media.cpp
     opt_sound.cpp
     opt_input.cpp
     opt_status.cpp

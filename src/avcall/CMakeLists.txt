@@ -10,6 +10,8 @@ set(HEADERS
     avcallpolicy.h
     avcallaudiodirection.h
     calldlg.h
+    devicepairing.h
+    mediadevices.h
     mediadevicewatcher.h
     mediacryptocapabilities.h
     psimediajingle.h
@@ -23,6 +25,7 @@ set(SOURCES
     avcall.cpp
     avcallaudiodirection.cpp
     calldlg.cpp
+    mediadevices.cpp
     mediadevicewatcher.cpp
     mediacryptocapabilities.cpp
     psimediajingle.cpp

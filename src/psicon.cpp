@@ -35,6 +35,7 @@
 #include "applicationinfo.h"
 #include "avcall/avcall.h"
 #include "avcall/calldlg.h"
+#include "avcall/mediadevices.h"
 #include "bosskey.h"
 #include "chatdlg.h"
 #include "common.h"
@@ -394,6 +395,7 @@ bool PsiCon::init()
     // check active profiles
     if (!ActiveProfiles::instance()->setThisProfile(activeProfile))
         return false;
+    MediaDevices::installAudioHooks();
 
 #if QT_VERSION >= QT_VERSION_CHECK(5, 6, 0) && QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
     qApp->setFallbackSessionManagementEnabled(false);

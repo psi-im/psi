@@ -8,6 +8,7 @@
 #include "../plugins/include/nativechatthemeprovider.h"
 
 #include "../avcall/mediadevicewatcher.h"
+#include "avcall/mediadevices.h"
 #include "accountinfoaccessor.h"
 #include "activetabaccessor.h"
 #include "applicationinfo.h"
@@ -954,9 +955,17 @@ void PluginHost::setGlobalOption(const QString &option, const QVariant &value)
     PsiOptions::instance()->setOption(option, value);
 }
 
-void PluginHost::addSettingPage(OAH_PluginOptionsTab *tab) { manager_->addSettingPage(tab); }
+void PluginHost::addSettingPage(OAH_PluginOptionsTab *tab)
+{
+    if (shortName() != QLatin1String("psimedia") || tab->id() != "avcall")
+        manager_->addSettingPage(tab);
+}
 
-void PluginHost::removeSettingPage(OAH_PluginOptionsTab *tab) { manager_->removeSettingPage(tab); }
+void PluginHost::removeSettingPage(OAH_PluginOptionsTab *tab)
+{
+    if (shortName() != QLatin1String("psimedia") || tab->id() != "avcall")
+        manager_->removeSettingPage(tab);
+}
 
 /**
  * \brief Gets a global option (not local to the plugin)
@@ -1463,7 +1472,10 @@ void PluginHost::setMediaProvider(PsiMedia::Provider *provider)
     mediaInputPreferencesConnection_
         = connect(watcher, &MediaDeviceWatcher::inputDevicePreferencesChanged, provider->qobject(),
                   [host](const QString &audio, const QString &video) {
-                      if (host) {
+                      if (host && host->shortName() == QLatin1String("psimedia")) {
+                          MediaDevices::inputChanged(MediaDevices::Microphone, audio);
+                          MediaDevices::inputChanged(MediaDevices::Camera, video);
+                      } else if (host) {
                           host->setPluginOption(QStringLiteral("devices.audio-input"), audio);
                           host->setPluginOption(QStringLiteral("devices.video-input"), video);
                       }

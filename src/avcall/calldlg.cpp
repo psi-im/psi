@@ -94,7 +94,7 @@ public:
         updateSharingSupport();
 
         if (AvCallManager::isSupported()) {
-            const auto config = MediaDeviceWatcher::instance()->configuration();
+            const auto &config = inputConfig;
             AvCallManager::setAudioOutDevice(config.audioOutDeviceId);
             AvCallManager::setAudioInDevice(config.audioInDeviceId);
             AvCallManager::setVideoInDevice(config.videoInDeviceId);
