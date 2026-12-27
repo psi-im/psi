@@ -57,6 +57,10 @@ struct Result {
 // Does not infer body ranges or apply presentation filtering.
 Result collect(const XMPP::Message &message);
 
+// Add XEP-0066 only for a standalone media link without existing metadata.
+// The original body remains a complete fallback for text-only clients.
+bool addMediaLinkOob(XMPP::Message &message);
+
 // Presentation projection: leave OOB URLs embedded in prose as ordinary links,
 // locate standalone URLs and apply file-sharing fallback ranges in the body.
 // Does not change the message.

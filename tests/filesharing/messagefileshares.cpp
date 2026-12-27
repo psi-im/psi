@@ -152,6 +152,49 @@ private slots:
         QVERIFY(incoming.references().isEmpty());
     }
 
+    void mediaLinkRoundTrip_data()
+    {
+        QTest::addColumn<QString>("url");
+        QTest::addColumn<bool>("player");
+        QTest::newRow("mp4") << QStringLiteral("https://samplelib.com/mp4/sample-10s.mp4") << true;
+        QTest::newRow("audio") << QStringLiteral("https://cdn.example.org/song.mp3?sig=a%2Fb&n=1") << true;
+        QTest::newRow("gif") << QStringLiteral("https://cdn.example.org/bx.gif") << false;
+        QTest::newRow("photo") << QStringLiteral("https://cdn.example.org/test%20image.jpg") << false;
+    }
+
+    void mediaLinkRoundTrip()
+    {
+        QFETCH(QString, url);
+        QFETCH(bool, player);
+        Message draft;
+        draft.setBody(url);
+        const auto inferred = MessageFileShares::forDisplay(draft).files;
+        QCOMPARE(inferred.size(), 1);
+        QVERIFY(inferred.first().previewOnly);
+        QCOMPARE(inferred.first().manualFetch, player);
+        QVERIFY(MessageFileShares::collect(draft).files.isEmpty());
+
+        Message wire = draft;
+        QVERIFY(MessageFileShares::addMediaLinkOob(wire));
+        QVERIFY(!MessageFileShares::addMediaLinkOob(wire));
+        QCOMPARE(wire.urlList().size(), 1);
+        QCOMPARE(wire.urlList().first().url(), url);
+        QCOMPARE(wire.body(), url);
+        const auto received = MessageFileShares::forDisplay(wire).files;
+        QCOMPARE(received.size(), 1);
+        QVERIFY(received.first().fromOob);
+        QVERIFY(!received.first().previewOnly);
+        QCOMPARE(received.first().reference.uri(), url);
+        QCOMPARE(received.first().reference.begin(), 0);
+        QCOMPARE(received.first().reference.end(), int(url.size()) - 1);
+
+        // A subsequent body-only encryption retry must have no OOB copy.
+        wire.urlsClear();
+        QVERIFY(draft.urlList().isEmpty());
+        QCOMPARE(draft.body(), url);
+        QVERIFY(MessageFileShares::forDisplay(draft).files.first().previewOnly);
+    }
+
     void standaloneVideoIsOnlyAPlaybackPreview()
     {
         for (const auto &url : { QStringLiteral("https://samplelib.com/mp4/sample-10s.mp4"),
@@ -185,13 +228,21 @@ private slots:
                                   "https://example.org/page", "file:///tmp/movie.mp4", "https://user:pass@host/movie.mp4" }) {
             Message message;
             message.setBody(QString::fromLatin1(body));
+            QVERIFY(!MessageFileShares::addMediaLinkOob(message));
             QVERIFY(MessageFileShares::forDisplay(message).files.isEmpty());
         }
         Message blocked;
         const QString url = QStringLiteral("http://example.org/movie.mp4");
         blocked.setBody(url);
         blocked.addFileSharing(sharing({ url }, false));
+        QVERIFY(!MessageFileShares::addMediaLinkOob(blocked));
         QVERIFY(MessageFileShares::forDisplay(blocked).files.isEmpty());
+
+        Message existing;
+        existing.setBody(url);
+        existing.setReferences({ share(url) });
+        QVERIFY(!MessageFileShares::addMediaLinkOob(existing));
+        QVERIFY(existing.urlList().isEmpty());
     }
 
     void urlWithinTextStaysALink()
