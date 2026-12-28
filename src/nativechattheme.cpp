@@ -2,6 +2,8 @@
 #include "nativechattheme.h"
 #include "chattimestamp.h"
 #include "coloropt.h"
+#include "options/optionstab.h"
+#include "widgets/nativechat/themes/BuiltinThemes.h"
 #include "psiaccount.h"
 #include "psicon.h"
 #include "psioptions.h"
@@ -11,9 +13,68 @@
 #include "widgets/emojiregistry.h"
 #include "widgets/iconselect.h"
 #include <QApplication>
+#include <QCheckBox>
+#include <QFormLayout>
 #include <QSignalBlocker>
+#include <QSpinBox>
 
 namespace {
+using NativeChatBuiltins::BubbleOptions;
+
+QString chatPrefix(bool groupChat)
+{
+    return groupChat ? QStringLiteral("options.ui.muc.") : QStringLiteral("options.ui.chat.");
+}
+
+BubbleOptions bubbleOptions(const QString &prefix)
+{
+    auto *options = PsiOptions::instance();
+    return { options->getOption(prefix + QStringLiteral("bubble.columns")).toInt(),
+             options->getOption(prefix + QStringLiteral("bubble.allow-trailing")).toBool() };
+}
+
+class BubbleOptionsPage final : public OptionsTab {
+public:
+    BubbleOptionsPage(QObject *parent, bool groupChat) : OptionsTab(parent), prefix_(chatPrefix(groupChat)) { }
+
+    QWidget *widget() override
+    {
+        auto *panel = new QWidget;
+        auto *form = new QFormLayout(panel);
+        form->setContentsMargins(0, 0, 0, 0);
+        columns_ = new QSpinBox(panel);
+        columns_->setRange(BubbleOptions::MinColumns, BubbleOptions::MaxColumns);
+        columns_->setSuffix(NativeChatViewThemeProvider::tr(" characters"));
+        form->addRow(NativeChatViewThemeProvider::tr("Maximum bubble width:"), columns_);
+        trailing_ = new QCheckBox(NativeChatViewThemeProvider::tr("Show my messages on the opposite side"), panel);
+        trailing_->setToolTip(NativeChatViewThemeProvider::tr(
+            "When the chat is wider than two maximum-width bubbles, all messages stay on the same side."));
+        form->addRow(trailing_);
+        return panel;
+    }
+
+    void restoreOptions() override
+    {
+        const auto options = bubbleOptions(prefix_);
+        const QSignalBlocker blockColumns(columns_);
+        const QSignalBlocker blockTrailing(trailing_);
+        columns_->setValue(options.columns);
+        trailing_->setChecked(options.allowTrailing);
+    }
+
+    void applyOptions() override
+    {
+        auto *options = PsiOptions::instance();
+        options->setOption(prefix_ + QStringLiteral("bubble.columns"), columns_->value());
+        options->setOption(prefix_ + QStringLiteral("bubble.allow-trailing"), trailing_->isChecked());
+    }
+
+private:
+    QString    prefix_;
+    QSpinBox  *columns_ = nullptr;
+    QCheckBox *trailing_ = nullptr;
+};
+
 class NativeThemePrivate : public ThemePrivate {
 public:
     NativeThemePrivate(PsiThemeProvider *provider, const NativeChatTheme &theme) : ThemePrivate(provider)
@@ -46,7 +107,7 @@ NativeChatViewThemeProvider::NativeChatViewThemeProvider(PsiCon *psi, bool group
 const char *NativeChatViewThemeProvider::type() const { return groupChat_ ? "groupchatview" : "chatview"; }
 QString     NativeChatViewThemeProvider::option() const
 {
-    return groupChat_ ? QStringLiteral("options.ui.muc.native-theme") : QStringLiteral("options.ui.chat.native-theme");
+    return chatPrefix(groupChat_) + QStringLiteral("native-theme");
 }
 const QStringList NativeChatViewThemeProvider::themeIds() const
 {
@@ -69,6 +130,10 @@ void NativeChatViewThemeProvider::setCurrentTheme(const QString &id, const QStri
 {
     PsiOptions::instance()->setOption(option(), id);
     emit themeChanged();
+}
+OptionsTab *NativeChatViewThemeProvider::themeOptions(const QString &id, QObject *parent) const
+{
+    return id == QLatin1String("bubble") ? new BubbleOptionsPage(parent, groupChat_) : nullptr;
 }
 QString NativeChatViewThemeProvider::optionsName() const
 {
@@ -111,19 +176,24 @@ void configureNativeChat(MamChatWidget *view, PsiAccount *account, bool groupCha
             });
         });
     }
-    auto themeOption = [view, groupChat] {
-        const bool room = view->isHistoryBrowserMode() ? view->isGroupChat() : groupChat;
-        return room ? QStringLiteral("options.ui.muc.native-theme") : QStringLiteral("options.ui.chat.native-theme");
+    const auto prefix = [view, groupChat] {
+        return chatPrefix(view->isHistoryBrowserMode() ? view->isGroupChat() : groupChat);
     };
-    auto apply = [view, themeOption] {
-        const auto *themes = NativeChatThemes::instance();
-        const auto theme = themes->theme(PsiOptions::instance()->getOption(themeOption()).toString());
-        view->setTheme(theme);
+    const auto themeId = [prefix] {
+        return PsiOptions::instance()->getOption(prefix() + QStringLiteral("native-theme")).toString();
+    };
+    const auto apply = [view, themeId, prefix] {
+        const auto id = themeId();
+        view->setTheme(id == QLatin1String("bubble") ? NativeChatBuiltins::bubble(bubbleOptions(prefix()))
+                                                    : NativeChatThemes::instance()->theme(id));
     };
     apply();
     QObject::connect(view, &MamChatWidget::groupChatChanged, view, apply);
-    QObject::connect(PsiOptions::instance(), &PsiOptions::optionChanged, view, [apply, themeOption](const QString &name) {
-        if (name == themeOption())
+    QObject::connect(PsiOptions::instance(), &PsiOptions::optionChanged, view,
+                     [apply, themeId, prefix](const QString &name) {
+        const auto base = prefix();
+        if (name == base + QStringLiteral("native-theme")
+            || (name.startsWith(base + QStringLiteral("bubble.")) && themeId() == QLatin1String("bubble")))
             apply();
     });
     auto applyFont = [view] {

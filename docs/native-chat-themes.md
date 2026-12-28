@@ -118,6 +118,14 @@ items, so appending and prepending history do not disturb navigation.
 
 ### Bubble properties
 
+Select Bubble in the chat or groupchat theme picker to set the maximum text
+width (20–160 characters) and allow outgoing messages on the opposite side.
+Each picker saves its own settings. The renderer measures a mixed English and
+Russian text sample in the chat font and caps each bubble at 85% of the row.
+When a row is wider than two full bubbles, all messages align to the leading
+edge. Outgoing colours stay the same. Right-to-left layouts mirror both edges.
+
+
 The Bubble theme paints its bubbles itself. Style sheets set their look with
 `qproperty-` declarations:
 
@@ -126,7 +134,7 @@ The Bubble theme paints its bubbles itself. Style sheets set their look with
 | `qproperty-fillColor` | from the palette | Bubble background. |
 | `qproperty-borderColor` | from the palette | Outline; `transparent` for none. |
 | `qproperty-radius` | `10` | Corner radius in pixels (0–30). |
-| `qproperty-textColumns` | `60` | Maximum text width in average characters of the chat font. |
+| `qproperty-textColumns` | `80` | Maximum text width in average characters of the chat font. |
 
 Fixed colours do not follow a switch between light and dark palettes. Use
 `palette(...)` values where possible, or give your own and incoming bubbles

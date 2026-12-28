@@ -19,6 +19,7 @@ public:
     void              cancelCurrentLoading() override { }
     Theme             current() const override;
     void              setCurrentTheme(const QString &id, const QString &style = {}) override;
+    OptionsTab       *themeOptions(const QString &id, QObject *parent) const override;
     QString           optionsName() const override;
     QString           optionsDescription() const override;
 

@@ -26,6 +26,7 @@
 #include "ui_opt_theme.h"
 
 #include <QDialog>
+#include <QMap>
 #include <QSortFilterProxyModel>
 #include <QTimer>
 #include <QToolButton>
@@ -35,6 +36,11 @@
 class OptAppearanceThemeUI : public QWidget, public Ui::OptAppearanceTheme {
 public:
     OptAppearanceThemeUI() : QWidget() { setupUi(this); }
+    struct Form {
+        OptionsTab *options;
+        QWidget    *panel;
+    };
+    QMap<QString, Form> forms;
 };
 
 OptionsTabAppearanceThemes::OptionsTabAppearanceThemes(QObject *parent) :
@@ -70,6 +76,20 @@ QWidget *OptionsTabAppearanceTheme::widget()
 
     w                       = new OptAppearanceThemeUI();
     OptAppearanceThemeUI *d = static_cast<OptAppearanceThemeUI *>(w);
+
+    d->lbl_style->hide();
+    d->cmb_style->hide();
+    // Keep pending edits when the selection changes before Apply.
+    const auto ids = provider->themeIds();
+    for (const auto &id : ids) {
+        if (auto *options = provider->themeOptions(id, this)) {
+            auto *panel = options->widget();
+            d->verticalLayout->insertWidget(1, panel);
+            panel->hide();
+            d->forms.insert(id, { options, panel });
+            connect(options, &OptionsTab::dataChanged, this, &OptionsTab::dataChanged);
+        }
+    }
 
     unsortedModel = new PsiThemeModel(provider, this);
 
@@ -193,6 +213,11 @@ void OptionsTabAppearanceTheme::updateStyles(const QModelIndex &index)
 {
     auto                  styles = themesModel->data(index, PsiThemeModel::StylesListRole).toStringList();
     OptAppearanceThemeUI *d      = static_cast<OptAppearanceThemeUI *>(w);
+    const QString id = index.data(PsiThemeModel::IdRole).toString();
+    for (auto it = d->forms.cbegin(); it != d->forms.cend(); ++it)
+        it.value().panel->setVisible(it.key() == id);
+    d->lbl_style->setVisible(!styles.isEmpty());
+    d->cmb_style->setVisible(!styles.isEmpty());
     d->cmb_style->blockSignals(true);
     d->cmb_style->clear();
     for (auto const &s : std::as_const(styles)) {
@@ -208,15 +233,16 @@ void OptionsTabAppearanceTheme::applyOptions()
         return;
 
     OptAppearanceThemeUI *d = static_cast<OptAppearanceThemeUI *>(w);
+    for (const auto &form : std::as_const(d->forms))
+        form.options->applyOptions();
     themesModel->setData(d->themeView->currentIndex(), d->cmb_style->currentText(), PsiThemeModel::IsCurrent);
 }
 
 void OptionsTabAppearanceTheme::restoreOptions()
 {
-#if 0
-    if ( !w )
+    if (!w)
         return;
-
-    OptAppearanceThemeUI *d = static_cast<OptAppearanceThemeUI *>(w);
-#endif
+    auto *d = static_cast<OptAppearanceThemeUI *>(w);
+    for (const auto &form : std::as_const(d->forms))
+        form.options->restoreOptions();
 }

@@ -25,6 +25,7 @@
 #include <QFuture>
 
 class PsiCon;
+class OptionsTab;
 
 class PsiThemeProvider : public QObject {
     Q_OBJECT
@@ -46,6 +47,9 @@ public:
     virtual void              cancelCurrentLoading()                                      = 0;
     virtual Theme             current() const                                             = 0;
     virtual void              setCurrentTheme(const QString &, const QString &style = {}) = 0;
+
+    // Optional embedded settings page. The theme picker owns its Apply/Restore cycle.
+    virtual OptionsTab *themeOptions(const QString &, QObject *) const { return nullptr; }
 
     virtual bool threadedLoading() const;
     virtual int  screenshotWidth() const;

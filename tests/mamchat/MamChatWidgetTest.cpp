@@ -18,6 +18,7 @@
 #include "widgets/MediaViewer.h"
 #include "widgets/MessagePreview.h"
 #include "widgets/NativeChatThemeRegistry.h"
+#include "widgets/nativechat/themes/BuiltinThemes.h"
 #include "widgets/OverlayScrollBarManager.h"
 #include "widgets/psirichtext.h"
 #include "widgets/urlobject.h"
@@ -5347,10 +5348,65 @@ private slots:
         QCOMPARE(renderer.restyled, restyledAfterSwitch);
     }
 
+private:
+    static int proseWidth(QWidget *bubble, int columns)
+    {
+        const QString sample = QStringLiteral(
+            "The quick brown fox jumps over the lazy dog. Съешь ещё этих мягких французских булок.");
+        return qCeil(QFontMetricsF(bubble->font(), bubble).horizontalAdvance(sample) * columns / sample.size());
+    }
+
+private slots:
+    void bubbleThemeFollowsRowWidthAndPreference()
+    {
+        MamChatWidget list;
+        list.resize(500, 600);
+        list.setHistoryLoading(true);
+        list.setTheme(NativeChatBuiltins::bubble({ 50, true }));
+        list.appendMessage(message(QStringLiteral("own"), QStringLiteral("Hi"), 1, true));
+        list.appendMessage(message(QStringLiteral("peer"), QStringLiteral("Long message ").repeated(30), 2));
+        list.show();
+        QTRY_VERIFY(list.itemWidget(0) && list.itemWidget(1));
+        const auto bubble = [&list](int i) {
+            return list.itemWidget(i)->findChild<QWidget *>(QStringLiteral("mamBubble"));
+        };
+        const auto tail = [&bubble] { return bubble(0)->property("tailSide").toString(); };
+        const auto avatarOnRight = [&list, &bubble] {
+            auto *row = list.itemWidget(0);
+            return row->findChild<QLabel *>(QStringLiteral("mamAvatar"))->mapTo(row, QPoint()).x()
+                > bubble(0)->mapTo(row, QPoint()).x();
+        };
+        const auto margins = bubble(0)->layout()->contentsMargins();
+        const int maximum = proseWidth(bubble(0), 50) + margins.left() + margins.right();
+        const int chrome = list.width() - list.itemWidget(0)->width();
+        list.resize(2 * maximum + chrome, 600);
+        QTRY_COMPARE(tail(), QStringLiteral("right"));
+        QTRY_VERIFY(avatarOnRight());
+        list.resize(2 * maximum + chrome + 1, 600);
+        QTRY_COMPARE(tail(), QStringLiteral("left"));
+        QTRY_VERIFY(!avatarOnRight());
+        QCOMPARE(bubble(0)->property("tone").toString(), QStringLiteral("own"));
+        QCOMPARE(bubble(1)->maximumWidth(), maximum);
+
+        list.resize(maximum + chrome, 600);
+        QTRY_COMPARE(tail(), QStringLiteral("right"));
+        QTRY_COMPARE(bubble(1)->maximumWidth(), list.itemWidget(1)->width() * 85 / 100);
+        list.setTheme(NativeChatBuiltins::bubble({ 50, false }));
+        QTRY_COMPARE(tail(), QStringLiteral("left"));
+        QTRY_VERIFY(!avatarOnRight());
+        list.setLayoutDirection(Qt::RightToLeft);
+        QTRY_COMPARE(tail(), QStringLiteral("right"));
+        QTRY_VERIFY(avatarOnRight());
+        QCOMPARE(bubble(1)->property("tailSide").toString(), QStringLiteral("right"));
+    }
+
     void bubbleThemeAlignsOwnMessagesAndLimitsWidth()
     {
         MamChatWidget list;
-        list.resize(1300, 700);
+        auto font = list.font();
+        font.setPixelSize(16);
+        list.setFont(font);
+        list.resize(950, 700);
         list.setHistoryLoading(true);
         list.setTheme(NativeChatThemes::instance()->theme(QStringLiteral("bubble")));
         auto incoming = message(QStringLiteral("short-in"), QStringLiteral("Hi"));
@@ -5387,16 +5443,14 @@ private slots:
         QVERIFY(outBubble->mapTo(outRow, QPoint(outBubble->width(), 0)).x() > outRow->width() * 3 / 4);
         QVERIFY(outBubble->width() < outRow->width() / 3);
 
-        // A long message is limited to about 60 characters of the chat font,
-        // whatever the width of the log.
+        // Measure the default 80 columns in the chat font.
         auto [longRow, longBubble, longAvatar] = parts(2);
         QVERIFY(longBubble);
-        const int textLimit = qCeil(QFontMetricsF(longBubble->font()).averageCharWidth()
-                                    * 60 /* Bubble default text columns */);
+        const int textLimit = proseWidth(longBubble, 80);
         const QMargins margins = longBubble->layout()->contentsMargins();
         QCOMPARE(longBubble->maximumWidth(), textLimit + margins.left() + margins.right());
         QCOMPARE(longBubble->width(), longBubble->maximumWidth());
-        QVERIFY(longBubble->width() < longRow->width() - 200);
+        QVERIFY(longBubble->width() <= longRow->width() * 85 / 100);
         auto *longBody = longRow->findChild<ChatMessageText *>();
         QVERIFY(longBody->width() <= textLimit);
         QVERIFY(longBody->height() > 2 * longBody->fontMetrics().height()); // Wrapped.
@@ -5532,7 +5586,7 @@ private slots:
             QVERIFY(!other->property("fillColor").value<QColor>().isValid()); // Follows the palette.
             const QMargins margins = own->layout()->contentsMargins();
             QCOMPARE(own->maximumWidth(),
-                     qCeil(QFontMetricsF(own->font()).averageCharWidth() * 25) + margins.left() + margins.right());
+                     proseWidth(own, 25) + margins.left() + margins.right());
             QCOMPARE(own->width(), own->maximumWidth());
             // The row is as tall as the narrower, wrapped bubble.
             QVERIFY(own->mapTo(list->itemWidget(1), QPoint(0, own->height())).y() <= list->itemWidget(1)->height());
