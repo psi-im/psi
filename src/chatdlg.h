@@ -102,6 +102,9 @@ public:
     virtual XMPP::EncryptedSession *encryptionSession() const;
     virtual QString                 encryptionMethodId() const;
     void applyDisplayedSyncUnreadCount(int count);
+#ifdef PSI_RC_MUC_RUNTIME_TEST
+    Q_INVOKABLE int rcEncryptionNotice(const QString &peer, const QString &message);
+#endif
 
 signals:
     void localHistoryPreloadFinished();

@@ -228,17 +228,22 @@ void ChatDlg::init()
                     refreshRtt();
                 }
             });
-    connect(encryptionController, &PsiEncryptionController::encryptionError, this,
-            [this](const XMPP::Jid &recipient, const QString &message) {
-                if (recipient.isEmpty() || recipient.bare() == jid().bare())
-                    appendSysMsg(QStringLiteral("[Encryption] ") + message);
-            });
     connect(account(), SIGNAL(encryptedMessageSent(int, bool, int, const QString &)),
             SLOT(encryptedMessageSent(int, bool, int, const QString &)));
     account()->dialogRegister(this, isPrivate ? jid() : jid().withResource({}));
 
     chatEdit()->setFocus();
 }
+
+#ifdef PSI_RC_MUC_RUNTIME_TEST
+int ChatDlg::rcEncryptionNotice(const QString &peer, const QString &message)
+{
+    const auto rows = [this] { return chatTimeline()->messageCount() + (delayedMessages ? delayedMessages->size() : 0); };
+    const auto before = rows();
+    account()->encryptionController()->encryptionError(Jid(peer), message);
+    return int(rows() - before);
+}
+#endif
 
 ChatDlg::~ChatDlg()
 {
