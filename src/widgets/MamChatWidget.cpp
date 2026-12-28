@@ -5408,12 +5408,11 @@ QMenu *MamChatWidget::createMessageContextMenu(const QString &key, QWidget *targ
     if (!historyBrowserMode_) {
         auto *quote = menu->addAction(tr("Quote"));
         quote->setObjectName(QStringLiteral("mamQuoteMessage"));
-        // Group chats without stanza-ids still allow a plain-text quote (no reply
-        // reference); see applyMessageReply().
-        quote->setEnabled((quoteSelection || groupChat_ || !reactionTarget(items_.at(at).message).isEmpty())
-                          && !isRetracted(items_.at(at)));
-        if (!quote->isEnabled())
-            quote->setToolTip(tr("The message has no reply identifier assigned by its sender or room."));
+        // A private MUC message may have only an archive ID. Without a reply
+        // target, applyMessageReply() sends the quote as ordinary body text.
+        const auto &entry = items_.at(at);
+        quote->setEnabled(!isRetracted(entry) && (quoteSelection || !reactionTarget(entry.message).isEmpty()
+                                                  || !plainMessage(entry).isEmpty()));
         connect(quote, &QAction::triggered, this, [this, key, quoteSelection, selectedQuoteText] {
             const int at = indexOfKey(key);
             if (at < 0 || isRetracted(items_.at(at)))

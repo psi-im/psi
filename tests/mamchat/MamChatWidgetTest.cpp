@@ -1704,6 +1704,43 @@ private slots:
         QVERIFY(!viewerWindow());
     }
 
+    void privateMucQuoteUsesSenderIdOrPlainText_data()
+    {
+        QTest::addColumn<QString>("senderId");
+        QTest::newRow("archive-only") << QString();
+        QTest::newRow("sender-id") << QStringLiteral("sender-id");
+    }
+
+    void privateMucQuoteUsesSenderIdOrPlainText()
+    {
+        QFETCH(QString, senderId);
+        MamChatWidget chat;
+        chat.resize(550, 350);
+        chat.setHistoryLoading(true);
+        auto original = message(senderId, "Private text");
+        original.setUserId("room@example.org/Peer");
+        original.setArchiveId("account-archive-id");
+        chat.appendMessage(original);
+        chat.show();
+        QTRY_VERIFY(chat.itemWidget(0));
+        auto *row = chat.itemWidget(0);
+        QContextMenuEvent event(QContextMenuEvent::Mouse, QPoint(2, 2), row->mapToGlobal(QPoint(2, 2)));
+        QApplication::sendEvent(row, &event);
+        auto *menu = chat.findChild<QMenu *>("mamMessageContextMenu");
+        QVERIFY(menu);
+        auto *action = menu->findChild<QAction *>("mamQuoteMessage");
+        QVERIFY(action && action->isEnabled());
+        QSignalSpy quote(&chat, &MamChatWidget::replyRequested);
+        action->trigger();
+        QCOMPARE(quote.size(), 1);
+        const auto reply = qvariant_cast<ChatReply>(quote.first().first());
+        QVERIFY(reply.isValid());
+        QCOMPARE(reply.id, senderId);
+        QCOMPARE(reply.to, QString("room@example.org/Peer"));
+        QCOMPARE(reply.text, QString("Private text"));
+        delete menu;
+    }
+
     void mucContactMenuAndQuoteUseRoomIdentity()
     {
         MamChatWidget chat;
