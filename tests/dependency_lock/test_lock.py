@@ -44,6 +44,16 @@ class DependencyLockTests(unittest.TestCase):
         self.assertEqual(values["PLUGINS_RELEASE_TAG"], self.lock["plugins"]["release_tag"])
         self.assertEqual(values["PLUGINS_REF"], self.lock["plugins"]["commit"])
 
+    def test_x86_sdk_has_a_separate_safe_asset_name(self):
+        sdk = self.lock["windows_sdks"]["msys2_qt5"]
+        values = resolver.read_dependencies(self.root)
+        self.assertEqual(values["MSYS2_QT5_SDK_ARCHIVE_X86"], sdk["archive_x86"])
+        for name in (sdk["archive"], "../outside.zip"):
+            sdk["archive_x86"] = name
+            (self.root / "dependencies.lock.json").write_text(json.dumps(self.lock))
+            with self.assertRaises(ValueError):
+                resolver.read_dependencies(self.root)
+
     def test_qca_comes_only_from_the_pinned_iris(self):
         self.assertNotIn("qca", self.lock)
         self.with_iris()
@@ -255,6 +265,8 @@ class DependencyLockTests(unittest.TestCase):
             self.assertIn("uses: ./.github/workflows/windows-msys2-qt5-profile.yml", win7)
             self.assertIn("profile: legacy-win7\n      package: true", win7)
             self.assertIn("name: psi-windows-legacy-win7-x64", win7)
+            self.assertIn("uses: ./.github/workflows/windows-win7-x86.yml", win7)
+            self.assertIn("name: psi-windows-legacy-win7-x86", win7)
         self.assertIn("run_tests: true", win5)
         self.assertIn("package: false", win6)
         self.assertIn("ccache", (root / "windows-msvc-qt6-profile.yml").read_text())

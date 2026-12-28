@@ -41,6 +41,9 @@ setup="${zips[0]%.zip}-setup.exe"
 legacy=(win7/psi-plus-*-win7-x64-setup.exe)
 [[ ${#legacy[@]} == 1 && -s "${legacy[0]}" ]]
 cp "${legacy[0]}" psi-plus-win7-x64-setup.exe
+legacy=(win7-x86/psi-plus-*-win7-x86-setup.exe)
+[[ ${#legacy[@]} == 1 && -s "${legacy[0]}" ]]
+cp "${legacy[0]}" psi-plus-win7-x86-setup.exe
 python3 packaging/windows/make_update_manifest.py --version "$identity" --nightly-commit "$GITHUB_SHA" \
     --asset "${zips[0]}" --output "$manifest"
 printf '%s\n' "${PSI_UPDATE_SIGNING_PRIVATE_KEY_PEM:?}" | openssl dgst -sha256 -sign /dev/stdin -out "$manifest.sig" "$manifest"
@@ -73,7 +76,7 @@ for directory in artifacts win7; do
     done
 done
 cp "$setup" psi-plus-nightly-setup.exe
-for file in psi-plus-win7-x64-setup.exe psi-plus-nightly-setup.exe "$manifest.sig" "$manifest"; do
+for file in psi-plus-win7-x86-setup.exe psi-plus-win7-x64-setup.exe psi-plus-nightly-setup.exe "$manifest.sig" "$manifest"; do
     gh release upload "$tag" "$file" -R "$GITHUB_REPOSITORY" --clobber
 done
 gh release download "$tag" -R "$GITHUB_REPOSITORY" -p "$manifest" -p "$manifest.sig" -D "$tmp/check"

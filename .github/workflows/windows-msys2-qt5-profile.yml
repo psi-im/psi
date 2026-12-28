@@ -115,7 +115,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/gst/installers
-          key: win7-gstreamer-${{ inputs.arch }}-${{ hashFiles('external/psimedia/dependencies.lock.json') }}
+          key: win7-gstreamer-${{ inputs.arch == 'x86' && hashFiles('packaging/windows/install-gstreamer-x86.ps1') || hashFiles('external/psimedia/dependencies.lock.json') }}
 
       - name: Extract verified GStreamer SDK for Windows 7
         id: gst
@@ -140,9 +140,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .ccache
-          key: windows-msys2-qt5-${{ inputs.profile }}-${{ inputs.arch }}-ccache-${{ github.sha }}
+          key: windows-msys2-qt5-${{ inputs.profile }}${{ inputs.arch == 'x86' && '-x86' || '' }}-ccache-${{ github.sha }}
           restore-keys: |
-            windows-msys2-qt5-${{ inputs.profile }}-${{ inputs.arch }}-ccache-
+            windows-msys2-qt5-${{ inputs.profile }}${{ inputs.arch == 'x86' && '-x86' || '' }}-ccache-
 
       - name: Set up MSYS2 MINGW32
         if: inputs.arch == 'x86'
@@ -208,7 +208,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SDK_TAG: ${{ steps.deps.outputs.msys2_sdk_tag }}
-          SDK_ARCHIVE: ${{ steps.deps.outputs.msys2_sdk_archive }}
+          SDK_ARCHIVE: ${{ inputs.arch == 'x86' && steps.deps.outputs.msys2_sdk_archive_x86 || steps.deps.outputs.msys2_sdk_archive }}
           REQUESTED_SDK_TAG: ${{ inputs.sdk_tag }}
           REQUESTED_SDK_ARCHIVE: ${{ inputs.sdk_archive }}
         run: |
@@ -227,7 +227,7 @@ jobs:
       - name: Extract SDK
         shell: msys2 {0}
         env:
-          SDK_ARCHIVE: ${{ inputs.use_sdk_artifact && inputs.sdk_archive || steps.deps.outputs.msys2_sdk_archive }}
+          SDK_ARCHIVE: ${{ inputs.use_sdk_artifact && inputs.sdk_archive || inputs.arch == 'x86' && steps.deps.outputs.msys2_sdk_archive_x86 || steps.deps.outputs.msys2_sdk_archive }}
         run: |
           set -euo pipefail
           mkdir sdk
@@ -321,4 +321,4 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: .ccache
-          key: windows-msys2-qt5-${{ inputs.profile }}-${{ inputs.arch }}-ccache-${{ github.sha }}
+          key: windows-msys2-qt5-${{ inputs.profile }}${{ inputs.arch == 'x86' && '-x86' || '' }}-ccache-${{ github.sha }}

@@ -72,3 +72,28 @@ jobs:
 
   win7-x86:
     uses: ./.github/workflows/windows-win7-x86.yml
+
+  publish-x86-sdk:
+    needs: [win7-x86, legacy-win7]
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/master' &&
+      needs.win7-x86.outputs.built_sdk == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: psi-windows-sdk-msys2-qt5-x86
+      - name: Append the tested i686 SDK to the locked Qt5 release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.win7-x86.outputs.sdk_tag }}
+          ARCHIVE: ${{ needs.win7-x86.outputs.sdk_archive }}
+        run: |
+          set -euo pipefail
+          test -s "$ARCHIVE"
+          gh release upload "$TAG" "$ARCHIVE" -R "$GITHUB_REPOSITORY"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" |
+            jq -e --arg name "$ARCHIVE" --arg digest "sha256:$(sha256sum "$ARCHIVE" | cut -d' ' -f1)" \
+              'any(.assets[]; .name == $name and .digest == $digest)'

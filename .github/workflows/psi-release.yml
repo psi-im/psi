@@ -158,6 +158,13 @@ jobs:
       package: true
       release_version: ${{ needs.gate.outputs.version }}
 
+  win7-x86:
+    needs: gate
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/windows-win7-x86.yml
+    with:
+      release_version: ${{ needs.gate.outputs.version }}
+
   linux:
     needs: gate
     if: github.event_name != 'pull_request'
@@ -190,7 +197,7 @@ jobs:
     concurrency:
       group: ${{ needs.gate.outputs.publish == 'true' && 'psi-windows-update-publication' || github.run_id }}
       cancel-in-progress: false
-    needs: [gate, windows, win7, linux, macos, source]
+    needs: [gate, windows, win7, win7-x86, linux, macos, source]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     permissions:
@@ -207,6 +214,10 @@ jobs:
         with:
           name: psi-windows-legacy-win7-x64
           path: win7
+      - uses: actions/download-artifact@v4
+        with:
+          name: psi-windows-legacy-win7-x86
+          path: win7-x86
       - uses: actions/download-artifact@v4
         with:
           name: psi-linux-x86_64-appimage
@@ -227,9 +238,13 @@ jobs:
             test -s "windows/$asset"
             mv "windows/$asset" release/
           done
-          for asset in "psi-$VERSION-win7-x64.zip" "psi-$VERSION-win7-x64-setup.exe"; do
-            test -s "win7/$asset"
-            mv "win7/$asset" release/
+          for arch in x64 x86; do
+            dir=win7
+            if [[ $arch == x86 ]]; then dir=win7-x86; fi
+            for asset in "psi-$VERSION-win7-$arch.zip" "psi-$VERSION-win7-$arch-setup.exe"; do
+              test -s "$dir/$asset"
+              mv "$dir/$asset" release/
+            done
           done
           symbols=()
           for directory in windows win7; do
@@ -243,6 +258,7 @@ jobs:
           cd release
           sha256sum "${symbols[@]}" > SHA256SUMS-symbols.txt
           sha256sum "psi-$VERSION-win7-x64.zip" "psi-$VERSION-win7-x64-setup.exe" > SHA256SUMS-win7-x64.txt
+          sha256sum "psi-$VERSION-win7-x86.zip" "psi-$VERSION-win7-x86-setup.exe" > SHA256SUMS-win7-x86.txt
           test -s "psi-$VERSION-linux-x86_64.AppImage"
           test -s "psi-$VERSION-all-in-one.tar.xz"
           grep -Fx "Psi: $GITHUB_SHA" "psi-$VERSION-linux-x86_64-build-info.txt"
@@ -285,6 +301,7 @@ jobs:
           # Keep the existing platform checksum contracts for later rebuilds.
           sha256sum "psi-$VERSION-win10-x64.zip" "psi-$VERSION-win10-x64-setup.exe" > SHA256SUMS.txt
           expected=("${symbols[@]}" SHA256SUMS-symbols.txt SHA256SUMS.txt SHA256SUMS-source.txt SHA256SUMS-win7-x64.txt
+            SHA256SUMS-win7-x86.txt "psi-$VERSION-win7-x86.zip" "psi-$VERSION-win7-x86-setup.exe"
             "psi-$VERSION-win7-x64.zip" "psi-$VERSION-win7-x64-setup.exe"
             "psi-$VERSION-win10-x64.zip" "psi-$VERSION-win10-x64-setup.exe"
             "psi-$VERSION-all-in-one.tar.xz"

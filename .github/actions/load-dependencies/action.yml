@@ -36,6 +36,8 @@ outputs:
     value: ${{ steps.resolve.outputs.QTKEYCHAIN_TAG }}
   qtkeychain_commit:
     value: ${{ steps.resolve.outputs.QTKEYCHAIN_COMMIT }}
+  msys2_sdk_archive_x86:
+    value: ${{ steps.resolve.outputs.MSYS2_QT5_SDK_ARCHIVE_X86 }}
   msvc_sdk_tag:
     value: ${{ steps.resolve.outputs.MSVC_QT6_SDK_TAG }}
   msvc_sdk_archive:
