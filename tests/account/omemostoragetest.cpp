@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "omemodevicedecision.h"
+#include "omemodiagnostics.h"
 #include "psiomemostorage.h"
 
 #include <iris/xmpp_client.h>
@@ -49,6 +50,20 @@ void checkDeviceTrust(PsiOmemoStorage &storage, EncryptionTrustLevel expected)
 class OmemoStorageTest : public QObject {
     Q_OBJECT
 private slots:
+    void diagnosticsKeepOnlyRecentWarnings()
+    {
+        PsiOmemo::Diagnostics log;
+        log.append(QStringLiteral("old warning"));
+        for (int i = 0; i < PsiOmemo::Diagnostics::MaxEntries; ++i)
+            log.append(QStringLiteral("device %1\nfailed").arg(i));
+        QCOMPARE(log.entries().size(), PsiOmemo::Diagnostics::MaxEntries);
+        QVERIFY(log.entries().first().endsWith(QStringLiteral("device 0 failed")));
+        const auto line = log.append(QString(10000, QLatin1Char('x')));
+        QCOMPARE(line.size(), PsiOmemo::Diagnostics::MaxLength);
+        QCOMPARE(log.entries().last(), line);
+        QVERIFY(log.entries().first().endsWith(QStringLiteral("device 1 failed")));
+    }
+
 #ifdef IRIS_OMEMO_BATCH_STORAGE
     void batchIsAtomicAcrossDevicesAndProfiles()
     {

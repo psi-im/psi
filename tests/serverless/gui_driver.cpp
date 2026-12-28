@@ -28,6 +28,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QPlainTextEdit>
 #include <QPointer>
 #include <QProxyStyle>
 #include <QPushButton>
@@ -194,15 +195,14 @@ public:
         auto *extra = menu->findChild<QMenu *>("encryptionExtraMenu", Qt::FindDirectChildrenOnly);
         if (!extra)
             return false;
-        auto *otr = extra->findChild<QMenu *>("encryptionExtra-otr");
         // Older released plugins do not implement the optional contract.
-        if (!otr)
+        if (extra->isEmpty())
             return !qEnvironmentVariableIsSet("PSI_UI_REQUIRE_OTR_EXTRAS");
 
         QAction *authenticate = nullptr;
         QAction *sessionId = nullptr;
         QAction *fingerprint = nullptr;
-        for (auto *action : otr->actions()) {
+        for (auto *action : extra->actions()) {
             const auto id = action->data().toString();
             if (id == "authenticate")
                 authenticate = action;
@@ -213,7 +213,7 @@ public:
             else
                 return false; // In particular, no independent start/end actions.
         }
-        if (extra->actions().size() != 1 || !authenticate || !sessionId || !fingerprint || !fingerprint->isEnabled()
+        if (!authenticate || !sessionId || !fingerprint || !fingerprint->isEnabled()
             || authenticate->isEnabled() != secure || sessionId->isEnabled() != secure)
             return false;
         if (!changeSelection)
@@ -1212,29 +1212,33 @@ public:
                         }
                         return;
                     }
-                } else if (!hasEncryptionSelection(menu, method) || !extra || extra->actions().size() != 1) {
-                    fail("Expected extras for only the selected encryption method");
+                } else if (!hasEncryptionSelection(menu, method) || !extra
+                           || !extra->findChildren<QMenu *>().isEmpty()) {
+                    fail("Expected a flat Extra menu for the selected encryption method");
                     return;
                 } else if (pgp) {
                     // Only the real signed presence verification can assign
                     // the already imported peer key to this fresh contact.
-                    auto *pgpMenu = extra->findChild<QMenu *>("encryptionExtra-openpgp-management",
-                                                              Qt::FindDirectChildrenOnly);
-                    if (!pgpMenu) {
-                        fail("OpenPGP management missing from the Extra menu");
-                        return;
-                    }
-                    auto *unassign = pgpMenu->findChild<QAction *>("unassignOpenPgpKey");
+                    auto *unassign = extra->findChild<QAction *>("unassignOpenPgpKey", Qt::FindDirectChildrenOnly);
                     if (!unassign || !unassign->isVisible())
                         return;
                     qInfo("UI-PROBE OPENPGP SIGNED PRESENCE");
                 } else if (!otr) {
-                    auto *omemo = extra->findChild<QMenu *>("encryptionExtra-omemo");
-                    if (!omemo || omemo->actions().isEmpty()) {
-                        fail("Missing OMEMO device list action");
+                    auto *diagnostics = extra->findChild<QAction *>("omemoDiagnosticsAction");
+                    auto *showDevices = extra->findChild<QAction *>("omemoDevicesAction");
+                    if (!diagnostics || !showDevices || extra->actions().size() != 2) {
+                        fail("Missing OMEMO diagnostics or device list action");
                         return;
                     }
-                    omemo->actions().first()->trigger();
+                    diagnostics->trigger();
+                    auto *viewer = chat->findChild<QDialog *>("omemoDiagnostics");
+                    auto *log = viewer ? viewer->findChild<QPlainTextEdit *>() : nullptr;
+                    if (!log || !log->isReadOnly() || log->maximumBlockCount() != 50) {
+                        fail("Expected a bounded read-only OMEMO diagnostic log");
+                        return;
+                    }
+                    viewer->close();
+                    showDevices->trigger();
                     auto *devices = chat->findChild<QDialog *>("omemoDeviceList");
                     auto *keys = devices ? devices->findChild<QTreeWidget *>() : nullptr;
                     auto *buttons = devices ? devices->findChild<QDialogButtonBox *>() : nullptr;

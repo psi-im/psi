@@ -39,6 +39,7 @@
 #include <QLabel>
 #include <QLoggingCategory>
 #include <QMenu>
+#include <QPlainTextEdit>
 #include <QPointer>
 #include <QPushButton>
 #include <QSignalBlocker>
@@ -636,8 +637,7 @@ QMenu *PsiEncryptionController::populateMethodMenu(
         const auto entries = descriptors();
         if (entries.isEmpty())
             continue;
-        auto *methodMenu = extra->addMenu(info.name);
-        methodMenu->setObjectName(QStringLiteral("encryptionExtra-") + methodId);
+        // Extra only contains actions for the currently selected method.
         const auto enabled = [](const QVariantMap &value) {
             return value.value(QStringLiteral("enabled"), true).toBool();
         };
@@ -655,7 +655,7 @@ QMenu *PsiEncryptionController::populateMethodMenu(
             const auto text = item.value(QStringLiteral("text")).toString();
             if (actionId.isEmpty() || text.isEmpty())
                 continue;
-            auto *action = methodMenu->addAction(text);
+            auto *action = extra->addAction(text);
             action->setData(actionId);
             action->setEnabled(enabled(item));
             const auto refresh = [action, currentEntry, enabled, actionId] {
@@ -696,6 +696,14 @@ QMenu *PsiEncryptionController::populateMethodMenu(
             });
         }
     }
+#ifdef IRIS_ENABLE_OMEMO
+    if (current == XMPP::OmemoEncryption::methodId() && omemo_) {
+        auto *diagnostics = extra->addAction(tr("Diagnostics…"));
+        diagnostics->setObjectName(QStringLiteral("omemoDiagnosticsAction"));
+        connect(diagnostics, &QAction::triggered, this,
+                [this, menu] { showOmemoDiagnostics(menu->parentWidget()); });
+    }
+#endif
     return extra;
 }
 
@@ -1408,6 +1416,36 @@ bool PsiEncryptionController::requestDeviceDecision(const QString &methodId, con
 }
 
 #ifdef IRIS_ENABLE_OMEMO
+void PsiEncryptionController::showOmemoDiagnostics(QWidget *parent) const
+{
+    const auto name = QStringLiteral("omemoDiagnostics");
+    if (auto *existing = parent->findChild<QDialog *>(name, Qt::FindDirectChildrenOnly)) {
+        existing->raise();
+        existing->activateWindow();
+        return;
+    }
+    auto *dialog = new QDialog(parent);
+    dialog->setObjectName(name);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowTitle(tr("OMEMO diagnostics — %1").arg(client_->jid().bare()));
+    auto *layout = new QVBoxLayout(dialog);
+    layout->addWidget(new QLabel(tr("Last %1 warnings for this account across all chats.")
+                                      .arg(PsiOmemo::Diagnostics::MaxEntries), dialog));
+    auto *log = new QPlainTextEdit(dialog);
+    log->setReadOnly(true);
+    log->setMaximumBlockCount(PsiOmemo::Diagnostics::MaxEntries);
+    log->setPlaceholderText(tr("No warnings recorded."));
+    for (const auto &line : omemoDiagnostics_.entries())
+        log->appendPlainText(line);
+    connect(this, &PsiEncryptionController::omemoDiagnosticAdded, log, &QPlainTextEdit::appendPlainText);
+    layout->addWidget(log);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, dialog);
+    connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    layout->addWidget(buttons);
+    dialog->resize(680, 360);
+    dialog->show();
+}
+
 void PsiEncryptionController::registerOmemo()
 {
     omemo_ = new XMPP::OmemoEncryption(client_, omemoStorage_.get(), omemoStorage_.get(), this);
@@ -1465,7 +1503,10 @@ void PsiEncryptionController::registerOmemo()
     connect(omemo_, &XMPP::OmemoEncryption::profileStateChanged, this,
             [this](XMPP::OmemoProtocol) { emit methodStateChanged(XMPP::OmemoEncryption::methodId()); });
     connect(omemo_, &XMPP::OmemoEncryption::warning, this,
-            [this](const QString &message) { emit encryptionError({}, message); });
+            [this](const QString &message) {
+                emit omemoDiagnosticAdded(omemoDiagnostics_.append(message));
+                emit encryptionError({}, message);
+            });
 }
 
 bool PsiEncryptionController::setOmemoEnabled(bool enabled)
