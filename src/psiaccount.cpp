@@ -5545,7 +5545,8 @@ void PsiAccount::actionInvite(const Jid &j, const QString &gc)
     if (!password.isEmpty())
         m.setMUCPassword(password);
     m.setTimeStamp(QDateTime::currentDateTime());
-    dj_sendMessage(m);
+    // A mediated invitation is addressed to the room but is not a chat message.
+    dj_sendMessage(m, false);
 }
 
 void PsiAccount::actionAssignPgpKey(const Jid &j)

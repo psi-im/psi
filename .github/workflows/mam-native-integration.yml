@@ -133,10 +133,11 @@ jobs:
           trap 'docker logs rc-muc-prosody || true; docker rm -f rc-muc-prosody || true' EXIT
           docker exec rc-muc-prosody prosodyctl register user01 localhost ci-pass-01
           docker exec rc-muc-prosody prosodyctl register user02 localhost ci-pass-02
+          docker exec rc-muc-prosody prosodyctl register user03 localhost ci-pass-03
           # Independent processes: a membership failure must not hide the
           # memory measurements, and neither scenario may mask the other.
           result=0
-          for mode in recovery forced-removal memory session-only; do
+          for mode in invite-rejoin recovery forced-removal memory session-only; do
             python3 qa/integration/mam-live/rc_runtime.py --psi build-mam-chat/psi/psi \
               --probe build-mds-probe --port 55325 --mode "$mode" --output "rc-runtime/$mode" || { tail -n 200 "rc-runtime/$mode/psi.log" || true; result=1; }
           done

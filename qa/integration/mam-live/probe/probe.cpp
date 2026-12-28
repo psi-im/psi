@@ -3,6 +3,8 @@
 // scrollbar and inspects rendered Qt widgets, without linking Psi internals.
 #include <QAbstractScrollArea>
 #include <QApplication>
+#include <QAction>
+#include <QLabel>
 #include <QContextMenuEvent>
 #include <QMenu>
 #include <QPushButton>
@@ -275,13 +277,23 @@ private:
                     rcSeekSample_ = sample;
                     return;
                 }
-                if (command.startsWith(QStringLiteral("send:"))) {
+                const bool invite = command.startsWith(QStringLiteral("invite:"));
+                if (invite || command.startsWith(QStringLiteral("send:"))) {
+                    if (invite) {
+                        QAction *action = nullptr;
+                        for (auto *candidate : chat->actions())
+                            if (candidate->text() == QStringLiteral("Enter Command..."))
+                                action = candidate;
+                        if (!action)
+                            qFatal("RC_MUC_PROBE no room command action");
+                        action->trigger();
+                    }
                     for (auto *editor : chat->findChildren<QTextEdit *>()) {
                         if (!editor->inherits("ChatEdit") || !editor->isVisible()
                             || !editor->isEnabled() || editor->isReadOnly())
                             continue;
                         editor->setFocus();
-                        editor->setPlainText(command.mid(5));
+                        editor->setPlainText(invite ? QStringLiteral("invite ") + command.mid(7) : command.mid(5));
                         QTest::keyClick(editor, Qt::Key_Return);
                         return;
                     }
@@ -311,6 +323,22 @@ private:
             return QRegularExpression(QStringLiteral("^RC sample (\\d+) ")
                                       + (tag.isEmpty() ? QString() : QRegularExpression::escape(tag) + QLatin1Char(' ')));
         }();
+        if (rcCommand_ == QStringLiteral("check-invite-history")) {
+            bool localMessage = false;
+            for (const auto *row : rows) {
+                const auto *author = row->findChild<QLabel *>("mamAuthor");
+                if (author && author->text().contains(QStringLiteral("psi-runtime")))
+                    qFatal("RC_MUC_PROBE account resource rendered as an occupant");
+                const auto *body = row->findChild<QTextEdit *>("mamBody");
+                if (body && body->toPlainText().trimmed() == QStringLiteral("Local history control") && author
+                    && author->text().contains(QStringLiteral("Owner")))
+                    localMessage = true;
+            }
+            if (localMessage && !property("inviteChecked").toBool()) {
+                setProperty("inviteChecked", true);
+                qInfo() << "RC_MUC_INVITE_HISTORY_OK";
+            }
+        }
         for (const auto *row : rows) {
             const auto *body = row->findChild<QTextEdit *>("mamBody");
             if (!body)

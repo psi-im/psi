@@ -127,8 +127,12 @@ std::optional<MessageView> nativeLocalHistoryMessage(const EDBItemPtr &entry, Ps
         return {};
     const auto me = event.staticCast<MessageEvent>();
     const auto message = me->message().displayMessage();
+    // Local history is indexed by bare JID. Older versions also stored
+    // outbound invitations here, with our account resource as the sender.
+    if (room && (message.type() != XMPP::Message::Type::Groupchat || !message.from().compare(peer, false)))
+        return {};
     if (room && message.moderatedRetraction().kind == XMPP::Message::ModeratedRetraction::Kind::Action) {
-        if (!message.from().isBare() || !message.from().compare(peer, false))
+        if (!message.from().isBare())
             return {};
         MessageView event(MessageView::MessageRetraction);
         event.setRetractionId(message.retraction());
