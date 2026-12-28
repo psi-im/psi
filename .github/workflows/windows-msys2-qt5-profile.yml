@@ -3,6 +3,9 @@ name: Windows MSYS2 Qt5 profile
 on:
   workflow_call:
     inputs:
+      arch:
+        type: string
+        default: x64
       profile:
         description: modern or legacy-win7
         required: true
@@ -46,7 +49,7 @@ permissions:
 
 jobs:
   build:
-    name: ${{ inputs.profile }} x64
+    name: ${{ inputs.profile }} ${{ inputs.arch }}
     runs-on: windows-2022
     timeout-minutes: 75
 
@@ -112,14 +115,18 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/gst/installers
-          key: win7-gstreamer-${{ hashFiles('external/psimedia/dependencies.lock.json') }}
+          key: win7-gstreamer-${{ inputs.arch }}-${{ hashFiles('external/psimedia/dependencies.lock.json') }}
 
       - name: Extract verified GStreamer SDK for Windows 7
         id: gst
         if: steps.plan.outputs.package == 'true' && inputs.profile == 'legacy-win7'
         shell: pwsh
         run: |
-          ./external/psimedia/ci/windows/install-gstreamer.ps1 -BuildProfile win7 -Root "$env:RUNNER_TEMP/gst"
+          if ('${{ inputs.arch }}' -eq 'x86') {
+            ./packaging/windows/install-gstreamer-x86.ps1 -Root "$env:RUNNER_TEMP/gst"
+          } else {
+            ./external/psimedia/ci/windows/install-gstreamer.ps1 -BuildProfile win7 -Root "$env:RUNNER_TEMP/gst"
+          }
 
       - name: Save verified GStreamer installers
         if: "!cancelled() && steps.gst.outputs.installers_verified == 'true' && steps.gst-cache.outputs.cache-hit != 'true'"
@@ -133,11 +140,23 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .ccache
-          key: windows-msys2-qt5-${{ inputs.profile }}-ccache-${{ github.sha }}
+          key: windows-msys2-qt5-${{ inputs.profile }}-${{ inputs.arch }}-ccache-${{ github.sha }}
           restore-keys: |
-            windows-msys2-qt5-${{ inputs.profile }}-ccache-
+            windows-msys2-qt5-${{ inputs.profile }}-${{ inputs.arch }}-ccache-
 
+      - name: Set up MSYS2 MINGW32
+        if: inputs.arch == 'x86'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW32
+          update: true
+          install: >-
+            curl git zip unzip
+            mingw-w64-i686-gcc mingw-w64-i686-cmake-bootstrap
+            mingw-w64-i686-ninja mingw-w64-i686-pkgconf
+            mingw-w64-i686-python mingw-w64-i686-minizip mingw-w64-i686-openssl
       - name: Set up MSYS2 MINGW64
+        if: inputs.arch == 'x64'
         uses: msys2/setup-msys2@v2
         with:
           msystem: MINGW64
@@ -166,11 +185,12 @@ jobs:
       # MSYS2 stopped building libsrtp for the deprecated MINGW64 environment
       # (2.8.1 exists only for UCRT64/CLANG64). Its last MINGW64 build is still
       # published and signed; pin it until this profile migrates to UCRT64.
-      - name: Install archived MINGW64 Qt5 and dependency packages
+      - name: Install archived MinGW Qt5 and dependency packages
         shell: msys2 {0}
         run: bash .github/scripts/install-msys2-mingw64-qt5.sh
 
       - name: Install last MINGW64 libsrtp build
+        if: inputs.arch == 'x64'
         shell: msys2 {0}
         run: >-
           pacman --noconfirm -U --needed
@@ -179,7 +199,7 @@ jobs:
       - uses: actions/download-artifact@v4
         if: inputs.use_sdk_artifact
         with:
-          name: psi-windows-sdk-msys2-qt5
+          name: psi-windows-sdk-msys2-qt5${{ inputs.arch == 'x86' && '-x86' || '' }}
           path: sdk-artifact
 
       - name: Download dependency SDK release
@@ -207,7 +227,7 @@ jobs:
       - name: Extract SDK
         shell: msys2 {0}
         env:
-          SDK_ARCHIVE: ${{ steps.deps.outputs.msys2_sdk_archive }}
+          SDK_ARCHIVE: ${{ inputs.use_sdk_artifact && inputs.sdk_archive || steps.deps.outputs.msys2_sdk_archive }}
         run: |
           set -euo pipefail
           mkdir sdk
@@ -267,14 +287,15 @@ jobs:
         if: steps.package.outputs.success == 'true' && steps.plan.outputs.package == 'true' && inputs.profile == 'legacy-win7'
         shell: pwsh
         run: |
-          ./packaging/windows/check_win7_plugins.ps1 -Stage package-msys2-legacy-win7 -Artifacts artifacts
-          ./external/psimedia/ci/windows/check-gstreamer-runtime.ps1 -Stage package-msys2-legacy-win7 -Sdk $env:GSTREAMER_1_0_ROOT_MSVC_X86_64
+          $sdk = if ('${{ inputs.arch }}' -eq 'x86') { $env:GSTREAMER_1_0_ROOT_MSVC_X86 } else { $env:GSTREAMER_1_0_ROOT_MSVC_X86_64 }
+          ./packaging/windows/check_win7_plugins.ps1 -Arch ${{ inputs.arch }} -Stage package-msys2-legacy-win7 -Artifacts artifacts
+          ./external/psimedia/ci/windows/check-gstreamer-runtime.ps1 -Stage package-msys2-legacy-win7 -Sdk $sdk
 
       - name: Upload release packages
         if: steps.plan.outputs.package == 'true' && steps.package.outputs.success == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: psi-windows-${{ inputs.profile }}-x64
+          name: psi-windows-${{ inputs.profile }}-${{ inputs.arch }}
           path: |
             artifacts/*.zip
             artifacts/*.sym
@@ -288,7 +309,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: psi-windows-${{ inputs.profile }}-diagnostics
+          name: psi-windows-${{ inputs.profile }}-${{ inputs.arch }}-diagnostics
           path: |
             artifacts/*.log
             artifacts/*.txt
@@ -300,4 +321,4 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: .ccache
-          key: windows-msys2-qt5-${{ inputs.profile }}-ccache-${{ github.sha }}
+          key: windows-msys2-qt5-${{ inputs.profile }}-${{ inputs.arch }}-ccache-${{ github.sha }}

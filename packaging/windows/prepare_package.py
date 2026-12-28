@@ -53,8 +53,9 @@ def imports(objdump: Path, binary: Path) -> list[str]:
     return sorted(set(DLL_RE.findall(output)), key=str.lower)
 
 
-def is_pe64(objdump: Path, binary: Path) -> bool:
-    return "pei-x86-64" in run([str(objdump), "-f", str(binary)]).lower()
+def matches_arch(objdump: Path, binary: Path, arch: str) -> bool:
+    expected = {"x64": "pei-x86-64", "x86": "pei-i386"}[arch]
+    return expected in run([str(objdump), "-f", str(binary)]).lower()
 
 
 def find_case_insensitive(directory: Path, filename: str) -> Path | None:
@@ -161,6 +162,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--sdk", type=Path, required=True)
+    parser.add_argument("--arch", choices=("x64", "x86"), default="x64")
     parser.add_argument("--mingw-prefix", type=Path, required=True)
     parser.add_argument("--source-root", type=Path, required=True)
     parser.add_argument("--qt-conf", type=Path, required=True)
@@ -243,8 +245,8 @@ def main() -> int:
     while True:
         changed = False
         for binary in collect_pe_files(root):
-            if not is_pe64(objdump, binary):
-                raise SystemExit(f"Non-x64 PE file in x64 package: {binary}")
+            if not matches_arch(objdump, binary, args.arch):
+                raise SystemExit(f"Wrong PE architecture in {args.arch} package: {binary}")
 
             for dll_name in imports(objdump, binary):
                 lowered = dll_name.lower()

@@ -69,3 +69,6 @@ jobs:
       use_sdk_artifact: ${{ needs.preview-sdk.result == 'success' }}
       sdk_tag: ${{ needs.check-sdk.outputs.sdk_tag }}
       sdk_archive: ${{ needs.check-sdk.outputs.sdk_archive }}
+
+  win7-x86:
+    uses: ./.github/workflows/windows-win7-x86.yml

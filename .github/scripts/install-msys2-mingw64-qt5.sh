@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
-# Restore legacy MINGW64 packages removed from MSYS2's sync database.
+# Restore legacy MinGW packages removed from MSYS2's sync database.
 # Keep the legacy Windows 7 CI profile working without migrating it to UCRT64.
 set -euo pipefail
 
 package_dir="$(mktemp -d)"
 trap 'rm -rf "$package_dir"' EXIT
 
+if [[ $MSYSTEM == MINGW32 ]]; then
+  base_url="https://repo.msys2.org/mingw/mingw32"
+  mapfile -t packages < <(awk '{print $2}' .github/scripts/mingw32-qt5.sha256)
+  cp .github/scripts/mingw32-qt5.sha256 "$package_dir/SHA256SUMS"
+else
 base_url="https://repo.msys2.org/mingw/mingw64"
 packages=(
   # Qt 5 base dependencies removed from the MINGW64 sync database.
@@ -28,6 +33,7 @@ packages=(
 # An image can restore additional signed packages in the same transaction.
 packages+=("$@")
 
+fi
 local_paths=()
 for package in "${packages[@]}"; do
   curl --fail --location --show-error --silent --retry 3 \
@@ -39,12 +45,14 @@ for package in "${packages[@]}"; do
   local_paths+=("$package_dir/$package")
 done
 
+if [[ $MSYSTEM != MINGW32 ]]; then
 cat > "$package_dir/SHA256SUMS" <<'SHA256'
 18141c05175522df437224cdf56df0673161426931a66779c2cf6506731427c4  mingw-w64-x86_64-qt5-multimedia-5.15.19-1-any.pkg.tar.zst
 a96e2a38efe9ecba3ef9164b21bfc758c9b7dc0db7de061002f61398e0d00b95  mingw-w64-x86_64-qt5-tools-5.15.19-2-any.pkg.tar.zst
 55c62783072575ffbbdedc40573c12de2b1317a1583d4f3c4672ef4dcd3b70f8  mingw-w64-x86_64-qt5-winextras-5.15.19-1-any.pkg.tar.zst
 7e7859ddd92ce65ad38c8ea2ab2917d33a211ce2cff43207f7cadc15c99a2d3e  mingw-w64-x86_64-qt5-svg-5.15.19+kde+r5-1-any.pkg.tar.zst
 SHA256
+fi
 
 (
   cd "$package_dir"

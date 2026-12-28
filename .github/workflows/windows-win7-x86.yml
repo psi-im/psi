@@ -1,0 +1,27 @@
+name: Windows 7 and 8 x86 Qt5 packages
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      release_version:
+        type: string
+        default: ''
+permissions:
+  contents: read
+jobs:
+  sdk:
+    uses: ./.github/workflows/windows-sdk-msys2-qt5-build.yml
+    with:
+      arch: x86
+      sdk_archive: psi-windows-sdk-msys2-qt5-x86.zip
+  package:
+    needs: sdk
+    uses: ./.github/workflows/windows-msys2-qt5-profile.yml
+    with:
+      profile: legacy-win7
+      arch: x86
+      package: true
+      run_tests: true
+      release_version: ${{ inputs.release_version || '' }}
+      use_sdk_artifact: true
+      sdk_archive: psi-windows-sdk-msys2-qt5-x86.zip

@@ -1,4 +1,5 @@
 param(
+    [ValidateSet("x64", "x86")] [string]$Arch = "x64",
     [Parameter(Mandatory)] [string]$Stage,
     [Parameter(Mandatory)] [string]$Artifacts
 )
@@ -13,7 +14,7 @@ if ($plugins.Count -lt 31) { throw "Expected 30 official plugins and PsiMedia, g
 $files = @($plugins) + @(Get-ChildItem "$Stage/gstreamer-1.0" -Filter '*.dll' -File) +
     @(Get-ChildItem "$Stage" -Filter '*.dll' -File) + @(Get-Item "$Stage/gstreamer-runtime.txt")
 $root = (Resolve-Path $Stage).Path
-foreach ($pattern in '*-win7-x64.zip', '*-win7-x64-setup.exe') {
+foreach ($pattern in "*-win7-$Arch.zip", "*-win7-$Arch-setup.exe") {
     $packages = @(Get-ChildItem $Artifacts -Filter $pattern -File)
     if ($packages.Count -ne 1) { throw "Expected one package matching $pattern" }
     $dest = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString())

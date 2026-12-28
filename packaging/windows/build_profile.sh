@@ -41,6 +41,20 @@ case "$profile" in
         ;;
 esac
 
+arch=x64
+crash=ON
+bundled_omemo=OFF
+gcc_runtime=libgcc_s_seh-1
+if [[ $MSYSTEM == MINGW32 ]]; then
+    [[ "$profile" == legacy-win7 && $(gcc -dumpmachine) == i686-w64-mingw32 ]]
+    arch=x86
+    # The crash reporter uses the x64 unwind API. MSYS2 has no i686 libomemo-c.
+    crash=OFF
+    bundled_omemo=ON
+    gcc_runtime=libgcc_s_dw2-1
+    nsis_profile+=(-DTARGET_X86)
+fi
+
 build_dir="$source_dir/build-msys2-$profile"
 stage_dir="$source_dir/package-msys2-$profile"
 l10n_dir="$source_dir/.packaging-psi-l10n-$profile"
@@ -80,7 +94,9 @@ plugins=(-DBUILD_PLUGINS=NONE -DBUILD_PSIMEDIA=OFF)
 if [[ "$profile" == legacy-win7 && "$package_enabled" == ON ]]; then
     # Build all C++ modules with Psi's MinGW toolchain. Only the GStreamer
     # C API and runtime come from the verified Windows 7 SDK.
-    gst=$(cygpath -am "${GSTREAMER_1_0_ROOT_MSVC_X86_64:?Win7 GStreamer SDK required}")
+    gst_var=GSTREAMER_1_0_ROOT_MSVC_X86_64
+    if [[ $arch == x86 ]]; then gst_var=GSTREAMER_1_0_ROOT_MSVC_X86; fi
+    gst=$(cygpath -am "${!gst_var:?Win7 GStreamer SDK required}")
     # The SDK ships an older MinGW runtime alongside its import libraries.
     # Resolve libstdc++ and the CRT from our compiler before those directories.
     gcc_lib=$(cygpath -am "$(dirname "$(g++ -print-file-name=libstdc++.dll.a)")")
@@ -128,9 +144,9 @@ if [[ "$profile" == legacy-win7 && "$package_enabled" == ON ]]; then
 fi
 
 cmake -S . "${version_args[@]}" -B "$build_dir" -G Ninja \
-    -DCMAKE_BUILD_TYPE=Release -DUSE_CRASH=ON \
+    -DCMAKE_BUILD_TYPE=Release -DUSE_CRASH="$crash" \
     -DCMAKE_INSTALL_PREFIX="$stage_dir" \
-    "-DCMAKE_PREFIX_PATH=$sdk_dir;/mingw64" \
+    "-DCMAKE_PREFIX_PATH=$sdk_dir;$MINGW_PREFIX" \
     "-DQca3-qt5_DIR=$sdk_dir/lib/cmake/Qca3-qt5" \
     "-DQt5Keychain_DIR=$sdk_dir/lib/cmake/Qt5Keychain" \
     "-DTRANSLATIONS_DIR=$l10n_dir/translations" \
@@ -145,11 +161,11 @@ cmake -S . "${version_args[@]}" -B "$build_dir" -G Ninja \
     -DIRIS_BUNDLED_QCA=OFF \
     -DIRIS_SYSTEM_QCA=3 \
     -DIRIS_BUNDLED_USRSCTP=OFF \
-    -DIRIS_BUNDLED_OMEMO_C=OFF \
+    -DIRIS_BUNDLED_OMEMO_C="$bundled_omemo" \
     -DENABLE_OMEMO=ON \
-    -DUSRSCTP_INCLUDE_DIR=/mingw64/include \
-    -DUSRSCTP_LIB_DIR=/mingw64/lib \
-    -DHUNSPELL_INCLUDE_DIR=/mingw64/include/hunspell \
+    -DUSRSCTP_INCLUDE_DIR=$MINGW_PREFIX/include \
+    -DUSRSCTP_LIB_DIR=$MINGW_PREFIX/lib \
+    -DHUNSPELL_INCLUDE_DIR=$MINGW_PREFIX/include/hunspell \
     -DUSE_HUNSPELL=ON \
     -DUSE_KEYCHAIN=ON \
     -DBUILD_TESTING="$build_testing" \
@@ -161,7 +177,9 @@ cmake -S . "${version_args[@]}" -B "$build_dir" -G Ninja \
 configure_log="$output_dir/configure-$profile.log"
 grep -F 'QCA: selected system QCA 3' "$configure_log"
 grep -F 'Found UsrSCTP' "$configure_log"
-grep -Eq 'Found (PkgConfig::)?OmemoC|libomemo-c' "$configure_log"
+if [[ $bundled_omemo == OFF ]]; then
+    grep -Eq 'Found (PkgConfig::)?OmemoC|libomemo-c' "$configure_log"
+fi
 if [[ -z "${RELEASE_VERSION:-}" ]]; then
     grep -Eq '^-- Git Version [0-9]' "$configure_log"
 fi
@@ -169,17 +187,19 @@ fi
 grep -Eq '^BUNDLED_IRIS:BOOL=ON$' "$build_dir/CMakeCache.txt"
 grep -Eq '^IRIS_BUNDLED_QCA:BOOL=OFF$' "$build_dir/CMakeCache.txt"
 grep -Eq '^IRIS_BUNDLED_USRSCTP:BOOL=OFF$' "$build_dir/CMakeCache.txt"
-grep -Eq '^IRIS_BUNDLED_OMEMO_C:BOOL=OFF$' "$build_dir/CMakeCache.txt"
+grep -Eq "^IRIS_BUNDLED_OMEMO_C:BOOL=$bundled_omemo$" "$build_dir/CMakeCache.txt"
 grep -Eq '^HUNSPELL_LIBRARY:FILEPATH=.*libhunspell' "$build_dir/CMakeCache.txt"
 grep -Eq '^MINIZIP_LIBRARY:FILEPATH=.*libminizip' "$build_dir/CMakeCache.txt"
 grep -F 'Found ccache at ' "$configure_log"
 
 cmake --build "$build_dir" --parallel 4
-cmake --build "$build_dir" --target PsiCrashProbe --parallel 4
-python packaging/windows/test_crash_symbols.py "$build_dir/psi"
+if [[ $crash == ON ]]; then
+    cmake --build "$build_dir" --target PsiCrashProbe --parallel 4
+    python packaging/windows/test_crash_symbols.py "$build_dir/psi"
+fi
 if [[ "$build_testing" == ON ]]; then
-    test_path="$sdk_dir/bin:/mingw64/bin:$PATH"
-    echo "CTest runtime PATH: $sdk_dir/bin;/mingw64/bin"
+    test_path="$sdk_dir/bin:$MINGW_PREFIX/bin:$PATH"
+    echo "CTest runtime PATH: $sdk_dir/bin;$MINGW_PREFIX/bin"
     # Relocatable QCA no longer searches the SDK's original install prefix.
     # Tests execute outside the deployed application tree.
     export QCA_PLUGIN_PATH="$(cygpath -w "$sdk_dir/lib/qca3-qt5")"
@@ -231,12 +251,16 @@ if [[ "$profile" == legacy-win7 ]]; then
     cp "$srtp"/lib/*srtp2*.dll "$stage_dir/"
     # PsiMedia also finds the GCC runtimes shipped in the GStreamer SDK.
     # All modules in this process must use the compiler's runtime instead.
-    cp /mingw64/bin/{libstdc++-6,libgcc_s_seh-1,libwinpthread-1}.dll "$stage_dir/"
+    cp $MINGW_PREFIX/bin/{libstdc++-6,$gcc_runtime,libwinpthread-1}.dll "$stage_dir/"
 fi
 
-test -s "$stage_dir/PsiCrashReporter.exe"
-python packaging/windows/crash_symbols.py package "$stage_dir/$app.exe" "$output_dir" --tag "${RELEASE_VERSION:-updates-nightly}"
-strip --strip-debug "$stage_dir/PsiCrashReporter.exe"
+if [[ $crash == ON ]]; then
+    test -s "$stage_dir/PsiCrashReporter.exe"
+    python packaging/windows/crash_symbols.py package "$stage_dir/$app.exe" "$output_dir" --tag "${RELEASE_VERSION:-updates-nightly}"
+    strip --strip-debug "$stage_dir/PsiCrashReporter.exe"
+else
+    strip --strip-debug "$stage_dir/$app.exe"
+fi
 ! objdump -h "$stage_dir/$app.exe" | grep -Eq '[.]debug(_|$)'
 
 test -n "$(find "$stage_dir/translations" -maxdepth 1 -type f -name 'psi_*.qm' -print -quit)"
@@ -249,9 +273,9 @@ cp "$source_dir/README.html" "$stage_dir/README.html"
 # MSYS2 suffixes Qt5 host tools to allow Qt5 and Qt6 to coexist. The packaging
 # helper also supports the upstream unsuffixed name; provide that alias for the
 # current MSYS2 Qt5 package without maintaining another Qt deployment path.
-if [[ ! -f /mingw64/bin/windeployqt.exe ]]; then
-    if [[ -f /mingw64/bin/windeployqt-qt5.exe ]]; then
-        cp /mingw64/bin/windeployqt-qt5.exe /mingw64/bin/windeployqt.exe
+if [[ ! -f $MINGW_PREFIX/bin/windeployqt.exe ]]; then
+    if [[ -f $MINGW_PREFIX/bin/windeployqt-qt5.exe ]]; then
+        cp $MINGW_PREFIX/bin/windeployqt-qt5.exe $MINGW_PREFIX/bin/windeployqt.exe
     else
         echo "Neither windeployqt.exe nor windeployqt-qt5.exe was found" >&2
         exit 1
@@ -263,7 +287,7 @@ python packaging/windows/prepare_package.py \
     --profile "$profile" \
     --root "$stage_dir" \
     --sdk "$sdk_dir" \
-    --mingw-prefix /mingw64 \
+    --arch "$arch" --mingw-prefix $MINGW_PREFIX \
     --source-root "$source_dir" \
     --qt-conf "$source_dir/win32/qt.conf" \
     --report "$report"
@@ -301,7 +325,7 @@ Psi Windows package
 ===================
 Psi version: $app_version
 Psi revision: $psi_revision
-Windows profile: $profile
+Windows profile: $profile ($arch)
 Compiler baseline: _WIN32_WINNT=$winver, WINVER=$winver
 Translations: psi-im/psi-l10n $l10n_revision
 EOF
@@ -309,7 +333,7 @@ EOF
 if [[ -n "${RELEASE_VERSION:-}" ]]; then
     [[ "$app_version" == "$RELEASE_VERSION" ]]
 fi
-package_base="$app-${app_version}-${package_os}-x64"
+package_base="$app-${app_version}-${package_os}-$arch"
 zip_file="$output_dir/${package_base}.zip"
 setup_file="$output_dir/${package_base}-setup.exe"
 manifest="$output_dir/uninstall-$profile.nsh"
@@ -338,11 +362,11 @@ PY
 
 nsis_vcredist=()
 if [[ "$needs_vcredist" == true ]]; then
-    redist="$output_dir/vc_redist-$profile.x64.exe"
+    redist="$output_dir/vc_redist-$profile.$arch.exe"
     if [[ "$profile" == modern ]]; then
-        redist_url='https://aka.ms/vc14/vc_redist.x64.exe'
+        redist_url="https://aka.ms/vc14/vc_redist.$arch.exe"
     else
-        redist_url='https://aka.ms/vs/17/release/vc_redist.x64.exe'
+        redist_url="https://aka.ms/vs/17/release/vc_redist.$arch.exe"
     fi
     echo "Downloading Microsoft Visual C++ Redistributable: $redist_url"
     curl --fail --location --retry 3 --output "$redist" "$redist_url"
