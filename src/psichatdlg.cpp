@@ -1606,25 +1606,23 @@ void PsiChatDlg::buildEncryptionMenu()
 #ifdef HAVE_PGPUTIL
     if ((method == QLatin1String("openpgp") || method == QLatin1String("openpgp-ox"))
         && controller->hasMethod(method) && account()->hasPgp() && PGPUtil::instance().pgpAvailable()) {
-        auto *pgpMenu = extra->addMenu(tr("OpenPGP"));
-        pgpMenu->setObjectName(QStringLiteral("encryptionExtra-openpgp-management"));
         auto *pgpItem = account()->findFirstRelevant(jid());
         if (pgpItem) {
-            auto *assignPgpKeyAction   = pgpMenu->addAction(tr("Assign Open&PGP Key"));
-            auto *unassignPgpKeyAction = pgpMenu->addAction(tr("Unassign Open&PGP Key"));
+            auto *assignPgpKeyAction   = extra->addAction(tr("Assign Open&PGP Key"));
+            auto *unassignPgpKeyAction = extra->addAction(tr("Unassign Open&PGP Key"));
             assignPgpKeyAction->setVisible(pgpItem->publicKeyID().isEmpty());
             unassignPgpKeyAction->setObjectName(QStringLiteral("unassignOpenPgpKey"));
             unassignPgpKeyAction->setVisible(!pgpItem->publicKeyID().isEmpty());
             connect(assignPgpKeyAction, &QAction::triggered, this, [this]() { account()->actionAssignPgpKey(jid()); });
             connect(unassignPgpKeyAction, &QAction::triggered, this,
                     [this]() { account()->actionUnassignPgpKey(jid()); });
-            pgpMenu->addSeparator();
+            extra->addSeparator();
         }
 
-        auto *showOwnFingerprintAction = pgpMenu->addAction(tr("Show own &fingerprint"));
-        pgpMenu->addSeparator();
-        auto *sendOwnPublicKeyAction = pgpMenu->addAction(tr("Send own public key"));
-        auto *sendPublicKeyAction    = pgpMenu->addAction(tr("Send public key..."));
+        auto *showOwnFingerprintAction = extra->addAction(tr("Show own &fingerprint"));
+        extra->addSeparator();
+        auto *sendOwnPublicKeyAction = extra->addAction(tr("Send own public key"));
+        auto *sendPublicKeyAction    = extra->addAction(tr("Send public key..."));
         connect(showOwnFingerprintAction, &QAction::triggered, this, &PsiChatDlg::showOwnFingerprint);
         connect(sendOwnPublicKeyAction, &QAction::triggered, this, &PsiChatDlg::sendOwnPublicKey);
         connect(sendPublicKeyAction, &QAction::triggered, this, &PsiChatDlg::sendPublicKey);
@@ -1633,9 +1631,9 @@ void PsiChatDlg::buildEncryptionMenu()
 
 #ifdef IRIS_ENABLE_OMEMO
     if (method == XMPP::OmemoEncryption::methodId() && controller->omemoEncryption()) {
-        auto *omemoMenu = extra->addMenu(tr("OMEMO"));
-        omemoMenu->setObjectName(QStringLiteral("encryptionExtra-omemo"));
-        auto *showOmemoInfo = omemoMenu->addAction(tr("Devices and fingerprints…"));
+        auto *showOmemoInfo = new QAction(tr("Devices and fingerprints…"), extra);
+        showOmemoInfo->setObjectName(QStringLiteral("omemoDevicesAction"));
+        extra->insertAction(extra->actions().value(0), showOmemoInfo);
         connect(showOmemoInfo, &QAction::triggered, this, [this, controller]() {
             auto *omemo = controller->omemoEncryption();
             if (!omemo)

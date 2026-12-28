@@ -39,6 +39,7 @@ namespace Jingle {
 }
 
 #ifdef IRIS_ENABLE_OMEMO
+#include "omemodiagnostics.h"
 class PsiOmemoStorage;
 namespace XMPP {
 class OmemoEncryption;
@@ -154,6 +155,9 @@ signals:
     void methodStateChanged(const QString &methodId);
     void peerAvailabilityChanged(const XMPP::Jid &jid);
     void selectedMethodChanged(const XMPP::Jid &jid, const QString &methodId);
+#ifdef IRIS_ENABLE_OMEMO
+    void omemoDiagnosticAdded(const QString &line);
+#endif
     void encryptionError(const XMPP::Jid &jid, const QString &message);
 
 private:
@@ -162,6 +166,8 @@ private:
                                const XMPP::EncryptionMetadata &metadata, PsiOmemo::DeviceDecision purpose);
 #ifdef IRIS_ENABLE_OMEMO
     void registerOmemo();
+    void showOmemoDiagnostics(QWidget *parent) const;
+    PsiOmemo::Diagnostics omemoDiagnostics_;
     QString omemoAccountId_;
     bool omemoEnabled_ = false;
     bool cleanupRunning_ = false;
