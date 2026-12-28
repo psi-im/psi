@@ -279,6 +279,25 @@ private:
                 if (!chat)
                     qFatal("RC_MUC_PROBE no chat ancestor");
                 rcCommand_ = command;
+                if (command == QStringLiteral("check-private-notices")) {
+                    const auto room = qEnvironmentVariable("RC_RUNTIME_ROOM");
+                    const auto check = [chat](const QString &peer, const QString &message, int expected) {
+                        int added = -1;
+                        if (!QMetaObject::invokeMethod(chat, "rcEncryptionNotice", Qt::DirectConnection,
+                                                       Q_RETURN_ARG(int, added), Q_ARG(QString, peer),
+                                                       Q_ARG(QString, message)) || added != expected)
+                            qFatal("RC_MUC_PROBE incorrect encryption notice routing for %s: %d rows",
+                                   qPrintable(peer), added);
+                    };
+                    const auto warning = QStringLiteral("Unusable device for unrelated@example.org");
+                    check({}, warning, 0);
+                    check({}, warning, 0);
+                    check(QStringLiteral("unrelated@example.org"), warning, 0);
+                    check(room + QStringLiteral("/Other"), QStringLiteral("Another occupant"), 0);
+                    check(room + QStringLiteral("/Owner"), QStringLiteral("This conversation"), 1);
+                    qInfo() << "RC_MUC_PRIVATE_NOTICES=success";
+                    return;
+                }
                 if (command.startsWith(QStringLiteral("background:"))) {
                     focusSink_.show();
                     focusSink_.activateWindow();

@@ -1249,6 +1249,17 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
     d->encryptionController
         = new PsiEncryptionController(this, d->client, acc.encryptionMethods,
                                       pathToProfile(activeProfile, ApplicationInfo::DataLocation), acc.id, this);
+    connect(d->encryptionController, &PsiEncryptionController::encryptionError, this,
+            [this](const Jid &peer, const QString &message) {
+                // Account diagnostics also reach Security settings. An absent
+                // peer never identifies a conversation, even with one chat open.
+                if (peer.isEmpty()) {
+                    qWarning().noquote() << "Account encryption warning:" << message;
+                    return;
+                }
+                if (auto *chat = findChatDialogEx(peer))
+                    chat->appendSysMsg(QStringLiteral("[Encryption] ") + message);
+            });
     connect(d->client->encryptionManager(), &EncryptionManager::selfMessageDelivered, this,
             [this](const Jid &from, const QString &id, const QString &origin) {
                 if (d->selfChatEcho.matches(from, {}, id)) {

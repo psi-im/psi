@@ -180,6 +180,8 @@ def main():
                 assert message.get("from") == room + "/Reader", received
                 assert any(child.tag.rsplit("}", 1)[-1] == "body" and child.text == payload
                            for child in message), received
+                control.write_text("check-private-notices")
+                wait(lambda: "RC_MUC_PRIVATE_NOTICES=success" in text(), "private encryption notice routing")
                 print("RC_MUC_PRIVATE_PLAINTEXT=success", flush=True)
                 return
             send_batch(1, 20)
