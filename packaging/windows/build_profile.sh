@@ -113,7 +113,7 @@ if [[ "$profile" == legacy-win7 && "$package_enabled" == ON ]]; then
     cmake --install "$srtp/build"
     plugins=(
         "-DCMAKE_MODULE_LINKER_FLAGS=-L$gcc_lib -L$crt_lib"
-        -DUSE_CRASH=ON -DBUILD_PLUGINS=ALL -DBUILD_PSIMEDIA=ON -DBUILD_DEMO=OFF
+        -DBUILD_PLUGINS=ALL -DBUILD_PSIMEDIA=ON -DBUILD_DEMO=OFF
         -DPSIMEDIA_ENABLE_SRTP=ON "-DSRTP_ROOT=$srtp"
         "-DPSIMEDIA_SRTP_LIBRARY=$srtp/lib/libsrtp2.dll.a"
         "-DPSIMEDIA_SRTP_INCLUDE_DIR=$srtp/include"
@@ -128,14 +128,14 @@ if [[ "$profile" == legacy-win7 && "$package_enabled" == ON ]]; then
 fi
 
 cmake -S . "${version_args[@]}" -B "$build_dir" -G Ninja \
-    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_BUILD_TYPE=Release -DUSE_CRASH=ON \
     -DCMAKE_INSTALL_PREFIX="$stage_dir" \
     "-DCMAKE_PREFIX_PATH=$sdk_dir;/mingw64" \
     "-DQca3-qt5_DIR=$sdk_dir/lib/cmake/Qca3-qt5" \
     "-DQt5Keychain_DIR=$sdk_dir/lib/cmake/Qt5Keychain" \
     "-DTRANSLATIONS_DIR=$l10n_dir/translations" \
     "-DCMAKE_C_FLAGS=-D_WIN32_WINNT=$winver -DWINVER=$winver" \
-    "-DCMAKE_CXX_FLAGS=-D_WIN32_WINNT=$winver -DWINVER=$winver" \
+    "-DCMAKE_CXX_FLAGS=-D_WIN32_WINNT=$winver -DWINVER=$winver -g1" \
     -DQT_DEFAULT_MAJOR_VERSION=5 \
     -DUSE_QT6=OFF \
     -DUSE_MXE=OFF \
@@ -175,6 +175,8 @@ grep -Eq '^MINIZIP_LIBRARY:FILEPATH=.*libminizip' "$build_dir/CMakeCache.txt"
 grep -F 'Found ccache at ' "$configure_log"
 
 cmake --build "$build_dir" --parallel 4
+cmake --build "$build_dir" --target PsiCrashProbe --parallel 4
+python packaging/windows/test_crash_symbols.py "$build_dir/psi"
 if [[ "$build_testing" == ON ]]; then
     test_path="$sdk_dir/bin:/mingw64/bin:$PATH"
     echo "CTest runtime PATH: $sdk_dir/bin;/mingw64/bin"
@@ -232,8 +234,9 @@ if [[ "$profile" == legacy-win7 ]]; then
     cp /mingw64/bin/{libstdc++-6,libgcc_s_seh-1,libwinpthread-1}.dll "$stage_dir/"
 fi
 
-echo "Stripping debug sections from $stage_dir/$app.exe"
-strip --strip-debug "$stage_dir/$app.exe"
+test -s "$stage_dir/PsiCrashReporter.exe"
+python packaging/windows/crash_symbols.py package "$stage_dir/$app.exe" "$output_dir" --tag "${RELEASE_VERSION:-updates-nightly}"
+strip --strip-debug "$stage_dir/PsiCrashReporter.exe"
 ! objdump -h "$stage_dir/$app.exe" | grep -Eq '[.]debug(_|$)'
 
 test -n "$(find "$stage_dir/translations" -maxdepth 1 -type f -name 'psi_*.qm' -print -quit)"
@@ -374,32 +377,23 @@ fi
 
 test -s "$setup_file"
 if [[ "$profile" == legacy-win7 ]]; then
-    # Exercise the actual exception filter in a separate test process.
-    trace_dir="$build_dir/test-trace"
-    mkdir -p "$trace_dir"
-    g++ -std=c++17 -O2 -D_WIN32_WINNT=0x0601 packaging/windows/test_crash_trace.cpp \
-        src/tools/crash/crash_win.cpp -o "$trace_dir/probe.exe" $(pkg-config --cflags --libs Qt5Core)
-    TMP="$(cygpath -aw "$trace_dir")" PSI_CRASH_TRACE=1 "$trace_dir/probe.exe"
-    cat "$trace_dir"/psi-crash-*.txt
-    grep -F 'Exception 0x00000000e0001234' "$trace_dir"/psi-crash-*.txt
-    grep -Fi 'probe.exe+0x' "$trace_dir"/psi-crash-*.txt
-    # Preserve ASLR-independent symbol maps separately from the payload.
-    for image in "$stage_dir/$app.exe" "$stage_dir"/plugins/*.dll; do
-        base=$(objdump -p "$image" | awk '$1 == "ImageBase" {print $2}')
-        test -n "$base"
-        map="$output_dir/${image##*/}.symbols.txt"
-        echo "ImageBase $base" > "$map"
-        nm --defined-only -n -C "$image" | grep -E '^[[:xdigit:]]+ [Tt] ' >> "$map"
-    done
-    grep -F 'Crash::registerSigsegvHandler(' "$output_dir/$app.exe.symbols.txt"
     # Run only after packaging so the probe cannot enter either deliverable.
     # Resolve DLLs from the application directory and Windows alone.
     (
         probe="$stage_dir/check_plugin_load.exe"
-        trap 'rm -f "$probe"' EXIT
-        g++ -std=c++17 packaging/windows/check_plugin_load.cpp -o "$probe" $(pkg-config --cflags --libs Qt5Core)
+        launcher="$stage_dir/gst-launch-1.0.exe"
+        trap 'rm -f "$probe" "$launcher" "$stage_dir/avatar-test.jpg"' EXIT
+        cp "$gst/bin/gst-launch-1.0.exe" "$launcher"
+        g++ -std=c++17 packaging/windows/check_plugin_load.cpp -o "$probe" $(pkg-config --cflags --libs Qt5Gui)
         cd "$stage_dir"
-        PATH="$(cygpath -u "$WINDIR")/System32" "$probe"
+        system_path="$(cygpath -u "$WINDIR")/System32"
+        PATH="$system_path" "$probe"
+        # Loading gstjpeg alone does not exercise the codec ABI.
+        GST_PLUGIN_SYSTEM_PATH_1_0="$(cygpath -am "$stage_dir/gstreamer-1.0")" \
+            GST_REGISTRY_1_0="$(cygpath -am "$build_dir/jpeg-registry.bin")" \
+            GST_REGISTRY_FORK=no PATH="$system_path" "$launcher" -q \
+            filesrc location=avatar-test.jpg ! jpegdec ! fakesink
+        echo "GStreamer JPEG decode passed"
     )
 fi
 echo "$app_version" > "$output_dir/version-$profile.txt"

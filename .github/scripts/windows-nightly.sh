@@ -57,6 +57,21 @@ if [[ "$existing" == false ]] || ! jq -e --arg name "$asset" 'any(.assets[]; .na
 fi
 gh api "$api/tags/$tag" | jq -e --arg name "$asset" --arg digest "sha256:$(jq -r .package.sha256 "$manifest")" \
     --argjson size "$(stat -c %s "$asset")" 'any(.assets[]; .name==$name and .digest==$digest and .size==$size)' >/dev/null
+# Content-addressed maps remain available when the rolling installers change.
+for directory in artifacts win7; do
+    maps=("$directory"/psi-symbols-*.sym)
+    [[ ${#maps[@]} == 1 && -s "${maps[0]}" ]]
+    [[ $(basename "${maps[0]}") == "psi-symbols-$(sha256sum "${maps[0]}" | cut -d' ' -f1).sym" ]]
+    for file in "${maps[0]}" "${maps[0]%.sym}.zip"; do
+        test -s "$file"
+        name=$(basename "$file")
+        if [[ "$existing" == false ]] || ! jq -e --arg name "$name" 'any(.assets[]; .name==$name)' <<< "$release" >/dev/null; then
+            gh release upload "$tag" "$file" -R "$GITHUB_REPOSITORY"
+        fi
+        gh api "$api/tags/$tag" | jq -e --arg name "$name" --arg digest "sha256:$(sha256sum "$file" | cut -d' ' -f1)" \
+            'any(.assets[]; .name==$name and .digest==$digest)' >/dev/null
+    done
+done
 cp "$setup" psi-plus-nightly-setup.exe
 for file in psi-plus-win7-x64-setup.exe psi-plus-nightly-setup.exe "$manifest.sig" "$manifest"; do
     gh release upload "$tag" "$file" -R "$GITHUB_REPOSITORY" --clobber

@@ -231,7 +231,17 @@ jobs:
             test -s "win7/$asset"
             mv "win7/$asset" release/
           done
+          symbols=()
+          for directory in windows win7; do
+            maps=("$directory"/psi-symbols-*.sym)
+            [[ ${#maps[@]} == 1 && -s "${maps[0]}" ]]
+            stem="psi-symbols-$(sha256sum "${maps[0]}" | cut -d' ' -f1)"
+            [[ "${maps[0]}" == "$directory/$stem.sym" ]]
+            mv "$directory/$stem.sym" "$directory/$stem.zip" release/
+            symbols+=("$stem.sym" "$stem.zip")
+          done
           cd release
+          sha256sum "${symbols[@]}" > SHA256SUMS-symbols.txt
           sha256sum "psi-$VERSION-win7-x64.zip" "psi-$VERSION-win7-x64-setup.exe" > SHA256SUMS-win7-x64.txt
           test -s "psi-$VERSION-linux-x86_64.AppImage"
           test -s "psi-$VERSION-all-in-one.tar.xz"
@@ -260,7 +270,7 @@ jobs:
               if z.read("Psi/current.version").decode("ascii").strip() != version:
                   raise SystemExit("Incorrect Windows install identity")
               names = {name[len(prefix):]: name for name in all_names if name.startswith(prefix)}
-              required = ("BUILD-INFO.txt", "psi.exe", "PsiUpdater.exe", "Qt6Core.dll",
+              required = ("psi-crash.id", "PsiCrashReporter.exe", "BUILD-INFO.txt", "psi.exe", "PsiUpdater.exe", "Qt6Core.dll",
                           "PLUGINS-MANIFEST.json", "PSIMEDIA-SOURCE.json",
                           "gstreamer-runtime.txt")
               if any(n not in names for n in required):
@@ -274,7 +284,7 @@ jobs:
           PY
           # Keep the existing platform checksum contracts for later rebuilds.
           sha256sum "psi-$VERSION-win10-x64.zip" "psi-$VERSION-win10-x64-setup.exe" > SHA256SUMS.txt
-          expected=(SHA256SUMS.txt SHA256SUMS-source.txt SHA256SUMS-win7-x64.txt
+          expected=("${symbols[@]}" SHA256SUMS-symbols.txt SHA256SUMS.txt SHA256SUMS-source.txt SHA256SUMS-win7-x64.txt
             "psi-$VERSION-win7-x64.zip" "psi-$VERSION-win7-x64-setup.exe"
             "psi-$VERSION-win10-x64.zip" "psi-$VERSION-win10-x64-setup.exe"
             "psi-$VERSION-all-in-one.tar.xz"

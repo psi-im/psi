@@ -117,6 +117,35 @@ def prune_unused_qt_plugins(root: Path) -> None:
             plugin.unlink()
 
 
+def isolate_gstreamer_jpeg(root: Path, mingw: Path, objdump: Path) -> None:
+    # Qt5 and GStreamer use incompatible jpeg_decompress_struct layouts
+    # (624 vs 656 bytes) under the same DLL name. Windows reuses loaded
+    # modules by basename, so separate search directories are insufficient.
+    plugin = root / "gstreamer-1.0" / "gstjpeg.dll"
+    original = "libjpeg-8.dll"
+    private = "gstjpeg-8.dll"
+    if not plugin.is_file() or original not in imports(objdump, plugin):
+        raise SystemExit("Review Win7 JPEG isolation for the new GStreamer SDK")
+
+    # Only change the single, equal-length import name in the staged,
+    # unsigned plugin. Verify the result with the PE reader before shipping.
+    headers = run([str(objdump), "-p", str(plugin)])
+    if not re.search(r"Entry 4\s+0+\s+0+\s+Security Directory", headers):
+        raise SystemExit("Cannot redirect JPEG imports in a signed or unknown PE")
+    data = plugin.read_bytes()
+    old = original.encode() + b"\0"
+    new = private.encode() + b"\0"
+    if len(old) != len(new) or data.count(old) != 1:
+        raise SystemExit("Unexpected GStreamer JPEG import layout")
+    plugin.write_bytes(data.replace(old, new))
+    if private not in imports(objdump, plugin):
+        raise SystemExit("GStreamer JPEG import redirection failed")
+    (root / original).rename(root / private)
+    shutil.copy2(mingw / "bin" / original, root / original)
+    manifest = root / "gstreamer-runtime.txt"
+    manifest.write_text(manifest.read_text(encoding="utf-8").replace(original, private), encoding="utf-8")
+
+
 def collect_pe_files(root: Path) -> list[Path]:
     return sorted(
         (
@@ -152,6 +181,9 @@ def main() -> int:
     psi_exe = root / args.executable
     if not psi_exe.is_file():
         raise SystemExit(f"Installed Psi executable is missing: {psi_exe}")
+
+    if args.profile == "legacy-win7":
+        isolate_gstreamer_jpeg(root, mingw, mingw / "bin" / "objdump.exe")
 
     windeployqt = mingw / "bin" / "windeployqt.exe"
     objdump = mingw / "bin" / "objdump.exe"

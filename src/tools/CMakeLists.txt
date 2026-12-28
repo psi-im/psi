@@ -78,7 +78,7 @@ if(USE_CRASH)
             crash/crash_sigsegv.h
         )
     endif()
-    if(MINGW AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64)$")
+    if(PSI_WINDOWS_CRASH_REPORTS)
         list(APPEND SOURCES crash/crash_win.cpp)
     elseif(WIN32)
         list(APPEND SOURCES

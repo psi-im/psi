@@ -1,14 +1,21 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Opt-in diagnostics for x64 Windows builds. Keep Qt, the CRT heap, and
+// Local diagnostics for x64 Windows builds. Keep Qt, the CRT heap, and
 // symbol resolution out of the exception filter. Do not dump process memory.
 #include "crash.h"
 
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
 #include <windows.h>
 
 namespace {
 wchar_t                     reportPath[MAX_PATH];
 LPTOP_LEVEL_EXCEPTION_FILTER previousFilter;
 LONG                        reporting;
+char                        identity[256];
+DWORD                       identitySize;
+wchar_t                     reporter[MAX_PATH];
+wchar_t                     command[2 * MAX_PATH + 8];
 
 void writeBytes(HANDLE file, const char *data, DWORD count)
 {
@@ -55,6 +62,7 @@ LONG WINAPI reportException(EXCEPTION_POINTERS *exception)
         writeBytes(file, "Exception 0x", 12);
         writeHex(file, exception->ExceptionRecord->ExceptionCode);
         writeBytes(file, "\r\n", 2);
+        writeBytes(file, identity, identitySize);
         CONTEXT context = *exception->ContextRecord;
         for (int frame = 0; frame < 64 && context.Rip; ++frame) {
             writeFrame(file, context.Rip);
@@ -76,6 +84,16 @@ LONG WINAPI reportException(EXCEPTION_POINTERS *exception)
                 break;
         }
         CloseHandle(file);
+        // Best effort only. The raw trace survives a failure to start the UI.
+        if (*reporter) {
+            STARTUPINFOW startup {};
+            startup.cb = sizeof(startup);
+            PROCESS_INFORMATION process {};
+            if (CreateProcessW(reporter, command, nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process)) {
+                CloseHandle(process.hThread);
+                CloseHandle(process.hProcess);
+            }
+        }
     }
     return previousFilter ? previousFilter(exception) : EXCEPTION_CONTINUE_SEARCH;
 }
@@ -83,7 +101,8 @@ LONG WINAPI reportException(EXCEPTION_POINTERS *exception)
 
 void Crash::registerSigsegvHandler(QString)
 {
-    if (qgetenv("PSI_CRASH_TRACE") != "1")
+    const auto mode = qgetenv("PSI_CRASH_TRACE");
+    if (mode == "0")
         return;
     DWORD length = GetTempPathW(MAX_PATH, reportPath);
     if (!length || length > MAX_PATH - 48)
@@ -91,5 +110,18 @@ void Crash::registerSigsegvHandler(QString)
     const auto name = QStringLiteral("psi-crash-%1-%2.txt").arg(GetCurrentProcessId()).arg(GetTickCount());
     name.toWCharArray(reportPath + length);
     reportPath[length + name.size()] = 0;
+    const auto root = QCoreApplication::applicationDirPath();
+    QFile id(root + QStringLiteral("/psi-crash.id"));
+    if (id.open(QIODevice::ReadOnly) && id.size() > 0 && id.size() <= qint64(sizeof(identity))) {
+        const auto bytes = id.read(identity, sizeof(identity));
+        if (bytes > 0)
+            identitySize = DWORD(bytes);
+    }
+    const auto exe = QDir::toNativeSeparators(root + QStringLiteral("/PsiCrashReporter.exe"));
+    if (mode != "raw" && exe.size() < MAX_PATH && QFile::exists(exe)) {
+        exe.toWCharArray(reporter);
+        const auto line = QStringLiteral("\"%1\" \"%2\"").arg(exe, QString::fromWCharArray(reportPath));
+        line.toWCharArray(command);
+    }
     previousFilter = SetUnhandledExceptionFilter(reportException);
 }
