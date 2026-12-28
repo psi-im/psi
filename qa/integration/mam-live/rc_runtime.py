@@ -23,7 +23,7 @@ def main():
     parser.add_argument("--psi", type=Path, required=True)
     parser.add_argument("--probe", type=Path, required=True)
     parser.add_argument("--port", type=int, default=55324)
-    parser.add_argument("--mode", choices=("invite-rejoin", "recovery", "forced-removal", "memory", "session-only"), required=True)
+    parser.add_argument("--mode", choices=("private-plaintext", "invite-rejoin", "recovery", "forced-removal", "memory", "session-only"), required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--messages", type=int, default=10000)
     parser.add_argument("--refill", type=int, default=2500)
@@ -157,6 +157,20 @@ def main():
             else:
                 wait(membership, "initial real server membership")
                 wait(lambda: "archiveReady= true" in text(), "native room ready")
+            if args.mode == "private-plaintext":
+                # Keep the room open and address its owner by occupant JID.
+                control.write_text("join:private")
+                wait(lambda: text().count("timeline-created") >= 2, "private chat opened")
+                payload = "Plaintext from the room private composer"
+                control.write_text(f"send:{payload}")
+                received = sender.until(payload.encode()) + sender.until(b"</message>")
+                message = ET.fromstring(received[received.rindex(b"<message"):])
+                assert message.get("type") == "chat", received
+                assert message.get("from") == room + "/Reader", received
+                assert any(child.tag.rsplit("}", 1)[-1] == "body" and child.text == payload
+                           for child in message), received
+                print("RC_MUC_PRIVATE_PLAINTEXT=success", flush=True)
+                return
             send_batch(1, 20)
             wait(lambda: rendered(20), "initial room message delivery")
             if args.mode == "recovery":

@@ -993,6 +993,9 @@ PsiEncryptionController::Availability PsiEncryptionController::availability(cons
 
 QString PsiEncryptionController::checkMessageSend(const QString &methodId, const XMPP::Jid &jid) const
 {
+    // Plaintext goes directly to the occupant JID without an encryption route.
+    if (methodId.isEmpty())
+        return {};
     if (!hasMethod(methodId))
         return tr("The selected encryption method is unavailable.");
     // Compatibility for the previous plugin; registered OpenPGP goes through
