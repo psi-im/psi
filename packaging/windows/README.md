@@ -17,8 +17,9 @@ alongside the modern x64 installer.
   The standalone `windows-win7-x86.yml` workflow uses a separate SDK.
   If missing, it builds the SDK from locked sources. Only a successful
   master push appends it to the existing SDK release. The build restores
-  Qt 5.15.16 from the signed
-  i686 archives and uses Iris's bundled libomemo-c and protobuf-c.
+  Qt 5.15.16 and GCC 15.2 from signed i686 archives and uses Iris's bundled
+  libomemo-c and protobuf-c. ICU 76 requires the GCC 15 TLS exports, so
+  update the compiler, runtime, CMake, ccache and OpenAL together.
   The crash reporter and symbol maps are available only on x64.
   CI verifies both archives and tests the GStreamer elements in isolation.
 

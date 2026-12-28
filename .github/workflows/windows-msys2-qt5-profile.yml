@@ -150,11 +150,9 @@ jobs:
         with:
           msystem: MINGW32
           update: true
-          install: >-
-            curl git zip unzip
-            mingw-w64-i686-gcc mingw-w64-i686-cmake-bootstrap
-            mingw-w64-i686-ninja mingw-w64-i686-pkgconf
-            mingw-w64-i686-python mingw-w64-i686-minizip mingw-w64-i686-openssl
+          # Install the entire i686 dependency set in one signed transaction.
+          # Pulling in current cc-libs first would conflict with GCC 15.
+          install: curl git zip unzip
       - name: Set up MSYS2 MINGW64
         if: inputs.arch == 'x64'
         uses: msys2/setup-msys2@v2

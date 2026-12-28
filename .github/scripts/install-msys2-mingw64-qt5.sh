@@ -76,3 +76,14 @@ for archive in "${local_paths[@]}"; do
   read -r name version < <(pacman -Qp "$archive")
   test "$(pacman -Q "$name")" = "$name $version"
 done
+
+if [[ $MSYSTEM == MINGW32 ]]; then
+  # ICU 76 uses the pre-GCC 16 std::call_once TLS exports. Check the Qt
+  # loader and host tools before building either QCA or the application.
+  [[ $(gcc -dumpmachine) == i686-w64-mingw32 ]]
+  qmake -query QT_VERSION
+  cmake --version
+  ccache --version
+  ninja --version
+  python --version
+fi
