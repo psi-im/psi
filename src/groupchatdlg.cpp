@@ -1698,6 +1698,7 @@ void GCMainDlg::discoInfoFinished()
     }
     if (!mamArchiveReady_ && d->state == Private::Connected) {
         mamArchiveReady_ = true;
+        qCDebug(PsiMam::historyLog) << "room-disco peer=" << jid().bare() << "archiveReady=" << mamArchiveReady_;
         nativeTimeline_->setHistoryExhausted(false);
         nativeTimeline_->maybeContinueInitialHistoryFill();
     }

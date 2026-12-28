@@ -2,6 +2,7 @@
 """Measure real Psi memory and recover silently lost membership on Prosody."""
 import argparse
 import csv
+import json
 import os
 from pathlib import Path
 import re
@@ -22,7 +23,7 @@ def main():
     parser.add_argument("--psi", type=Path, required=True)
     parser.add_argument("--probe", type=Path, required=True)
     parser.add_argument("--port", type=int, default=55324)
-    parser.add_argument("--mode", choices=("recovery", "forced-removal", "memory", "session-only"), required=True)
+    parser.add_argument("--mode", choices=("invite-rejoin", "recovery", "forced-removal", "memory", "session-only"), required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--messages", type=int, default=10000)
     parser.add_argument("--refill", type=int, default=2500)
@@ -40,7 +41,7 @@ def main():
     # new deliveries from any prior MAM results during dialog startup.
     tag = f"{time.time_ns()}" if args.direct else ""
     id_prefix = f"rc-{tag}-" if tag else "rc-"
-    persisted = args.mode == "memory"
+    persisted = args.mode in ("memory", "invite-rejoin")
     sender = FixtureClient(args.port, "user02", "ci-pass-02", "rc-owner")
     bookmarks = None
     process = None
@@ -195,6 +196,54 @@ def main():
                 return
 
             database = args.output / "profile" / "profiles" / "rc" / "history" / "history.db"
+
+            if args.mode == "invite-rejoin":
+                guest = FixtureClient(args.port, "user03", "ci-pass-03", "guest")
+                try:
+                    control.write_text("invite:user03@localhost")
+                    invitation = guest.until(b"<invite") + guest.until(b"</message>")
+                    assert room.encode() in invitation and b"muc#user" in invitation, invitation
+                finally:
+                    guest.close()
+
+                # A later persisted room message is a barrier for the outgoing write.
+                send_batch(21, 21)
+                wait(lambda: rendered(21), "room message after invitation")
+
+                def committed():
+                    with sqlite3.connect(database) as db:
+                        return db.execute("SELECT 1 FROM events WHERE m_text LIKE 'RC sample 21 %'").fetchone()
+
+                wait(committed, "message committed after invitation")
+                control.write_text("close:invite")
+                wait(lambda: "RC_MUC_DESTROYED" in text(), "original room dialog destroyed")
+                wait(lambda: not membership(), "server confirmed room departure")
+                with sqlite3.connect(database) as db:
+                    contact, date, stamp = db.execute(
+                        "SELECT c.id,e.date,e.history_date_ms FROM contacts c JOIN events e ON e.contact_id=c.id "
+                        "WHERE c.jid=? AND e.m_text LIKE 'RC sample 21 %'", (room,)).fetchone()
+                    outgoing = db.execute("SELECT id,type FROM events WHERE contact_id=? AND direction=1",
+                                          (contact,)).fetchall()
+                    assert not outgoing, f"invitation stored in room history: {outgoing}"
+
+                    # Simulate an older profile. Only the valid local control can
+                    # prove that the reopened timeline actually read this page.
+                    for kind, direction, source, target, body in (
+                            (0, 1, READER, room, None),
+                            (9, 2, room + "/Owner", READER, "Local history control")):
+                        extra = json.dumps({"psi:message": {"version": 1, "from": source, "to": target}})
+                        db.execute("INSERT INTO events(contact_id,date,history_date_ms,type,direction,m_text,extra_data) "
+                                   "VALUES(?,?,?,?,?,?,?)", (contact, date, stamp, kind, direction, body, extra))
+
+                control.write_text("join:invite")
+                wait(membership, "server confirmed room rejoin")
+                wait(lambda: text().count("room-joined") >= 2, "new dialog joined the room")
+                control.write_text("check-invite-history")
+                wait(lambda: "RC_MUC_INVITE_HISTORY_OK" in text(), "local message without phantom author")
+                send_batch(22, 22)
+                wait(lambda: rendered(22), "live message after invitation and rejoin")
+                print("RC_MUC_INVITE_REJOIN=success", flush=True)
+                return
 
             def stored(distinct=False):
                 with sqlite3.connect(f"file:{database.resolve()}?mode=ro", uri=True, timeout=.25) as db:
