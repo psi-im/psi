@@ -54,7 +54,7 @@ jobs:
       - build-sdk
       - preview-sdk
     if: >-
-      always() &&
+      !cancelled() &&
       needs.check-sdk.result == 'success' &&
       needs.check-sdk.outputs.run_ci == 'true' &&
       (needs.check-sdk.outputs.exists == 'true' || needs.build-sdk.result == 'success' || needs.preview-sdk.result == 'success')
@@ -71,6 +71,7 @@ jobs:
       sdk_archive: ${{ needs.check-sdk.outputs.sdk_archive }}
 
   win7-x86:
+    if: github.event_name != 'pull_request'
     uses: ./.github/workflows/windows-win7-x86.yml
 
   publish-x86-sdk:

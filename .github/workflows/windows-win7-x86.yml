@@ -1,5 +1,20 @@
 name: Windows 7 and 8 x86 Qt5 packages
 on:
+  pull_request:
+    paths:
+      - '.github/workflows/windows-*qt5*.yml'
+      - '.github/workflows/windows-win7-x86.yml'
+      - '.github/workflows/windows-sdk-preflight.yml'
+      - '.github/actions/load-dependencies/**'
+      - '.github/scripts/resolve-dependencies.py'
+      - '.github/scripts/install-msys2-mingw64-qt5.sh'
+      - '.github/scripts/mingw32-qt5.sha256'
+      - 'packaging/windows/**'
+      - 'win32/**'
+      - 'dependencies.lock.json'
+      - 'iris'
+      - 'CMakeLists.txt'
+      - 'cmake/**'
   workflow_dispatch:
   workflow_call:
     outputs:
@@ -13,6 +28,9 @@ on:
       release_version:
         type: string
         default: ''
+concurrency:
+  group: win7-x86-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
@@ -39,7 +57,7 @@ jobs:
       arch: x86
       package: true
       run_tests: true
-      release_version: ${{ inputs.release_version || '' }}
+      release_version: ${{ github.event_name != 'pull_request' && inputs.release_version || '' }}
       use_sdk_artifact: ${{ needs.sdk.result == 'success' }}
       sdk_tag: ${{ needs.check.outputs.sdk_tag }}
       sdk_archive: ${{ needs.check.outputs.sdk_archive }}
