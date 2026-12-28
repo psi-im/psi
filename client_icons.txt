@@ -32,6 +32,7 @@ jabbim jabbim
 jabbin jabbin
 jajc jajc
 jappix jappix
+jiddy jiddy
 jimm jimm
 jitsi jitsi,sip-communicator,sip#communicator
 jsxc jsxc
