@@ -92,11 +92,12 @@ public:
 
     // The selection box stays at the leading edge. Only the avatar, message
     // and stretch change direction, including when the row has a date header.
-    void followRow(QWidget *row, QHBoxLayout *flow, bool allowTrailing)
+    void followRow(QWidget *row, QHBoxLayout *flow = nullptr, bool allowTrailing = false, bool hasSelection = false)
     {
         row_ = row;
         flow_ = flow;
         allowTrailing_ = allowTrailing;
+        hasSelection_ = hasSelection;
         row->installEventFilter(this);
         updatePlacement();
     }
@@ -223,7 +224,14 @@ private:
         // Compare against the uncapped width of a regular message, even for
         // tailless actions. Short messages and selection must not move the split.
         const bool trailing = allowTrailing_ && width <= 2 * (textWidth_ + 2 * Padding + TailWidth);
-        flow_->setDirection(trailing ? QBoxLayout::RightToLeft : QBoxLayout::LeftToRight);
+        const auto direction = trailing ? QBoxLayout::RightToLeft : QBoxLayout::LeftToRight;
+        if (flow_->direction() != direction) {
+            flow_->setDirection(direction);
+            if (hasSelection_) {
+                auto *selection = flow_->takeAt(trailing ? 0 : flow_->count() - 1);
+                flow_->insertItem(trailing ? flow_->count() : 0, selection);
+            }
+        }
         if (tail_ == NoTail)
             return;
         const Side side = trailing != row_->isRightToLeft() ? Right : Left;
@@ -239,6 +247,7 @@ private:
     QPointer<QWidget> row_;
     QHBoxLayout *flow_ = nullptr;
     bool allowTrailing_ = false;
+    bool hasSelection_ = false;
     int textWidth_ = 0;
     int naturalLimit_ = 0;
     Side   tail_;
@@ -391,7 +400,7 @@ public:
             // Notices and the subject: a centred bubble without a tail.
             auto *outer  = bubbleRowLayout(canvas);
             auto *bubble = new BubbleFrame(BubbleFrame::NoTail, BubbleFrame::Notice, canvas.row(), options_.columns);
-            bubble->followRow(canvas.row(), nullptr, false);
+            bubble->followRow(canvas.row());
             bubble->column()->addWidget(canvas.take(Canvas::Body), 0, Qt::AlignTop);
             outer->addStretch(1);
             outer->addWidget(bubble, 0, Qt::AlignTop);
@@ -412,14 +421,14 @@ public:
                                        canvas.row(), options_.columns);
         bubble->column()->addWidget(messageHeader(canvas, bubble), 0, Qt::AlignTop);
         bubble->column()->addWidget(canvas.take(Canvas::Body), 0, Qt::AlignTop);
-        auto *flow = new QHBoxLayout;
-        flow->setSpacing(outer->spacing());
-        outer->addLayout(flow, 1);
+        // Keep the bubble directly in the row layout so Qt can measure the
+        // height of scaled images on the first layout pass.
+        const bool hasSelection = outer->count() != 0;
         if (avatar)
-            flow->addWidget(avatar, 0, Qt::AlignTop);
-        flow->addWidget(bubble, 0, Qt::AlignTop);
-        flow->addStretch(1);
-        bubble->followRow(canvas.row(), flow, info.local && options_.allowTrailing);
+            outer->addWidget(avatar, 0, Qt::AlignTop);
+        outer->addWidget(bubble, 0, Qt::AlignTop);
+        outer->addStretch(1);
+        bubble->followRow(canvas.row(), outer, info.local && options_.allowTrailing, hasSelection);
         canvas.setActionAnchor(bubble);
     }
 };
