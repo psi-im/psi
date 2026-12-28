@@ -77,7 +77,8 @@ jobs:
         run: |
           set -euo pipefail
           git submodule sync --recursive
-          git submodule update --init --recursive --depth=1
+          # Git apply expects LF in the Iris patch and the external project.
+          git -c core.autocrlf=false submodule update --init --recursive --depth=1
           bash .github/scripts/ensure-iris-version-history.sh
 
       - name: Resolve dependency SDK from Psi lock

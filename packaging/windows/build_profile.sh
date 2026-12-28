@@ -51,6 +51,8 @@ if [[ $MSYSTEM == MINGW32 ]]; then
     # The crash reporter uses the x64 unwind API. MSYS2 has no i686 libomemo-c.
     crash=OFF
     bundled_omemo=ON
+    # Keep the external libomemo-c checkout consistent with the Iris patch.
+    export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.autocrlf GIT_CONFIG_VALUE_0=false
     gcc_runtime=libgcc_s_dw2-1
     nsis_profile+=(-DTARGET_X86)
 fi
