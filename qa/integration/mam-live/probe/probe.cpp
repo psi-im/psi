@@ -193,6 +193,21 @@ private:
         const auto command = QString::fromUtf8(control.readAll()).trimmed();
         if (command.startsWith(QStringLiteral("join:")) && command != rcJoinCommand_) {
             rcJoinCommand_ = command;
+            if (command == QStringLiteral("join:private")) {
+                for (auto *widget : QApplication::allWidgets()) {
+                    auto *view = qobject_cast<QTreeView *>(widget);
+                    if (!view || view->objectName() != QStringLiteral("lv_users"))
+                        continue;
+                    auto *model = view->model();
+                    const auto owners = model->match(model->index(0, 0), Qt::DisplayRole, QStringLiteral("Owner"),
+                                                     1, Qt::MatchExactly | Qt::MatchRecursive);
+                    if (!owners.isEmpty()) {
+                        view->doubleClicked(owners.first());
+                        return;
+                    }
+                }
+                qFatal("RC_MUC_PROBE room owner not found");
+            }
             rcJoinPending_ = true;
             const auto peer = qEnvironmentVariable("RC_RUNTIME_DIRECT");
             const QUrl uri(QStringLiteral("xmpp:") + (peer.isEmpty()
@@ -423,7 +438,9 @@ private:
             if (!widget->inherits("MamChatWidget") || !widget->isVisible())
                 continue;
             if (qEnvironmentVariable("MAM_RUNTIME_PROBE_MODE") == QStringLiteral("rc-runtime")) {
-                const char *expected = qEnvironmentVariableIsEmpty("RC_RUNTIME_DIRECT") ? "GCMainDlg" : "ChatDlg";
+                const bool direct = !qEnvironmentVariableIsEmpty("RC_RUNTIME_DIRECT")
+                    || rcJoinCommand_ == QStringLiteral("join:private");
+                const char *expected = direct ? "ChatDlg" : "GCMainDlg";
                 auto *chat = widget->parentWidget();
                 while (chat && !chat->inherits(expected))
                     chat = chat->parentWidget();
