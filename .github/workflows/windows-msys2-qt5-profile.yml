@@ -106,11 +106,27 @@ jobs:
           path: external/psimedia
           persist-credentials: false
 
+      - name: Restore GStreamer installers
+        id: gst-cache
+        if: steps.plan.outputs.package == 'true' && inputs.profile == 'legacy-win7'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/gst/installers
+          key: win7-gstreamer-${{ hashFiles('external/psimedia/dependencies.lock.json') }}
+
       - name: Extract verified GStreamer SDK for Windows 7
+        id: gst
         if: steps.plan.outputs.package == 'true' && inputs.profile == 'legacy-win7'
         shell: pwsh
         run: |
           ./external/psimedia/ci/windows/install-gstreamer.ps1 -BuildProfile win7 -Root "$env:RUNNER_TEMP/gst"
+
+      - name: Save verified GStreamer installers
+        if: "!cancelled() && steps.gst.outputs.installers_verified == 'true' && steps.gst-cache.outputs.cache-hit != 'true'"
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/gst/installers
+          key: ${{ steps.gst-cache.outputs.cache-primary-key }}
 
       - name: Restore compiler cache
         id: ccache-restore

@@ -81,7 +81,12 @@ if [[ "$profile" == legacy-win7 && "$package_enabled" == ON ]]; then
     # Build all C++ modules with Psi's MinGW toolchain. Only the GStreamer
     # C API and runtime come from the verified Windows 7 SDK.
     gst=$(cygpath -am "${GSTREAMER_1_0_ROOT_MSVC_X86_64:?Win7 GStreamer SDK required}")
+    # The SDK ships an older MinGW runtime alongside its import libraries.
+    # Resolve libstdc++ and the CRT from our compiler before those directories.
+    gcc_lib=$(cygpath -am "$(dirname "$(g++ -print-file-name=libstdc++.dll.a)")")
+    crt_lib=$(cygpath -am "$(dirname "$(gcc -print-file-name=libmingw32.a)")")
     plugins=(
+        "-DCMAKE_MODULE_LINKER_FLAGS=-L$gcc_lib -L$crt_lib"
         -DBUILD_PLUGINS=ALL -DBUILD_PSIMEDIA=ON -DBUILD_DEMO=OFF
         -DPSIMEDIA_ENABLE_SRTP=ON -DSRTP_ROOT=/mingw64
         -DPSIMEDIA_INSTALL_GSTREAMER_RUNTIME=ON
@@ -330,6 +335,17 @@ fi
     packaging/windows/psi.nsi
 
 test -s "$setup_file"
+if [[ "$profile" == legacy-win7 ]]; then
+    # Run only after packaging so the probe cannot enter either deliverable.
+    # Resolve DLLs from the application directory and Windows alone.
+    (
+        probe="$stage_dir/check_plugin_load.exe"
+        trap 'rm -f "$probe"' EXIT
+        g++ -std=c++17 packaging/windows/check_plugin_load.cpp -o "$probe" $(pkg-config --cflags --libs Qt5Core)
+        cd "$stage_dir"
+        PATH="$(cygpath -u "$WINDIR")/System32" "$probe"
+    )
+fi
 echo "$app_version" > "$output_dir/version-$profile.txt"
 echo "Created $zip_file"
 echo "Created $setup_file"
