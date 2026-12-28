@@ -1,3 +1,4 @@
+15c25e5173adf2081956b06bb2dec27ac7f7ccfd5e0fd58c81ebfe11777d7e24  mingw-w64-i686-binutils-2.46-2-any.pkg.tar.zst
 9d77801e759791028fb9d744b6c6d60bdd9301a4d32838d7d0e155688a601bd6  mingw-w64-i686-brotli-1.2.1-1-any.pkg.tar.zst
 dc6ef63e9f3d292af36f38b4e0b2706c8e141159ffb6f23f390123f8956b69a5  mingw-w64-i686-ccache-4.13.2-1-any.pkg.tar.zst
 bf1d814b029b05079a1b4498db642d25cfda55c22ada5652d4ef4b0b2144d91d  mingw-w64-i686-cmake-bootstrap-4.3.2-1-any.pkg.tar.zst
@@ -13,14 +14,17 @@ e5d6036b6b258b9811ed0655456837d34f741f5d4ad4b819c580d95716801562  mingw-w64-i686
 1e4efef909ffe8288f7ddea8bdaf285f1318f16a8ee3720040d2be994a4292d7  mingw-w64-i686-harfbuzz-15.1.0-1-any.pkg.tar.zst
 90f30401e6232fa7776fc30d7f7c0c88d3697daa14da7f4a23b7aed1520aeb21  mingw-w64-i686-hunspell-1.7.2-6-any.pkg.tar.zst
 8adaf23abca874288b914d545e66ef94dd3c98a6b695c4e5871fa8c2942da449  mingw-w64-i686-icu-76.1-1-any.pkg.tar.zst
+7b5534ae9b2725698932c8b43daab7e67ef687aa8406d8edd02ffaa58b05abb5  mingw-w64-i686-libb2-0.98.1-3-any.pkg.tar.zst
 5a267ad33984d382650f25de9256269b4cf20af3ea266577eb5170e7cea4d011  mingw-w64-i686-libjpeg-turbo-3.2.1-1-any.pkg.tar.zst
 0f64289d79566e6ef2149ec47f7a5cc25bb6b4a7399ee1f2fa6183bf747c16dc  mingw-w64-i686-libmysofa-1.3.4-1-any.pkg.tar.zst
 c61389643dc032d6460547fc32d72f6b7df1973eda93927f0eab3b900a28bc47  mingw-w64-i686-libpng-1.6.59-2-any.pkg.tar.zst
 46bdd427d16bada8dc2c950af9f561e95e6ae81e84fd38bce593ceb4ce418e00  mingw-w64-i686-md4c-0.5.2-1-any.pkg.tar.zst
-e324c6fd2c09c28b7a83ac6e47bc3fa8a10df02915c013b7a5fe3f9a17f31980  mingw-w64-i686-minizip-1.4-3-any.pkg.tar.zst
+38a42c8a86a1ed9b2429c3dfe1e4bec8890785b08d54aca2db47c93b137bce69  mingw-w64-i686-minizip-1.3.2-2-any.pkg.tar.zst
 87cd116c4e4deb2fe89b713c58e6c123c0b415ffff97d13ab2465bbca316c33c  mingw-w64-i686-mpfr-4.2.2-3-any.pkg.tar.zst
 016fbc7dfa9cc6ee8cfa10dd44f8ddf77c37824cf0a364facac0ea57eec1687c  mingw-w64-i686-ninja-1.13.2-1-any.pkg.tar.zst
 fd8a1439fa9283f4bbb8f201fc1388295f344199756af7d2bde19ad2b4081fd8  mingw-w64-i686-openal-1.25.1-1-any.pkg.tar.zst
+55ad858c1409ae964a03c0f2aacb3326fde8c257b00579fd860e7ad030f2a7bf  mingw-w64-i686-openssl-3.6.5-1-any.pkg.tar.zst
+edfef6c1eccce48af70b8fde01a3a212a14793120a51c3082447ad8b97ae55ab  mingw-w64-i686-python-3.14.8-1-any.pkg.tar.zst
 a142ff916bb993598ce533e49e7c064e4f0749677c8904ebb8050155dc408735  mingw-w64-i686-qt5-base-5.15.16+kde+r130-2-any.pkg.tar.zst
 380f182267b2b81b33973b2c1c27650c49f5a3e4d7385b5ffbac38de42b5faaf  mingw-w64-i686-qt5-multimedia-5.15.16-1-any.pkg.tar.zst
 5b01eb9b67f6a0900aa0190d10f5894834e7ac10bcf7579c0def1c544b40e7a0  mingw-w64-i686-qt5-svg-5.15.16+kde+r5-1-any.pkg.tar.zst

@@ -85,5 +85,7 @@ if [[ $MSYSTEM == MINGW32 ]]; then
   cmake --version
   ccache --version
   ninja --version
-  python --version
+  printf "int main() { return 0; }\n" | g++ -x c++ - -o "$package_dir/check.exe"
+  "$package_dir/check.exe"
+  python -c "import zlib"
 fi
