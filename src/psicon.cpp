@@ -1971,6 +1971,10 @@ void PsiCon::processEvent(const PsiEvent::Ptr &e, ActivationType activationType)
             if (c) {
                 c->ensureTabbedCorrectly();
                 c->bringToFront(true);
+                // A notification can select an already active tab, or Windows
+                // may decline focus. Neither guarantees a new activation event.
+                if (activationType == UserAction && account->eventQueue()->contains(e))
+                    removeEvent(e);
                 return;
             }
         }

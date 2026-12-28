@@ -1888,6 +1888,16 @@ EncryptedSession *PsiAccount::encryptionSession(const QString &methodId, const J
 
 EventQueue *PsiAccount::eventQueue() const { return d->eventQueue; }
 
+void PsiAccount::clearEventQueue()
+{
+    const auto affected = d->eventQueue->clear();
+    for (const auto &address : affected) {
+        const Jid peer(address);
+        if (auto *item = find(peer))
+            cpUpdate(*item);
+    }
+}
+
 void PsiAccount::forgetLocallyDeletedEvents(const QString &peer, const QStringList &incomingIds,
                                             const QStringList &outgoingIds)
 {

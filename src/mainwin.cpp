@@ -631,7 +631,7 @@ MainWin::MainWin(bool _onTop, bool _asTool, PsiCon *psi) :
             == QMessageBox::Yes) {
             auto accounts = d->psi->contactList()->accounts();
             for (const auto &account : accounts) {
-                account->eventQueue()->clear();
+                account->clearEventQueue();
             }
         }
     });

@@ -143,6 +143,7 @@ public:
     XMPP::EncryptedSession  *encryptionSession(const QString &methodId, const Jid &peer, bool groupchat = false);
     virtual ContactProfile  *contactProfile() const;
     EventQueue              *eventQueue() const;
+    void                     clearEventQueue();
     PsiDisplayedSync         *displayedSync() const;
     void                     forgetLocallyDeletedEvents(const QString &peer, const QStringList &incomingIds,
                                                         const QStringList &outgoingIds);
