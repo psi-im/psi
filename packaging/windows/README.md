@@ -9,7 +9,11 @@ per profile. The Psi+ nightly publishes a separate
 * Windows 7 SP1 and 8.x use the MinGW Qt 5.15 profile (`legacy-win7`).
   The SDK builds the QCA revision pinned by Iris with OpenSSL and Windows
   SSPI. WinCrypto is forbidden. The installer uses CI Toolkit's MSYS2 NSIS
-  compiler. This build excludes PsiMedia and external plugins.
+  compiler. Packaging builds all official plugins and PsiMedia from the
+  locked sources with the same MinGW compiler and Qt 5 as the application.
+  The Win7 GStreamer SDK comes from PsiMedia's verified installer. Set
+  `GSTREAMER_1_0_ROOT_MSVC_X86_64` to the extracted SDK for local packaging.
+  CI verifies both archives and tests the GStreamer elements in isolation.
 
 Jump Lists do not require a modern-only build: Psi currently uses the Windows 7
 shell interfaces (`ITaskbarList3`, `ICustomDestinationList`, `IShellLink`). New

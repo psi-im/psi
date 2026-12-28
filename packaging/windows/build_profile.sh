@@ -76,6 +76,21 @@ if [[ "$package_enabled" == ON ]]; then
     fi
 fi
 
+plugins=(-DBUILD_PLUGINS=NONE -DBUILD_PSIMEDIA=OFF)
+if [[ "$profile" == legacy-win7 && "$package_enabled" == ON ]]; then
+    # Build all C++ modules with Psi's MinGW toolchain. Only the GStreamer
+    # C API and runtime come from the verified Windows 7 SDK.
+    gst=$(cygpath -am "${GSTREAMER_1_0_ROOT_MSVC_X86_64:?Win7 GStreamer SDK required}")
+    plugins=(
+        -DBUILD_PLUGINS=ALL -DBUILD_PSIMEDIA=ON -DBUILD_DEMO=OFF
+        -DPSIMEDIA_ENABLE_SRTP=ON -DSRTP_ROOT=/mingw64
+        -DPSIMEDIA_INSTALL_GSTREAMER_RUNTIME=ON
+        "-DGST_SDK_PATH=$gst" "-DGST_SDK=$gst"
+        -DPKG_CONFIG_ARGN=--define-prefix
+        "-DPLUGINS_INSTALL_PATH=$stage_dir/plugins"
+    )
+fi
+
 cmake -S . "${version_args[@]}" -B "$build_dir" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="$stage_dir" \
@@ -102,8 +117,7 @@ cmake -S . "${version_args[@]}" -B "$build_dir" -G Ninja \
     -DUSE_HUNSPELL=ON \
     -DUSE_KEYCHAIN=ON \
     -DBUILD_TESTING="$build_testing" \
-    -DENABLE_PLUGINS=OFF \
-    -DBUILD_PSIMEDIA=OFF \
+    "${plugins[@]}" \
     -DONLY_BINARY=OFF \
     -DINSTALL_EXTRA_FILES=ON \
     2>&1 | tee "$output_dir/configure-$profile.log"
