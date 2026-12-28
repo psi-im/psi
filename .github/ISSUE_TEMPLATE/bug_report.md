@@ -25,4 +25,4 @@ paste your terminal log here
 
 In case of app crash please provide back trace (start debug version in gdb).
 
-You can always ask for help in xmpp:psi-dev@conference.jabber.ru?join
+You can always ask for help in xmpp:psi@conference.psi-im.org?join

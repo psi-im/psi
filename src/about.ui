@@ -141,10 +141,10 @@
        <item>
         <widget class="URLLabel" name="uRLLabel2" native="true">
          <property name="url" stdset="0">
-          <string>xmpp:psi-dev@conference.jabber.ru?join</string>
+          <string>xmpp:psi@conference.psi-im.org?join</string>
          </property>
          <property name="title" stdset="0">
-          <string>psi-dev@conference.jabber.ru</string>
+          <string>psi@conference.psi-im.org</string>
          </property>
         </widget>
        </item>

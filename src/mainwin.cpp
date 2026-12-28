@@ -1115,7 +1115,7 @@ void MainWin::actJoinPsiMUCActivated()
         return;
     }
 
-    account->actionJoin("psi-dev@conference.jabber.ru");
+    account->actionJoin("psi@conference.psi-im.org");
 }
 
 void MainWin::actBugReportActivated() { DesktopUtil::openUrl("https://github.com/psi-im/psi/issues"); }

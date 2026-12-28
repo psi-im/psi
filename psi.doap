@@ -15,8 +15,8 @@
     <homepage rdf:resource='https://psi-im.org/'/>
     <download-page rdf:resource='https://psi-im.org/downloads/'/>
     <bug-database rdf:resource='https://github.com/psi-im/psi/issues'/>
-    <developer-forum rdf:resource='xmpp:psi-dev@conference.jabber.ru?join'/>
-    <support-forum rdf:resource='xmpp:psi-dev@conference.jabber.ru?join'/>
+    <developer-forum rdf:resource='xmpp:psi@conference.psi-im.org?join'/>
+    <support-forum rdf:resource='xmpp:psi@conference.psi-im.org?join'/>
     <wiki rdf:resource="https://github.com/psi-im/psi/wiki"/>
 
     <license rdf:resource='https://www.gnu.org/licenses/gpl.html'/>

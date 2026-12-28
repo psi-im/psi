@@ -9,6 +9,6 @@ assignees: ''
 
 <Your idea here>
 
-You can discuss your ideas first in xmpp:psi-dev@conference.jabber.ru?join
+You can discuss your ideas first in xmpp:psi@conference.psi-im.org?join
 
 Don't forget, your idea can already be implemented in Psi plugins (https://github.com/psi-im/plugins)
