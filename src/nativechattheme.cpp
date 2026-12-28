@@ -43,7 +43,9 @@ public:
         auto *form = new QFormLayout(panel);
         form->setContentsMargins(0, 0, 0, 0);
         columns_ = new QSpinBox(panel);
-        columns_->setRange(BubbleOptions::MinColumns, BubbleOptions::MaxColumns);
+        // Reserve one step below the numeric range for the stored value 0.
+        columns_->setRange(BubbleOptions::MinColumns - 1, BubbleOptions::MaxColumns);
+        columns_->setSpecialValueText(NativeChatViewThemeProvider::tr("No limit"));
         columns_->setSuffix(NativeChatViewThemeProvider::tr(" characters"));
         form->addRow(NativeChatViewThemeProvider::tr("Maximum bubble width:"), columns_);
         trailing_ = new QCheckBox(NativeChatViewThemeProvider::tr("Show my messages on the opposite side"), panel);
@@ -58,14 +60,15 @@ public:
         const auto options = bubbleOptions(prefix_);
         const QSignalBlocker blockColumns(columns_);
         const QSignalBlocker blockTrailing(trailing_);
-        columns_->setValue(options.columns);
+        columns_->setValue(options.columns == 0 ? columns_->minimum() : qMax(BubbleOptions::MinColumns, options.columns));
         trailing_->setChecked(options.allowTrailing);
     }
 
     void applyOptions() override
     {
         auto *options = PsiOptions::instance();
-        options->setOption(prefix_ + QStringLiteral("bubble.columns"), columns_->value());
+        const int columns = columns_->value();
+        options->setOption(prefix_ + QStringLiteral("bubble.columns"), columns == columns_->minimum() ? 0 : columns);
         options->setOption(prefix_ + QStringLiteral("bubble.allow-trailing"), trailing_->isChecked());
     }
 

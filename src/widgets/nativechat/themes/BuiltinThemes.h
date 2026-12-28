@@ -9,7 +9,7 @@ NativeChatTheme classic();
 struct BubbleOptions {
     static constexpr int MinColumns = 20;
     static constexpr int MaxColumns = 160;
-    int  columns       = 80;
+    int  columns       = 80; // Zero lets the row layout determine the available width.
     bool allowTrailing = true;
 };
 NativeChatTheme bubble(BubbleOptions options = {});

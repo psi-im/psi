@@ -129,7 +129,7 @@ Bubble's `#mamBubble` is a `BubbleFrame` with **custom QPainter rendering**. Ord
 | `qproperty-fillColor` | Painted bubble fill, e.g. `#f3f6fb` |
 | `qproperty-borderColor` | Painted border; `transparent` removes it |
 | `qproperty-radius` | Corner radius (clamped to 0–30) |
-| `qproperty-textColumns` | Maximum bubble width in average chat-font characters (clamped to 10–1000; overrides the theme setting, default 80) |
+| `qproperty-textColumns` | Maximum bubble width in average chat-font characters (0 for no limit, otherwise clamped to 10–1000, overrides the theme setting, default 80) |
 
 The date bubble (`#mamDateBubble`) uses the same Q_PROPERTY names **independently**. To style only an outgoing message's time, use `#mamBubble[tone="own"] QLabel#mamTimestamp`.
 
