@@ -6,7 +6,13 @@ class NativeChatThemes;
 namespace NativeChatBuiltins {
 NativeChatTheme modern();
 NativeChatTheme classic();
-NativeChatTheme bubble();
+struct BubbleOptions {
+    static constexpr int MinColumns = 20;
+    static constexpr int MaxColumns = 160;
+    int  columns       = 80;
+    bool allowTrailing = true;
+};
+NativeChatTheme bubble(BubbleOptions options = {});
 // Built-in registration is centralized in BuiltinThemes.cpp.
 void registerThemes(NativeChatThemes *registry);
 }

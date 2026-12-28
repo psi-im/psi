@@ -20,9 +20,6 @@ using NativeChatThemeLayout::rowLayout;
 using BubbleColors::mix;
 }
 namespace NativeChatBuiltins {
-constexpr int BubbleMaxTextColumns = 60;
-}
-namespace NativeChatBuiltins {
 
 // A rounded frame, for messages with a tail at its top pointing sideways at
 // the avatar. Style sheets select it as #mamBubble by its tone and tailSide
@@ -37,12 +34,14 @@ class BubbleFrame final : public QWidget {
 public:
     enum Side { Left, Right, NoTail };
     enum Tone { Incoming, Own, Notice, Alert };
+    static constexpr int Padding = 12;
     static constexpr int TailWidth  = 9;
     static constexpr int TailTop    = 11; // From the top of the bubble to where the tail leaves it.
     static constexpr int TailHeight = 16; // Along the bubble's edge.
     static constexpr int ShadowSpace = 2;
 
-    BubbleFrame(Side tail, Tone tone, QWidget *parent) : QWidget(parent), tail_(tail), tone_(tone)
+    BubbleFrame(Side tail, Tone tone, QWidget *parent, int columns = BubbleOptions().columns) :
+        QWidget(parent), tail_(tail), tone_(tone), textColumns_(columns)
     {
         setObjectName(QStringLiteral("mamBubble"));
         setProperty("tailSide", tail == Left    ? QStringLiteral("left")
@@ -57,7 +56,7 @@ public:
         if (tone == Notice)
             column->setContentsMargins(14, 5, 14, 6 + ShadowSpace);
         else
-            column->setContentsMargins(12 + (tail == Left ? TailWidth : 0), 6, 12 + (tail == Right ? TailWidth : 0),
+            column->setContentsMargins(Padding + (tail == Left ? TailWidth : 0), 6, Padding + (tail == Right ? TailWidth : 0),
                                        7 + ShadowSpace);
         column->setSpacing(3);
         updateMaximumWidth();
@@ -91,7 +90,27 @@ public:
         updateMaximumWidth();
     }
 
+    // The selection box stays at the leading edge. Only the avatar, message
+    // and stretch change direction, including when the row has a date header.
+    void followRow(QWidget *row, QHBoxLayout *flow = nullptr, bool allowTrailing = false, bool hasSelection = false)
+    {
+        row_ = row;
+        flow_ = flow;
+        allowTrailing_ = allowTrailing;
+        hasSelection_ = hasSelection;
+        row->installEventFilter(this);
+        updatePlacement();
+    }
+
 protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (watched == row_ && (event->type() == QEvent::Resize || event->type() == QEvent::Show
+                                || event->type() == QEvent::LayoutDirectionChange))
+            updatePlacement();
+        return QWidget::eventFilter(watched, event);
+    }
+
     void changeEvent(QEvent *event) override
     {
         QWidget::changeEvent(event);
@@ -181,17 +200,62 @@ private:
 
     void updateMaximumWidth()
     {
-        const QMargins margins = layout() ? layout()->contentsMargins() : QMargins();
-        setMaximumWidth(qCeil(QFontMetricsF(font()).averageCharWidth() * textColumns_) + margins.left()
-                        + margins.right());
+        // Measure ordinary prose rather than the font's OS/2 average width.
+        static const QString sample = QStringLiteral(
+            "The quick brown fox jumps over the lazy dog. Съешь ещё этих мягких французских булок.");
+        const QFontMetricsF metrics(font(), this);
+        const auto margins = column()->contentsMargins();
+        textWidth_ = qCeil(metrics.horizontalAdvance(sample) * textColumns_ / sample.size());
+        naturalLimit_ = textWidth_ + margins.left() + margins.right();
+        updatePlacement();
     }
 
+    void updatePlacement()
+    {
+        if (!row_) {
+            setMaximumWidth(naturalLimit_);
+            return;
+        }
+        const int width = row_->width();
+        setMaximumWidth(qMin(naturalLimit_, qMax(1, width * 85 / 100)));
+        if (!flow_)
+            return;
+
+        // Compare against the uncapped width of a regular message, even for
+        // tailless actions. Short messages and selection must not move the split.
+        const bool trailing = allowTrailing_ && width <= 2 * (textWidth_ + 2 * Padding + TailWidth);
+        const auto direction = trailing ? QBoxLayout::RightToLeft : QBoxLayout::LeftToRight;
+        if (flow_->direction() != direction) {
+            flow_->setDirection(direction);
+            if (hasSelection_) {
+                auto *selection = flow_->takeAt(trailing ? 0 : flow_->count() - 1);
+                flow_->insertItem(trailing ? flow_->count() : 0, selection);
+            }
+        }
+        if (tail_ == NoTail)
+            return;
+        const Side side = trailing != row_->isRightToLeft() ? Right : Left;
+        if (side == tail_)
+            return;
+        tail_ = side;
+        setProperty("tailSide", side == Right ? QStringLiteral("right") : QStringLiteral("left"));
+        const auto margins = column()->contentsMargins();
+        column()->setContentsMargins(margins.right(), margins.top(), margins.left(), margins.bottom());
+        update();
+    }
+
+    QPointer<QWidget> row_;
+    QHBoxLayout *flow_ = nullptr;
+    bool allowTrailing_ = false;
+    bool hasSelection_ = false;
+    int textWidth_ = 0;
+    int naturalLimit_ = 0;
     Side   tail_;
     Tone   tone_;
     QColor fillColor_;
     QColor borderColor_;
     int    radius_      = 14;
-    int    textColumns_ = BubbleMaxTextColumns;
+    int    textColumns_;
 };
 
 }
@@ -200,6 +264,7 @@ private:
 namespace {
 
 using NativeChatBuiltins::BubbleFrame;
+using NativeChatBuiltins::BubbleOptions;
 
 // Bubble places the date in its own centred, tailless bubble before the
 // message, and the unread boundary below it. Neither becomes a list row.
@@ -308,11 +373,15 @@ private:
     QPointer<QWidget> row_;
 };
 
-// Messages in speech bubbles, based on Modern. Incoming messages sit on the
-// left and our own on the right, each with the avatar on its outer side and
-// the bubble's tail pointing at it.
 class BubbleRenderer final : public NativeChatMessageRenderer {
+    BubbleOptions options_;
+
 public:
+    explicit BubbleRenderer(BubbleOptions options) : options_(options)
+    {
+        options_.columns = qBound(BubbleOptions::MinColumns, options.columns, BubbleOptions::MaxColumns);
+    }
+
     NativeChatPartOptions partOptions(const NativeChatMessageInfo &) const override
     {
         NativeChatPartOptions options;
@@ -330,7 +399,8 @@ public:
         if (info.kind != NativeChatMessageInfo::Message && !info.emote) {
             // Notices and the subject: a centred bubble without a tail.
             auto *outer  = bubbleRowLayout(canvas);
-            auto *bubble = new BubbleFrame(BubbleFrame::NoTail, BubbleFrame::Notice, canvas.row());
+            auto *bubble = new BubbleFrame(BubbleFrame::NoTail, BubbleFrame::Notice, canvas.row(), options_.columns);
+            bubble->followRow(canvas.row());
             bubble->column()->addWidget(canvas.take(Canvas::Body), 0, Qt::AlignTop);
             outer->addStretch(1);
             outer->addWidget(bubble, 0, Qt::AlignTop);
@@ -348,20 +418,17 @@ public:
                                                  : info.local ? BubbleFrame::Right : BubbleFrame::Left,
                                        info.alert ? BubbleFrame::Alert
                                                   : info.local ? BubbleFrame::Own : BubbleFrame::Incoming,
-                                       canvas.row());
+                                       canvas.row(), options_.columns);
         bubble->column()->addWidget(messageHeader(canvas, bubble), 0, Qt::AlignTop);
         bubble->column()->addWidget(canvas.take(Canvas::Body), 0, Qt::AlignTop);
-        if (info.local) {
-            outer->addStretch(1);
-            outer->addWidget(bubble, 0, Qt::AlignTop);
-            if (avatar)
-                outer->addWidget(avatar, 0, Qt::AlignTop);
-        } else {
-            if (avatar)
-                outer->addWidget(avatar, 0, Qt::AlignTop);
-            outer->addWidget(bubble, 0, Qt::AlignTop);
-            outer->addStretch(1);
-        }
+        // Keep the bubble directly in the row layout so Qt can measure the
+        // height of scaled images on the first layout pass.
+        const bool hasSelection = outer->count() != 0;
+        if (avatar)
+            outer->addWidget(avatar, 0, Qt::AlignTop);
+        outer->addWidget(bubble, 0, Qt::AlignTop);
+        outer->addStretch(1);
+        bubble->followRow(canvas.row(), outer, info.local && options_.allowTrailing, hasSelection);
         canvas.setActionAnchor(bubble);
     }
 };
@@ -369,7 +436,7 @@ public:
 }
 
 namespace NativeChatBuiltins {
-NativeChatTheme bubble()
+NativeChatTheme bubble(BubbleOptions options)
 {
     NativeChatTheme theme;
     theme.id = QStringLiteral("bubble");
@@ -378,8 +445,8 @@ NativeChatTheme bubble()
     theme.hoverHighlight = false;
     theme.backgroundImage = QStringLiteral(":/nativechat/chat-pattern.svg");
     theme.backgroundImageMode = NativeChatTheme::PaletteTile;
-    theme.description = QCoreApplication::translate("NativeChatThemes", "Speech bubbles, your messages on the right");
-    theme.setRenderer(std::make_shared<BubbleRenderer>());
+    theme.description = QCoreApplication::translate("NativeChatThemes", "Speech bubbles with adjustable width and alignment");
+    theme.setRenderer(std::make_shared<BubbleRenderer>(options));
     return theme;
 }
 }

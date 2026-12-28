@@ -106,6 +106,10 @@
             <chat comment="Chat dialog options">
                 <external-media-player type="QString"></external-media-player>
                 <native-theme type="QString">bubble</native-theme>
+                <bubble>
+                    <columns type="int">80</columns>
+                    <allow-trailing type="bool">true</allow-trailing>
+                </bubble>
                 <timestamp-mode type="QString" comment="Clock (HH:mm) or relative time for all native chat themes">relative</timestamp-mode>
                 <theme comment="The theme used for chat messages rendering" type="QString">psi/new_classic</theme>
                 <central-toolbar comment="Have a central toolbar" type="bool">true</central-toolbar>
@@ -337,6 +341,10 @@ QLineEdit#le_status_text {
                 <roster-restore-width comment="Width the participant list is shown at again after it was hidden" type="int">150</roster-restore-width>
                 <roster-at-left type="bool">false</roster-at-left>
                 <native-theme type="QString">bubble</native-theme>
+                <bubble>
+                    <columns type="int">80</columns>
+                    <allow-trailing type="bool">true</allow-trailing>
+                </bubble>
                 <theme comment="The theme used for groupchat messages rendering" type="QString">psi/new_classic</theme>
                 <highlight-words type="QStringList" />
                 <size comment="Remembered window size" type="QSize">
