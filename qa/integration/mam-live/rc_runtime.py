@@ -23,7 +23,7 @@ def main():
     parser.add_argument("--psi", type=Path, required=True)
     parser.add_argument("--probe", type=Path, required=True)
     parser.add_argument("--port", type=int, default=55324)
-    parser.add_argument("--mode", choices=("private-plaintext", "invite-rejoin", "recovery", "forced-removal", "memory", "session-only"), required=True)
+    parser.add_argument("--mode", choices=("alerts", "private-plaintext", "invite-rejoin", "recovery", "forced-removal", "memory", "session-only"), required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--messages", type=int, default=10000)
     parser.add_argument("--refill", type=int, default=2500)
@@ -157,6 +157,17 @@ def main():
             else:
                 wait(membership, "initial real server membership")
                 wait(lambda: "archiveReady= true" in text(), "native room ready")
+            if args.mode == "alerts":
+                for action in ("clear", "open"):
+                    control.write_text(f"background:{action}")
+                    wait(lambda: f"RC_MUC_BACKGROUND {action}" in text(), "room in background")
+                    sender.send(f"<message to={quoteattr(room)} type='groupchat' id='highlight-{action}'>"
+                                f"<body>Reader: highlight for {action}</body></message>")
+                    sender.until(f"highlight for {action}".encode())
+                    control.write_text(f"alert:{action}")
+                    wait(lambda: f"RC_MUC_ALERT_HANDLED {action}" in text(), f"room notification {action}")
+                print("RC_MUC_ALERTS=success", flush=True)
+                return
             if args.mode == "private-plaintext":
                 # Keep the room open and address its owner by occupant JID.
                 control.write_text("join:private")

@@ -95,6 +95,9 @@ public:
     const QString   &nick() const;
     const QDateTime &lastMsgTime() const;
     bool             isLastMessageAlert() const;
+#ifdef PSI_RC_MUC_RUNTIME_TEST
+    Q_INVOKABLE bool rcRosterAlerting() const;
+#endif
     MucMessageAuthor::Policy messageAuthorPolicy() const;
 
     bool        isInactive() const;

@@ -279,6 +279,15 @@ private:
                 if (!chat)
                     qFatal("RC_MUC_PROBE no chat ancestor");
                 rcCommand_ = command;
+                if (command.startsWith(QStringLiteral("background:"))) {
+                    focusSink_.show();
+                    focusSink_.activateWindow();
+                    QApplication::setActiveWindow(&focusSink_);
+                    if (chat->isActiveWindow())
+                        qFatal("RC_MUC_PROBE room still active");
+                    qInfo().noquote() << "RC_MUC_BACKGROUND" << command.section(':', 1);
+                    return;
+                }
                 if (command.startsWith(QStringLiteral("seek:"))) {
                     const int sample = command.mid(5).toInt();
                     const auto tag = qEnvironmentVariable("RC_RUNTIME_TAG");
@@ -330,6 +339,41 @@ private:
                     return;
                 }
             }
+        }
+        if (rcCommand_.startsWith(QStringLiteral("alert:"))) {
+            QWidget *notifier = nullptr;
+            for (auto *widget : QApplication::allWidgets())
+                if (widget->inherits("EventNotifier"))
+                    notifier = widget;
+            if (!notifier || notifier->isHidden())
+                return;
+            const auto alerting = [dialog] {
+                bool active = false;
+                if (!QMetaObject::invokeMethod(dialog, "rcRosterAlerting", Qt::DirectConnection,
+                                               Q_RETURN_ARG(bool, active)))
+                    qFatal("RC_MUC_PROBE cannot inspect roster alert");
+                return active;
+            };
+            if (!alerting())
+                qFatal("RC_MUC_PROBE no alert for queued highlight");
+            const auto action = rcCommand_.section(':', 1);
+            if (action == QStringLiteral("clear")) {
+                QTimer::singleShot(0, notifier, [] {
+                    auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+                    if (!box || !box->button(QMessageBox::Yes))
+                        qFatal("RC_MUC_PROBE missing clear confirmation");
+                    box->button(QMessageBox::Yes)->click();
+                });
+                if (!QMetaObject::invokeMethod(notifier, "clearEventQueue", Qt::DirectConnection))
+                    qFatal("RC_MUC_PROBE cannot clear notifications");
+            } else {
+                QTest::mouseClick(notifier, Qt::LeftButton);
+            }
+            // Check synchronously, before the delayed tab activation can clear the event.
+            if (!notifier->isHidden() || alerting())
+                qFatal("RC_MUC_PROBE stale notification or roster alert");
+            qInfo().noquote() << "RC_MUC_ALERT_HANDLED" << action;
+            return;
         }
         int last = -1;
         const auto rows = area->viewport()->findChildren<QFrame *>("mamMessageRow");

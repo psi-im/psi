@@ -73,6 +73,9 @@
 #include "iris/xmpp_encryption.h"
 #include "psiactionlist.h"
 #include "psicon.h"
+#ifdef PSI_RC_MUC_RUNTIME_TEST
+#include "psicontact.h"
+#endif
 #include "psicontactlist.h"
 #include "psievent.h"
 #include "psiiconset.h"
@@ -2812,6 +2815,16 @@ const QString &GCMainDlg::nick() const { return d->self; }
 const QDateTime &GCMainDlg::lastMsgTime() const { return d->lastMsgTime; }
 
 bool GCMainDlg::isLastMessageAlert() const { return d->alert; }
+
+#ifdef PSI_RC_MUC_RUNTIME_TEST
+bool GCMainDlg::rcRosterAlerting() const
+{
+    auto *contact = account()->findContact(jid());
+    if (!contact)
+        qFatal("RC_MUC_PROBE room missing from roster");
+    return contact->alerting();
+}
+#endif
 
 void GCMainDlg::appendSysMsg(const QString &str, bool alert)
 {

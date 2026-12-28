@@ -36,8 +36,10 @@ ClickableLabel::ClickableLabel(QWidget *parent) : QLabel(parent)
 
 void ClickableLabel::mouseReleaseEvent(QMouseEvent *e)
 {
+    // The label already forwards the click to the notifier. Propagating
+    // the release to the frame would open the next queued event as well.
+    e->accept();
     emit clicked(int(e->button()));
-    e->ignore();
 }
 
 /**

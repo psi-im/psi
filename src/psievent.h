@@ -31,6 +31,7 @@
 #include <QList>
 #include <QObject>
 #include <QPointer>
+#include <QSet>
 #include <functional>
 #include <utility>
 
@@ -428,7 +429,7 @@ public:
     void          extractChats(QList<PsiEvent::Ptr> *list, const XMPP::Jid &, bool compareRes, bool removeEvents);
     void          extractByJid(QList<PsiEvent::Ptr> *list, const XMPP::Jid &jid);
     void          printContent() const;
-    void          clear();
+    QSet<QString> clear();
     void          clear(const XMPP::Jid &, bool compareRes = true);
     typedef QPair<int, PsiEvent::Ptr> PsiEventId;
     QList<PsiEventId>                 eventsFor(const XMPP::Jid &jid, bool compareRes = true);

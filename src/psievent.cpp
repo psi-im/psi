@@ -933,14 +933,17 @@ void EventQueue::printContent() const
     }
 }
 
-void EventQueue::clear()
+QSet<QString> EventQueue::clear()
 {
+    QSet<QString> affected;
     while (!list_.isEmpty()) {
         EventItem *i = list_.takeFirst();
+        affected.insert(i->event()->jid().full());
         delete i;
     }
 
     emit queueChanged();
+    return affected;
 }
 
 // this function removes all events associated with the input jid
