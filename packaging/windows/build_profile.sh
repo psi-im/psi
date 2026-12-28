@@ -76,6 +76,57 @@ if [[ "$package_enabled" == ON ]]; then
     fi
 fi
 
+plugins=(-DBUILD_PLUGINS=NONE -DBUILD_PSIMEDIA=OFF)
+if [[ "$profile" == legacy-win7 && "$package_enabled" == ON ]]; then
+    # Build all C++ modules with Psi's MinGW toolchain. Only the GStreamer
+    # C API and runtime come from the verified Windows 7 SDK.
+    gst=$(cygpath -am "${GSTREAMER_1_0_ROOT_MSVC_X86_64:?Win7 GStreamer SDK required}")
+    # The SDK ships an older MinGW runtime alongside its import libraries.
+    # Resolve libstdc++ and the CRT from our compiler before those directories.
+    gcc_lib=$(cygpath -am "$(dirname "$(g++ -print-file-name=libstdc++.dll.a)")")
+    crt_lib=$(cygpath -am "$(dirname "$(gcc -print-file-name=libmingw32.a)")")
+    # Exclude WinRT-dependent optional providers before PsiMedia computes
+    # its dependency closure and manifest. Keep WASAPI, WDM and GDI.
+    gst_plugins="$build_dir/gst-win7"
+    mkdir -p "$gst_plugins"
+    for dll in "$gst"/lib/gstreamer-1.0/gst*.dll; do
+        case "${dll##*/}" in
+            gstwasapi2.dll|gstmediafoundation.dll|gstd3d11.dll) continue ;;
+        esac
+        cp "$dll" "$gst_plugins/"
+    done
+
+    # The archived MSYS2 libSRTP imports OpenSSL 3 even on OpenSSL 4
+    # runners. Rebuild the same source revision as macOS with this SDK.
+    srtp="$build_dir/srtp"
+    ref=$(python -c 'import json; print(json.load(open("dependencies.lock.json"))["macos_sdks"]["libsrtp"]["commit"])')
+    [[ "$ref" =~ ^[0-9a-f]{40}$ ]]
+    git init -q "$srtp/src"
+    git -C "$srtp/src" fetch --depth 1 https://github.com/cisco/libsrtp.git "$ref"
+    test "$(git -C "$srtp/src" rev-parse FETCH_HEAD)" = "$ref"
+    git -C "$srtp/src" checkout --detach FETCH_HEAD
+    cmake -S "$srtp/src" -B "$srtp/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+        "-DCMAKE_C_FLAGS=-D_WIN32_WINNT=$winver -DWINVER=$winver" \
+        -DCMAKE_INSTALL_PREFIX="$srtp" -DLIBSRTP_TEST_APPS=OFF -DENABLE_WARNINGS_AS_ERRORS=OFF \
+        -DBUILD_SHARED_LIBS=ON -DENABLE_OPENSSL=ON
+    cmake --build "$srtp/build" --parallel 4
+    cmake --install "$srtp/build"
+    plugins=(
+        "-DCMAKE_MODULE_LINKER_FLAGS=-L$gcc_lib -L$crt_lib"
+        -DBUILD_PLUGINS=ALL -DBUILD_PSIMEDIA=ON -DBUILD_DEMO=OFF
+        -DPSIMEDIA_ENABLE_SRTP=ON "-DSRTP_ROOT=$srtp"
+        "-DPSIMEDIA_SRTP_LIBRARY=$srtp/lib/libsrtp2.dll.a"
+        "-DPSIMEDIA_SRTP_INCLUDE_DIR=$srtp/include"
+        "-DBIN_INSTALL_DIR=$stage_dir"
+        -DPSIMEDIA_WINDOWS_VIDEO_SOURCE=ksvideosrc
+        "-DPSIMEDIA_GSTREAMER_RUNTIME_PLUGIN_DIR=$gst_plugins"
+        -DPSIMEDIA_INSTALL_GSTREAMER_RUNTIME=ON
+        "-DGST_SDK_PATH=$gst" "-DGST_SDK=$gst"
+        -DPKG_CONFIG_ARGN=--define-prefix
+        "-DPLUGINS_INSTALL_PATH=$stage_dir/plugins"
+    )
+fi
+
 cmake -S . "${version_args[@]}" -B "$build_dir" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="$stage_dir" \
@@ -102,8 +153,7 @@ cmake -S . "${version_args[@]}" -B "$build_dir" -G Ninja \
     -DUSE_HUNSPELL=ON \
     -DUSE_KEYCHAIN=ON \
     -DBUILD_TESTING="$build_testing" \
-    -DENABLE_PLUGINS=OFF \
-    -DBUILD_PSIMEDIA=OFF \
+    "${plugins[@]}" \
     -DONLY_BINARY=OFF \
     -DINSTALL_EXTRA_FILES=ON \
     2>&1 | tee "$output_dir/configure-$profile.log"
@@ -174,6 +224,13 @@ fi
 
 cmake --install "$build_dir"
 test -f "$stage_dir/$app.exe"
+if [[ "$profile" == legacy-win7 ]]; then
+    test -f "$stage_dir/gstreamer-runtime.txt"
+    cp "$srtp"/lib/*srtp2*.dll "$stage_dir/"
+    # PsiMedia also finds the GCC runtimes shipped in the GStreamer SDK.
+    # All modules in this process must use the compiler's runtime instead.
+    cp /mingw64/bin/{libstdc++-6,libgcc_s_seh-1,libwinpthread-1}.dll "$stage_dir/"
+fi
 
 echo "Stripping debug sections from $stage_dir/$app.exe"
 strip --strip-debug "$stage_dir/$app.exe"
@@ -316,6 +373,17 @@ fi
     packaging/windows/psi.nsi
 
 test -s "$setup_file"
+if [[ "$profile" == legacy-win7 ]]; then
+    # Run only after packaging so the probe cannot enter either deliverable.
+    # Resolve DLLs from the application directory and Windows alone.
+    (
+        probe="$stage_dir/check_plugin_load.exe"
+        trap 'rm -f "$probe"' EXIT
+        g++ -std=c++17 packaging/windows/check_plugin_load.cpp -o "$probe" $(pkg-config --cflags --libs Qt5Core)
+        cd "$stage_dir"
+        PATH="$(cygpath -u "$WINDIR")/System32" "$probe"
+    )
+fi
 echo "$app_version" > "$output_dir/version-$profile.txt"
 echo "Created $zip_file"
 echo "Created $setup_file"
