@@ -113,7 +113,7 @@ if [[ "$profile" == legacy-win7 && "$package_enabled" == ON ]]; then
     cmake --install "$srtp/build"
     plugins=(
         "-DCMAKE_MODULE_LINKER_FLAGS=-L$gcc_lib -L$crt_lib"
-        -DBUILD_PLUGINS=ALL -DBUILD_PSIMEDIA=ON -DBUILD_DEMO=OFF
+        -DUSE_CRASH=ON -DBUILD_PLUGINS=ALL -DBUILD_PSIMEDIA=ON -DBUILD_DEMO=OFF
         -DPSIMEDIA_ENABLE_SRTP=ON "-DSRTP_ROOT=$srtp"
         "-DPSIMEDIA_SRTP_LIBRARY=$srtp/lib/libsrtp2.dll.a"
         "-DPSIMEDIA_SRTP_INCLUDE_DIR=$srtp/include"
@@ -374,6 +374,24 @@ fi
 
 test -s "$setup_file"
 if [[ "$profile" == legacy-win7 ]]; then
+    # Exercise the actual exception filter in a separate test process.
+    trace_dir="$build_dir/test-trace"
+    mkdir -p "$trace_dir"
+    g++ -std=c++17 -O2 -D_WIN32_WINNT=0x0601 packaging/windows/test_crash_trace.cpp \
+        src/tools/crash/crash_win.cpp -o "$trace_dir/probe.exe" $(pkg-config --cflags --libs Qt5Core)
+    TMP="$(cygpath -aw "$trace_dir")" PSI_CRASH_TRACE=1 "$trace_dir/probe.exe"
+    cat "$trace_dir"/psi-crash-*.txt
+    grep -F 'Exception 0x00000000e0001234' "$trace_dir"/psi-crash-*.txt
+    grep -Fi 'probe.exe+0x' "$trace_dir"/psi-crash-*.txt
+    # Preserve ASLR-independent symbol maps separately from the payload.
+    for image in "$stage_dir/$app.exe" "$stage_dir"/plugins/*.dll; do
+        base=$(objdump -p "$image" | awk '$1 == "ImageBase" {print $2}')
+        test -n "$base"
+        map="$output_dir/${image##*/}.symbols.txt"
+        echo "ImageBase $base" > "$map"
+        nm --defined-only -n -C "$image" | grep -E '^[[:xdigit:]]+ [Tt] ' >> "$map"
+    done
+    grep -F 'Crash::registerSigsegvHandler(' "$output_dir/$app.exe.symbols.txt"
     # Run only after packaging so the probe cannot enter either deliverable.
     # Resolve DLLs from the application directory and Windows alone.
     (
