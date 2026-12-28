@@ -8,6 +8,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
+#include <QHash>
 #include <QLabel>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
@@ -19,6 +20,7 @@
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QtEndian>
+#include <cstdio>
 #include <sstream>
 
 namespace {
@@ -146,7 +148,7 @@ int main(int argc, char **argv)
         return dialog.exec();
 
     QNetworkAccessManager network;
-    auto *load = buttons->addButton(QObject::tr("Open symbol map…"), QDialogButtonBox::ActionRole);
+    auto *load = buttons->addButton(QObject::tr("Open symbol map..."), QDialogButtonBox::ActionRole);
     const auto name = QStringLiteral("psi-symbols-%1.sym").arg(match.captured(2));
     QObject::connect(load, &QPushButton::clicked, &dialog, [&] {
         const auto file = QFileDialog::getOpenFileName(&dialog, QObject::tr("Open symbol map"), name, QStringLiteral("*.sym"));
