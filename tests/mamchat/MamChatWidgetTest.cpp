@@ -619,6 +619,22 @@ private slots:
         QVERIFY(!block.formatAction()->isEnabled());
     }
 
+    void codeBlockReindentsMultilineXml()
+    {
+        CodeBlockWidget block;
+        const QString xml = QStringLiteral("<root>\n<group>\n <item>ok</item>\n</group>\n"
+                                           "<text>  </text>\n<p><b>one</b> and two</p>\n"
+                                           "<raw xml:space=\"preserve\">\n<x/>\n</raw>\n</root>");
+        block.setCode(xml, QStringLiteral("xml"));
+        block.formatAction()->trigger();
+        QVERIFY(block.displayedCode().endsWith(QStringLiteral(
+            "<root>\n  <group>\n    <item>ok</item>\n  </group>\n"
+            "  <text>  </text>\n  <p><b>one</b> and two</p>\n"
+            "  <raw xml:space=\"preserve\">\n<x/>\n</raw>\n</root>")));
+        block.formatAction()->trigger();
+        QCOMPARE(block.displayedCode(), xml);
+    }
+
     void codeBlockRunRequiresConfirmationAndExplicitRiskAcceptance()
     {
         CodeBlockWidget block;

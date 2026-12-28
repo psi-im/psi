@@ -41,6 +41,7 @@
 #include <QToolButton>
 #include <QSizePolicy>
 #include <QVBoxLayout>
+#include <QVector>
 #include <QWheelEvent>
 #include <QXmlStreamReader>
 #include <QXmlStreamWriter>
@@ -167,19 +168,67 @@ QString prettyXml(const QString &source)
     // Only use Qt's streaming parser. Never expand external resources, and
     // refuse DTD declarations in untrusted message content.
     QXmlStreamReader reader(source);
-    QString output;
-    QXmlStreamWriter writer(&output);
-    writer.setAutoFormatting(true);
-    writer.setAutoFormattingIndent(2);
+
+    // A later text node can make earlier whitespace significant. Classify
+    // each element before letting the writer replace its indentation.
+    struct Element {
+        bool preserve = false;
+        bool hasChild = false;
+        bool hasText = false;
+    };
+    QVector<Element> elements;
+    QVector<int> stack;
     while (!reader.atEnd()) {
         reader.readNext();
-        if (reader.tokenType() == QXmlStreamReader::DTD)
+        if (reader.tokenType() == QXmlStreamReader::DTD || reader.hasError())
             return {};
-        if (reader.hasError())
-            return {};
-        writer.writeCurrentToken(reader);
+        if (reader.isStartElement()) {
+            Element element;
+            if (!stack.isEmpty()) {
+                auto &parent = elements[stack.last()];
+                parent.hasChild = true;
+                element.preserve = parent.preserve;
+            }
+            const auto attributes = reader.attributes();
+            const auto space = attributes.value(QStringLiteral("xml:space"));
+            if (!space.isNull())
+                element.preserve = space == QLatin1String("preserve");
+            stack.append(elements.size());
+            elements.append(element);
+        } else if (reader.isEndElement()) {
+            stack.removeLast();
+        } else if (reader.isCharacters() && !stack.isEmpty() && (!reader.isWhitespace() || reader.isCDATA())) {
+            elements[stack.last()].hasText = true;
+        }
     }
     if (reader.hasError())
+        return {};
+
+    QXmlStreamReader tokens(source);
+    QString output;
+    QXmlStreamWriter writer(&output);
+    writer.setAutoFormattingIndent(2);
+    int nextElement = 0;
+    while (!tokens.atEnd()) {
+        tokens.readNext();
+        bool indent = true;
+        if (!stack.isEmpty()) {
+            const auto &parent = elements.at(stack.last());
+            indent = parent.hasChild && !parent.hasText && !parent.preserve;
+        }
+        if (indent && tokens.isWhitespace() && !tokens.isCDATA())
+            continue;
+        if (tokens.isStartElement())
+            stack.append(nextElement++);
+        else if (tokens.isEndElement())
+            stack.removeLast();
+        writer.setAutoFormatting(indent);
+        writer.writeCurrentToken(tokens);
+        // Deep nesting can expand a small message quadratically.
+        if (output.size() > 4 * MaximumFormatInput)
+            return {};
+    }
+    if (tokens.hasError())
         return {};
     return output.trimmed();
 }
