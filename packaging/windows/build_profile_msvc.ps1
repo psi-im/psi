@@ -228,7 +228,7 @@ if ($RunTests) {
     # and fail instead of skipping when DTLS-SRTP or a required OMEMO primitive
     # is unavailable. The Iris tests exercise both message profiles and JET.
     $testArgs = @(
-        '-E', 'env', "PATH=$testPath", "QCA_PLUGIN_PATH=$qcaPluginPath", 'PSI_TEST_REQUIRE_DTLS=1',
+        '-E', 'env', "PATH=$testPath", "QCA_PLUGIN_PATH=$qcaPluginPath", 'PSI_TEST_REQUIRE_DTLS=1', 'PSI_TEST_DTLS_PROVIDER=qca-wincrypto',
         'QT_FORCE_STDERR_LOGGING=1', 'QT_QPA_PLATFORM=offscreen', 'ctest',
         '--test-dir', $buildDir,
         '--output-on-failure',
@@ -245,6 +245,7 @@ if ($RunTests) {
         $env:PATH = $testPath
         $env:QCA_PLUGIN_PATH = $qcaPluginPath
         $env:PSI_TEST_REQUIRE_DTLS = '1'
+        $env:PSI_TEST_DTLS_PROVIDER = 'qca-wincrypto'
         $env:QT_QPA_PLATFORM = 'offscreen'
         foreach ($name in $testTargets) {
             $exe = Get-ChildItem -Path $buildDir -Recurse -Filter "$name.exe" | Select-Object -First 1

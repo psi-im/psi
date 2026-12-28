@@ -85,6 +85,15 @@ def copy_sdk_runtime(sdk: Path, root: Path) -> None:
         shutil.copy2(dll, root / dll.name)
 
 
+def verify_legacy_providers(root: Path) -> None:
+    crypto = root / "qtplugins" / "crypto"
+    for provider in ("ossl", "wingss"):
+        if not (crypto / f"libqca-{provider}.dll").is_file():
+            raise SystemExit(f"Missing legacy QCA provider: {provider}")
+    if any(root.rglob("*wincrypto*.dll")):
+        raise SystemExit("WinCrypto cannot be shipped with Windows 7")
+
+
 def copy_runtime_data(source_root: Path, root: Path) -> None:
     myspell = source_root / "myspell"
     if myspell.is_dir():
@@ -130,6 +139,7 @@ def main() -> int:
     parser.add_argument(
         "--profile", choices=("modern", "legacy-win7"), required=True
     )
+    parser.add_argument("--executable", choices=("psi.exe", "psi-plus.exe"), default="psi.exe")
     args = parser.parse_args()
 
     root = args.root.resolve()
@@ -139,7 +149,7 @@ def main() -> int:
     qt_conf = args.qt_conf.resolve()
     report = args.report.resolve()
 
-    psi_exe = root / "psi.exe"
+    psi_exe = root / args.executable
     if not psi_exe.is_file():
         raise SystemExit(f"Installed Psi executable is missing: {psi_exe}")
 
@@ -187,6 +197,8 @@ def main() -> int:
     shutil.copy2(qt_conf, root / "qt.conf")
     copy_runtime_data(source_root, root)
     copy_sdk_runtime(sdk, root)
+    if args.profile == "legacy-win7":
+        verify_legacy_providers(root)
 
     search_dirs = [root, sdk / "bin", mingw / "bin"]
     system32 = Path(os.environ.get("WINDIR", r"C:\Windows")) / "System32"

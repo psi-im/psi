@@ -30,8 +30,15 @@ jobs:
     uses: ./.github/workflows/windows-msvc-qt6-profile.yml
     with:
       package: true
+  win7:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    uses: ./.github/workflows/windows-msys2-qt5-profile.yml
+    with:
+      profile: legacy-win7
+      package: true
   publish:
-    needs: package
+    needs: [package, win7]
     if: github.repository == 'psi-im/psi' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
     permissions:
@@ -46,6 +53,10 @@ jobs:
         with:
           name: psi-plus-windows-msvc-qt612-x64
           path: artifacts
+      - uses: actions/download-artifact@v4
+        with:
+          name: psi-windows-legacy-win7-x64
+          path: win7
       - name: Sign and publish verified Psi+ packages
         env:
           GH_TOKEN: ${{ github.token }}

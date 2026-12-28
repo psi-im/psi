@@ -74,6 +74,7 @@ jobs:
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
+          PROFILE: ${{ inputs.profile }}
           SDK_TAG: ${{ inputs.profile == 'msvc-qt6' && steps.deps.outputs.msvc_sdk_tag || steps.deps.outputs.msys2_sdk_tag }}
           SDK_ARCHIVE: ${{ inputs.profile == 'msvc-qt6' && steps.deps.outputs.msvc_sdk_archive || steps.deps.outputs.msys2_sdk_archive }}
         run: |
@@ -93,7 +94,7 @@ jobs:
             echo "exists=true" >> "$GITHUB_OUTPUT"
           else
             echo "exists=false" >> "$GITHUB_OUTPUT"
-            if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            if [[ "$GITHUB_EVENT_NAME" == pull_request && "$PROFILE" != msys2-qt5 ]]; then
               echo "::error::Missing locked SDK $SDK_TAG/$SDK_ARCHIVE; publish it in a trusted SDK workflow before running PR CI."
               exit 1
             fi

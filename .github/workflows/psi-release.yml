@@ -149,6 +149,15 @@ jobs:
       package: true
       release_version: ${{ needs.gate.outputs.version }}
 
+  win7:
+    needs: gate
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/windows-msys2-qt5-profile.yml
+    with:
+      profile: legacy-win7
+      package: true
+      release_version: ${{ needs.gate.outputs.version }}
+
   linux:
     needs: gate
     if: github.event_name != 'pull_request'
@@ -181,7 +190,7 @@ jobs:
     concurrency:
       group: ${{ needs.gate.outputs.publish == 'true' && 'psi-windows-update-publication' || github.run_id }}
       cancel-in-progress: false
-    needs: [gate, windows, linux, macos, source]
+    needs: [gate, windows, win7, linux, macos, source]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     permissions:
@@ -194,6 +203,10 @@ jobs:
         with:
           name: psi-windows-msvc-qt612-x64
           path: windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: psi-windows-legacy-win7-x64
+          path: win7
       - uses: actions/download-artifact@v4
         with:
           name: psi-linux-x86_64-appimage
@@ -214,7 +227,12 @@ jobs:
             test -s "windows/$asset"
             mv "windows/$asset" release/
           done
+          for asset in "psi-$VERSION-win7-x64.zip" "psi-$VERSION-win7-x64-setup.exe"; do
+            test -s "win7/$asset"
+            mv "win7/$asset" release/
+          done
           cd release
+          sha256sum "psi-$VERSION-win7-x64.zip" "psi-$VERSION-win7-x64-setup.exe" > SHA256SUMS-win7-x64.txt
           test -s "psi-$VERSION-linux-x86_64.AppImage"
           test -s "psi-$VERSION-all-in-one.tar.xz"
           grep -Fx "Psi: $GITHUB_SHA" "psi-$VERSION-linux-x86_64-build-info.txt"
@@ -256,7 +274,8 @@ jobs:
           PY
           # Keep the existing platform checksum contracts for later rebuilds.
           sha256sum "psi-$VERSION-win10-x64.zip" "psi-$VERSION-win10-x64-setup.exe" > SHA256SUMS.txt
-          expected=(SHA256SUMS.txt SHA256SUMS-source.txt
+          expected=(SHA256SUMS.txt SHA256SUMS-source.txt SHA256SUMS-win7-x64.txt
+            "psi-$VERSION-win7-x64.zip" "psi-$VERSION-win7-x64-setup.exe"
             "psi-$VERSION-win10-x64.zip" "psi-$VERSION-win10-x64-setup.exe"
             "psi-$VERSION-all-in-one.tar.xz"
             "psi-$VERSION-linux-x86_64.AppImage" "psi-$VERSION-linux-x86_64.AppImage.sha256"
