@@ -378,10 +378,19 @@ if [[ "$profile" == legacy-win7 ]]; then
     # Resolve DLLs from the application directory and Windows alone.
     (
         probe="$stage_dir/check_plugin_load.exe"
-        trap 'rm -f "$probe"' EXIT
-        g++ -std=c++17 packaging/windows/check_plugin_load.cpp -o "$probe" $(pkg-config --cflags --libs Qt5Core)
+        launcher="$stage_dir/gst-launch-1.0.exe"
+        trap 'rm -f "$probe" "$launcher" "$stage_dir/avatar-test.jpg"' EXIT
+        cp "$gst/bin/gst-launch-1.0.exe" "$launcher"
+        g++ -std=c++17 packaging/windows/check_plugin_load.cpp -o "$probe" $(pkg-config --cflags --libs Qt5Gui)
         cd "$stage_dir"
-        PATH="$(cygpath -u "$WINDIR")/System32" "$probe"
+        system_path="$(cygpath -u "$WINDIR")/System32"
+        PATH="$system_path" "$probe"
+        # Loading gstjpeg alone does not exercise the codec ABI.
+        GST_PLUGIN_SYSTEM_PATH_1_0="$(cygpath -am "$stage_dir/gstreamer-1.0")" \
+            GST_REGISTRY_1_0="$(cygpath -am "$build_dir/jpeg-registry.bin")" \
+            GST_REGISTRY_FORK=no PATH="$system_path" "$launcher" -q \
+            filesrc location=avatar-test.jpg ! jpegdec ! fakesink
+        echo "GStreamer JPEG decode passed"
     )
 fi
 echo "$app_version" > "$output_dir/version-$profile.txt"
