@@ -82,6 +82,11 @@
     </icon>
 
     <icon>
+        <x xmlns='name'>clients/jiddy</x>
+        <object mime='image/svg+xml'>jiddy.svg</object>
+    </icon>
+
+    <icon>
         <x xmlns='name'>clients/jitsi</x>
         <object mime='image/png'>jitsi.png</object>
     </icon>
