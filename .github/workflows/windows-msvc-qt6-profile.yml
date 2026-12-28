@@ -280,6 +280,21 @@ jobs:
             throw 'Published PsiMedia artifact lacks the modern Windows stage'
           }
 
+      - name: Install verified PDB converter
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $archive = 'dump_syms-x86_64-pc-windows-msvc.zip'
+          gh release download v2.3.9 --repo mozilla/dump_syms --pattern $archive
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to download dump_syms' }
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne 'bdf48486220708808a3e00aec78856ee1cce096189d47a1e2cb1c635f93bacc7') {
+            throw 'Unexpected dump_syms checksum'
+          }
+          Expand-Archive $archive tools/dump_syms
+          $tool = Get-ChildItem tools/dump_syms -Filter dump_syms.exe -File -Recurse | Select-Object -First 1
+          if (!$tool) { throw 'Missing dump_syms.exe' }
+          $tool.DirectoryName >> $env:GITHUB_PATH
+
       - name: Build Psi (package only when explicitly requested)
         env:
           RELEASE_VERSION: ${{ inputs.release_version }}
@@ -334,6 +349,7 @@ jobs:
           name: ${{ inputs.release_version && 'psi-windows-msvc-qt612-x64' || 'psi-plus-windows-msvc-qt612-x64' }}
           path: |
             artifacts/*.zip
+            artifacts/*.sym
             artifacts/*-setup.exe
             artifacts/dependencies-*.txt
             artifacts/version-*.txt

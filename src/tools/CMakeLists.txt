@@ -78,7 +78,9 @@ if(USE_CRASH)
             crash/crash_sigsegv.h
         )
     endif()
-    if(WIN32)
+    if(PSI_WINDOWS_CRASH_REPORTS)
+        list(APPEND SOURCES crash/crash_win.cpp)
+    elseif(WIN32)
         list(APPEND SOURCES
             crash/crash_dummy.cpp
         )

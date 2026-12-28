@@ -289,6 +289,30 @@ add_subdirectory(Certificates)
 add_subdirectory(avcall)
 add_subdirectory(psimedia)
 add_subdirectory(contactmanager)
+if(WIN32 AND USE_CRASH AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+    include(CheckCXXSourceCompiles)
+    check_cxx_source_compiles([=[
+        #include <windows.h>
+        int main() {
+            CONTEXT context {};
+            DWORD64 base = 0;
+            auto entry = RtlLookupFunctionEntry(context.Rip, &base, nullptr);
+            void *data = nullptr;
+            DWORD64 frame = 0;
+            RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, context.Rip, entry, &context, &data, &frame, nullptr);
+            return 0;
+        }
+    ]=] PSI_HAVE_WIN64_UNWIND)
+    if(PSI_HAVE_WIN64_UNWIND)
+        set(PSI_WINDOWS_CRASH_REPORTS ON)
+        add_executable(PsiCrashReporter WIN32 tools/crash/reporter.cpp)
+        target_link_libraries(PsiCrashReporter PRIVATE Qt${QT_DEFAULT_MAJOR_VERSION}::Widgets Qt${QT_DEFAULT_MAJOR_VERSION}::Network)
+        install(TARGETS PsiCrashReporter RUNTIME DESTINATION .)
+        add_executable(PsiCrashProbe EXCLUDE_FROM_ALL
+            ${PROJECT_SOURCE_DIR}/packaging/windows/test_crash_trace.cpp tools/crash/crash_win.cpp)
+        target_link_libraries(PsiCrashProbe PRIVATE Qt${QT_DEFAULT_MAJOR_VERSION}::Core)
+    endif()
+endif()
 add_subdirectory(tools)
 add_subdirectory(widgets)
 add_subdirectory(whiteboarding)
@@ -437,6 +461,12 @@ add_executable(${PROJECT_NAME}
     ${RC_FILE}
 )
 
+if(PSI_WINDOWS_CRASH_REPORTS AND MSVC)
+    foreach(target IN ITEMS ${PROJECT_NAME} PsiCrashProbe)
+        set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS_RELEASE " /DEBUG:FULL /OPT:REF /OPT:ICF /PDBALTPATH:%_PDB%")
+        set_target_properties(${target} PROPERTIES PDB_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/symbols")
+    endforeach()
+endif()
 psi_link_qca(${PROJECT_NAME})
 
 include(fix-codestyle)

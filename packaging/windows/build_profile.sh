@@ -128,14 +128,14 @@ if [[ "$profile" == legacy-win7 && "$package_enabled" == ON ]]; then
 fi
 
 cmake -S . "${version_args[@]}" -B "$build_dir" -G Ninja \
-    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_BUILD_TYPE=Release -DUSE_CRASH=ON \
     -DCMAKE_INSTALL_PREFIX="$stage_dir" \
     "-DCMAKE_PREFIX_PATH=$sdk_dir;/mingw64" \
     "-DQca3-qt5_DIR=$sdk_dir/lib/cmake/Qca3-qt5" \
     "-DQt5Keychain_DIR=$sdk_dir/lib/cmake/Qt5Keychain" \
     "-DTRANSLATIONS_DIR=$l10n_dir/translations" \
     "-DCMAKE_C_FLAGS=-D_WIN32_WINNT=$winver -DWINVER=$winver" \
-    "-DCMAKE_CXX_FLAGS=-D_WIN32_WINNT=$winver -DWINVER=$winver" \
+    "-DCMAKE_CXX_FLAGS=-D_WIN32_WINNT=$winver -DWINVER=$winver -g1" \
     -DQT_DEFAULT_MAJOR_VERSION=5 \
     -DUSE_QT6=OFF \
     -DUSE_MXE=OFF \
@@ -175,6 +175,8 @@ grep -Eq '^MINIZIP_LIBRARY:FILEPATH=.*libminizip' "$build_dir/CMakeCache.txt"
 grep -F 'Found ccache at ' "$configure_log"
 
 cmake --build "$build_dir" --parallel 4
+cmake --build "$build_dir" --target PsiCrashProbe --parallel 4
+python packaging/windows/test_crash_symbols.py "$build_dir/psi"
 if [[ "$build_testing" == ON ]]; then
     test_path="$sdk_dir/bin:/mingw64/bin:$PATH"
     echo "CTest runtime PATH: $sdk_dir/bin;/mingw64/bin"
@@ -232,8 +234,9 @@ if [[ "$profile" == legacy-win7 ]]; then
     cp /mingw64/bin/{libstdc++-6,libgcc_s_seh-1,libwinpthread-1}.dll "$stage_dir/"
 fi
 
-echo "Stripping debug sections from $stage_dir/$app.exe"
-strip --strip-debug "$stage_dir/$app.exe"
+test -s "$stage_dir/PsiCrashReporter.exe"
+python packaging/windows/crash_symbols.py package "$stage_dir/$app.exe" "$output_dir" --tag "${RELEASE_VERSION:-updates-nightly}"
+strip --strip-debug "$stage_dir/PsiCrashReporter.exe"
 ! objdump -h "$stage_dir/$app.exe" | grep -Eq '[.]debug(_|$)'
 
 test -n "$(find "$stage_dir/translations" -maxdepth 1 -type f -name 'psi_*.qm' -print -quit)"

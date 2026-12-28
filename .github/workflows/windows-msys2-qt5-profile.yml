@@ -277,6 +277,7 @@ jobs:
           name: psi-windows-${{ inputs.profile }}-x64
           path: |
             artifacts/*.zip
+            artifacts/*.sym
             artifacts/*-setup.exe
             artifacts/dependencies-*.txt
             artifacts/version-*.txt

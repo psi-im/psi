@@ -58,3 +58,37 @@ TLS and embed it in NSIS:
 
 No checksum is pinned for these Microsoft redirect URLs; their purpose is to
 track Microsoft's serviced redistributable for the selected runtime line.
+
+## Windows x64 crash diagnostics
+
+For unhandled exceptions after startup, Psi attempts to save up to 64 frames
+of the faulting thread in `%TEMP%\psi-crash-<pid>-<tick>.txt`. The file contains
+an exception code, build metadata and module offsets. No memory dump is taken.
+`PsiCrashReporter.exe` opens the trace in a separate process. Use **Copy stack
+trace** to share it manually.
+
+The reporter checks the last cached symbol map first. On a cache miss it
+requests the matching `psi-symbols-<sha256>.sym` from the version tag or
+`updates-nightly` on GitHub over HTTPS. GitHub can see the IP and requested
+build. No report is uploaded. The SHA-256 must match the descriptor copied
+from `psi-crash.id` into the report. Unresolved frames retain their offsets.
+For CI builds without public assets use **Open symbol map** with the file
+from the same packaging job.
+
+* Set `PSI_CRASH_OFFLINE=1` to disable the automatic download.
+* Set `PSI_CRASH_TRACE=raw` to save only the local file.
+* Set `PSI_CRASH_TRACE=0` to disable the handler.
+
+Reopen a saved report with `PsiCrashReporter.exe <report.txt>` or run the
+following from the source root (Python 3.9 or later).
+
+```sh
+python packaging/windows/crash_symbols.py decode report.txt --map matching.sym
+```
+
+Omitting `--map` requests the matching map from GitHub. The companion
+`psi-symbols-<sha256>.zip` contains the MSVC PDB or MinGW separate debug files
+for use with a debugger. Keep the matching executable and descriptor together.
+Maps cover Psi and any Win7 plugins built with line information. Prebuilt
+dependencies may have no symbols. Optimization and inlining can affect lines.
+Older builds without a descriptor cannot be decoded automatically.

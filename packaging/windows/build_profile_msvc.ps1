@@ -90,6 +90,7 @@ $configureArgs = @(
     '-B', $buildDir,
     '-G', 'Ninja',
     '-DCMAKE_BUILD_TYPE=Release',
+    '-DUSE_CRASH=ON',
     "-DCMAKE_INSTALL_PREFIX=$stageDir",
     "-DCMAKE_PREFIX_PATH=$sdkDir;$env:QT_ROOT_DIR",
     "-DSDK_PATH=$sdkDir",
@@ -97,7 +98,7 @@ $configureArgs = @(
     "-DQca3-qt6_DIR=$qcaDir",
     "-DTRANSLATIONS_DIR=$l10nDir\translations",
     '-DCMAKE_C_FLAGS=/D_WIN32_WINNT=0x0A00 /DWINVER=0x0A00',
-    '-DCMAKE_CXX_FLAGS=/D_WIN32_WINNT=0x0A00 /DWINVER=0x0A00',
+    '-DCMAKE_CXX_FLAGS=/D_WIN32_WINNT=0x0A00 /DWINVER=0x0A00 /Z7',
     '-DQT_DEFAULT_MAJOR_VERSION=6',
     '-DUSE_QT6=ON',
     '-DUSE_MXE=OFF',
@@ -175,6 +176,16 @@ foreach ($required in @(
 }
 
 Invoke-Checked cmake @('--build', $buildDir, '--parallel', '4')
+Invoke-Checked cmake @('--build', $buildDir, '--target', 'PsiCrashProbe', '--parallel', '4')
+$dumpSyms = (Get-Command dump_syms.exe -ErrorAction Stop).Source
+$env:PATH = "$env:QT_ROOT_DIR\bin;$env:PATH"
+Invoke-Checked python @('packaging/windows/test_crash_symbols.py', "$buildDir\psi",
+    "$buildDir\symbols\PsiCrashProbe.pdb", $dumpSyms)
+$symbolTag = if ($ReleaseVersion) { $ReleaseVersion } else { 'updates-nightly' }
+$symbolName = if ($PsiPlus) { 'psi-plus' } else { 'psi' }
+Invoke-Checked python @('packaging/windows/crash_symbols.py', 'package',
+    "$buildDir\psi\$symbolName.exe", $outputDir, '--tag', $symbolTag,
+    '--pdb', "$buildDir\symbols\$symbolName.pdb", '--dump-syms', $dumpSyms)
 if (-not $PsiPlus) {
     Invoke-Checked cmake @('--build', $buildDir, '--target', 'PsiUpdateProbe', 'PsiUpdateArchiveTest', 'PsiSignedUpdateProbe', 'PsiUpdateBannerTest', '--parallel', '4')
     $launcher = Get-ChildItem $buildDir -Recurse -Filter 'PsiLauncher.exe' -File | Select-Object -First 1
@@ -285,6 +296,8 @@ if ($ReleaseVersion -or $PsiPlus) {
 
 $clientName = if ($PsiPlus) { 'Psi+' } else { 'Psi' }
 $binary = if ($PsiPlus) { 'psi-plus.exe' } else { 'psi.exe' }
+Copy-Item "$buildDir\psi\psi-crash.id" $stageDir
+if (-not (Test-Path "$stageDir\PsiCrashReporter.exe")) { throw 'Missing crash reporter' }
 $psiExe = Join-Path $stageDir $binary
 if (-not (Test-Path $psiExe)) {
     throw "Installed Psi executable is missing: $psiExe"
