@@ -933,6 +933,25 @@ void PsiEncryptionController::setSelectedMethods(const QMap<QString, QString> &m
     emit methodsChanged();
 }
 
+void PsiEncryptionController::accountDiscovered()
+{
+#ifdef IRIS_ENABLE_OMEMO
+    setUpOmemo();
+#endif
+}
+
+XMPP::Jid PsiEncryptionController::prepareMessageRoute(const QString &methodId, const XMPP::Jid &address,
+                                                       XMPP::EncryptionContext &operation) const
+{
+    if (!account_->isRoomPrivatePeer(address))
+        return address;
+    const auto *method = client_->encryptionManager()->method(methodId);
+    if (!method)
+        return {};
+    const auto identity = operation.isArchiveReplay() ? XMPP::Jid() : account_->occupantIdentity(address);
+    return method->prepareRoutedMessage(address, identity, operation);
+}
+
 XMPP::Jid PsiEncryptionController::capabilityJid(const XMPP::Jid &jid) const
 {
     if (!jid.resource().isEmpty())
@@ -980,7 +999,11 @@ QString PsiEncryptionController::checkMessageSend(const QString &methodId, const
     // the same availability checks as every other native method.
     if (methodId == QLatin1String(OpenPgpMethodId) && !client_->encryptionManager()->method(methodId))
         return {};
-    return client_->encryptionManager()->checkMessageSend(methodId, capabilityJid(jid));
+    XMPP::EncryptionContext operation;
+    const auto peer = prepareMessageRoute(methodId, jid, operation);
+    if (!peer.isValid())
+        return tr("Cannot encrypt a private message without a verified real JID for this room participant.");
+    return client_->encryptionManager()->checkMessageSend(methodId, capabilityJid(peer));
 }
 
 void PsiEncryptionController::reportError(const XMPP::Jid &jid, const QString &message)
@@ -1033,14 +1056,14 @@ void PsiEncryptionController::recoverDecryption(const QString &methodId, const X
 
         const auto prepared = job->metadata();
         job->deleteLater();
-        const bool requested = requestTrustDecision(
+        const bool requested = requestDeviceDecision(
             methodId, prepared.sender, false, nullptr,
             [this, methodId, displayPeer, prepared, recoveryKey](bool approved) {
                 decryptionRecoveriesActive_.remove(recoveryKey);
                 if (approved)
                     performDecryptionRecovery(methodId, displayPeer, prepared);
             },
-            prepared.senderDeviceId, prepared.details.value(QStringLiteral("omemoProtocol")).toString(),
+            prepared,
             PsiOmemo::DeviceDecision::RepairSession);
         if (!requested) {
             decryptionRecoveriesActive_.remove(recoveryKey);
@@ -1314,8 +1337,18 @@ QWidget *PsiEncryptionController::createTrustManagementWidget(const QString &met
 
 bool PsiEncryptionController::requestTrustDecision(const QString &methodId, const XMPP::Jid &peer,
                                                    bool includeOwnDevices, QWidget *parent,
-                                                   std::function<void(bool)> completion, quint32 deviceId,
-                                                   const QString &profile, PsiOmemo::DeviceDecision purpose)
+                                                   std::function<void(bool)> completion,
+                                                   const XMPP::EncryptionMetadata &metadata)
+{
+    return requestDeviceDecision(methodId, peer, includeOwnDevices, parent, std::move(completion), metadata,
+                                 PsiOmemo::DeviceDecision::VerifyIdentity);
+}
+
+bool PsiEncryptionController::requestDeviceDecision(const QString &methodId, const XMPP::Jid &peer,
+                                                    bool includeOwnDevices, QWidget *parent,
+                                                    std::function<void(bool)> completion,
+                                                    const XMPP::EncryptionMetadata &metadata,
+                                                    PsiOmemo::DeviceDecision purpose)
 {
 #ifdef IRIS_ENABLE_OMEMO
     if (!omemo_ || methodId != XMPP::OmemoEncryption::methodId())
@@ -1324,6 +1357,8 @@ bool PsiEncryptionController::requestTrustDecision(const QString &methodId, cons
     const QString peerBare = peer.bare();
     if (peerBare.isEmpty())
         return false;
+    const auto deviceId = includeOwnDevices ? 0u : metadata.senderDeviceId;
+    const auto profile = metadata.details.value(QStringLiteral("omemoProtocol")).toString();
     const bool isRecovery = purpose == PsiOmemo::DeviceDecision::RepairSession;
 
     const QString                      ownBare = client_->jid().bare();
@@ -1363,8 +1398,7 @@ bool PsiEncryptionController::requestTrustDecision(const QString &methodId, cons
     Q_UNUSED(includeOwnDevices);
     Q_UNUSED(parent);
     Q_UNUSED(completion);
-    Q_UNUSED(deviceId);
-    Q_UNUSED(profile);
+    Q_UNUSED(metadata);
     Q_UNUSED(purpose);
     return false;
 #endif

@@ -305,4 +305,31 @@ public:
 
 Q_DECLARE_INTERFACE(EncryptionDiscoveryProvider, "org.psi-im.EncryptionDiscoveryProvider/1.0")
 
+// Optional on the provider QObject. Both decisions are synchronous and
+// read-only. Psi owns the session, delivery bookkeeping and pending jobs.
+#define PSI_ENCRYPTION_ROUTING_PROVIDER_V1 1
+
+class EncryptionRoutingProvider {
+public:
+    virtual ~EncryptionRoutingProvider() = default;
+
+    // A service delivers private messages via address (e.g. room/nick).
+    // Identity selects the verified underlying peer for this operation's
+    // recipients and trust lookup. Missing identity then fails closed.
+    // The session and XML keep the original address in either case.
+    enum class Peer { Address, Identity, Reject };
+    virtual Peer routedMessagePeer(int /*account*/, const QString & /*address*/, const QString & /*identity*/) const
+    {
+        return Peer::Address;
+    }
+
+    // Opt in only when processing one live copy is sufficient for all
+    // equivalent deliveries. The host uses stanzaFingerprint() and checks
+    // the successful result's ciphertextFingerprint. History fingerprint
+    // support by itself never opts a provider in.
+    virtual bool canCoalesceLiveMessage(int /*account*/, const QDomElement & /*stanza*/) const { return false; }
+};
+
+Q_DECLARE_INTERFACE(EncryptionRoutingProvider, "org.psi-im.EncryptionRoutingProvider/1.0")
+
 #endif // ENCRYPTIONMETHODPROVIDER_H

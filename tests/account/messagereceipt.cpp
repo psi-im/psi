@@ -84,7 +84,7 @@ public:
 
 // Test-only pre-shared-key AEAD provider, through the actual plugin adapter.
 // The envelope is intentionally not an interoperable XMPP encryption profile.
-class AeadPlugin final : public EncryptionMethodProvider {
+class AeadPlugin : public EncryptionMethodProvider {
 public:
     explicit AeadPlugin(const QCA::SymmetricKey &key, bool full) : key_(key), full_(full) { }
     QString id() const override { return full_ ? QStringLiteral("test-aead-full") : QStringLiteral("test-aead-body"); }
@@ -197,6 +197,21 @@ private:
     Session *startSession(int, const Context &) override { return new Session(this); }
     QCA::SymmetricKey key_;
     bool full_;
+};
+
+class RoutedPlugin final : public QObject, public AeadPlugin, public EncryptionRoutingProvider {
+    Q_OBJECT
+    Q_INTERFACES(EncryptionRoutingProvider)
+public:
+    explicit RoutedPlugin(const QCA::SymmetricKey &key) : AeadPlugin(key, true) { }
+    Peer routedMessagePeer(int account, const QString &address, const QString &) const override
+    {
+        return account == 7 && address == QLatin1String("room@example.test/nick") ? Peer::Identity : Peer::Reject;
+    }
+    bool canCoalesceLiveMessage(int account, const QDomElement &xml) const override
+    {
+        return account == 7 && canDecrypt(account, xml);
+    }
 };
 
 struct Fixture {
@@ -349,18 +364,6 @@ private slots:
         QVERIFY(!echoes.confirm(early, Event::Received));
         QVERIFY(echoes.confirm(early, Event::ReceiptRequested));
         QVERIFY(!echoes.confirm(early, Event::ReceiptRequested));
-
-        QDomDocument doc;
-        const auto ns = QStringLiteral("urn:xmpp:carbons:2");
-        auto sent = doc.createElementNS(ns, QStringLiteral("sent"));
-        auto received = doc.createElementNS(ns, QStringLiteral("received"));
-        auto forwarded = doc.createElement(QStringLiteral("forwarded"));
-        auto message = doc.createElement(QStringLiteral("message"));
-        forwarded.appendChild(message);
-        sent.appendChild(forwarded);
-        QVERIFY(!SelfChatEcho::isReceivedCarbon(message));
-        received.appendChild(forwarded);
-        QVERIFY(SelfChatEcho::isReceivedCarbon(message));
     }
 
     void privateRoomChatUsesInnerCarbonAndFullReceiptAddress()
@@ -473,6 +476,36 @@ private slots:
         const QSet<QString> expected { QStringLiteral("peer"), QStringLiteral("peer2"), QStringLiteral("room") };
         QCOMPARE(unconfirmedMessageRecipients(stanzas), expected);
         QVERIFY(unconfirmedMessageRecipients({}).isEmpty());
+    }
+
+    void optionalPluginRouting()
+    {
+        using PsiPluginEncryption::PluginMethodAdapter;
+        const QCA::SymmetricKey key(32);
+        RoutedPlugin routed(key);
+        AeadPlugin original(key, true);
+        PluginMethodAdapter adapter(7, &routed), plain(7, &original);
+        const Jid address("room@example.test/nick"), identity("peer@example.test/device");
+        EncryptionContext operation;
+        operation.requireFullContent = true;
+        QCOMPARE(plain.prepareRoutedMessage(address, identity, operation).full(), address.full());
+        QVERIFY(operation.recipients.isEmpty());
+        QVERIFY(!adapter.prepareRoutedMessage(address, {}, operation).isValid());
+        QVERIFY(!adapter.prepareRoutedMessage(identity, address, operation).isValid());
+        QCOMPARE(adapter.prepareRoutedMessage(address, identity, operation).full(), identity.full());
+        QVERIFY(operation.requireFullContent && operation.recipients == QList<Jid> { identity });
+
+        QDomDocument doc;
+        auto xml = doc.createElement(QStringLiteral("message"));
+        auto payload = doc.createElementNS(QStringLiteral("urn:psi:test:aead:full"), QStringLiteral("encrypted"));
+        payload.appendChild(doc.createTextNode(QStringLiteral("YWJj")));
+        xml.appendChild(payload);
+        QVERIFY(!plain.stanzaFingerprint(xml).isEmpty());
+        QVERIFY(plain.liveMessageKey(xml).isEmpty());
+        QCOMPARE(adapter.liveMessageKey(xml), plain.stanzaFingerprint(xml));
+        adapter.detachProvider();
+        QVERIFY(adapter.liveMessageKey(xml).isEmpty());
+        QVERIFY(!adapter.prepareRoutedMessage(address, identity, operation).isValid());
     }
 
     void pluginRttRoundTrip()

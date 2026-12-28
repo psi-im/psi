@@ -251,6 +251,8 @@ public:
         XMPP::EncryptionMethod(parent), accountId_(accountId), provider_(provider),
         id_(provider ? provider->id() : QString()), announcedFeatures_(features())
     {
+        if (auto *object = dynamic_cast<QObject *>(provider))
+            routing_ = qobject_cast<EncryptionRoutingProvider *>(object);
     }
 
     QString      id() const override { return id_; }
@@ -323,8 +325,36 @@ public:
         return provider_ ? provider_->stanzaFingerprint(accountId_, stanza) : QString();
     }
 
+    XMPP::Jid prepareRoutedMessage(const XMPP::Jid &address, const XMPP::Jid &identity,
+                                   XMPP::EncryptionContext &operation) const override
+    {
+        if (!provider_)
+            return {};
+        if (!routing_)
+            return EncryptionMethod::prepareRoutedMessage(address, identity, operation);
+        using Peer = EncryptionRoutingProvider::Peer;
+        switch (routing_->routedMessagePeer(accountId_, address.full(), identity.full())) {
+        case Peer::Address:
+            return address;
+        case Peer::Identity:
+            if (!identity.isValid() || identity.node().isEmpty() || identity.compare(address, false))
+                return {};
+            operation.recipients = { identity };
+            return identity;
+        case Peer::Reject:
+            return {};
+        }
+        return {};
+    }
+
+    QString liveMessageKey(const QDomElement &stanza) const override
+    {
+        return routing_ && routing_->canCoalesceLiveMessage(accountId_, stanza) ? stanzaFingerprint(stanza) : QString();
+    }
+
     void detachProvider()
     {
+        routing_ = nullptr;
         const auto sessions = sessions_;
         sessions_.clear();
         for (auto *session : sessions) {
@@ -338,6 +368,7 @@ public:
 
     int                       accountId_ = -1;
     EncryptionMethodProvider *provider_  = nullptr;
+    EncryptionRoutingProvider *routing_ = nullptr;
     QString                   id_;
     XMPP::Features            announcedFeatures_;
     QSet<Session *>           sessions_;

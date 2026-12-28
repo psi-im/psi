@@ -243,6 +243,7 @@ public:
     void shareImage(const Jid &target, const QImage &image, const QString &description,
                     std::function<void(const QString &getUrl)> callback = std::function<void(const QString &getUrl)>());
 
+    Jid                        occupantIdentity(const Jid &address) const;
     Jid                        realJid(const Jid &j) const;
     PsiContact                *selfContact() const;
     const QList<PsiContact *> &contactList() const;

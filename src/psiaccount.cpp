@@ -258,53 +258,6 @@ struct GCContact {
 
     ~GCContact() { closeEncryptionSessions(); }
 
-    Jid omemoPeer() const
-    {
-        const auto real = status.isAvailable() && status.hasMUCItem() ? status.mucItem().jid() : Jid();
-        return real.isValid() && !real.node().isEmpty() && real.bare() != jid.bare() ? real : Jid();
-    }
-
-    EncryptionJob *decryptPrivateOmemo(EncryptedSession *session, const QDomElement &stanza,
-                                       const EncryptionContext &context) const
-    {
-        const auto real = omemoPeer();
-        auto *result = new EncryptionJob(session->parent());
-        if (!real.isValid() || context.isArchiveReplay()) {
-            result->fail(EncryptionJob::Error::AuthenticationFailed,
-                         PsiAccount::tr("No verified real JID for this room participant."));
-            return result;
-        }
-        // The room rewrites both routing addresses. Verify SCE against the original
-        // bare addresses, then put the occupant route back for delivery and history.
-        QDomDocument doc;
-        auto checked = doc.importNode(stanza, true).toElement();
-        doc.appendChild(checked);
-        checked.setAttribute(QStringLiteral("from"), real.full());
-        checked.setAttribute(QStringLiteral("to"), jid.bare());
-        auto *job = session->decrypt(checked, context);
-        const auto finish = [result, job, stanza] {
-            if (job->success()) {
-                auto restored = job->stanza().cloneNode(true).toElement();
-                restored.setAttribute(QStringLiteral("from"), stanza.attribute(QStringLiteral("from")));
-                if (stanza.hasAttribute(QStringLiteral("to")))
-                    restored.setAttribute(QStringLiteral("to"), stanza.attribute(QStringLiteral("to")));
-                else
-                    restored.removeAttribute(QStringLiteral("to"));
-                result->complete(restored, job->metadata());
-            } else {
-                result->fail(job->error(), job->errorString(), job->metadata());
-            }
-            job->deleteLater();
-        };
-        if (job->isFinished())
-            finish();
-        else {
-            QObject::connect(result, &QObject::destroyed, job, &QObject::deleteLater);
-            QObject::connect(job, &EncryptionJob::finished, result, finish);
-        }
-        return result;
-    }
-
     void closeEncryptionSessions()
     {
         auto sessions = std::move(encryptionSessions);
@@ -1296,6 +1249,18 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
     d->encryptionController
         = new PsiEncryptionController(this, d->client, acc.encryptionMethods,
                                       pathToProfile(activeProfile, ApplicationInfo::DataLocation), acc.id, this);
+    connect(d->client->encryptionManager(), &EncryptionManager::selfMessageDelivered, this,
+            [this](const Jid &from, const QString &id, const QString &origin) {
+                if (d->selfChatEcho.matches(from, {}, id)) {
+                    d->noteSelfChatDelivery(from, id, SelfChatEcho::Event::Received);
+                    return;
+                }
+                const auto key = SelfChatEcho::siblingKey(from, origin, id);
+                if (d->selfChatEcho.seen(key))
+                    d->projectDelivery(from, d->selfChatEcho.takeDelivery(key));
+                else
+                    d->selfChatEcho.noteEnvelope(key);
+            });
     // Psi handles incoming encrypted stanzas. Historical MUC deliveries
     // may lack a real sender JID; restore cached plaintext before checking
     // the prerequisites for actual cryptographic decryption.
@@ -1304,50 +1269,23 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
                                                         Client::EncryptionSessionPurpose purpose) -> EncryptionJob * {
         const Jid from(stanza.attribute(QStringLiteral("from")));
         const Jid to(stanza.attribute(QStringLiteral("to")));
-        const bool direct = purpose == Client::EncryptionSessionPurpose::Message;
-        if (methodId == QStringLiteral("omemo") && SelfChatEcho::isDirectMessage(stanza)
-            && (direct || purpose == Client::EncryptionSessionPurpose::Carbon)
-            && SelfChatEcho::sibling(d->client->jid(), from, to, direct)) {
-            const auto origin = stanza.firstChildElement(QStringLiteral("origin-id"));
-            const auto key = SelfChatEcho::siblingKey(from,
-                origin.namespaceURI() == QStringLiteral("urn:xmpp:sid:0") ? origin.attribute(QStringLiteral("id")) : QString(),
-                stanza.attribute(QStringLiteral("id")));
-            const bool received = direct || SelfChatEcho::isReceivedCarbon(stanza);
-            // Only successfully processed messages populate this cache.
-            if (d->selfChatEcho.seen(key)) {
-                if (received)
-                    d->projectDelivery(from, d->selfChatEcho.takeDelivery(key));
-                auto *job = new EncryptionJob(d->client);
-                job->fail(EncryptionJob::Error::DuplicateMessage);
-                return job;
-            }
-            if (received)
-                d->selfChatEcho.noteEnvelope(key);
-        }
-        // The sending OMEMO device has no recipient key for its own local echo.
-        if (methodId == QStringLiteral("omemo") && SelfChatEcho::isDirectMessage(stanza)
-            && d->selfChatEcho.matches(from, to, stanza.attribute(QStringLiteral("id")))) {
-            if (purpose == Client::EncryptionSessionPurpose::Message
-                || (purpose == Client::EncryptionSessionPurpose::Carbon && SelfChatEcho::isReceivedCarbon(stanza)))
-                d->noteSelfChatDelivery(from, stanza.attribute(QStringLiteral("id")), SelfChatEcho::Event::Received);
-            auto *job = new EncryptionJob(d->client);
-            job->fail(EncryptionJob::Error::DuplicateMessage);
-            return job;
-        }
         const Jid peer
             = purpose == Client::EncryptionSessionPurpose::Carbon && from.bare() == d->client->jid().bare() ? to : from;
         if (!peer.isValid())
             return nullptr;
         const bool groupchat = purpose == Client::EncryptionSessionPurpose::Groupchat;
-        if (purpose == Client::EncryptionSessionPurpose::Message && methodId == QStringLiteral("omemo")
-            && stanza.attribute(QStringLiteral("type")) == QStringLiteral("chat") && isRoomPrivatePeer(from)) {
-            auto *occupant = findGCContact(from);
-            auto *session = occupant ? occupant->encryptionSession(d->client->encryptionManager(), methodId, purpose)
-                                     : nullptr;
-            return session ? occupant->decryptPrivateOmemo(session, stanza, context) : nullptr;
+        // A received carbon has the same sender route as a direct delivery.
+        // A sent carbon still has our own original sender address.
+        auto operation = context;
+        if ((purpose == Client::EncryptionSessionPurpose::Message || purpose == Client::EncryptionSessionPurpose::Carbon)
+            && from == peer && stanza.attribute(QStringLiteral("type")) == QStringLiteral("chat")
+            && !d->encryptionController->prepareMessageRoute(methodId, from, operation).isValid()) {
+            auto *job = new EncryptionJob(d->client);
+            job->fail(EncryptionJob::Error::AuthenticationFailed, tr("No verified real JID for this room participant."));
+            return job;
         }
         const bool replay = groupchat && context.isArchiveReplay();
-        const auto decrypt = [this, stanza, methodId, peer, context, groupchat, replay]() -> EncryptionJob * {
+        const auto decrypt = [this, stanza, methodId, peer, context = operation, groupchat, replay]() -> EncryptionJob * {
             if (!replay) {
                 if (auto *session = encryptionSession(methodId, peer, groupchat))
                     return session->decrypt(stanza, context);
@@ -1548,10 +1486,8 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
         if (isDisconnecting || !isConnected())
             return;
         d->fetchOwnPhoto();
-#ifdef IRIS_ENABLE_OMEMO
         if (d->encryptionController)
-            d->encryptionController->setUpOmemo();
-#endif
+            d->encryptionController->accountDiscovered();
     });
 
     d->client->setNetworkAccessManager(d->psi->networkAccessManager());
@@ -1727,7 +1663,7 @@ PsiAccount::~PsiAccount()
     delete d->voiceCaller;
     delete d->ahcManager;
     delete d->privacyManager;
-    // PsiEncryptionController unregisters Iris methods and owns the OMEMO
+    // PsiEncryptionController unregisters Iris methods and owns the encryption
     // backend, so it must die while XMPP::Client is still alive.
     delete d->encryptionController;
     d->encryptionController = nullptr;
@@ -3504,7 +3440,7 @@ void PsiAccount::client_messageReceived(const Message &m)
 
     // Iris keeps encryption metadata scoped to delivery of the decrypted
     // stanza. Ask Psi's application-level controller to verify a newly seen
-    // OMEMO identity without delaying or hiding the already authenticated
+    // identity without delaying or hiding the already authenticated
     // plaintext message. The prompt itself is queued by the controller.
     if (d->encryptionController) {
         if (const auto *metadata = incoming.liveEncryption()) {
@@ -3513,7 +3449,7 @@ void PsiAccount::client_messageReceived(const Message &m)
                     EncryptionMethod::XmppStanza | EncryptionMethod::Groupchat);
             d->encryptionController->requestTrustDecision(
                 metadata->methodId, metadata->sender, false, findChatDialog(metadata->sender), {},
-                metadata->senderDeviceId, metadata->details.value(QStringLiteral("omemoProtocol")).toString());
+                *metadata);
         }
     }
 
@@ -4808,6 +4744,14 @@ void PsiAccount::itemPublished(const Jid &j, const QString &n, const PubSubItem 
     }
 }
 
+Jid PsiAccount::occupantIdentity(const Jid &address) const
+{
+    const auto *occupant = findGCContact(address);
+    if (!occupant || !occupant->status.isAvailable() || !occupant->status.hasMUCItem())
+        return {};
+    return occupant->status.mucItem().jid();
+}
+
 Jid PsiAccount::realJid(const Jid &j) const
 {
     GCContact *c = findGCContact(j);
@@ -5951,16 +5895,10 @@ void PsiAccount::sendEncryptedMessage(const Message &message, bool log, const QS
     bool transient = false;
     Message                          sent = message;
     XMPP::EncryptionContext operation;
-    Jid trustPeer = sent.to();
-    if (methodId == QStringLiteral("omemo") && isRoomPrivatePeer(sent.to())) {
-        const auto *occupant = findGCContact(sent.to());
-        trustPeer = occupant ? occupant->omemoPeer() : Jid();
-        if (!trustPeer.isValid()) {
-            fail(tr("Cannot encrypt a private message without a verified real JID for this room participant."));
-            return;
-        }
-        // Only device discovery and trust use the real peer. Keep routing to room/nick.
-        operation.recipients = { trustPeer };
+    const auto trustPeer = d->encryptionController->prepareMessageRoute(methodId, sent.to(), operation);
+    if (!trustPeer.isValid()) {
+        fail(tr("Cannot encrypt a private message without a verified real JID for this room participant."));
+        return;
     }
     if (MessageFileShares::requiresEncryption(sent)) {
         // An SFS-only message has no key in the body. Never silently drop its
@@ -6018,13 +5956,15 @@ void PsiAccount::sendEncryptedMessage(const Message &message, bool log, const QS
             // Reuse the filtered stanza and its original echo. Sending through
             // the composer again would also consume the user's next draft.
             const auto resume = [account = QPointer<PsiAccount>(this), chat = QPointer<ChatDlg>(parent),
-                                 sent, log, methodId, sessionGuard, boundToChatSession, delivery] {
+                                 sent, log, methodId, sessionGuard, boundToChatSession, delivery, trustPeer] {
                 if (!account || !account->d->encryptionController)
                     return false;
                 const bool changed = delivery
                     && (!chat || !chat->jid().compare(sent.to(), !chat->autoSelectContact())
                         || chat->encryptionMethodId() != methodId || chat->encryptionSession() != sessionGuard.data());
-                if (!account->isAvailable() || changed
+                EncryptionContext operation;
+                const auto currentPeer = account->d->encryptionController->prepareMessageRoute(methodId, sent.to(), operation);
+                if (!account->isAvailable() || changed || currentPeer != trustPeer
                     || (boundToChatSession && (!sessionGuard || sessionGuard->isClosing()))) {
                     account->d->encryptionController->reportError(
                         sent.to(), tr("Message NOT sent: the original encrypted chat session is unavailable."));
@@ -6048,9 +5988,9 @@ void PsiAccount::sendEncryptedMessage(const Message &message, bool log, const QS
                     }
                     if (!retry && (delivery || hasContent) && d->encryptionController)
                         d->encryptionController->reportError(
-                            recipient, tr("Message NOT sent: OMEMO device verification is incomplete."));
+                            recipient, tr("Message NOT sent: device verification is incomplete."));
                 },
-                0, job->metadata().details.value(QStringLiteral("omemoProtocol")).toString());
+                job->metadata());
             if (requested)
                 return;
         }
