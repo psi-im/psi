@@ -16,7 +16,6 @@ pacman --noconfirm -S --needed \
     mingw-w64-ucrt-x86_64-nsis \
     mingw-w64-x86_64-pkgconf \
     mingw-w64-x86_64-python \
-    mingw-w64-x86_64-minizip \
     mingw-w64-x86_64-openssl
 
 # Reuse the signed archived Qt5 and other MINGW64 packages from Psi CI.

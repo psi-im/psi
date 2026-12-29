@@ -107,6 +107,30 @@ bool AccountIncomingMessage::isReceivedRoomPrivateCarbon() const
     return message.forwarded().type() == XMPP::Forwarding::ForwardedCarbonsReceived && isMarkedRoomPrivate(message);
 }
 
+XMPP::Message AccountIncomingMessage::errorNotice() const
+{
+    const auto original = message.displayMessage();
+    Q_ASSERT(original.type() == XMPP::Message::Type::Error);
+    const auto error = original.error();
+    const auto description = error.description();
+    QStringList lines { description.first, description.second, error.text };
+    lines.removeAll(QString());
+    if (!original.body().isEmpty())
+        lines << QStringLiteral("------") << original.body();
+
+    // An error can echo the entire original stanza, including its ID.
+    // It is a separate event and must not acquire that message's identity.
+    XMPP::Message notice(original.to());
+    notice.setFrom(original.from());
+    notice.setType(XMPP::Message::Type::Error);
+    notice.setTimeStamp(original.timeStamp());
+    notice.setSpooled(original.spooled());
+    notice.setProcessingHints(original.processingHints());
+    notice.setError(error);
+    notice.setBody(lines.join(QLatin1Char('\n')));
+    return notice;
+}
+
 bool AccountIncomingMessage::isRoomDecline() const
 {
     const auto dm = message.displayMessage();

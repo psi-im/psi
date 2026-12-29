@@ -3644,7 +3644,7 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
         && PsiOptions::instance()->getOption("options.messages.ignore-headlines").toBool())
         return;
 
-    if (dm.getForm().registrarType() == "urn:xmpp:captcha") {
+    if (dm.type() != Message::Type::Error && dm.getForm().registrarType() == "urn:xmpp:captcha") {
         CaptchaChallenge challenge(dm);
         if (challenge.isValid()) {
             if (selfMessage) {
@@ -3695,7 +3695,7 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
     QList<UserListItem *> ul;
     if (!selfMessage) {
         ul = findRelevant(dj);
-        if (content.normal && !ul.isEmpty()) {
+        if (content.normal && dm.type() != Message::Type::Error && !ul.isEmpty()) {
             if (dm.type() == Message::Type::Chat)
                 ul.first()->setLastMessageType(1);
             else
@@ -3735,13 +3735,10 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
         c = findChatDialog(m.from().full());*/
 
     if (dm2.type() == Message::Type::Error) {
-        Stanza::Error           err  = dm2.error();
-        QPair<QString, QString> desc = err.description();
-        QString                 msg  = desc.first + ".\n" + desc.second;
-        if (!err.text.isEmpty())
-            msg += "\n" + err.text;
-
-        dm2.setBody(msg + "\n------\n" + dm2.body());
+        if (selfMessage)
+            return;
+        m = incoming.errorNotice();
+        m.setBody(tr("Message error: %1").arg(m.body()));
     } else {
         // only toggle if not an invite or body is not empty
         if (_m.invite().isEmpty() && !_m.body().isEmpty() && _m.mucInvites().isEmpty()
@@ -6474,9 +6471,16 @@ void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationTy
             soundType  = eNone;
             putToQueue = false;
         }
-        if (dm.type() == Message::Type::Error) {
-            // FIXME: handle message errors
-            // msg.text = QString(tr("<big>[Error Message]</big><br>%1").arg(plain2rich(msg.text)));
+        if (dm.type() == Message::Type::Error && !selfMessage && activationType == IncomingStanza) {
+            auto *chat = roomPrivate ? findChatDialog(e->from()) : findChatDialogEx(e->from());
+            if (chat && (chat->autoSelectContact() || chat->jid().resource().isEmpty()
+                         || chat->jid().resource() == e->from().resource())
+                && (d->tabManager->isChatTabbed(chat) || !chat->isHidden())) {
+                chat->appendSysMsg(dm.body());
+                putToQueue = !chat->isActiveTab();
+            }
+            doPopup   = putToQueue;
+            popupType = PopupManager::AlertMessage;
         }
     } else if (e->type() == PsiEvent::HttpAuth) {
         soundType = eSystem;
