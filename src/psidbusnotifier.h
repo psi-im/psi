@@ -32,6 +32,8 @@
 #include "iris/xmpp_jid.h"
 #include "psipopupinterface.h"
 
+#include <QPointer>
+
 class QDBusPendingCallWatcher;
 class QTimer;
 
@@ -63,13 +65,13 @@ private:
     void closeNotification();
 
 private:
-    Jid                jid_;
-    uint               id_;
-    PsiAccount        *account_;
-    PsiEvent::Ptr      event_;
-    QTimer            *lifeTimer_;
-    bool               closeWhenShown_ = false;
-    static QStringList caps_;
+    Jid                  jid_;
+    uint                 id_;
+    QPointer<PsiAccount> account_;
+    PsiEvent::Ptr        event_;
+    QTimer              *lifeTimer_;
+    bool                 closeWhenShown_ = false;
+    static QStringList   caps_;
 };
 
 class PsiDBusNotifierPlugin : public QObject, public PsiPopupPluginInterface {

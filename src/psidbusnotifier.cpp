@@ -298,12 +298,16 @@ void PsiDBusNotifier::popup(PsiAccount *account, PopupManager::PopupType type, c
     args << QVariant("");
     args << QString(title);
     args << QString(text);
-    if (invitation && capabilities().contains(QStringLiteral("actions"))) {
-        args << (QStringList() << QStringLiteral("default") << tr("Open") << QStringLiteral("accept") << tr("Accept")
-                               << QStringLiteral("decline") << tr("Decline"));
-    } else {
-        args << (QStringList() << "open" << tr("Open"));
+    QStringList actions;
+    if (capabilities().contains(QStringLiteral("actions"))) {
+        // Desktop notification servers use "default" for clicks on the notification body.
+        actions << QStringLiteral("default") << tr("Open");
+        if (invitation)
+            actions << QStringLiteral("accept") << tr("Accept") << QStringLiteral("decline") << tr("Decline");
+        else
+            actions << QStringLiteral("open") << tr("Open");
     }
+    args << actions;
     args << hints;
     if (invitation) {
         lifeTime = 0; // never expires; closed when the invitation leaves the event queue
@@ -425,10 +429,11 @@ void PsiDBusNotifier::actionInvoked(uint id, const QString &actionKey)
             account_->psi()->answerCallEvent(event_, actionKey == QLatin1String("accept")
                                                          ? PsiCon::CallEventAction::Accept
                                                          : PsiCon::CallEventAction::Decline);
-        } else if (event_) {
-            account_->psi()->processEvent(event_, UserAction);
-        } else if (jid_.isValid()) {
-            account_->actionDefault(Jid(jid_.bare()));
+        } else if (actionKey == QLatin1String("default") || actionKey == QLatin1String("open")) {
+            if (event_)
+                account_->psi()->processEvent(event_, UserAction);
+            else if (jid_.isValid())
+                account_->actionDefault(Jid(jid_.bare()));
         }
     }
 }
