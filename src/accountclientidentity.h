@@ -11,7 +11,12 @@ struct Defaults {
     QString name, version, os, osVersion, node;
 };
 
-inline void apply(XMPP::Client &client, const QVariantMap &overrides, const Defaults &defaults)
+struct Disclosure {
+    bool version = true;
+    bool os      = true;
+};
+
+inline void apply(XMPP::Client &client, const QVariantMap &overrides, const Defaults &defaults, Disclosure share = {})
 {
     const auto value = [&overrides](const char *key, const QString &fallback) {
         const auto text = overrides.value(QLatin1String(key)).toString();
@@ -23,9 +28,9 @@ inline void apply(XMPP::Client &client, const QVariantMap &overrides, const Defa
     identity.name = value("client-name", defaults.name);
     client.setIdentity(identity);
     client.setClientName(identity.name);
-    client.setClientVersion(value("client-version", defaults.version));
-    client.setOSName(value("os-name", defaults.os));
-    client.setOSVersion(value("os-version", defaults.osVersion));
+    client.setClientVersion(share.version ? value("client-version", defaults.version) : QString());
+    client.setOSName(share.os ? value("os-name", defaults.os) : QString());
+    client.setOSVersion(share.os ? value("os-version", defaults.osVersion) : QString());
 
     // Iris derives ver from the advertised disco payload. A blank custom node
     // must not disable capability publication.

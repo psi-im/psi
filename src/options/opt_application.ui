@@ -228,6 +228,39 @@
     </layout>
    </item>
    <item>
+    <widget class="QGroupBox" name="gb_clientInfo">
+     <property name="title">
+      <string>Publish client information (applies on reconnect)</string>
+     </property>
+     <layout class="QVBoxLayout" name="clientInfoLayout">
+      <item>
+       <widget class="QCheckBox" name="ck_shareVersion">
+        <property name="text">
+         <string>Client version</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QCheckBox" name="ck_shareOS">
+        <property name="text">
+         <string>Operating system name and version</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="lb_resourcePrivacy">
+        <property name="text">
+         <string>To hide your computer name, also set Resource to Manual in each account and choose a neutral name.</string>
+        </property>
+        <property name="wordWrap">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
     <spacer name="spacer_2">
      <property name="orientation">
       <enum>Qt::Vertical</enum>

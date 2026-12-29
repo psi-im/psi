@@ -125,6 +125,8 @@ void OptionsTabApplication::applyOptions()
 
     OptApplicationUI *d = static_cast<OptApplicationUI *>(w);
 
+    PsiOptions::instance()->setOption("options.client-info.share-version", d->ck_shareVersion->isChecked());
+    PsiOptions::instance()->setOption("options.client-info.share-os", d->ck_shareOS->isChecked());
     PsiOptions::instance()->setOption("options.ui.contactlist.quit-on-close", d->ck_quitOnClose->isChecked());
     if (!ApplicationInfo::isPortable()) {
         PsiOptions::instance()->setOption("options.keychain.enabled", d->ck_useKeychain->isChecked());
@@ -204,6 +206,8 @@ void OptionsTabApplication::restoreOptions()
 
     d->ck_autoDownload->setChecked(PsiOptions::instance()->getOption("options.auto-update.download").toBool());
     d->ck_autoUpdate->setChecked(PsiOptions::instance()->getOption("options.auto-update.check-on-startup").toBool());
+    d->ck_shareVersion->setChecked(PsiOptions::instance()->getOption("options.client-info.share-version").toBool());
+    d->ck_shareOS->setChecked(PsiOptions::instance()->getOption("options.client-info.share-os").toBool());
     d->ck_quitOnClose->setChecked(PsiOptions::instance()->getOption("options.ui.contactlist.quit-on-close").toBool());
     if (!ApplicationInfo::isPortable()) {
         d->ck_useKeychain->setChecked(PsiOptions::instance()->getOption("options.keychain.enabled").toBool());

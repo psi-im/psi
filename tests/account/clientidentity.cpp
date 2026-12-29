@@ -12,6 +12,22 @@ class ClientIdentityTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void disclosure()
+    {
+        Client client;
+        const AccountClientIdentity::Defaults defaults { "Psi", "2.1", "Linux", "6", "https://psi.test/caps" };
+        const QVariantMap profile { { "client-version", "42" }, { "os-name", "Other" }, { "os-version", "7" } };
+        for (bool version : { false, true }) {
+            for (bool os : { false, true }) {
+                AccountClientIdentity::apply(client, profile, defaults, { version, os });
+                QCOMPARE(client.clientName(), defaults.name);
+                QCOMPARE(client.clientVersion(), version ? QStringLiteral("42") : QString());
+                QCOMPARE(client.OSName(), os ? QStringLiteral("Other") : QString());
+                QCOMPARE(client.OSVersion(), os ? QStringLiteral("7") : QString());
+            }
+        }
+    }
+
     void switchProfile()
     {
         NoNetworkConnector connector;
@@ -96,6 +112,33 @@ private slots:
         QTRY_VERIFY(!presence().isNull());
         verify(presence(), "Other", profile.value("caps-node").toString());
         QCOMPARE(presence().attribute("ver"), changed.attribute("ver"));
+
+        // An explicit privacy choice also wins over non-empty plugin overrides.
+        stream.written.clear();
+        AccountClientIdentity::apply(client, { { "client-name", "XMPP" }, { "client-version", "42" },
+                                               { "os-name", "Other" }, { "os-version", "7" } },
+                                     defaults, { false, false });
+        QTRY_VERIFY(!presence().isNull());
+        verify(presence(), "XMPP", defaults.node);
+
+        QDomDocument request;
+        auto iq = request.createElementNS("jabber:client", "iq");
+        request.appendChild(iq);
+        iq.setAttribute("from", "bob@example.test/mobile");
+        iq.setAttribute("type", "get");
+        iq.setAttribute("id", "version-request");
+        iq.appendChild(request.createElementNS("jabber:iq:version", "query"));
+        stream.inject(iq);
+        const auto reply = [&] {
+            for (const auto &stanza : stream.written)
+                if (stanza.attribute("id") == "version-request" && stanza.attribute("type") == "result")
+                    return stanza.firstChildElement("query");
+            return QDomElement();
+        };
+        QTRY_VERIFY(!reply().isNull());
+        QCOMPARE(reply().firstChildElement("name").text(), QStringLiteral("XMPP"));
+        QVERIFY(reply().firstChildElement("version").text().isEmpty());
+        QVERIFY(reply().firstChildElement("os").text().trimmed().isEmpty());
 
         // Client Switcher deliberately supplies empty, non-null strings here.
         // Falling back to the account defaults would publish the original OS.

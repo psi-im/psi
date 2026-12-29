@@ -18,6 +18,10 @@
         <account comment="Default account options">
             <domain comment="Always use the same domain to register with. Leave this empty to allow the user to choose his server." type="QString"/>
         </account>
+        <client-info comment="Software information published to XMPP peers">
+            <share-version type="bool" comment="Publish the client version">true</share-version>
+            <share-os type="bool" comment="Publish the operating system name and version">true</share-os>
+        </client-info>
         <auto-update comment="Auto updater">
             <check-on-startup comment="Check for available updates on startup" type="bool">true</check-on-startup>
             <download type="bool">true</download>
