@@ -1,10 +1,15 @@
 cmake_minimum_required(VERSION 3.10.0)
 if(WIN32)
+    include(windows-deploy)
     set(LIBS_TARGET prepare-bin-libs)
     set(DEPS_INSTALL_PREFIX ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
-    if(PRODUCTION)
+    if(PRODUCTION OR PSI_WINDOWS_RUNTIME_SDK)
         set(LIBS_TARGET install-deps)
         set(DEPS_INSTALL_PREFIX ${CMAKE_INSTALL_PREFIX})
+    endif()
+    if(PSI_WINDOWS_RUNTIME_SDK)
+        psi_add_sdk_deployment("${DEPS_INSTALL_PREFIX}" "${LIBS_TARGET}")
+        return()
     endif()
     if(CMAKE_BUILD_TYPE STREQUAL "Debug")
         set(D "d")
@@ -83,24 +88,26 @@ if(WIN32)
     set(PSI_LIBS_OUTPUT "${DEPS_INSTALL_PREFIX}/")
     set(PSIMEDIA_FOUND OFF)
     #Set paths
-    list(APPEND PATHES
-        ${QT_BIN_DIR}
-        ${Qca_DIR}bin
-        ${Qca_DIR}/bin
-        ${QT_PLUGINS_DIR}/crypto
-        ${Qca_DIR}lib/qca-qt${QT_DEFAULT_MAJOR_VERSION}/crypto
-        ${Qca_DIR}lib/Qca-qt${QT_DEFAULT_MAJOR_VERSION}/crypto
-        ${Qca_DIR}lib/qca3-qt${QT_DEFAULT_MAJOR_VERSION}/crypto
-        ${Qca_DIR}lib/Qca3-qt${QT_DEFAULT_MAJOR_VERSION}/crypto
-        )
+    list(APPEND PATHES "${QT_BIN_DIR}")
     if(USE_MXE OR IS_MSYS_CLANG64)
-        list(APPEND PATHES
-            ${CMAKE_PREFIX_PATH}/bin
-            ${CMAKE_PREFIX_PATH}/lib
-            ${CMAKE_PREFIX_PATH}/lib/ossl-modules
-            ${CMAKE_PREFIX_PATH}/lib/qca3-qt${QT_DEFAULT_MAJOR_VERSION}/crypto
-            ${CMAKE_PREFIX_PATH}/lib/Qca3-qt${QT_DEFAULT_MAJOR_VERSION}/crypto
-            )
+        foreach(prefix IN LISTS CMAKE_PREFIX_PATH)
+            list(APPEND PATHES "${prefix}/bin" "${prefix}/lib" "${prefix}/lib/ossl-modules")
+        endforeach()
+    endif()
+    if(NOT IRIS_BUNDLED_QCA)
+        set(qca_name qca)
+        if(TARGET Qca3::Qca)
+            set(qca_name qca3)
+        endif()
+        set(qca_paths)
+        foreach(prefix IN LISTS Qca_DIR SDK_PATH CMAKE_PREFIX_PATH)
+            if(prefix)
+                list(APPEND qca_paths "${prefix}/bin" "${prefix}/plugins/crypto"
+                    "${prefix}/lib/${qca_name}-qt${QT_DEFAULT_MAJOR_VERSION}/crypto")
+            endif()
+        endforeach()
+        list(APPEND qca_paths "${QT_PLUGINS_DIR}/crypto" "${QT_BIN_DIR}")
+        list(REMOVE_DUPLICATES qca_paths)
     endif()
     if(EXISTS "${SDK_PATH}")
         list(APPEND PATHES
@@ -114,15 +121,7 @@ if(WIN32)
             "${SDK_PATH}openssl/bin"
             )
         if(MSVC)
-            list(APPEND PATHES
-                "${SDK_PATH}bin"
-                "${SDK_PATH}lib/qca-qt${QT_DEFAULT_MAJOR_VERSION}/crypto"
-                "${SDK_PATH}/lib/qca-qt${QT_DEFAULT_MAJOR_VERSION}/crypto"
-                "${SDK_PATH}lib/qca3-qt${QT_DEFAULT_MAJOR_VERSION}/crypto"
-                "${SDK_PATH}/lib/qca3-qt${QT_DEFAULT_MAJOR_VERSION}/crypto"
-                "${SDK_PATH}plugins/crypto"
-                "${SDK_PATH}/plugins/crypto"
-                )
+            list(APPEND PATHES "${SDK_PATH}/bin")
         endif()
         if(SEPARATE_QJDNS)
             list(APPEND PATHES
@@ -130,28 +129,9 @@ if(WIN32)
                 )
         endif()
     endif()
-    #Find windeployqt prorgam and add windeploy target
-    find_program(WINDEPLOYQTBIN windeployqt ${QT_BIN_DIR})
-    if((NOT USE_MXE) AND (NOT "${WINDEPLOYQTBIN}" STREQUAL "WINDEPLOYQTBIN-NOTFOUND"))
-        message(STATUS "WinDeployQt utility - FOUND")
-        if(CMAKE_BUILD_TYPE STREQUAL "Debug")
-            list(APPEND WDARGS --debug)
-        else()
-            list(APPEND WDARGS --release)
-        endif()
-        list(APPEND WDARGS --libdir "${QT_LIBS_OUTPUT}")
-        list(APPEND WDARGS --plugindir "${QT_PLUGINS_OUTPUT}")
-        add_custom_target(windeploy
-            COMMAND ${WINDEPLOYQTBIN}
-            ${WDARGS}
-            $<TARGET_FILE:${PROJECT_NAME}>
-            WORKING_DIRECTORY
-            ${DEPS_INSTALL_PREFIX}
-            COMMENT
-            "Preparing Qt runtime dependencies"
-            )
-        # Make windeploy targer run prepare-bin-libs target
-        add_dependencies(windeploy ${LIBS_TARGET})
+    find_program(WINDEPLOYQTBIN NAMES windeployqt-qt${QT_DEFAULT_MAJOR_VERSION} windeployqt HINTS "${QT_BIN_DIR}")
+    if(NOT USE_MXE AND WINDEPLOYQTBIN)
+        psi_add_windeploy("${WINDEPLOYQTBIN}" "${DEPS_INSTALL_PREFIX}" "${LIBS_TARGET}")
     else()
         set( ICU_LIBS
             icudt*.dll
@@ -500,28 +480,9 @@ if(WIN32)
     find_psi_lib("${LIBRARIES_LIST}" "${PATHES}" "${PSI_LIBS_OUTPUT}")
     if(NOT IRIS_BUNDLED_QCA)
         set(QCA_LIB
-            ${CMAKE_SHARED_LIBRARY_PREFIX}qca-qt${QT_DEFAULT_MAJOR_VERSION}${D}.dll
-            ${CMAKE_SHARED_LIBRARY_PREFIX}qca3-qt${QT_DEFAULT_MAJOR_VERSION}${D}.dll
-            )
-        # qca and plugins
-        set(QCA_PLUGINS
-            ${CMAKE_SHARED_LIBRARY_PREFIX}qca-cyrus-sasl${D}.dll
-            ${CMAKE_SHARED_LIBRARY_PREFIX}qca-gnupg${D}.dll
-            ${CMAKE_SHARED_LIBRARY_PREFIX}qca-wincrypto${D}.dll
-            ${CMAKE_SHARED_LIBRARY_PREFIX}qca-wingss${D}.dll
-            ${CMAKE_SHARED_LIBRARY_PREFIX}qca3-cyrus-sasl${D}.dll
-            ${CMAKE_SHARED_LIBRARY_PREFIX}qca3-gnupg${D}.dll
-            ${CMAKE_SHARED_LIBRARY_PREFIX}qca3-wincrypto${D}.dll
-            ${CMAKE_SHARED_LIBRARY_PREFIX}qca3-wingss${D}.dll
-            )
-        find_psi_lib("${QCA_LIB}" "${PATHES}" "${PSI_LIBS_OUTPUT}/")
-        find_psi_lib("${QCA_PLUGINS}" "${PATHES}" "${QT_PLUGINS_OUTPUT}/crypto/")
-        add_custom_command(TARGET ${LIBS_TARGET} POST_BUILD
-            COMMAND ${CMAKE_COMMAND}
-                "-DPLUGIN_DIRECTORY=${QT_PLUGINS_OUTPUT}/crypto"
-                "-DLEGACY_PLUGIN_DIRECTORY=${DEPS_INSTALL_PREFIX}/crypto"
-                -P "${CMAKE_CURRENT_LIST_DIR}/remove-obsolete-qca-ossl.cmake"
-            VERBATIM)
+            ${CMAKE_SHARED_LIBRARY_PREFIX}${qca_name}-qt${QT_DEFAULT_MAJOR_VERSION}${D}.dll
+        )
+        find_psi_lib("${QCA_LIB}" "${qca_paths}" "${PSI_LIBS_OUTPUT}/")
     endif()
     if (NOT IRIS_BUNDLED_USRSCTP)
         set(USRSCTP_LIB *usrsctp${D}*.dll)
@@ -529,4 +490,10 @@ if(WIN32)
     endif()
     unset(LIBRARIES_LIST)
     copy("${PROJECT_SOURCE_DIR}/win32/qt.conf" "${DEPS_INSTALL_PREFIX}/" "${LIBS_TARGET}")
+    if(NOT IRIS_BUNDLED_QCA)
+        add_custom_command(TARGET ${LIBS_TARGET} POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" "-DROOT=${DEPS_INSTALL_PREFIX}" "-DSEARCH_DIRS=${qca_paths}"
+                "-DDEBUG_SUFFIX=${D}" -P "${CMAKE_CURRENT_LIST_DIR}/windows-runtime.cmake"
+            VERBATIM)
+    endif()
 endif()

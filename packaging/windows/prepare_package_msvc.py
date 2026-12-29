@@ -11,8 +11,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-from qca_providers import stage_qca_providers
-
 DLL_LINE_RE = re.compile(r"^\s*([A-Za-z0-9_.+\-]+\.dll)\s*$", re.IGNORECASE)
 MSVC_RUNTIME_RE = re.compile(
     r"^(?:vcruntime\d.*|msvcp\d.*|concrt\d.*)\.dll$",
@@ -83,26 +81,6 @@ def classify_system_dll(system32: Path, name: str) -> bool:
     return find_case_insensitive(system32, name) is not None
 
 
-def copy_runtime_data(source_root: Path, root: Path) -> None:
-    myspell = source_root / "myspell"
-    if myspell.is_dir():
-        target = root / "myspell"
-        if target.exists():
-            shutil.rmtree(target)
-        shutil.copytree(myspell, target)
-
-
-def copy_sdk_runtime(sdk: Path, root: Path) -> None:
-    sdk_bin = sdk / "bin"
-    if not sdk_bin.is_dir():
-        raise SystemExit(f"SDK bin directory is missing: {sdk_bin}")
-
-    stage_qca_providers(sdk, root, required=("wincrypto", "cyrus-sasl", "wingss"))
-
-    for dll in sorted(sdk_bin.glob("*.dll")):
-        shutil.copy2(dll, root / dll.name)
-
-
 def prune_unused_qt_plugins(root: Path, dumpbin: Path) -> None:
     # Qt deployment brings all installed SQL drivers when QtSql is linked.
     # Psi only uses SQLite; keeping other drivers needlessly expands the
@@ -155,8 +133,6 @@ def main() -> int:
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--sdk", type=Path, required=True)
     parser.add_argument("--qt-root", type=Path, required=True)
-    parser.add_argument("--source-root", type=Path, required=True)
-    parser.add_argument("--qt-conf", type=Path, required=True)
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--executable", choices=("psi.exe", "psi-plus.exe"), default="psi.exe")
     args = parser.parse_args()
@@ -164,53 +140,14 @@ def main() -> int:
     root = args.root.resolve()
     sdk = args.sdk.resolve()
     qt_root = args.qt_root.resolve()
-    source_root = args.source_root.resolve()
-    qt_conf = args.qt_conf.resolve()
     report = args.report.resolve()
 
     psi_exe = root / args.executable
     if not psi_exe.is_file():
         raise SystemExit(f"Installed Psi executable is missing: {psi_exe}")
 
-    windeployqt = qt_root / "bin" / "windeployqt.exe"
-    if not windeployqt.is_file():
-        raise SystemExit(f"windeployqt is missing: {windeployqt}")
-
     dumpbin = locate_dumpbin()
-    qtplugins = root / "qtplugins"
-    translations = root / "translations"
-    qtplugins.mkdir(parents=True, exist_ok=True)
-    translations.mkdir(parents=True, exist_ok=True)
-
-    # Official Qt/MSVC deployment is authoritative for Qt and its runtime
-    # resources/locales. Compiler runtime deployment is
-    # disabled here because the dependency closure below handles app-local DLLs
-    # explicitly and the NSIS path can install the official VC redistributable.
-    subprocess.run(
-        [
-            str(windeployqt),
-            "--release",
-            "--verbose",
-            "2",
-            "--no-compiler-runtime",
-            "--dir",
-            str(root),
-            "--libdir",
-            str(root),
-            "--plugindir",
-            str(qtplugins),
-            "--translationdir",
-            str(translations),
-            str(psi_exe),
-        ],
-        check=True,
-    )
-
     prune_unused_qt_plugins(root, dumpbin)
-    shutil.copy2(qt_conf, root / "qt.conf")
-    copy_runtime_data(source_root, root)
-    copy_sdk_runtime(sdk, root)
-
     system32 = Path(os.environ.get("WINDIR", r"C:\Windows")) / "System32"
     search_dirs = [root, sdk / "bin", qt_root / "bin"]
 
