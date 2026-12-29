@@ -3,7 +3,9 @@
 
 #include "messagestate.h"
 #include <QDateTime>
+#include <QHash>
 #include <QList>
+#include <QPair>
 #include <QString>
 #include <QStringList>
 
@@ -22,6 +24,9 @@ inline QString ciphertextIdentity(const QString &method, const QString &fingerpr
 // Low bits describe provenance; adjacency is independent of provenance.
 // Unknown is deliberately the SQLite default, including imported history.
 enum State { Unverified = 0, Archived = 1, LocalOnly = 2, ProvenanceMask = 3, LinkedPrevious = 4, LinkedNext = 8 };
+// (account id, stored peer JID) to UTC time of the latest visible message.
+using RecentChats = QHash<QPair<QString, QString>, qint64>;
+
 struct Key {
     QString account, archive, peer;
     bool    room = false;

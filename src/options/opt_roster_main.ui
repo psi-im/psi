@@ -71,6 +71,12 @@
     </widget>
    </item>
    <item>
+    <widget class="QCheckBox" name="ck_recentChats">
+     <property name="text"><string>Show a Recent chats tab in the roster</string></property>
+     <property name="toolTip"><string>Sort roster contacts and rooms by their latest message in local history.</string></property>
+    </widget>
+   </item>
+   <item>
     <widget class="QCheckBox" name="ck_roster_avatar">
      <property name="toolTip">
       <string>Enables avatar frame at the top of roster</string>

@@ -239,6 +239,8 @@ QLineEdit#le_status_text {
                 <raise-on-new-event type="bool">false</raise-on-new-event>
                 <quit-on-close type="bool">false</quit-on-close>
                 <raise-inactive type="bool">true</raise-inactive>
+                <show-recent-chats type="bool">false</show-recent-chats>
+                <recent-chats-selected type="bool">true</recent-chats-selected>
                 <show-avatar-frame type="bool">true</show-avatar-frame>
                 <show>
                     <agent-contacts type="bool">true</agent-contacts>

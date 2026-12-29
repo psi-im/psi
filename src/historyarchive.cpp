@@ -647,6 +647,42 @@ QSqlRecord resolvedRecord(QSqlDatabase db, qint64 eventId, QSqlError *error, boo
     return record;
 }
 
+RecentChats recentChats(QSqlDatabase db, QSqlError *error)
+{
+    // One reverse history_contact_time index seek per contact. Do not scan
+    // every message or pass bodies or other message metadata to the GUI.
+    QSqlQuery q(db);
+    q.setForwardOnly(true);
+    q.prepare(R"SQL(
+        SELECT c.acc_id, c.jid, (
+            SELECT e.history_date_ms FROM events e
+            WHERE e.contact_id=c.id AND e.type IN (0,1,9)
+              AND (e.message_flags & :hidden)=0
+              AND (e.m_text<>'' OR e.subject<>'' OR instr(e.extra_data,'"psi:html"')>0
+                   OR instr(e.extra_data,'"urn:xmpp:reference:0"')>0
+                   OR instr(e.extra_data,'"urn:xmpp:sfs:0"')>0
+                   OR instr(e.extra_data,'"jabber:x:oob"')>0)
+              AND instr(coalesce(e.extra_data,''),'"psi:protocol-only"')=0
+              AND instr(coalesce(e.extra_data,''),'"psi:events"')=0
+              AND NOT EXISTS (SELECT 1 FROM message_revisions r WHERE r.event_id=e.id AND r.root_id<>e.id)
+            ORDER BY e.history_date_ms DESC,e.id DESC LIMIT 1
+        ) FROM contacts c
+    )SQL");
+    q.bindValue(":hidden", int(MessageState::LocalDeleted | MessageState::Retracted));
+    RecentChats result;
+    if (readExec(q, error)) {
+        while (readNext(q, error)) {
+            if (q.isNull(2))
+                continue;
+            const auto key = qMakePair(q.value(0).toString(), q.value(1).toString());
+            const auto time = q.value(2).toLongLong();
+            if (!result.contains(key) || result.value(key) < time)
+                result.insert(key, time);
+        }
+    }
+    return result;
+}
+
 QList<QSqlRecord> localRecords(QSqlDatabase db, const QString &account, const QString &peer, qint64 before, int limit,
                                QSqlError *error)
 {
