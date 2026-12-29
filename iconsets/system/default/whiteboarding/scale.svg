@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="16" height="16" version="1.0" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="linearGradient2222">
+      <stop offset="0" stop-color="#0066ff" stop-opacity="1"/>
+      <stop offset="1" stop-color="#80b3ff" stop-opacity="1"/>
+    </linearGradient>
+    <linearGradient id="linearGradient2399">
+      <stop offset="0" stop-color="#0968ef" stop-opacity="1"/>
+      <stop offset="1" stop-color="#aecffc" stop-opacity="1"/>
+    </linearGradient>
+    <linearGradient id="linearGradient2431">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="1"/>
+      <stop offset="0.42597079" stop-color="#ffffff" stop-opacity="1"/>
+      <stop offset="0.5892781" stop-color="#f1f1f1" stop-opacity="1"/>
+      <stop offset="0.80219781" stop-color="#eaeaea" stop-opacity="1"/>
+      <stop offset="1" stop-color="#dfdfdf" stop-opacity="1"/>
+    </linearGradient>
+    <linearGradient id="linearGradient7422">
+      <stop offset="0" stop-color="#b4b4b6" stop-opacity="1"/>
+      <stop offset="0.5" stop-color="#9c9ca1" stop-opacity="1"/>
+      <stop offset="1" stop-color="#cdcdd1" stop-opacity="1"/>
+    </linearGradient>
+    <linearGradient id="linearGradient3310">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="1"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient xlink:href="#linearGradient2399" id="linearGradient2201" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.70711,0.70711,0.70711,-0.70711,-8.68948,31.05409)" x1="113.15723" y1="25.786163" x2="39.268185" y2="25.786163"/>
+    <linearGradient xlink:href="#linearGradient3310" id="linearGradient2211" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0,-1.19781,-1.75,0,100,149.33386)" x1="102.31124" y1="-5.8302126" x2="74.330322" y2="32"/>
+    <linearGradient xlink:href="#linearGradient2431" id="linearGradient2214" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.5832,0,0,0.77778,6.68135,-5.77778)" x1="119.57646" y1="23.792561" x2="15.999996" y2="109.6508"/>
+    <linearGradient xlink:href="#linearGradient7422" id="linearGradient2217" gradientUnits="userSpaceOnUse" gradientTransform="matrix(7.2861454e-2,0,0,0.11711,3.28378,-56.35318)" x1="399.77466" y1="1164.6696" x2="399.77466" y2="549.06134"/>
+    <linearGradient xlink:href="#linearGradient2222" id="linearGradient3294" x1="8.2386189" y1="-13.864992" x2="8.2386189" y2="-1.4047648" gradientUnits="userSpaceOnUse"/>
+  </defs>
+  <g>
+    <g>
+      <rect width="104" height="104" x="8" y="8" rx="0.1537565" ry="0.1870501" opacity="1" fill="#618fd2" fill-opacity="0.09195402" stroke="none" stroke-width="0.86699998" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="4" stroke-dasharray="none" stroke-opacity="1"/>
+      <rect width="71.987419" height="72" x="8.0125809" y="8" ry="2.7692311" rx="2.380578" transform="matrix(0,1,1,0,0,0)" opacity="0.75" fill="url(#linearGradient2217)" fill-opacity="1" fill-rule="nonzero" stroke="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="4" stroke-dasharray="none" stroke-opacity="1"/>
+      <rect ry="1.4444445" rx="1.1997639" y="16" x="16.012581" height="56" width="55.987419" transform="matrix(0,1,1,0,0,0)" fill="url(#linearGradient2214)" fill-opacity="1" fill-rule="evenodd" stroke="none" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="4" stroke-dasharray="none" stroke-opacity="1"/>
+      <path d="M 72,39.73389 C 55.50086,52.53081 37.65517,64.52675 16,72 L 16,39.397 C 36.73221,37.57097 55.46102,31.87061 72,24.01258 L 72,39.73389 z " fill="url(#linearGradient2211)" fill-opacity="1" fill-rule="evenodd" stroke="none" stroke-width="1px" stroke-linecap="butt" stroke-linejoin="miter" stroke-opacity="1"/>
+      <rect transform="scale(1,-1)" id="rect3222" width="16.050314" height="16.050314" x="0" y="-16.050314" rx="0.15479258" ry="0.18696606" opacity="1" fill="url(#linearGradient3294)" fill-opacity="1.0" stroke="none" stroke-width="0.86699998" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="4" stroke-dasharray="none" stroke-opacity="1"/>
+      <path d="M 95.96232,96.10791 L 64.84962,93.27948 L 64.84963,87.65821 L 78.86724,84.66968 L 22.90543,29.20787 L 28.56228,23.55102 L 84.52409,79.01283 L 87.37031,65.13752 L 93.1339,64.99521 L 95.96232,96.10791 z " fill="url(#linearGradient2201)" fill-opacity="1" fill-rule="evenodd" stroke="none" stroke-width="1px" stroke-linecap="butt" stroke-linejoin="miter" stroke-opacity="1"/>
+      <g id="g2250" transform="translate(-8,0)" fill="#7193c6" fill-opacity="1">
+        <rect transform="matrix(0,1,-1,0,0,0)" id="rect3210" width="8" height="8" x="24" y="-120" rx="0.077153668" ry="1.3512546" opacity="1" fill="#7193c6" fill-opacity="1" stroke="none" stroke-width="0.86699998" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="4" stroke-dasharray="none" stroke-opacity="1"/>
+        <use height="128" width="128" xlink:href="#rect3210" y="0" x="0" fill="#7193c6" fill-opacity="1"/>
+        <use height="128" width="128" transform="translate(0,16)" xlink:href="#rect3210" y="0" x="0" fill="#7193c6" fill-opacity="1"/>
+        <use height="128" width="128" transform="translate(0,32)" xlink:href="#rect3210" y="0" x="0" fill="#7193c6" fill-opacity="1"/>
+        <use height="128" width="128" transform="translate(0,48)" xlink:href="#rect3210" y="0" x="0" fill="#7193c6" fill-opacity="1"/>
+        <use height="128" width="128" transform="translate(0,64)" xlink:href="#rect3210" y="0" x="0" fill="#7193c6" fill-opacity="1"/>
+      </g>
+      <use x="0" y="0" xlink:href="#g2250" transform="matrix(8.5712909e-8,-1,1,8.5712909e-8,-6.6299624e-6,119.99998)" width="128" height="128"/>
+      <use x="0" y="0" xlink:href="#g2250" transform="translate(-96,0)" width="128" height="128"/>
+      <use x="0" y="0" xlink:href="#g2250" transform="matrix(8.5712909e-8,-1,1,8.5712909e-8,1.1597407e-7,215.99999)" width="128" height="128"/>
+      <use x="0" y="0" xlink:href="#rect3222" transform="translate(103.94969,0)" width="128" height="128"/>
+      <use x="0" y="0" xlink:href="#rect3222" transform="translate(0,103.94969)" width="128" height="128"/>
+      <use x="0" y="0" xlink:href="#rect3222" transform="translate(104,103.94969)" width="128" height="128"/>
+    </g>
+  </g>
+</svg>

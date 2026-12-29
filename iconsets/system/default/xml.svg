@@ -1,0 +1,210 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="16" height="16" version="1.0" viewBox="0 0 128 128">
+  <defs>
+    <radialGradient id="radialGradient12454" cx="52" cy="-31" r="136.0037" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="1"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient gradientUnits="userSpaceOnUse" r="136.0037" cy="-31" cx="52" id="radialGradient5295">
+      <stop offset="0" stop-color="#c6c6c6" stop-opacity="1"/>
+      <stop offset="0.52140325" stop-color="#EEEEEE"/>
+      <stop offset="1" stop-color="#c6c6c6" stop-opacity="1"/>
+    </radialGradient>
+    <linearGradient id="XMLID_100_" gradientUnits="userSpaceOnUse" x1="12.3638" y1="104.1768" x2="13.5162" y2="105.6677" gradientTransform="translate(92,-19)">
+      <stop offset="0" stop-color="#131313" stop-opacity="1"/>
+      <stop offset="1" stop-color="#4e4e4e" stop-opacity="1"/>
+    </linearGradient>
+    <linearGradient id="XMLID_99_" gradientUnits="userSpaceOnUse" x1="55.9526" y1="81" x2="55.9526" y2="80" gradientTransform="matrix(0.98068,0,0,0.98018,9.35256,9.58575)">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#EEEEEE"/>
+    </linearGradient>
+    <linearGradient id="XMLID_96_" gradientUnits="userSpaceOnUse" x1="44" y1="44" x2="44" y2="40">
+      <stop offset="0.5" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#EEEEEC"/>
+    </linearGradient>
+    <linearGradient id="XMLID_95_" gradientUnits="userSpaceOnUse" x1="24" y1="40" x2="24" y2="20">
+      <stop offset="0.5" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#EEEEEC"/>
+    </linearGradient>
+    <linearGradient id="XMLID_94_" gradientUnits="userSpaceOnUse" x1="9" y1="24.324116" x2="106.55763" y2="53.655067">
+      <stop offset="0" stop-color="#555753"/>
+      <stop offset="0.6272" stop-color="#2E2E2E"/>
+      <stop offset="1" stop-color="#2E2E2E"/>
+    </linearGradient>
+    <linearGradient id="XMLID_93_" gradientUnits="userSpaceOnUse" x1="56.0005" y1="81" x2="56.0005" y2="7.0005" gradientTransform="matrix(0.97501,0,0,0.99342,9.41091,9.67143)">
+      <stop offset="0" stop-color="#BBBBBB"/>
+      <stop offset="0.5885" stop-color="#9F9F9F"/>
+      <stop offset="1" stop-color="#888888"/>
+    </linearGradient>
+    <linearGradient xlink:href="#XMLID_95_" id="linearGradient3134" gradientUnits="userSpaceOnUse" x1="24" y1="40" x2="24" y2="20" gradientTransform="matrix(1.46683,0,0,1.14375,0.53077,1.80377)"/>
+    <linearGradient xlink:href="#XMLID_96_" id="linearGradient3136" gradientUnits="userSpaceOnUse" x1="44" y1="44" x2="44" y2="40" gradientTransform="matrix(1.04816,0,0,1.33333,16.44729,-12.53333)"/>
+    <linearGradient xlink:href="#XMLID_95_" id="linearGradient3140" gradientUnits="userSpaceOnUse" x1="24" y1="40" x2="24" y2="20" gradientTransform="translate(4,16)"/>
+    <linearGradient xlink:href="#radialGradient5295" id="linearGradient9764" gradientUnits="userSpaceOnUse" x1="8" y1="40.665478" x2="120" y2="64" gradientTransform="matrix(1,0,0,1.07921,0,-9.18812)"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10356" gradientUnits="userSpaceOnUse" gradientTransform="translate(-4,-19)" x1="11.3643" y1="107.1777" x2="12.5167" y2="108.6687"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10358" gradientUnits="userSpaceOnUse" gradientTransform="translate(-4,-19)" x1="14.3643" y1="110.1777" x2="15.5172" y2="111.6694"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10360" gradientUnits="userSpaceOnUse" gradientTransform="translate(-4,-19)" x1="15.3643" y1="107.1777" x2="16.5167" y2="108.6687"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10364" gradientUnits="userSpaceOnUse" gradientTransform="translate(4,-19)" x1="10.3643" y1="110.1777" x2="11.5172" y2="111.6694"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10366" gradientUnits="userSpaceOnUse" gradientTransform="translate(4,-19)" x1="11.3643" y1="107.1777" x2="12.5167" y2="108.6687"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10368" gradientUnits="userSpaceOnUse" gradientTransform="translate(4,-19)" x1="14.3643" y1="110.1777" x2="15.5167" y2="111.6687"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10370" gradientUnits="userSpaceOnUse" gradientTransform="translate(4,-19)" x1="8.3643" y1="104.1777" x2="9.5167" y2="105.6687"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10372" gradientUnits="userSpaceOnUse" gradientTransform="translate(4,-19)" x1="15.3643" y1="107.1777" x2="16.5167" y2="108.6687"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10374" gradientUnits="userSpaceOnUse" gradientTransform="translate(4,-19)" x1="12.3643" y1="104.1777" x2="13.5167" y2="105.6687"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10376" gradientUnits="userSpaceOnUse" gradientTransform="translate(12,-19)" x1="10.3643" y1="110.1777" x2="11.5172" y2="111.6694"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10378" gradientUnits="userSpaceOnUse" gradientTransform="translate(12,-19)" x1="11.3643" y1="107.1777" x2="12.5167" y2="108.6687"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10380" gradientUnits="userSpaceOnUse" gradientTransform="translate(12,-19)" x1="14.3643" y1="110.1777" x2="15.5167" y2="111.6687"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10382" gradientUnits="userSpaceOnUse" gradientTransform="translate(12,-19)" x1="8.3643" y1="104.1777" x2="9.5167" y2="105.6687"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10384" gradientUnits="userSpaceOnUse" gradientTransform="translate(12,-19)" x1="15.3643" y1="107.1777" x2="16.5167" y2="108.6687"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10386" gradientUnits="userSpaceOnUse" gradientTransform="translate(12,-19)" x1="12.3643" y1="104.1777" x2="13.5167" y2="105.6687"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10388" gradientUnits="userSpaceOnUse" gradientTransform="translate(20,-19)" x1="10.3643" y1="110.1777" x2="11.5167" y2="111.6687"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10390" gradientUnits="userSpaceOnUse" gradientTransform="translate(20,-19)" x1="11.3643" y1="107.1777" x2="12.5167" y2="108.6687"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10392" gradientUnits="userSpaceOnUse" gradientTransform="translate(20,-19)" x1="14.3643" y1="110.1777" x2="15.5167" y2="111.6687"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10394" gradientUnits="userSpaceOnUse" gradientTransform="translate(20,-19)" x1="8.3643" y1="104.1777" x2="9.5161" y2="105.6679"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10396" gradientUnits="userSpaceOnUse" gradientTransform="translate(20,-19)" x1="15.3643" y1="107.1777" x2="16.5167" y2="108.6687"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10398" gradientUnits="userSpaceOnUse" gradientTransform="translate(20,-19)" x1="12.3643" y1="104.1777" x2="13.5167" y2="105.6687"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10400" gradientUnits="userSpaceOnUse" gradientTransform="translate(28,-19)" x1="10.3643" y1="110.1777" x2="11.5167" y2="111.6687"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10402" gradientUnits="userSpaceOnUse" gradientTransform="translate(28,-19)" x1="11.3643" y1="107.1777" x2="12.5167" y2="108.6687"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10404" gradientUnits="userSpaceOnUse" gradientTransform="translate(28,-19)" x1="14.3643" y1="110.1777" x2="15.5167" y2="111.6687"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10406" gradientUnits="userSpaceOnUse" gradientTransform="translate(28,-19)" x1="8.3638" y1="104.1768" x2="9.5162" y2="105.6677"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10408" gradientUnits="userSpaceOnUse" gradientTransform="translate(28,-19)" x1="15.3643" y1="107.1777" x2="16.5167" y2="108.6687"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10410" gradientUnits="userSpaceOnUse" gradientTransform="translate(28,-19)" x1="12.3638" y1="104.1768" x2="13.5162" y2="105.6677"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10412" gradientUnits="userSpaceOnUse" gradientTransform="translate(36,-19)" x1="10.3643" y1="110.1777" x2="11.5167" y2="111.6687"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10414" gradientUnits="userSpaceOnUse" gradientTransform="translate(36,-19)" x1="11.3638" y1="107.1768" x2="12.5167" y2="108.6684"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10416" gradientUnits="userSpaceOnUse" gradientTransform="translate(36,-19)" x1="14.3643" y1="110.1777" x2="15.5167" y2="111.6687"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10418" gradientUnits="userSpaceOnUse" gradientTransform="translate(36,-19)" x1="8.3638" y1="104.1768" x2="9.5162" y2="105.6677"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10420" gradientUnits="userSpaceOnUse" gradientTransform="translate(36,-19)" x1="15.3638" y1="107.1768" x2="16.5167" y2="108.6684"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10422" gradientUnits="userSpaceOnUse" gradientTransform="translate(36,-19)" x1="12.3638" y1="104.1768" x2="13.5162" y2="105.6677"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10424" gradientUnits="userSpaceOnUse" gradientTransform="translate(44,-19)" x1="10.3643" y1="110.1777" x2="11.5167" y2="111.6687"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10426" gradientUnits="userSpaceOnUse" gradientTransform="translate(44,-19)" x1="11.3638" y1="107.1768" x2="12.5162" y2="108.6677"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10428" gradientUnits="userSpaceOnUse" gradientTransform="translate(44,-19)" x1="14.3643" y1="110.1777" x2="15.5167" y2="111.6687"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10430" gradientUnits="userSpaceOnUse" gradientTransform="translate(44,-19)" x1="8.3638" y1="104.1768" x2="9.5162" y2="105.6677"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10432" gradientUnits="userSpaceOnUse" gradientTransform="translate(44,-19)" x1="15.3638" y1="107.1768" x2="16.5167" y2="108.6684"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10434" gradientUnits="userSpaceOnUse" gradientTransform="translate(44,-19)" x1="12.3638" y1="104.1768" x2="13.5162" y2="105.6677"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10436" gradientUnits="userSpaceOnUse" gradientTransform="translate(52,-19)" x1="10.3633" y1="110.1768" x2="11.5163" y2="111.6684"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10438" gradientUnits="userSpaceOnUse" gradientTransform="translate(52,-19)" x1="11.3638" y1="107.1768" x2="12.5162" y2="108.6677"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10440" gradientUnits="userSpaceOnUse" gradientTransform="translate(52,-19)" x1="14.3643" y1="110.1777" x2="15.5167" y2="111.6687"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10442" gradientUnits="userSpaceOnUse" gradientTransform="translate(52,-19)" x1="8.3638" y1="104.1768" x2="9.5162" y2="105.6677"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10444" gradientUnits="userSpaceOnUse" gradientTransform="translate(52,-19)" x1="15.3638" y1="107.1768" x2="16.5167" y2="108.6684"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10446" gradientUnits="userSpaceOnUse" gradientTransform="translate(52,-19)" x1="12.3638" y1="104.1768" x2="13.5162" y2="105.6677"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10448" gradientUnits="userSpaceOnUse" gradientTransform="translate(60,-19)" x1="10.3647" y1="110.1787" x2="11.5172" y2="111.6696"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10450" gradientUnits="userSpaceOnUse" gradientTransform="translate(60,-19)" x1="11.3643" y1="107.1777" x2="12.5172" y2="108.6694"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10452" gradientUnits="userSpaceOnUse" gradientTransform="translate(60,-19)" x1="14.3643" y1="110.1777" x2="15.5172" y2="111.6694"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10454" gradientUnits="userSpaceOnUse" gradientTransform="translate(60,-19)" x1="8.3643" y1="104.1777" x2="9.5167" y2="105.6687"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10456" gradientUnits="userSpaceOnUse" gradientTransform="translate(60,-19)" x1="15.3643" y1="107.1777" x2="16.5172" y2="108.6694"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10458" gradientUnits="userSpaceOnUse" gradientTransform="translate(60,-19)" x1="12.3643" y1="104.1777" x2="13.5167" y2="105.6687"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10460" gradientUnits="userSpaceOnUse" gradientTransform="translate(68,-19)" x1="10.3643" y1="110.1777" x2="11.5172" y2="111.6694"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10462" gradientUnits="userSpaceOnUse" gradientTransform="translate(68,-19)" x1="11.3643" y1="107.1777" x2="12.5167" y2="108.6687"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10464" gradientUnits="userSpaceOnUse" gradientTransform="translate(68,-19)" x1="14.3643" y1="110.1777" x2="15.5172" y2="111.6694"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10466" gradientUnits="userSpaceOnUse" gradientTransform="translate(68,-19)" x1="8.3643" y1="104.1777" x2="9.5167" y2="105.6687"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10468" gradientUnits="userSpaceOnUse" gradientTransform="translate(68,-19)" x1="15.3643" y1="107.1777" x2="16.5167" y2="108.6687"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10470" gradientUnits="userSpaceOnUse" gradientTransform="translate(68,-19)" x1="12.3638" y1="104.1768" x2="13.5167" y2="105.6684"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10472" gradientUnits="userSpaceOnUse" gradientTransform="translate(76,-19)" x1="10.3643" y1="110.1777" x2="11.5172" y2="111.6694"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10474" gradientUnits="userSpaceOnUse" gradientTransform="translate(76,-19)" x1="11.3643" y1="107.1777" x2="12.5167" y2="108.6687"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10476" gradientUnits="userSpaceOnUse" gradientTransform="translate(76,-19)" x1="14.3643" y1="110.1777" x2="15.5172" y2="111.6694"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10478" gradientUnits="userSpaceOnUse" gradientTransform="translate(76,-19)" x1="8.3638" y1="104.1768" x2="9.5167" y2="105.6684"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10480" gradientUnits="userSpaceOnUse" gradientTransform="translate(76,-19)" x1="15.3643" y1="107.1777" x2="16.5167" y2="108.6687"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10482" gradientUnits="userSpaceOnUse" gradientTransform="translate(76,-19)" x1="12.3638" y1="104.1768" x2="13.5167" y2="105.6684"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10484" gradientUnits="userSpaceOnUse" gradientTransform="translate(84,-19)" x1="10.3643" y1="110.1777" x2="11.5167" y2="111.6687"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10486" gradientUnits="userSpaceOnUse" gradientTransform="translate(84,-19)" x1="11.3643" y1="107.1777" x2="12.5167" y2="108.6687"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10488" gradientUnits="userSpaceOnUse" gradientTransform="translate(84,-19)" x1="14.3643" y1="110.1777" x2="15.5167" y2="111.6687"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10490" gradientUnits="userSpaceOnUse" gradientTransform="translate(84,-19)" x1="8.3638" y1="104.1768" x2="9.5167" y2="105.6684"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10492" gradientUnits="userSpaceOnUse" gradientTransform="translate(84,-19)" x1="15.3638" y1="107.1768" x2="16.5167" y2="108.6684"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10494" gradientUnits="userSpaceOnUse" gradientTransform="translate(84,-19)" x1="12.3638" y1="104.1768" x2="13.5167" y2="105.6684"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10496" gradientUnits="userSpaceOnUse" gradientTransform="translate(92,-19)" x1="10.3643" y1="110.1777" x2="11.5167" y2="111.6687"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10498" gradientUnits="userSpaceOnUse" gradientTransform="translate(92,-19)" x1="11.3638" y1="107.1768" x2="12.5167" y2="108.6684"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient10500" gradientUnits="userSpaceOnUse" gradientTransform="translate(92,-19)" x1="8.3638" y1="104.1768" x2="9.5162" y2="105.6677"/>
+    <linearGradient xlink:href="#radialGradient12454" id="linearGradient12462" gradientUnits="userSpaceOnUse" x1="64" y1="17.358589" x2="64" y2="65.874321" gradientTransform="matrix(1,0,0,1.07921,0,-9.18812)"/>
+    <linearGradient xlink:href="#XMLID_100_" id="linearGradient3784" gradientUnits="userSpaceOnUse" gradientTransform="translate(-4,-19)" x1="11.3643" y1="107.1777" x2="12.5167" y2="108.6687"/>
+  </defs>
+  <g>
+    <g transform="matrix(1.07143,0,0,1.17457,4,5.12069)" opacity="0.81111109" fill="#000000" fill-opacity="1">
+      <path d="M 3,0 C 1.35,0 0,1.35 0,3 L 0,93 C 0,94.65 1.35,96 3,96 L 109,96 C 110.65,96 112,94.65 112,93 L 112,3 C 112,1.35 110.65,0 109,0 L 3,0 z " fill="#000000" fill-opacity="1"/>
+    </g>
+    <path d="M 11,8.07921 C 9.35,8.07921 8,9.53614 8,11.31683 L 8,108.44554 C 8,110.22623 9.35,111.68317 11,111.68317 L 117.00001,111.68317 C 118.64999,111.68317 120,110.22623 120,108.44554 L 120,11.31683 C 120,9.53614 118.64999,8.07921 117.00001,8.07921 L 11,8.07921 z " fill="url(#linearGradient9764)" fill-opacity="1"/>
+    <path d="M 17.21101,16.6254 C 16.67281,16.6254 16.236,17.07045 16.236,17.61882 L 16.236,89.14533 C 16.236,89.69469 16.67281,90.13875 17.21101,90.13875 L 110.81225,90.13875 C 111.35143,90.13875 111.78726,89.69469 111.78726,89.14533 L 111.78726,17.61882 C 111.78726,17.07045 111.35143,16.6254 110.81225,16.6254 L 17.21101,16.6254 z " fill="url(#XMLID_93_)"/>
+    <rect x="17.137426" y="17.605576" width="93.748405" height="71.70948"/>
+    <g transform="matrix(0.97814,0,0,0.99163,9.23556,9.66106)">
+      <path d="M 103,76 C 103,77.65 101.65,79 100,79 L 12,79 C 10.35,79 9,77.65 9,76 L 9,12 C 9,10.35 10.35,9 12,9 L 100,9 C 101.65,9 103,10.35 103,12 L 103,76 z " fill="url(#XMLID_94_)"/>
+    </g>
+    <path d="M 18.03885,53.87216 C 55.81283,31.94961 92.15773,26.85739 109.98441,25.74267 L 109.98441,18.58575 L 18.03885,18.58575 L 18.03885,53.87216 z " opacity="0.05" fill="#ffffff"/>
+    <path d="M 47.46923,38.40389 L 24,47.55391 L 24,42.6495 L 39.64664,36.11638 L 24,29.58326 L 24,24.67884 L 47.46923,34.16742 L 47.46923,38.40389 z " opacity="0.9" fill="url(#linearGradient3134)"/>
+    <path d="M 70.95183,46.13334 L 54.1812,46.13334 L 54.1812,40.8 L 70.95183,40.8 L 70.95183,46.13334 z " opacity="0.9" fill="url(#linearGradient3136)"/>
+    <path d="M 60,60 L 44,60 L 44,56 L 60,56 L 60,60 z " transform="matrix(1.17918,0,0,2,1.24891,-72.53333)" opacity="0.2" fill="#ffffff" fill-opacity="1"/>
+    <path d="M 36,48 L 20,56 L 20,51.712 L 30.667,46 L 20,40.288 L 20,36 L 36,44.296 L 36,48 z " transform="matrix(1.46683,0,0,1.14375,-5.33654,-16.49629)" opacity="0.4" fill="url(#linearGradient3140)"/>
+    <path d="M 112,88.71749 L 111.47338,88 L 17.06852,88 L 16.44874,88.60869 C 16.61349,88.81257 16.85082,88.94587 17.12835,88.96547 L 111.34392,88.98018 C 111.59792,88.98018 111.82543,88.87726 112,88.71749 z " fill="url(#XMLID_99_)"/>
+    <path d="M 11,8.07921 C 9.35,8.07921 8,9.53614 8,11.31683 L 8,108.44554 C 8,109.41314 8.4025,110.27916 9.03125,110.87376 C 9.02403,110.78181 9,110.69787 9,110.60396 L 9,12.39604 C 9,10.61535 10.31691,9.15842 11.9375,9.15842 L 116.0625,9.15842 C 117.68308,9.15842 118.95136,10.61618 119,12.39604 C 119.68573,37.48845 119,110.60396 119,110.60396 C 119,110.69787 118.97597,110.78181 118.96875,110.87376 C 119.5975,110.27916 120,109.41314 120,108.44554 L 120,11.31683 C 120,9.53614 118.64998,8.07921 117,8.07921 L 11,8.07921 z " opacity="0.9" fill="url(#linearGradient12462)" fill-opacity="1"/>
+    <g transform="translate(0,-43.68254)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none">
+      <circle transform="translate(8,54.41587)" r="1" cy="86" cx="101" fill="url(#linearGradient10500)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="89" cx="104" fill="url(#linearGradient10498)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="92" cx="103" fill="url(#linearGradient10496)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="86" cx="97" fill="url(#linearGradient10494)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="89" cx="100" fill="url(#linearGradient10492)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="86" cx="93" fill="url(#linearGradient10490)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="92" cx="99" fill="url(#linearGradient10488)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="89" cx="96" fill="url(#linearGradient10486)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="92" cx="95" fill="url(#linearGradient10484)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="86" cx="89" fill="url(#linearGradient10482)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="89" cx="92" fill="url(#linearGradient10480)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="86" cx="85" fill="url(#linearGradient10478)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="92" cx="91" fill="url(#linearGradient10476)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="89" cx="88" fill="url(#linearGradient10474)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="92" cx="87" fill="url(#linearGradient10472)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="86" cx="81" fill="url(#linearGradient10470)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="89" cx="84" fill="url(#linearGradient10468)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="86" cx="77" fill="url(#linearGradient10466)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="92" cx="83" fill="url(#linearGradient10464)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="89" cx="80" fill="url(#linearGradient10462)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="92" cx="79" fill="url(#linearGradient10460)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="86" cx="73" fill="url(#linearGradient10458)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="89" cx="76" fill="url(#linearGradient10456)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="86" cx="69" fill="url(#linearGradient10454)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="92" cx="75" fill="url(#linearGradient10452)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="89" cx="72" fill="url(#linearGradient10450)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="92" cx="71" fill="url(#linearGradient10448)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="86" cx="65" fill="url(#linearGradient10446)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="89" cx="68" fill="url(#linearGradient10444)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="86" cx="61" fill="url(#linearGradient10442)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="92" cx="67" fill="url(#linearGradient10440)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="89" cx="64" fill="url(#linearGradient10438)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="92" cx="63" fill="url(#linearGradient10436)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="86" cx="57" fill="url(#linearGradient10434)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="89" cx="60" fill="url(#linearGradient10432)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="86" cx="53" fill="url(#linearGradient10430)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="92" cx="59" fill="url(#linearGradient10428)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="89" cx="56" fill="url(#linearGradient10426)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="92" cx="55" fill="url(#linearGradient10424)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="86" cx="49" fill="url(#linearGradient10422)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="89" cx="52" fill="url(#linearGradient10420)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="86" cx="45" fill="url(#linearGradient10418)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="92" cx="51" fill="url(#linearGradient10416)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="89" cx="48" fill="url(#linearGradient10414)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="92" cx="47" fill="url(#linearGradient10412)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="86" cx="41" fill="url(#linearGradient10410)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="89" cx="44" fill="url(#linearGradient10408)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="86" cx="37" fill="url(#linearGradient10406)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="92" cx="43" fill="url(#linearGradient10404)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="89" cx="40" fill="url(#linearGradient10402)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="92" cx="39" fill="url(#linearGradient10400)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="86" cx="33" fill="url(#linearGradient10398)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="89" cx="36" fill="url(#linearGradient10396)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="86" cx="29" fill="url(#linearGradient10394)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="92" cx="35" fill="url(#linearGradient10392)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="89" cx="32" fill="url(#linearGradient10390)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="92" cx="31" fill="url(#linearGradient10388)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="86" cx="25" fill="url(#linearGradient10386)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="89" cx="28" fill="url(#linearGradient10384)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="86" cx="21" fill="url(#linearGradient10382)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="92" cx="27" fill="url(#linearGradient10380)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="89" cx="24" fill="url(#linearGradient10378)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="92" cx="23" fill="url(#linearGradient10376)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="86" cx="17" fill="url(#linearGradient10374)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="89" cx="20" fill="url(#linearGradient10372)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="86" cx="13" fill="url(#linearGradient10370)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="92" cx="19" fill="url(#linearGradient10368)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="89" cx="16" fill="url(#linearGradient10366)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="92" cx="15" fill="url(#linearGradient10364)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="89" cx="12" fill="url(#linearGradient10360)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="92" cx="11" fill="url(#linearGradient10358)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle transform="translate(8,54.41587)" r="1" cy="89" cx="8" fill="url(#linearGradient10356)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+      <circle cx="8" cy="89" r="1" transform="translate(9,51.41587)" fill="url(#linearGradient3784)" stroke="#000000" stroke-opacity="1" stroke-width="0.1" stroke-miterlimit="4" stroke-dasharray="none"/>
+    </g>
+  </g>
+</svg>

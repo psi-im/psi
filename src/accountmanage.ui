@@ -15,7 +15,7 @@
   </property>
   <property name="windowIcon">
    <iconset>
-    <normaloff>:/iconsets/system/default/account.png</normaloff>:/iconsets/system/default/account.png</iconset>
+    <normaloff>:/iconsets/system/default/account.svg</normaloff>:/iconsets/system/default/account.svg</iconset>
   </property>
   <layout class="QVBoxLayout" name="_2">
    <item>

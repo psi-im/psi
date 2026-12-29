@@ -1,0 +1,107 @@
+# Default system and roster artwork
+
+Psi and Psi+ share the same icon names. CMake selects the brand artwork in
+`icondef.xml.in` and `iconsets.qrc.in`. The standalone system manifest is
+the Psi version, with an empty logo prefix.
+
+## Sources
+
+* The gold and silver stars use Jason Kim's original star artwork from
+  [Psi+ maintenance](https://github.com/psi-plus/maintenance/tree/baa7434de96c9114108b624ebe75fa54c7fa57fd/artwork)
+  (`psi_star.svg`, also available as `psi_star.ai`). The state badges and
+  winter hat follow the Stellar3 set by Remko Tronçon. The Psi and Psi+
+  marks use `psi.svg` and `psi-plus.svg` from the same artwork directory.
+* The icons below adapt KDE Oxygen artwork by the Oxygen Team, including
+  David Vignoni, from Rischio Cinico's
+  [Oxygen SVG pack for Psi](https://github.com/psi-im/resources/blob/e4e54a06c0e0906ad88191f980f513121e9ff12f/iconsets/system/oxygen-svg.jisp).
+  The adaptations use logical dimensions, simplified paths and gradients,
+  and omit editor data, unsupported effects and embedded bitmaps.
+  Original authors retain their copyrights and license terms.
+* The existing OMEMO, XMPP and topic artwork keeps its original credits.
+  Other new artwork is drawn for Psi. The original Crystal and Stellar3
+  credits in the manifests also cover the retained PNG animation strips.
+
+## Updating the icons
+
+Use the intended logical size for the root width and height, usually 16,
+and keep a viewBox for scaling. Preserve the old action identifiers.
+PNG strips use square frames played by `Anim`. Platform installers also
+use the numbered PNG application logos outside the Qt resource file.
+
+Run the `bundledIcons` case in `mam_emoji_support_test` to load both packs
+and check the scalable and legacy rendering paths.
+
+## Oxygen source files
+
+| System SVG | Oxygen archive entry |
+| --- | --- |
+| `action_button_send.svg` | `send/key-enter.svgz` |
+| `action_paste_and_send.svg` | `common/edit-paste.svgz` |
+| `action_templates_edit.svg` | `common/document-edit.svgz` |
+| `activity.svg` | `applications-toys.svgz` |
+| `addx.svg` | `common/list-add.svgz` |
+| `advanced.svg` | `preferences/preferences-other.svgz` |
+| `appearance.svg` | `preferences/preferences-desktop-color.svgz` |
+| `apply.svg` | `common/dialog-ok-apply.svgz` |
+| `arrow_down.svg` | `common/arrow-down.svgz` |
+| `arrow_left.svg` | `common/arrow-left.svgz` |
+| `arrow_right.svg` | `common/arrow-right.svgz` |
+| `arrow_up.svg` | `common/arrow-up.svgz` |
+| `avcall.svg` | `chat/call-start.svgz` |
+| `cancel.svg` | `common/dialog-cancel.svgz` |
+| `chatclear.svg` | `common/draw-eraser.svgz` |
+| `close.svg` | `common/dialog-close.svgz` |
+| `cm_check.svg` | `common/checkbox.svgz` |
+| `cm_uncheck.svg` | `common/checkbox2.svgz` |
+| `enable-groups.svg` | `main/view-group.svgz` |
+| `events.svg` | `common/dialog-warning.svgz` |
+| `eye_blue.svg` | `users/layer-visible-on.svgz` |
+| `gstreamer-logo-50.svg` | `logos/gstreamer-logo.svg` |
+| `help.svg` | `main/help-contextual.svgz` |
+| `history.svg` | `common/view-history.svgz` |
+| `info.svg` | `common/dialog-information.svgz` |
+| `jabber.svg` | `im-jabber.svgz` |
+| `key.svg` | `encryption/gpg-yes.svg` |
+| `key_bad.svg` | `encryption/gpg-bad.svg` |
+| `key_disabled.svg` | `encryption/gpg-no.svg` |
+| `key_unknown.svg` | `encryption/gpg-unknown.svg` |
+| `mood.svg` | `help-feedback.svgz` |
+| `notification_chat_delivery_ok.svg` | `chat/notification_chat_delivered.svgz` |
+| `notification_chat_info.svg` | `common/dialog-information.svgz` |
+| `notification_chat_receive.svg` | `chat/notification_chat_receive.svgz` |
+| `notification_chat_send.svg` | `chat/notification_chat_send.svgz` |
+| `notification_chat_time.svg` | `clock.svgz` |
+| `ok.svg` | `common/dialog-ok.svgz` |
+| `options.svg` | `preferences/configure.svgz` |
+| `play.svg` | `chat/media-playback-start.svgz` |
+| `play_sounds.svg` | `preferences/preferences-desktop-sound.svgz` |
+| `plugins.svg` | `preferences/preferences-plugin.svgz` |
+| `publish_tune.svg` | `audio-volume-high.svgz` |
+| `quit.svg` | `main/application-exit.svgz` |
+| `reload.svg` | `common/view-refresh.svgz` |
+| `remove.svg` | `common/trash-empty.svgz` |
+| `save.svg` | `common/document-save.svgz` |
+| `send.svg` | `send/mail-message.svgz` |
+| `share_file.svg` | `send/mail-folder-outbox.svgz` |
+| `smile.svg` | `chat/smile.svgz` |
+| `start-chat.svg` | `view-conversation-balloon.svgz` |
+| `stop.svg` | `users/process-stop.svgz` |
+| `text.svg` | `chat/preferences-desktop-font.svgz` |
+| `time.svg` | `clock.svgz` |
+| `vcard.svg` | `users/view-pim-contacts.svgz` |
+| `voice.svg` | `chat/call-start.svgz` |
+| `whiteboarding/add_text.svg` | `whiteboarding/insert-text.svgz` |
+| `whiteboarding/draw_circles.svg` | `whiteboarding/draw-circle.svgz` |
+| `whiteboarding/draw_ellipses.svg` | `whiteboarding/draw-ellipse.svgz` |
+| `whiteboarding/draw_lines.svg` | `whiteboarding/draw-line.svgz` |
+| `whiteboarding/draw_paths.svg` | `whiteboarding/draw-path.svgz` |
+| `whiteboarding/draw_rectangles.svg` | `whiteboarding/draw-rectangle.svgz` |
+| `whiteboarding/erase.svg` | `common/draw-eraser.svgz` |
+| `whiteboarding/group.svg` | `whiteboarding/object-group.svgz` |
+| `whiteboarding/rotate.svg` | `whiteboarding/transform-rotate.svgz` |
+| `whiteboarding/save.svg` | `common/document-save.svgz` |
+| `whiteboarding/scale.svg` | `whiteboarding/transform-scale.svgz` |
+| `whiteboarding/select.svg` | `whiteboarding/edit-select.svgz` |
+| `whiteboarding/translate.svg` | `whiteboarding/transform-move.svgz` |
+| `whiteboarding/ungroup.svg` | `whiteboarding/object-ungroup.svgz` |
+| `xml.svg` | `tools/utilities-terminal.svgz` |

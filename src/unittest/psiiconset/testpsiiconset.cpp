@@ -29,7 +29,7 @@ private slots:
     // from this test: just run "./testpsiiconset testLoadImage"
     void testLoadImage()
     {
-        QImage *img = new QImage(":iconsets/system/default/psimain.png");
+        QImage *img = new QImage(":iconsets/system/default/logo_16.svg");
         delete img;
     }
 

@@ -321,7 +321,7 @@ public:
     QString            sound;
     QString            mime;
 
-    Impix                         impix;
+    mutable Impix                 impix;
     std::unique_ptr<Anim>         anim;
     std::shared_ptr<QSvgRenderer> svgRenderer;
     QIcon                        *icon = nullptr;
@@ -405,14 +405,15 @@ QImage PsiIcon::image(const QSize &desiredSize) const
 
     auto img = d->impix.image();
     if (d->svgRenderer) {
-        QSize sz = d->svgRenderer->defaultSize().scaled(desiredSize, Qt::KeepAspectRatio);
+        QSize sz = d->svgRenderer->defaultSize();
+        if (!desiredSize.isEmpty())
+            sz.scale(desiredSize, Qt::KeepAspectRatio);
         if (!img.isNull() && img.size() == sz)
             return img;
         img = QImage(sz, QImage::Format_ARGB32_Premultiplied);
         img.fill(Qt::transparent);
         QPainter p(&img);
         d->svgRenderer->render(&p);
-        // d->impix.setImage(img); // we need some mutable member to chache this.
     }
     return img;
 }
@@ -421,7 +422,14 @@ QImage PsiIcon::image(const QSize &desiredSize) const
  * Returns Impix of first animation frame.
  * \sa setImpix()
  */
-const Impix &PsiIcon::impix() const { return d->impix; }
+const Impix &PsiIcon::impix() const
+{
+    // Legacy consumers (alerts, file transfers) request the first frame without a size.
+    // Keep this fallback separate from the scalable engine used by QIcon.
+    if (d->svgRenderer && d->impix.isNull())
+        d->impix.setImage(image());
+    return d->impix;
+}
 
 /**
  * Returns Impix of current animation frame.
@@ -432,7 +440,7 @@ const Impix &PsiIcon::frameImpix() const
     if (d->anim) {
         return d->anim->frameImpix();
     }
-    return d->impix;
+    return impix();
 }
 
 /**
@@ -708,6 +716,10 @@ bool PsiIcon::loadFromData(const QString &mime, const QByteArray &ba, bool isAni
         return ret;
 
     detach();
+    delete d->icon;
+    d->icon        = nullptr;
+    d->impix       = Impix();
+    d->anim.reset();
     d->rawData     = ba;
     d->scalable    = isScalable;
     d->svgRenderer = nullptr;
