@@ -953,12 +953,10 @@ void PsiChatDlg::setLooks()
     updateCountVisibility();
     updateContactAdding();
 
-    // toolbuttons
-    QIcon i;
-    i.addPixmap(IconsetFactory::icon("psi/cryptoNo").impix(), QIcon::Normal, QIcon::Off);
-    i.addPixmap(IconsetFactory::icon("psi/cryptoYes").impix(), QIcon::Normal, QIcon::On);
-    actions_->action("chat_pgp")->setPsiIcon(nullptr);
-    actions_->action("chat_pgp")->setIcon(i);
+    // Keep the icon engine when changing themes or toggling compact mode.
+    auto *encryption = actions_->action("chat_pgp");
+    encryption->setPsiIcon(selectedEncryptionMethod_.isEmpty() ? "psi/cryptoNo" : "psi/cryptoYes");
+    ui_.tb_pgp->setIcon(encryption->icon());
 }
 
 void PsiChatDlg::setShortcuts()
@@ -1574,11 +1572,10 @@ void PsiChatDlg::updateEncryption()
     const auto    methods    = controller->methods(XMPP::EncryptionMethod::XmppStanza);
     const bool    hasMethods = !methods.isEmpty() || !methodId.isEmpty();
 
-    const QIcon encryptionIcon = IconsetFactory::icon(methodId.isEmpty() ? "psi/cryptoNo" : "psi/cryptoYes").icon();
-    action->setIcon(encryptionIcon);
+    action->setPsiIcon(methodId.isEmpty() ? "psi/cryptoNo" : "psi/cryptoYes");
     action->setEnabled(hasMethods);
     action->setChecked(!methodId.isEmpty());
-    ui_.tb_pgp->setIcon(encryptionIcon);
+    ui_.tb_pgp->setIcon(action->icon());
 
     const auto info = controller->methodInfo(methodId);
     if (methodId.isEmpty()) {
