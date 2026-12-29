@@ -85,6 +85,7 @@ QPixmap SvgIconEngine::pixmap(const QSize &size, QIcon::Mode mode, QIcon::State 
         cache.push_back(CacheEntry { QPixmapCache::insert(pm), size });
         if (cache.size() > 5) {
             QPixmapCache::remove(cache.front().key);
+            cache.pop_front();
         }
     };
 
