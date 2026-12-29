@@ -1685,7 +1685,9 @@ void MainWin::trayClicked(const QPoint &, int button)
     }
 #endif
 
-    if (button == Qt::MiddleButton) {
+    if (button == Qt::MiddleButton
+        || (button == Qt::LeftButton && d->nextAmount > 0
+            && PsiOptions::instance()->getOption("options.ui.systemtray.open-event-on-single-click").toBool())) {
         doRecvNextEvent();
         return;
     }

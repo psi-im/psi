@@ -54,6 +54,9 @@ QWidget *OptionsTabApplication::widget()
     // docklet
     d->ck_docklet->setToolTip(tr("Makes Psi use a docklet icon, also known as system tray icon."));
 #ifdef Q_OS_WIN
+    connect(d->ck_dockDCstyle, &QCheckBox::toggled, d, [d](bool doubleClick) {
+        d->ck_dockOpenEvent->setEnabled(d->ck_docklet->isChecked() && !doubleClick);
+    });
     d->ck_dockDCstyle->setToolTip(tr("Normally, single-clicking on the Psi docklet icon brings the main window to"
                                      " the foreground.  Check this option if you would rather use a double-click."));
 #else
@@ -139,6 +142,8 @@ void OptionsTabApplication::applyOptions()
     PsiOptions::instance()->setOption("options.auto-update.check-on-startup", d->ck_autoUpdate->isChecked());
 
     // docklet
+    PsiOptions::instance()->setOption("options.ui.systemtray.open-event-on-single-click",
+                                      d->ck_dockOpenEvent->isChecked());
     PsiOptions::instance()->setOption("options.ui.systemtray.show-details", d->ck_dockDetails->isChecked());
     PsiOptions::instance()->setOption("options.ui.systemtray.enable", d->ck_docklet->isChecked());
 #ifdef Q_OS_WIN
@@ -215,6 +220,8 @@ void OptionsTabApplication::restoreOptions()
     }
 
     // docklet
+    d->ck_dockOpenEvent->setChecked(
+        PsiOptions::instance()->getOption("options.ui.systemtray.open-event-on-single-click").toBool());
     d->ck_dockDetails->setChecked(PsiOptions::instance()->getOption("options.ui.systemtray.show-details").toBool());
     d->ck_docklet->setChecked(PsiOptions::instance()->getOption("options.ui.systemtray.enable").toBool());
 #ifdef Q_OS_WIN
@@ -291,6 +298,9 @@ void OptionsTabApplication::doEnableQuitOnClose(Qt::CheckState state)
     d->ck_dockToolMW->setEnabled(enabled);
 #ifdef Q_OS_WIN
     d->ck_dockDCstyle->setEnabled(enabled);
+    d->ck_dockOpenEvent->setEnabled(enabled && !d->ck_dockDCstyle->isChecked());
+#else
+    d->ck_dockOpenEvent->setEnabled(enabled);
 #endif
     d->ck_dockDetails->setEnabled(enabled);
     d->ck_dockHideMW->setEnabled(enabled);
