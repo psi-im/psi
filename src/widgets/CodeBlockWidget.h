@@ -51,6 +51,7 @@ public:
     QSize minimumSizeHint() const override;
 
 protected:
+    bool event(QEvent *event) override;
     void changeEvent(QEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
     void paintEvent(QPaintEvent *event) override;
@@ -68,6 +69,8 @@ private:
     QPlainTextEdit *editor_ = nullptr;
     QToolButton *languageSelector_ = nullptr;
     QMenu *languageMenu_ = nullptr;
+    QWidget *hoverTools_ = nullptr;
+    QHBoxLayout *overlayLayout_ = nullptr;
     QHBoxLayout *actionsLayout_ = nullptr;
     QAction *copyAction_ = nullptr;
     QAction *wrapAction_ = nullptr;

@@ -18,6 +18,7 @@
 #include <QFontDatabase>
 #include <QFontMetrics>
 #include <QFrame>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QJsonDocument>
@@ -51,7 +52,7 @@
 namespace {
 constexpr int HorizontalInset = 10;
 constexpr int VerticalInset = 7;
-constexpr int HeaderHeight = 27;
+constexpr int ToolHeight = 27;
 constexpr int ActionGap = 6;
 constexpr int MaximumVisibleLines = 25;
 // The bubble's theme-specific maximum width, not this hard limit, normally
@@ -240,28 +241,32 @@ CodeBlockWidget::CodeBlockWidget(QWidget *parent) : QWidget(parent)
     setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     setAutoFillBackground(false);
 
-    auto *column = new QVBoxLayout(this);
-    column->setContentsMargins(0, 0, 0, 0);
-    column->setSpacing(0);
-
-    // Header has no outer padding: the selector touches the top/right edge
-    // of the rounded parent, as in AnyKeep. Buttons sit a little to its left.
+    // Both widgets occupy the same cell. Only the visible controls intercept
+    // mouse events, leaving the rest of the first line selectable.
+    auto *grid = new QGridLayout(this);
+    grid->setContentsMargins(0, 0, 0, 0);
+    auto *codeArea = new QWidget(this);
+    grid->addWidget(codeArea, 0, 0);
     auto *header = new QWidget(this);
     header->setObjectName(QStringLiteral("mamCodeBlockHeader"));
-    header->setFixedHeight(HeaderHeight);
-    auto *top = new QHBoxLayout(header);
-    top->setContentsMargins(0, 0, 0, 0);
-    top->setSpacing(0);
-    top->addStretch(1);
+    header->setLayoutDirection(Qt::LeftToRight);
+    header->setFixedHeight(ToolHeight);
+    grid->addWidget(header, 0, 0, Qt::AlignAbsolute | Qt::AlignRight | Qt::AlignTop);
+    overlayLayout_ = new QHBoxLayout(header);
+    overlayLayout_->setContentsMargins(0, 0, 0, 0);
+    overlayLayout_->setSpacing(ActionGap);
 
-    auto *actions = new QWidget(header);
-    actionsLayout_ = new QHBoxLayout(actions);
+    // Hide the group as a unit to preserve per-action visibility rules.
+    hoverTools_ = new QWidget(header);
+    // Let narrow rows clip secondary controls before displacing Copy.
+    hoverTools_->setMinimumWidth(1);
+    hoverTools_->hide();
+    overlayLayout_->addWidget(hoverTools_);
+    actionsLayout_ = new QHBoxLayout(hoverTools_);
     actionsLayout_->setContentsMargins(0, 0, 0, 0);
     actionsLayout_->setSpacing(4);
-    top->addWidget(actions, 0, Qt::AlignVCenter);
-    top->addSpacing(ActionGap);
 
-    languageSelector_ = new QToolButton(header);
+    languageSelector_ = new QToolButton(hoverTools_);
     languageSelector_->setObjectName(QStringLiteral("mamCodeBlockLanguage"));
     languageSelector_->setToolTip(tr("Choose syntax highlighting language"));
     languageSelector_->setAccessibleName(tr("Code language"));
@@ -269,17 +274,16 @@ CodeBlockWidget::CodeBlockWidget(QWidget *parent) : QWidget(parent)
     languageSelector_->setFocusPolicy(Qt::StrongFocus);
     languageSelector_->setPopupMode(QToolButton::InstantPopup);
     languageSelector_->setToolButtonStyle(Qt::ToolButtonTextOnly);
-    languageSelector_->setFixedHeight(HeaderHeight);
-    languageSelector_->setMinimumWidth(56);
+    languageSelector_->setFixedHeight(ToolHeight);
+    languageSelector_->setMinimumWidth(1);
     languageSelector_->setStyleSheet(QStringLiteral(
         "QToolButton#mamCodeBlockLanguage { background: #494b43; color: #f0f1ec;"
         " border: 0; border-left: 1px solid #74766c;"
-        " border-top-right-radius: 7px; border-bottom-left-radius: 5px;"
+        " border-radius: 5px;"
         " padding: 0px 10px; font-weight: 500; }"
         "QToolButton#mamCodeBlockLanguage:hover { background: #62665b; }"
         "QToolButton#mamCodeBlockLanguage:pressed { background: #71776a; }"));
-    top->addWidget(languageSelector_, 0, Qt::AlignRight | Qt::AlignTop);
-    column->addWidget(header);
+    actionsLayout_->addWidget(languageSelector_);
 
     languageMenu_ = new QMenu(languageSelector_);
     languageMenu_->setObjectName(QStringLiteral("mamCodeLanguageMenu"));
@@ -297,10 +301,9 @@ CodeBlockWidget::CodeBlockWidget(QWidget *parent) : QWidget(parent)
     }
     languageSelector_->setMenu(languageMenu_);
 
-    auto *codeArea = new QWidget(this);
     codeArea->setObjectName(QStringLiteral("mamCodeBlockBody"));
     auto *bodyLayout = new QVBoxLayout(codeArea);
-    bodyLayout->setContentsMargins(HorizontalInset, 3, HorizontalInset, VerticalInset);
+    bodyLayout->setContentsMargins(HorizontalInset, VerticalInset, HorizontalInset, VerticalInset);
     bodyLayout->setSpacing(0);
 
     editor_ = new CodeEditor(codeArea);
@@ -331,7 +334,6 @@ CodeBlockWidget::CodeBlockWidget(QWidget *parent) : QWidget(parent)
     editor_->setFont(mono);
     editor_->setTabStopDistance(QFontMetricsF(mono).horizontalAdvance(QLatin1Char(' ')) * 4.0);
     bodyLayout->addWidget(editor_);
-    column->addWidget(codeArea);
 
     copyAction_ = new QAction(tr("Copy code"), this);
     copyAction_->setObjectName(QStringLiteral("mamCodeBlockCopy"));
@@ -409,7 +411,8 @@ void CodeBlockWidget::addCodeAction(QAction *action)
         "QToolButton#mamCodeBlockAction:hover { background: #656d5e; }"
         "QToolButton#mamCodeBlockAction:checked { background: #777f6f; border-color: #b4c1ab; }"
         "QToolButton#mamCodeBlockAction:pressed { background: #777f6f; }"));
-    actionsLayout_->addWidget(button);
+    auto *tools = action == copyAction_ ? overlayLayout_ : actionsLayout_;
+    tools->addWidget(button);
     actionButtons_.insert(action, button);
     connect(action, &QObject::destroyed, this, [this, action] { removeCodeAction(action); });
     updateGeometry();
@@ -422,7 +425,8 @@ void CodeBlockWidget::removeCodeAction(QAction *action)
     auto *button = actionButtons_.take(action);
     if (!button)
         return;
-    actionsLayout_->removeWidget(button);
+    button->hide();
+    button->parentWidget()->layout()->removeWidget(button);
     button->deleteLater();
     updateGeometry();
 }
@@ -608,10 +612,9 @@ void CodeBlockWidget::updateHeight()
             * QFontMetrics(editor_->font()).lineSpacing() + 3;
         editor_->setFixedHeight(editorHeight_);
     }
-    const int toolsWidth = actionsLayout_->sizeHint().width() + languageSelector_->sizeHint().width() + ActionGap;
     if (wrapAction_ && wrapAction_->isChecked()) {
         // Wrapping must not make the bubble as wide as the longest source line.
-        preferredWidth_ = std::max(420, toolsWidth);
+        preferredWidth_ = 420;
         updateGeometry();
         return;
     }
@@ -627,21 +630,23 @@ void CodeBlockWidget::updateHeight()
             break;
     }
     preferredWidth_ = std::min(MaximumPreferredWidth,
-                               std::max({ 140, widest + HorizontalInset * 2 + 12, toolsWidth }));
+                               std::max(140, widest + HorizontalInset * 2 + 12));
     updateGeometry();
 }
 
 int CodeBlockWidget::naturalWidth() const
 {
-    return std::min(MaximumPreferredWidth, std::max(
-        preferredWidth_, actionsLayout_->sizeHint().width() + languageSelector_->sizeHint().width() + ActionGap));
+    // Include the full toolbar even while collapsed so hovering never resizes a bubble.
+    const auto *copy = actionButtons_.value(copyAction_);
+    const int toolsWidth = actionsLayout_->sizeHint().width() + (copy ? copy->sizeHint().width() + ActionGap : 0);
+    return std::min(MaximumPreferredWidth, std::max(preferredWidth_, toolsWidth));
 }
 
 QSize CodeBlockWidget::sizeHint() const
 {
     if (expandedViewer_)
         return QSize(qMin(naturalWidth(), 900), 600);
-    return QSize(naturalWidth(), HeaderHeight + 3 + editorHeight_ + VerticalInset);
+    return QSize(naturalWidth(), std::max(ToolHeight, editorHeight_ + 2 * VerticalInset));
 }
 
 QSize CodeBlockWidget::minimumSizeHint() const
@@ -695,6 +700,13 @@ void CodeBlockWidget::openInWindow()
     viewer->resize(qMin(900, qMax(1, qRound(available.width() * 0.85))),
                    qMin(700, qMax(1, qRound(available.height() * 0.85))));
     viewer->show();
+}
+
+bool CodeBlockWidget::event(QEvent *event)
+{
+    if (event->type() == QEvent::Enter || event->type() == QEvent::Leave)
+        hoverTools_->setVisible(event->type() == QEvent::Enter);
+    return QWidget::event(event);
 }
 
 void CodeBlockWidget::changeEvent(QEvent *event)

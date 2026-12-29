@@ -584,11 +584,42 @@ private slots:
         // Switching the language does not replace the received text.
         QCOMPARE(block.editor()->toPlainText(), block.code());
         QVERIFY(block.formatAction() && !block.formatAction()->isEnabled());
+    }
 
-        auto *header = block.findChild<QWidget *>(QStringLiteral("mamCodeBlockHeader"));
-        QVERIFY(header);
-        QCOMPARE(block.languageSelector()->mapTo(&block, QPoint(0, 0)).x()
-                 + block.languageSelector()->width(), block.width());
+    void codeBlockControlsOverlayFirstLine()
+    {
+        CodeBlockWidget block;
+        block.setCode(QStringLiteral("x"));
+        block.show();
+        QToolButton *copy = nullptr;
+        for (auto *button : block.findChildren<QToolButton *>())
+            if (button->defaultAction() == block.copyAction())
+                copy = button;
+        QVERIFY(copy);
+        QEvent leave(QEvent::Leave);
+        for (int width : { 360, 120 }) {
+            QApplication::sendEvent(&block, &leave);
+            block.resize(width, block.sizeHint().height());
+            QCoreApplication::processEvents();
+            QVERIFY(copy->isVisible());
+            for (auto *button : block.findChildren<QToolButton *>(QStringLiteral("mamCodeBlockAction")))
+                QCOMPARE(button->isVisible(), button == copy);
+            QVERIFY(!block.languageSelector()->isVisible());
+            const auto position = copy->mapTo(&block, QPoint());
+            QCOMPARE(position.x() + copy->width(), width);
+            const auto firstLine = block.editor()->mapTo(&block, QPoint());
+            QVERIFY(firstLine.y() < position.y() + copy->height());
+            const auto hint = block.sizeHint();
+
+            enterWidget(&block);
+            QTRY_VERIFY(block.languageSelector()->isVisible());
+            QCoreApplication::processEvents();
+            QCOMPARE(block.width(), width);
+            QCOMPARE(block.sizeHint(), hint);
+            QCOMPARE(block.editor()->mapTo(&block, QPoint()), firstLine);
+            QCOMPARE(copy->mapTo(&block, QPoint()), position);
+            QVERIFY(block.languageSelector()->mapTo(&block, QPoint()).x() < position.x());
+        }
     }
 
     void codeBlockPrettyJsonAndXmlAreReversible()
