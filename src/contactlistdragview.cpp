@@ -30,7 +30,6 @@
 #include "psiiconset.h"
 #include "psioptions.h"
 #include "shortcutmanager.h"
-#include "textutil.h"
 
 #include <QAbstractButton>
 #include <QAction>
@@ -44,7 +43,9 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPointer>
 #include <QScrollBar>
+#include <QSet>
 
 ContactListDragView::ContactListDragView(QWidget *parent) :
     ContactListView(parent), backedUpSelection_(nullptr), removeAction_(nullptr), dropIndicatorRect_(QRect()),
@@ -661,36 +662,43 @@ void ContactListDragView::removeSelection()
     if (contacts.isEmpty())
         return;
 
-    // Ask for deleting only some contacts. Exclude private contacts and not in list contacts
+    // A contact can occur in several selected groups. It may also disappear
+    // during the modal confirmation, for example after a remote roster edit.
+    QSet<PsiContact *>          seen;
+    QList<QPointer<PsiContact>> pending;
     for (PsiContact *contact : std::as_const(contacts)) {
-        QString name = contact->name();
-        if (name != contact->jid().full()) {
-            name = QString("%1 (%2)").arg(name, TextUtil::escape(contact->jid().full()));
-        }
+        if (!contact || seen.contains(contact))
+            continue;
+        seen.insert(contact);
+        pending.append(QPointer<PsiContact>(contact));
+        if (contact->isPrivate() || !contact->inList())
+            continue;
 
-        if (!contact->isPrivate() && contact->inList()) {
-            contactNames << QString("<b>%1</b>").arg(TextUtil::escape(name));
-        }
+        const QString jid  = contact->jid().full();
+        const QString name = contact->name();
+        contactNames << (name.isEmpty() || name == jid ? jid : QStringLiteral("%1 (%2)").arg(name, jid));
     }
-
-    bool doRemove = true;
 
     if (!contactNames.isEmpty()) {
-        QString message = tr("This will permanently remove<br>"
-                             "%1"
-                             "<br>from your contact list.")
-                              .arg(contactNames.join(", "));
-
-        QMessageBox box(QMessageBox::Icon::Warning, tr("Deleting contacts"), message,
-                        QMessageBox::StandardButton::Cancel | QMessageBox::StandardButton::Yes, this);
-        box.button(QMessageBox::StandardButton::Yes)->setText(tr("Delete"));
-        doRemove = static_cast<QMessageBox::StandardButton>(box.exec()) == QMessageBox::StandardButton::Yes;
+        const QString names = contactNames.join(QStringLiteral(", "));
+        const bool detailed = contactNames.size() > 5 || names.size() > 200 || names.contains(QLatin1Char('\n'));
+        const QString message = detailed
+            ? tr("Permanently remove the selected entries (%1) from your contact list?").arg(contactNames.size())
+            : tr("This will permanently remove<br>%1<br>from your contact list.")
+                  .arg(QStringLiteral("<b>%1</b>").arg(names.toHtmlEscaped()));
+        QMessageBox box(QMessageBox::Warning, tr("Deleting contacts"), message, QMessageBox::Cancel | QMessageBox::Yes,
+                        this);
+        if (detailed)
+            box.setDetailedText(contactNames.join(QLatin1Char('\n')));
+        box.button(QMessageBox::Yes)->setText(tr("Delete"));
+        box.setDefaultButton(QMessageBox::Cancel);
+        if (box.exec() != QMessageBox::Yes)
+            return;
     }
 
-    if (doRemove) {
-        for (PsiContact *contact : std::as_const(contacts)) {
+    for (const auto &contact : std::as_const(pending)) {
+        if (contact)
             contact->remove();
-        }
     }
 }
 
