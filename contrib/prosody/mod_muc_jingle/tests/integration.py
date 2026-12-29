@@ -11,6 +11,8 @@ PORT = int(os.environ["LAB_PORT"])
 ENABLED = os.environ["WITH_MODULE"] == "1"
 JINGLE = "urn:xmpp:jingle:1"
 MUC = "http://jabber.org/protocol/muc"
+IBB = "http://jabber.org/protocol/ibb"
+PAYLOAD = bytes(range(256)) * 1024 + b"tail"
 IDS = itertools.count()
 STREAM = ("<stream:stream xmlns='jabber:client' xmlns:stream='http://etherx.jabber.org/streams'"
           " to='localhost' version='1.0'>")
@@ -20,6 +22,7 @@ class Client:
     def __init__(self, user, resource):
         self.jid = f"{user}@localhost/{resource}"
         self.socket = socket.create_connection(("127.0.0.1", PORT), 5)
+        self.socket.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         self.stream()
         auth = base64.b64encode(f"\0{user}\0ci-{user}".encode()).decode()
         self.send(f"<auth xmlns='urn:ietf:params:xml:ns:xmpp-sasl' mechanism='PLAIN'>{auth}</auth>")
@@ -74,17 +77,18 @@ class Client:
         self.result("config")
 
 
-def request(sender, dest, action, sid):
+def request(sender, dest, action, sid, stream=None):
+    stream = stream or "data-" + sid
     iq_id = f"iq-{next(IDS)}"
-    content = ("<content creator='initiator' name='file'>"
+    content = ("<content creator='initiator' name='file' senders='responder'>"
                "<description xmlns='urn:xmpp:jingle:apps:file-transfer:5'>"
-               "<file><name>test.bin</name><size>4</size></file></description>"
-               "<transport xmlns='urn:xmpp:jingle:transports:ibb:1' sid='data' block-size='4096'/>"
+               f"<file><name>test.bin</name><size>{len(PAYLOAD)}</size></file></description>"
+               f"<transport xmlns='urn:xmpp:jingle:transports:ibb:1' sid='{stream}' block-size='4096'/>"
                "</content>")
     if action == "session-terminate":
         content = "<reason><success/></reason>"
     elif action == "transport-info":
-        content = ("<content creator='initiator' name='file'>"
+        content = ("<content creator='initiator' name='file' senders='responder'>"
                    "<transport xmlns='urn:xmpp:jingle:transports:ice:0'><gathering-complete/></transport></content>")
     sender.send(f"<iq type='set' id='{iq_id}' to='{dest.nick}'>"
                 f"<jingle xmlns='{JINGLE}' sid='{sid}' action='{action}'>{content}</jingle></iq>")
@@ -106,8 +110,8 @@ def deliver(sender, dest, action, sid, error=False):
     assert reply.get("from") == dest.nick and reply.get("to") == sender.jid
 
 
-def reject(sender, dest, action, sid, condition="item-not-found"):
-    reply = sender.result(request(sender, dest, action, sid), "error")
+def reject(sender, dest, action, sid, condition="item-not-found", stream=None):
+    reply = sender.result(request(sender, dest, action, sid, stream), "error")
     assert reply.find(f".//{{urn:ietf:params:xml:ns:xmpp-stanzas}}{condition}") is not None, ET.tostring(reply)
     if condition == "item-not-found":
         assert reply.find(".//{urn:xmpp:jingle:errors:1}unknown-session") is not None
@@ -120,6 +124,76 @@ def ordinary_iq(sender, primary):
     assert ping.find("{urn:xmpp:ping}ping") is not None
     primary.send(f"<iq type='result' to='{sender.nick}' id='{ping.get('id')}'/>")
     assert sender.result("ping").get("from") == primary.nick
+
+
+def ibb(sender, dest, op, sid, seq=0, data=b"", reject=False):
+    iq_id = f"ibb-{next(IDS)}"
+    tag = f"<{op} xmlns='{IBB}' sid='{sid}'"
+    if op == "data":
+        tag += f" seq='{seq}'>{base64.b64encode(data).decode()}</data>"
+    elif op == "open":
+        tag += " stanza='iq' block-size='4096'/>"
+    else:
+        tag += "/>"
+    sender.send(f"<iq type='set' id='{iq_id}' to='{dest.nick}'>{tag}</iq>")
+    if reject:
+        reply = sender.result(iq_id, "error")
+        assert reply.find(".//{urn:ietf:params:xml:ns:xmpp-stanzas}item-not-found") is not None
+        return
+    iq = dest.receive("iq", sender.nick)
+    assert iq.get("to") == dest.jid and iq.get("type") == "set"
+    assert sender.jid.split("/")[0] not in ET.tostring(iq, encoding="unicode")
+    el = iq.find(f"{{{IBB}}}{op}")
+    assert el is not None and el.get("sid") == sid
+    if op == "data":
+        assert int(el.get("seq")) == seq
+    dest.send(f"<iq type='result' to='{sender.nick}' id='{iq.get('id')}'/>")
+    reply = sender.result(iq_id)
+    assert reply.get("from") == dest.nick and reply.get("to") == sender.jid
+    if op == "data":
+        return base64.b64decode(el.text, validate=True)
+
+
+def transfer(phone, desktop, peer, tablet):
+    # Two downloads in parallel, with the non-primary desktop requesting
+    # bytes from the primary peer, exactly as in a Psi media range request.
+    for client, sid in [(desktop, "left"), (phone, "right")]:
+        deliver(client, peer, "session-initiate", sid)
+        if client is desktop:
+            ibb(desktop, peer, "open", "data-left", reject=True)
+            reject(phone, peer, "session-initiate", "duplicate", "conflict", "data-left")
+        deliver(peer, client, "session-accept", sid)
+        if client is desktop:
+            ibb(phone, peer, "open", "data-left", reject=True)
+            ibb(peer, desktop, "data", "data-left", data=b"early", reject=True)
+        ibb(client, peer, "open", "data-" + sid)
+    ibb(tablet, desktop, "data", "data-left", data=b"wrong", reject=True)
+    ibb(phone, peer, "close", "data-left", reject=True)
+    outputs = [bytearray(), bytearray()]
+    for seq, offset in enumerate(range(0, len(PAYLOAD), 4096)):
+        for index, (client, sid) in enumerate([(desktop, "left"), (phone, "right")]):
+            source = PAYLOAD if index == 0 else PAYLOAD[::-1]
+            outputs[index].extend(ibb(peer, client, "data", "data-" + sid,
+                                      seq, source[offset:offset + 4096]))
+    assert outputs == [PAYLOAD, PAYLOAD[::-1]]
+    ibb(peer, desktop, "close", "data-left")
+    ibb(peer, desktop, "data", "data-left", data=b"late", reject=True)
+    deliver(peer, desktop, "session-terminate", "left")
+    deliver(peer, phone, "session-terminate", "right")
+    ibb(peer, phone, "data", "data-right", data=b"late", reject=True)
+    ibb(phone, peer, "close", "data-right")
+    # Reverse account roles and leave with an open stream.
+    deliver(tablet, phone, "session-initiate", "reverse")
+    deliver(phone, tablet, "session-accept", "reverse")
+    ibb(tablet, phone, "open", "data-reverse")
+    assert ibb(phone, tablet, "data", "data-reverse", data=PAYLOAD[:4096]) == PAYLOAD[:4096]
+    tablet.send(f"<presence type='unavailable' to='{tablet.nick}'/>")
+    tablet.receive("presence", tablet.nick)
+    tablet.join(tablet.nick.split("/")[0], "B")
+    ibb(phone, tablet, "data", "data-reverse", 1, b"late", reject=True)
+    ordinary_iq(desktop, peer)
+    ordinary_iq(peer, phone)
+    print("PASS IBB", desktop.nick, len(PAYLOAD), "bytes per parallel transfer")
 
 
 def scenario(public):
@@ -136,7 +210,10 @@ def scenario(public):
         deliver(desktop, peer, "session-initiate", "one")
         if not ENABLED:
             deliver(peer, phone, "session-accept", "one", error=True)
-            print("BASELINE reproduced wrong device", room)
+            # Isolate the IBB failure even if signaling were fixed alone.
+            ibb(desktop, peer, "open", "standalone")
+            assert ibb(peer, phone, "data", "standalone", data=b"wrong device") == b"wrong device"
+            print("BASELINE reproduced wrong device for Jingle and IBB", room)
             return
         deliver(desktop, peer, "transport-info", "one")
         deliver(phone, peer, "session-initiate", "two")
@@ -158,8 +235,12 @@ def scenario(public):
         tablet.receive("presence", tablet.nick)
         tablet.join(room, "B")
         reject(phone, tablet, "transport-info", "one")
+        transfer(phone, desktop, peer, tablet)
         deliver(desktop, peer, "session-initiate", "expire")
+        ibb(desktop, peer, "open", "standalone")
+        assert ibb(peer, desktop, "data", "standalone", data=b"correct") == b"correct"
         time.sleep(3.2)
+        ibb(peer, desktop, "data", "standalone", 1, b"expired", reject=True)
         reject(peer, desktop, "session-accept", "expire")
         print("PASS", room, "two resources per nick, interleaved sessions, cleanup and expiry")
     finally:
