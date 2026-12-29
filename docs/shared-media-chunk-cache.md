@@ -284,6 +284,20 @@ for the latter can deadlock the handover. With no successor the receipt is
 released promptly. Peers without BUNDLE retain separate sessions. The storage
 worker has no knowledge of Jingle sessions.
 
+### Capability discovery before a new session
+
+When the peer advertises an unresolved caps node, the media queue requests
+disco through Iris or joins an existing lookup. It waits up to five seconds
+per full JID and advertisement. Verified cached capabilities and negotiated
+BUNDLE handovers need no wait. A failed lookup or missing advertisement
+allows immediate IBB fallback. The account remembers up to 64 attempted
+peers across queue teardown and clears the entry on a caps change.
+
+Timing out releases the queue while Iris continues discovery. An IBB offer
+forced by missing capabilities never trains the transport preference. A late
+verified reply can therefore enable ICE on the next independent range without
+interrupting an active transfer.
+
 ### Range handover during playback
 
 ```mermaid

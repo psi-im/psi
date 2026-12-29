@@ -11,8 +11,10 @@
 
 namespace FT = J::FileTransfer;
 
+enum class Discovery { Cached, Missing, Pending, Error, Late };
+
 static void queuedRanges(bool grouping, bool cancelLast = false, bool lateArrival = false,
-                         bool unavailablePeerCaps = false, const QString &learnedTransportNs = {}, bool whole = false)
+                         Discovery discovery = Discovery::Cached, const QString &learnedTransportNs = {}, bool whole = false)
 {
     TcpPortReserver reserver;
     Endpoint        alice(QStringLiteral("alice")), bob(QStringLiteral("bob"));
@@ -23,14 +25,36 @@ static void queuedRanges(bool grouping, bool cancelLast = false, bool lateArriva
     auto features = alice.client.jingleManager()->discoFeatures();
     if (!grouping)
         features.removeAll(QStringLiteral("urn:ietf:rfc:5888"));
-    if (!unavailablePeerCaps) {
+    const bool lookup = discovery != Discovery::Cached && discovery != Discovery::Missing;
+    auto *caps = alice.client.capsManager();
+    DiscoItem advertised;
+    CapsSpec spec;
+    if (discovery == Discovery::Cached) {
         setPeerFeatures(alice.client, bob.jid, features);
-        setPeerFeatures(bob.client, alice.jid, features);
-    } else {
-        check(alice.client.capsManager()->features(bob.jid).isEmpty(),
-              "test peer caps unexpectedly known before first media range");
+    } else if (lookup) {
+        // A fresh MUC advertisement. Only the corresponding disco result can
+        // populate the verified feature cache at the requester.
+        features.removeDuplicates();
+        advertised.setNode(QStringLiteral("urn:test:media:%1").arg(int(discovery)));
+        advertised.setFeatures(Features(features));
+        spec = CapsSpec(advertised);
+        advertised.setNode(spec.flatten());
+        caps->observeCaps(bob.jid, spec);
+        check(caps->features(bob.jid).isEmpty(), "unexpected cached capabilities");
+        if (discovery == Discovery::Pending)
+            check(caps->requestCaps(bob.jid), "could not seed pending discovery");
     }
+    if (discovery != Discovery::Missing)
+        setPeerFeatures(bob.client, alice.jid, features);
 
+    const auto expectIbb = [discovery](int index) {
+        return discovery == Discovery::Missing || discovery == Discovery::Error
+            || (discovery == Discovery::Late && index < 2);
+    };
+    QElapsedTimer elapsed;
+    QDomElement delayed;
+    int queries = 0, offers = 0;
+    qint64 firstOffer = 0;
     const QByteArray payload = QByteArray(8192, 'a') + QByteArray(8192, 'b') + QByteArray(8192, 'c');
     FT::File         file;
     file.setName(QStringLiteral("movie.bin"));
@@ -44,8 +68,50 @@ static void queuedRanges(bool grouping, bool cancelLast = false, bool lateArriva
     std::function<void()>            releaseLast;
     J::ICE::IceConnection           *association = nullptr;
     onStanza                                     = [&](const Endpoint &from, QDomElement &stanza) {
+        const auto query = stanza.firstChildElement(QStringLiteral("query"));
+        if (from.jid == alice.jid && query.namespaceURI() == QLatin1String("http://jabber.org/protocol/disco#info")) {
+            ++queries;
+            check(lookup && queries == 1, "duplicate or unnecessary disco request");
+            check(query.attribute(QStringLiteral("node")) == spec.flatten(), "wrong caps node");
+            // Hold the IQ response on the remote side of the loopback.
+            auto doc = stanza.ownerDocument();
+            auto reply = stanza.cloneNode(true).toElement();
+            reply.setAttribute(QStringLiteral("type"), QStringLiteral("result"));
+            reply.replaceChild(advertised.toDiscoInfoResult(&doc), reply.firstChild());
+            if (discovery == Discovery::Error) {
+                reply.setAttribute(QStringLiteral("type"), QStringLiteral("error"));
+                auto error = doc.createElement(QStringLiteral("error"));
+                error.setAttribute(QStringLiteral("type"), QStringLiteral("cancel"));
+                error.appendChild(doc.createElementNS(QStringLiteral("urn:ietf:params:xml:ns:xmpp-stanzas"),
+                                                     QStringLiteral("item-not-found")));
+                reply.appendChild(error);
+            }
+            if (discovery == Discovery::Late)
+                delayed = reply;
+            else
+                bob.stream.written.append(reply);
+            stanza.setAttribute(QStringLiteral("type"), QStringLiteral("result")); // Suppress the default responder.
+            return;
+        }
         const auto jingle = stanza.firstChildElement(QStringLiteral("jingle"));
         const auto action = jingle.attribute(QStringLiteral("action"));
+        if (lookup && from.jid == alice.jid && action == QLatin1String("session-initiate")) {
+            const auto transport = jingle.firstChildElement(QStringLiteral("content"))
+                                       .firstChildElement(QStringLiteral("transport"));
+            const auto ns = transport.namespaceURI();
+            check(queries == 1 && (expectIbb(offers) ? ns == QLatin1String("urn:xmpp:jingle:transports:ibb:1")
+                                                   : ns == J::ICE::NS), "wrong initial transport after discovery");
+            if (!offers) {
+                firstOffer = elapsed.elapsed();
+                check(discovery == Discovery::Late ? firstOffer >= 4990 && firstOffer < 9000 : firstOffer < 4000,
+                      "wrong discovery wait duration");
+            }
+            if (++offers == 2 && discovery == Discovery::Late) {
+                check(!delayed.isNull() && elapsed.elapsed() - firstOffer < 4000, "second range waited for caps again");
+                bob.stream.written.append(delayed);
+                delayed = {};
+            }
+        }
         if (from.jid == alice.jid && action == QLatin1String("content-add"))
             ++additions;
         if (from.jid == alice.jid && action == QLatin1String("content-remove"))
@@ -121,7 +187,7 @@ static void queuedRanges(bool grouping, bool cancelLast = false, bool lateArriva
             rangeFile.setRange(FT::Range(quint64(i * 8192), 8192));
         cancel.append(pool.request(bob.jid, rangeFile, &consumers[i], [&, i](FT::Application *a) {
             check(a, "request setup failed");
-            if (unavailablePeerCaps)
+            if (expectIbb(i))
                 check(a->transport() && a->transport()->pad()->ns() == QLatin1String("urn:xmpp:jingle:transports:ibb:1"),
                       "missing-capabilities request must use safe IBB fallback");
             requestParts.append(a);
@@ -141,6 +207,8 @@ static void queuedRanges(bool grouping, bool cancelLast = false, bool lateArriva
             if (!requestSessions.contains(session))
                 requestSessions.append(session);
             QObject::connect(a, &FT::Application::connectionReady, &consumers[i], [&, i, a] {
+                if (lookup && !expectIbb(i))
+                    check(a->transport()->pad()->ns() == J::ICE::NS, "late caps did not restore ICE");
                 if (testAffinity)
                     check(a->transport()->pad()->ns() == learnedTransportNs,
                           "preferred transport failed to establish a connection");
@@ -175,6 +243,7 @@ static void queuedRanges(bool grouping, bool cancelLast = false, bool lateArriva
             });
         }));
     };
+    elapsed.start();
     if (lateArrival || whole)
         requestRange(0);
     else
@@ -219,6 +288,9 @@ static void queuedRanges(bool grouping, bool cancelLast = false, bool lateArriva
     check(additions == (grouping && !whole ? 2 : 0), "ranges did not reuse content-add");
     if (testAffinity)
         check(transportReplaces == 0, "repeated transport-replace despite successful learned transport");
+    if (lookup)
+        check(queries == 1 && offers == 3 && (caps->features(bob.jid).isEmpty() == (discovery == Discovery::Error)),
+              "wrong discovery count or verified cache state");
     check(!cancelledStarted, "cancelled queued request started");
     check(pumpUntil(
               alice, bob,
@@ -284,16 +356,19 @@ int main(int argc, char **argv)
         qInfo("Jingle media session test skipped: no DTLS/SCTP backend");
         return 77;
     }
-    queuedRanges(true, false, false, false, {}, true); // Single complete request, no idle grace.
+    queuedRanges(true, false, false, Discovery::Cached, {}, true); // Single complete request, no idle grace.
     queuedRanges(true);
     queuedRanges(true, false, true); // >3s gaps must retain the same BUNDLE association.
     queuedRanges(false);
     // IBB is not the default when ICE/DTLS/SCTP is available. Verify that
     // a successful IBB transfer nevertheless becomes the next range's offer.
-    queuedRanges(false, false, false, false, QStringLiteral("urn:xmpp:jingle:transports:ibb:1"));
+    queuedRanges(false, false, false, Discovery::Cached, QStringLiteral("urn:xmpp:jingle:transports:ibb:1"));
     // First player demand after cached playback may precede MUC occupant caps.
     // An explicit Jingle source must still produce session-initiate.
-    queuedRanges(false, false, false, true);
+    queuedRanges(false, false, false, Discovery::Missing);
+    queuedRanges(false, false, false, Discovery::Pending);
+    queuedRanges(false, false, false, Discovery::Error);
+    queuedRanges(false, false, false, Discovery::Late);
     queuedRanges(true, true);
     deletionDuringSetup();
     qInfo("Jingle media queue and BUNDLE handover passed");
