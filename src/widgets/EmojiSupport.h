@@ -29,11 +29,13 @@ std::pair<int, QString> completedClassicSmiley(QStringView beforeCursor);
 // adding hidden formatting to the document or scanning the whole message.
 class ClassicSmileyConversion {
 public:
+    void setEnabled(bool enabled);
     void clear();
     void replaceTyped(QTextEdit *editor, int previousPosition);
     bool restoreOnBackspace(QTextEdit *editor);
 
 private:
+    bool    enabled_ = true;
     QString alias_;
     QString emoji_;
     int     endPosition_ = -1;

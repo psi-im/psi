@@ -88,6 +88,13 @@ std::pair<int, QString> completedClassicSmiley(QStringView beforeCursor)
     return { 0, QString() };
 }
 
+void ClassicSmileyConversion::setEnabled(bool enabled)
+{
+    enabled_ = enabled;
+    if (!enabled)
+        clear();
+}
+
 void ClassicSmileyConversion::clear()
 {
     alias_.clear();
@@ -97,7 +104,7 @@ void ClassicSmileyConversion::clear()
 
 void ClassicSmileyConversion::replaceTyped(QTextEdit *editor, int previousPosition)
 {
-    if (!editor || previousPosition < 0)
+    if (!enabled_ || !editor || previousPosition < 0)
         return;
 
     QTextCursor cursor = editor->textCursor();

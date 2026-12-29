@@ -58,6 +58,7 @@
 static const int           TIMEOUT        = 120000; // 2 min maximum time interval
 static const int           SECOND         = 1000;
 static const int           maxOverlayTime = TIMEOUT / SECOND;
+static const QLatin1String smileyOption("options.ui.emoticons.use-emoticons");
 static const QLatin1String capOption("options.ui.chat.auto-capitalize");
 static const QLatin1String audioMessage("options.media.audio-message");
 static const QLatin1String spellOption("options.ui.spell-check.enabled");
@@ -276,6 +277,7 @@ ChatEdit::ChatEdit(QWidget *parent) :
     setShortcuts();
     optionsChanged(spellOption);
     optionsChanged(capOption);
+    optionsChanged(smileyOption);
     optionsChanged(audioMessage);
     connect(document()->documentLayout(), &QAbstractTextDocumentLayout::documentSizeChanged, this,
             &ChatEdit::scheduleAutoResize);
@@ -626,6 +628,8 @@ void ChatEdit::optionsChanged(const QString &option)
         setShortcuts();
     if (option == spellOption)
         setCheckSpelling(checkSpellingGloballyEnabled());
+    if (option == smileyOption)
+        classicSmileyConversion_.setEnabled(PsiOptions::instance()->getOption(smileyOption).toBool());
     if (option == capOption)
         capitalizer_->setEnabled(PsiOptions::instance()->getOption(capOption).toBool());
     if (option == audioMessage) {

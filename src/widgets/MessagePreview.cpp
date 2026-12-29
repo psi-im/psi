@@ -166,8 +166,17 @@ void MessagePreview::refreshColors()
     bar_->setPalette(barPalette);
 }
 
-void MessagePreview::setContent(const QString &title, const QString &text)
+void MessagePreview::setContent(const QString &heading, const QString &source, bool plainQuote)
 {
+    bar_->setVisible(!plainQuote);
+    QString title = heading;
+    QString text = source;
+    if (plainQuote) {
+        if (!title.isEmpty())
+            title = QStringLiteral("> ") + title + QLatin1Char(':');
+        text.replace(QLatin1Char('\n'), QStringLiteral("\n> "));
+        text.prepend(QStringLiteral("> "));
+    }
     // Compare the original input: the displayed QTextDocument may have had
     // its trailing whitespace removed, without changing the preview content.
     if (richText_.isNull() && title_->text() == title && plainText_ == text)
@@ -181,6 +190,7 @@ void MessagePreview::setContent(const QString &title, const QString &text)
 
 void MessagePreview::setRichContent(const QString &title, const QString &html, bool withoutQuotedLines)
 {
+    bar_->show();
     // Keep the expanded state and selection when the same content comes again.
     const QString key = (withoutQuotedLines ? QStringLiteral("q") : QStringLiteral("r")) + html;
     if (richText_ == key && title_->text() == title)

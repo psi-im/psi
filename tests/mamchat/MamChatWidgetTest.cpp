@@ -3553,6 +3553,101 @@ private slots:
         QCOMPARE(first->palette().color(QPalette::Base), base);
     }
 
+    void classicPlainQuotesAndCompactCopy()
+    {
+        MamChatWidget chat;
+        chat.resize(620, 420);
+        chat.setHistoryLoading(true);
+        QSignalSpy changes(&chat, &MamChatWidget::plainQuotesChanged);
+        chat.setTheme(NativeChatBuiltins::classic(), true, true);
+        QCOMPARE(changes.size(), 1);
+        auto first = message("first", "First");
+        auto reply = message("reply", "Answer", 1, true);
+        reply.setReply({ "missing", {}, "Peer", "one\n<two>" });
+        chat.appendMessage(first);
+        chat.appendMessage(reply);
+        chat.show();
+        QTRY_VERIFY(chat.itemWidget(1));
+        auto *preview = chat.itemWidget(1)->findChild<MessagePreview *>("mamReplyPreview");
+        QVERIFY(preview);
+        QCOMPARE(preview->findChild<QLabel *>("previewTitle")->text(), QString("> Peer:"));
+        QCOMPARE(preview->findChild<QTextEdit *>("previewText")->toPlainText(), QString("> one\n> <two>"));
+        QVERIFY(preview->findChild<QFrame *>("previewBar")->isHidden());
+        chat.selectMessageRange(0, 1);
+        chat.copySelectedMessages();
+        const auto time = [](const MessageView &m) { return m.dateTime().toLocalTime().toString("HH:mm:ss"); };
+        QCOMPARE(QApplication::clipboard()->text(),
+                 QString("[%1] <Peer> First\n[%2] <Me> Answer").arg(time(first), time(reply)));
+        chat.setTheme(NativeChatBuiltins::classic());
+        QCOMPARE(changes.size(), 2);
+        QVERIFY(!changes.last().first().toBool());
+        chat.selectMessageRange(0, 1);
+        chat.copySelectedMessages();
+        QVERIFY(QApplication::clipboard()->text().contains("First\n\nMe\t["));
+    }
+
+    void classicTextDragAcrossRows()
+    {
+        MamChatWidget chat;
+        chat.resize(620, 420);
+        chat.setHistoryLoading(true);
+        chat.setTheme(NativeChatBuiltins::classic(), false, true);
+        chat.appendMessage(message("first", "begin alpha"));
+        chat.appendMessage(message("last", "omega end", 1, true));
+        chat.show();
+        QTRY_VERIFY(chat.itemWidget(0) && chat.itemWidget(1));
+        auto *first = chat.itemWidget(0)->findChild<ChatMessageText *>("mamBody");
+        auto *last = chat.itemWidget(1)->findChild<ChatMessageText *>("mamBody");
+        QVERIFY(first && last);
+        const auto point = [](ChatMessageText *body, const QString &word, bool after) {
+            auto cursor = body->document()->find(word);
+            cursor.setPosition(after ? cursor.selectionEnd() : cursor.selectionStart());
+            return body->cursorRect(cursor).center();
+        };
+        for (bool reverse : { false, true }) {
+            auto *source = reverse ? last : first;
+            const auto a = point(first, "alpha", false);
+            const auto b = point(last, "omega", true);
+            const auto to = (reverse ? first : last)->viewport()->mapTo(chat.viewport(), reverse ? a : b);
+            QTest::mousePress(source->viewport(), Qt::LeftButton, Qt::NoModifier, reverse ? b : a);
+            QVERIFY(chat.updateDragSelection(to));
+            chat.finishDragSelection();
+            QCOMPARE(chat.selectedMessageCount(), 2);
+            QVERIFY(!chat.canRetractSelectedMessages());
+            chat.copySelectedMessages();
+            const auto copied = QApplication::clipboard()->text();
+            QVERIFY2(copied.startsWith("alpha\n["), qPrintable(copied));
+            QVERIFY2(copied.endsWith("] <Me> omega"), qPrintable(copied));
+            QTest::mouseRelease(source->viewport(), Qt::LeftButton, Qt::NoModifier, reverse ? b : a);
+            chat.cancelMessageSelection();
+            QVERIFY(first->extraSelections().isEmpty());
+        }
+    }
+
+    void disabledReactionsPreserveIncomingState()
+    {
+        MamChatWidget chat;
+        chat.resize(400, 250);
+        chat.setHistoryLoading(true);
+        chat.setReactionsEnabled(false);
+        chat.appendMessage(message("original", "hello"));
+        MessageView reaction(MessageView::Reactions);
+        reaction.setReactionsId("original");
+        reaction.setReactions({ QString::fromUtf8("👍") });
+        chat.appendMessage(reaction);
+        chat.show();
+        QTRY_VERIFY(chat.itemWidget(0));
+        const auto chip = [&] { return chat.itemWidget(0)->findChild<QPushButton *>("mamReactionChip"); };
+        QVERIFY(!chip());
+        QSignalSpy outgoing(&chat, &MamChatWidget::outgoingReactions);
+        chat.toggleReaction("original", QString::fromUtf8("👍"));
+        QCOMPARE(outgoing.size(), 0);
+        chat.setReactionsEnabled(true);
+        QTRY_VERIFY(chip());
+        chat.setReactionsEnabled(false);
+        QTRY_VERIFY(!chip());
+    }
+
     void classicMessageGap()
     {
         MamChatWidget chat;

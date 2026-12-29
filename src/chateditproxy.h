@@ -39,6 +39,7 @@ public:
     ChatEdit *chatEdit() const { return textEdit_; }
     void      optionsChanged(const QString &option);
     void      setFileSharingEnabled(bool enabled);
+    void setPlainQuotes(bool enabled);
     void setReply(const ChatReply &);
     void clearReply();
     void applyReply(XMPP::Message &);
@@ -51,6 +52,7 @@ private:
 
     ChatEdit *textEdit_ = nullptr;
     MessagePreview *replyPreview_ = nullptr;
+    bool plainQuotes_ = false;
     ChatReply reply_;
     QTimer *replyTimestampTimer_ = nullptr;
     QHash<QString, ChatReply> sentReplies_;

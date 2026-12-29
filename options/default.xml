@@ -111,6 +111,8 @@
                 <external-media-player type="QString"></external-media-player>
                 <native-theme type="QString">bubble</native-theme>
                 <classic>
+                    <plain-quotes type="bool">false</plain-quotes>
+                    <compact-copy type="bool">false</compact-copy>
                     <message-gap type="int" comment="Space between Classic messages in pixels (0-10)">4</message-gap>
                 </classic>
                 <bubble>
@@ -135,6 +137,8 @@
                 <raise-chat-windows-on-new-messages type="bool">false</raise-chat-windows-on-new-messages>
                 <switch-tab-on-new-messages type="bool">false</switch-tab-on-new-messages>
                 <use-expanding-line-edit type="bool">true</use-expanding-line-edit>
+                <smooth-scrolling type="bool">true</smooth-scrolling>
+                <show-reactions type="bool">true</show-reactions>
                 <use-small-chats type="bool">false</use-small-chats>
                 <use-message-icons type="bool">true</use-message-icons>
                 <scaled-message-icons type="bool">false</scaled-message-icons>
@@ -351,6 +355,8 @@ QLineEdit#le_status_text {
                 <roster-at-left type="bool">false</roster-at-left>
                 <native-theme type="QString">bubble</native-theme>
                 <classic>
+                    <plain-quotes type="bool">false</plain-quotes>
+                    <compact-copy type="bool">false</compact-copy>
                     <message-gap type="int" comment="Space between Classic messages in pixels (0-10)">4</message-gap>
                 </classic>
                 <bubble>

@@ -65,6 +65,16 @@
     </widget>
    </item>
    <item>
+    <widget class="QCheckBox" name="ck_smoothScrolling">
+     <property name="text"><string>Smooth scrolling in chats and history</string></property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QCheckBox" name="ck_showReactions">
+     <property name="text"><string>Show reactions and allow reacting to messages</string></property>
+    </widget>
+   </item>
+   <item>
     <widget class="QCheckBox" name="ck_showStatusChanges">
      <property name="text">
       <string>Show status changes</string>

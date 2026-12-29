@@ -675,6 +675,7 @@ void PsiChatDlg::initUi()
     nativeTimeline_ = new MamChatWidget(ui_.topFrame);
     delete ui_.topFrame->layout()->replaceWidget(ui_.log, nativeTimeline_);
     delete ui_.log; // The .ui placeholder is not part of the native timeline.
+    connect(nativeTimeline_, &MamChatWidget::plainQuotesChanged, ui_.mle, &ChatEditProxy::setPlainQuotes);
     configureNativeChat(nativeTimeline_, account(), false);
     installNativeHistoryPayloadLoader(nativeTimeline_, account(), false, [this] { return jid(); },
                                       [this] { return account()->nick(); },
