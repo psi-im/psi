@@ -20,6 +20,7 @@
 #include "xmlconsole.h"
 
 #include "BasicXMLSyntaxHighlighter/BasicXMLSyntaxHighlighter.h"
+#include "coloropt.h"
 #include "consoleoutput.h"
 #include "iconset.h"
 #include "psioptions.h"
@@ -31,8 +32,10 @@
 
 #include <QCheckBox>
 #include <QCloseEvent>
+#include <QEvent>
 #include <QFileDialog>
 #include <QFontDatabase>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QSignalBlocker>
 #include <QHBoxLayout>
@@ -40,6 +43,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QScrollBar>
+#include <QSyntaxHighlighter>
 #include <QTextEdit>
 #include <QTextFrame>
 #include <QVBoxLayout>
@@ -48,6 +52,63 @@
 // XmlConsole
 //----------------------------------------------------------------------------
 namespace {
+class CombinedHighlighter final : public QSyntaxHighlighter {
+public:
+    explicit CombinedHighlighter(QPlainTextEdit *view) : QSyntaxHighlighter(view->document()), view_(view)
+    {
+        view->installEventFilter(this);
+    }
+
+private:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (event->type() == QEvent::PaletteChange)
+            rehighlight();
+        return QSyntaxHighlighter::eventFilter(object, event);
+    }
+
+    void highlightBlock(const QString &text) override
+    {
+        enum { Output, Incoming, Outgoing };
+        int source = Output;
+        if (text.startsWith(' ')) {
+            source = previousBlockState();
+        } else if (text.startsWith('[')) {
+            // Match the entire header so diagnostics containing XML stay grey.
+            const auto label = QStringView(text).mid(text.indexOf(']') + 1);
+            if (label == QLatin1String(" XML IN"))
+                source = Incoming;
+            else if (label == QLatin1String(" XML OUT"))
+                source = Outgoing;
+        }
+        setCurrentBlockState(source);
+
+        const auto palette = view_->palette();
+        const auto base = palette.color(QPalette::Base);
+        const bool dark = base.lightness() < 128;
+        const QColor color = source == Incoming ? (dark ? QColor(111, 224, 151) : QColor(0, 105, 54))
+                           : source == Outgoing ? (dark ? QColor(255, 139, 139) : QColor(175, 32, 39))
+                                                : (dark ? QColor(190, 190, 190) : QColor(90, 90, 90));
+        const auto fallback = palette.color(QPalette::Text);
+        setFormat(0, text.size(), ColorOpt::ensureContrast(color, base, fallback));
+        if ((source != Incoming && source != Outgoing) || !text.contains('='))
+            return;
+
+        // Start at a tag or immediately after the preceding quoted value.
+        // Consume the whole value so embedded '=' characters cannot start a match.
+        static const QRegularExpression attribute(QStringLiteral(
+            R"xml((?:<[^!?/<>\s]+|\G(?!\A))\s+([^=<>/\s]+)\s*=\s*(?:"[^"]*"|'[^']*'))xml"));
+        const auto name = ColorOpt::ensureContrast(dark ? QColor(127, 197, 255) : QColor(29, 78, 165), base, fallback);
+        auto matches = attribute.globalMatch(text);
+        while (matches.hasNext()) {
+            const auto match = matches.next();
+            setFormat(match.capturedStart(1), match.capturedLength(1), name);
+        }
+    }
+
+    QPlainTextEdit *view_;
+};
+
 void appendLog(QPlainTextEdit *view, const QString &text)
 {
     auto *scroll = view->verticalScrollBar();
@@ -97,6 +158,7 @@ XmlConsole::XmlConsole(PsiAccount *_pa) : QWidget()
     const auto fixedFont = QFontDatabase::systemFont(QFontDatabase::FixedFont);
     ui_.output->setFont(fixedFont);
     ui_.combined->setFont(fixedFont);
+    new CombinedHighlighter(ui_.combined);
     ui_.capture->hide();
     ui_.outputNotice->hide();
     connect(ui_.capture, &QCheckBox::toggled, this, &XmlConsole::setCapture);
@@ -249,8 +311,7 @@ void XmlConsole::addRecord(bool incoming, const QString &str, const QDateTime &r
     if (output_)
         output_->drain();
     const auto time = recorded.isValid() ? recorded.toMSecsSinceEpoch() : QDateTime::currentMSecsSinceEpoch();
-    const auto source = incoming ? QStringLiteral("XML IN") : QStringLiteral("XML OUT");
-    appendLog(ui_.combined, ConsoleOutput::formatRecord(time, source, str));
+    appendLog(ui_.combined, ConsoleOutput::formatXml(time, incoming, str));
 
     auto *textEdit    = ui_.te;
     auto *scrollBar   = textEdit->verticalScrollBar();

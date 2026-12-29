@@ -7,6 +7,7 @@
 #include <deque>
 #include <QThread>
 #include <QTimer>
+#include <QXmlStreamReader>
 #include <atomic>
 #include <cerrno>
 #include <cstdio>
@@ -313,14 +314,77 @@ ConsoleOutput::~ConsoleOutput()
 #endif
 }
 
-QString ConsoleOutput::formatRecord(qint64 time, const QString &source, QString text)
+namespace {
+QString timestamp(qint64 time)
 {
-    const auto prefix = QDateTime::fromMSecsSinceEpoch(time).toString(QStringLiteral("[yyyy-MM-dd HH:mm:ss.zzz] ["))
-        + source + QStringLiteral("] ");
+    return QDateTime::fromMSecsSinceEpoch(time).toString(QStringLiteral("[yyyy-MM-dd HH:mm:ss.zzz] "));
+}
+
+void normalizeLines(QString &text)
+{
     text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
     text.replace('\r', '\n');
     if (text.endsWith('\n'))
         text.chop(1);
+}
+
+// Iris saves elements with zero indentation. Use token boundaries to add
+// whitespace between tags without reserializing attributes or text.
+QString indentXml(const QString &text)
+{
+    QXmlStreamReader reader(text);
+    reader.setNamespaceProcessing(false); // Prefixes may be declared on the stream.
+    QString result;
+    int depth = 0;
+    int copied = 0;
+    while (!reader.atEnd()) {
+        reader.readNext();
+        if (reader.isDTD())
+            return text;
+        if (reader.isStartElement())
+            ++depth;
+        else if (reader.isEndElement())
+            --depth;
+        else
+            continue;
+
+        const int end = int(reader.characterOffset());
+        if (end < 2 || end >= text.size() || text.at(end - 1) != '>')
+            continue;
+        // An empty element produces two events at the same offset.
+        if (reader.isStartElement() && text.at(end - 2) == '/')
+            continue;
+        const int next = end + (text.at(end) == '\n' ? 1 : 0);
+        if (next + 1 >= text.size() || text.at(next) != '<')
+            continue; // Already indented, or character data.
+        const bool closing = text.at(next + 1) == '/';
+        if (closing && reader.isStartElement())
+            continue;
+        result += QStringView(text).mid(copied, end - copied);
+        result += '\n';
+        result += QString(2 * qBound(0, depth - int(closing), 64), ' ');
+        copied = next;
+    }
+    if (reader.hasError() || !copied)
+        return text;
+    result += QStringView(text).mid(copied);
+    return result;
+}
+}
+
+QString ConsoleOutput::formatXml(qint64 time, bool incoming, QString text)
+{
+    normalizeLines(text);
+    text = indentXml(text);
+    const auto indent = QStringLiteral("\n  ");
+    return timestamp(time) + (incoming ? QStringLiteral("XML IN") : QStringLiteral("XML OUT"))
+        + indent + text.replace('\n', indent);
+}
+
+QString ConsoleOutput::formatRecord(qint64 time, const QString &source, QString text)
+{
+    const auto prefix = timestamp(time) + '[' + source + QStringLiteral("] ");
+    normalizeLines(text);
     return prefix + text.replace('\n', '\n' + prefix);
 }
 

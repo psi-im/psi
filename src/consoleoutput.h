@@ -14,6 +14,7 @@ public:
 
     // Publish complete lines already observed before an XML or UI event.
     void drain();
+    static QString formatXml(qint64 time, bool incoming, QString text);
     static QString formatRecord(qint64 time, const QString &source, QString text);
 
 signals:
