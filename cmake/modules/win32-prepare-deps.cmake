@@ -83,24 +83,33 @@ if(WIN32)
     set(PSI_LIBS_OUTPUT "${DEPS_INSTALL_PREFIX}/")
     set(PSIMEDIA_FOUND OFF)
     #Set paths
+    if(TARGET Qca3::Qca)
+        set(_QCA3 3)
+    endif()
     list(APPEND PATHES
         ${QT_BIN_DIR}
-        ${Qca_DIR}bin
-        ${Qca_DIR}/bin
-        ${QT_PLUGINS_DIR}/crypto
-        ${Qca_DIR}lib/qca-qt${QT_DEFAULT_MAJOR_VERSION}/crypto
-        ${Qca_DIR}lib/Qca-qt${QT_DEFAULT_MAJOR_VERSION}/crypto
-        ${Qca_DIR}lib/qca3-qt${QT_DEFAULT_MAJOR_VERSION}/crypto
-        ${Qca_DIR}lib/Qca3-qt${QT_DEFAULT_MAJOR_VERSION}/crypto
-        )
+    )
     if(USE_MXE OR IS_MSYS_CLANG64)
         list(APPEND PATHES
             ${CMAKE_PREFIX_PATH}/bin
             ${CMAKE_PREFIX_PATH}/lib
             ${CMAKE_PREFIX_PATH}/lib/ossl-modules
-            ${CMAKE_PREFIX_PATH}/lib/qca3-qt${QT_DEFAULT_MAJOR_VERSION}/crypto
-            ${CMAKE_PREFIX_PATH}/lib/Qca3-qt${QT_DEFAULT_MAJOR_VERSION}/crypto
+        )
+    endif()
+    if(NOT IRIS_BUNDLED_QCA)
+        list(APPEND PATHES
+            ${Qca_DIR}bin
+            ${Qca_DIR}/bin
+            ${QT_PLUGINS_DIR}/crypto
+            ${Qca_DIR}lib/qca${_QCA3}-qt${QT_DEFAULT_MAJOR_VERSION}/crypto
+            ${Qca_DIR}lib/Qca${_QCA3}-qt${QT_DEFAULT_MAJOR_VERSION}/crypto
+        )
+        if(USE_MXE OR IS_MSYS_CLANG64)
+            list(APPEND PATHES
+                ${CMAKE_PREFIX_PATH}/lib/qca${_QCA3}-qt${QT_DEFAULT_MAJOR_VERSION}/crypto
+                ${CMAKE_PREFIX_PATH}/lib/Qca${_QCA3}-qt${QT_DEFAULT_MAJOR_VERSION}/crypto
             )
+        endif()
     endif()
     if(EXISTS "${SDK_PATH}")
         list(APPEND PATHES
@@ -139,6 +148,7 @@ if(WIN32)
         else()
             list(APPEND WDARGS --release)
         endif()
+        list(APPEND WDARGS --dir "${DEPS_INSTALL_PREFIX}")
         list(APPEND WDARGS --libdir "${QT_LIBS_OUTPUT}")
         list(APPEND WDARGS --plugindir "${QT_PLUGINS_OUTPUT}")
         add_custom_target(windeploy
@@ -500,28 +510,32 @@ if(WIN32)
     find_psi_lib("${LIBRARIES_LIST}" "${PATHES}" "${PSI_LIBS_OUTPUT}")
     if(NOT IRIS_BUNDLED_QCA)
         set(QCA_LIB
-            ${CMAKE_SHARED_LIBRARY_PREFIX}qca-qt${QT_DEFAULT_MAJOR_VERSION}${D}.dll
-            ${CMAKE_SHARED_LIBRARY_PREFIX}qca3-qt${QT_DEFAULT_MAJOR_VERSION}${D}.dll
-            )
+            ${CMAKE_SHARED_LIBRARY_PREFIX}qca${_QCA3}-qt${QT_DEFAULT_MAJOR_VERSION}${D}.dll
+        )
         # qca and plugins
         set(QCA_PLUGINS
-            ${CMAKE_SHARED_LIBRARY_PREFIX}qca-cyrus-sasl${D}.dll
             ${CMAKE_SHARED_LIBRARY_PREFIX}qca-gnupg${D}.dll
-            ${CMAKE_SHARED_LIBRARY_PREFIX}qca-wincrypto${D}.dll
-            ${CMAKE_SHARED_LIBRARY_PREFIX}qca-wingss${D}.dll
-            ${CMAKE_SHARED_LIBRARY_PREFIX}qca3-cyrus-sasl${D}.dll
-            ${CMAKE_SHARED_LIBRARY_PREFIX}qca3-gnupg${D}.dll
-            ${CMAKE_SHARED_LIBRARY_PREFIX}qca3-wincrypto${D}.dll
-            ${CMAKE_SHARED_LIBRARY_PREFIX}qca3-wingss${D}.dll
+        )
+        # Use wincrypto for x64 builds and ossl for x32
+        if(CMAKE_SIZEOF_VOID_P MATCHES "8")
+            list(APPEND QCA_PLUGINS
+                ${CMAKE_SHARED_LIBRARY_PREFIX}qca-wincrypto${D}.dll
+                ${CMAKE_SHARED_LIBRARY_PREFIX}qca-wingss${D}.dll
             )
+            add_custom_command(TARGET ${LIBS_TARGET} POST_BUILD
+                               COMMAND ${CMAKE_COMMAND}
+                               "-DPLUGIN_DIRECTORY=${QT_PLUGINS_OUTPUT}/crypto"
+                               "-DLEGACY_PLUGIN_DIRECTORY=${DEPS_INSTALL_PREFIX}/crypto"
+                               -P "${CMAKE_CURRENT_LIST_DIR}/remove-obsolete-qca-ossl.cmake"
+                               VERBATIM
+            )
+        else()
+            list(APPEND QCA_PLUGINS
+                ${CMAKE_SHARED_LIBRARY_PREFIX}qca-ossl${D}.dll
+            )
+        endif()
         find_psi_lib("${QCA_LIB}" "${PATHES}" "${PSI_LIBS_OUTPUT}/")
         find_psi_lib("${QCA_PLUGINS}" "${PATHES}" "${QT_PLUGINS_OUTPUT}/crypto/")
-        add_custom_command(TARGET ${LIBS_TARGET} POST_BUILD
-            COMMAND ${CMAKE_COMMAND}
-                "-DPLUGIN_DIRECTORY=${QT_PLUGINS_OUTPUT}/crypto"
-                "-DLEGACY_PLUGIN_DIRECTORY=${DEPS_INSTALL_PREFIX}/crypto"
-                -P "${CMAKE_CURRENT_LIST_DIR}/remove-obsolete-qca-ossl.cmake"
-            VERBATIM)
     endif()
     if (NOT IRIS_BUNDLED_USRSCTP)
         set(USRSCTP_LIB *usrsctp${D}*.dll)
