@@ -79,7 +79,7 @@ private:
     Ui::BookmarkManage  ui_;
     PsiAccount         *account_;
     QStandardItemModel *model_;
-    QPushButton        *addButton_;
+    QPushButton        *editButton_;
     QPushButton        *removeButton_;
     QPushButton        *joinButton_;
     QList<ConferenceBookmark> baseline_; // Original editor snapshot, not the live server cache.

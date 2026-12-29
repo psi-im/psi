@@ -194,6 +194,7 @@ PsiOptionsEditor::PsiOptionsEditor(QWidget *parent) : QWidget(parent)
     layout->addWidget(lb_comment);
 
     QHBoxLayout *buttonLine = new QHBoxLayout;
+    buttonLine->setSpacing(5);
     layout->addLayout(buttonLine);
 
     cb_ = new QCheckBox(this);

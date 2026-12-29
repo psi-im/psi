@@ -23,7 +23,7 @@ BLOCK "040904b0"
 BEGIN
 VALUE "Comments", "@APP_COMMENTS@\0"
 VALUE "CompanyName", "@COMPANY_NAME@\0"
-VALUE "FileDescription", "@APP_DESCRIPTION@\0"
+VALUE "FileDescription", "@APP_NAME@\0"
 VALUE "FileVersion", "@APP_VERSION@\0"
 VALUE "InternalName", "@APP_NAME@\0"
 VALUE "LegalCopyright", "@APP_COPYRIGHT@\0"
