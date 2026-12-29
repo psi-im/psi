@@ -25,6 +25,7 @@
 #include "groupchatdlg.h"
 #include "iconset.h"
 #include "jidutil.h"
+#include "mucroomaddress.h"
 #include "psiaccount.h"
 #include "psicon.h"
 #include "psicontactlist.h"
@@ -46,6 +47,13 @@ MUCJoinDlg::MUCJoinDlg(PsiCon *psi, PsiAccount *pa) : QDialog(nullptr), nickAlre
                    | Qt::CustomizeWindowHint);
     setModal(false);
     ui_.setupUi(this);
+    connect(ui_.le_room, &QLineEdit::textEdited, this, [this](const QString &text) {
+        // Never reuse a favorite's password when the user changes rooms.
+        ui_.le_pass->clear();
+        if (text.startsWith(QLatin1String("xmpp:"), Qt::CaseInsensitive) && text.contains('?'))
+            normalizeRoomAddress();
+    });
+    connect(ui_.le_room, &QLineEdit::editingFinished, this, &MUCJoinDlg::normalizeRoomAddress);
     ui_.lb_error->hide();
 #ifndef Q_OS_MACOS
     setWindowIcon(IconsetFactory::icon("psi/groupChat").icon());
@@ -274,8 +282,7 @@ void MUCJoinDlg::favoritesCurrentRowChanged(int row)
         return;
     }
 
-    ui_.le_host->setText(jid.domain());
-    ui_.le_room->setText(jid.node());
+    setJid(jid);
     ui_.le_nick->setText(jid.resource());
     ui_.le_pass->setText(password);
 }
@@ -288,8 +295,7 @@ void MUCJoinDlg::favoritesItemDoubleClicked(QListWidgetItem *lwi)
         return;
     }
 
-    ui_.le_host->setText(jid.domain());
-    ui_.le_room->setText(jid.node());
+    setJid(jid);
     ui_.le_nick->setText(jid.resource());
     ui_.le_pass->setText(password);
     doJoin();
@@ -304,18 +310,16 @@ void MUCJoinDlg::doJoin(MucJoinReason r)
     ui_.lb_error->hide();
     reason_ = r;
 
-    QString host = ui_.le_host->text();
-    QString room = ui_.le_room->text();
-    QString nick = ui_.le_nick->text();
-    QString pass = ui_.le_pass->text();
-
-    if (host.isEmpty() || room.isEmpty() || nick.isEmpty()) {
+    const auto room = normalizeRoomAddress();
+    const QString nick = ui_.le_nick->text();
+    const QString pass = ui_.le_pass->text();
+    if (ui_.le_room->text().trimmed().isEmpty() || nick.isEmpty()) {
         showError(tr("You must fill out the fields in order to join."));
         return;
     }
 
-    Jid j = room + '@' + host + '/' + nick;
-    if (!j.isValid()) {
+    const auto j    = room.withResource(nick);
+    if (!room.isValid() || !j.isValid()) {
         showError(tr("You entered an invalid room name."));
         return;
     }
@@ -459,11 +463,20 @@ void MUCJoinDlg::showError(const QString &text)
         show();
 }
 
-void MUCJoinDlg::setJid(const Jid &mucJid)
+XMPP::Jid MUCJoinDlg::normalizeRoomAddress()
 {
-    ui_.le_host->setText(mucJid.domain());
-    ui_.le_room->setText(mucJid.node());
+    const auto room = MucRoomAddress::parse(ui_.le_room->text());
+    if (!room.jid.isValid())
+        return {};
+    setJid(room.jid);
+    if (!room.jid.resource().isEmpty())
+        setNick(room.jid.resource());
+    if (!room.password.isEmpty())
+        setPassword(room.password);
+    return room.jid;
 }
+
+void MUCJoinDlg::setJid(const Jid &mucJid) { ui_.le_room->setText(mucJid.bare()); }
 
 void MUCJoinDlg::setNick(const QString &nick) { ui_.le_nick->setText(nick); }
 

@@ -61,6 +61,13 @@ if(ACCOUNT_IRIS_TARGET)
         set(ACCOUNT_IRIS_STATIC_CYCLE $<TARGET_FILE:irisnet> $<TARGET_FILE:iris>)
     endif()
 
+    add_executable(muc_room_address_test mucroomaddress.cpp)
+    set_target_properties(muc_room_address_test PROPERTIES AUTOMOC ON)
+    target_include_directories(muc_room_address_test PRIVATE ../../src)
+    target_link_libraries(muc_room_address_test PRIVATE ${ACCOUNT_IRIS_TARGET}
+        ${ACCOUNT_IRIS_STATIC_CYCLE} Qt${QT_DEFAULT_MAJOR_VERSION}::Test)
+    add_test(NAME muc_room_address COMMAND muc_room_address_test)
+
     if(IRIS_ENABLE_OMEMO)
         find_package(Qt${QT_DEFAULT_MAJOR_VERSION} REQUIRED COMPONENTS Sql)
         add_executable(account_omemo_cleanup_test omemopepcleanup.cpp)

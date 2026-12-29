@@ -829,6 +829,9 @@ QLineEdit#le_status_text {
             </status>
             <service-discovery comment="Shortcuts in the service discovery dialog"/>
             <history comment="Shortcuts in the history dialog">
+                <open-chat type="QKeySequence" comment="Open chat">Ctrl+O</open-chat>
+                <export type="QKeySequence" comment="Export local history">Ctrl+E</export>
+                <delete type="QKeySequence" comment="Delete local history">Ctrl+Shift+Del</delete>
                 <find type="QKeySequence" comment="Find text">Ctrl+F</find>
             </history>
         </shortcuts>

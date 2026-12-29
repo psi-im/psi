@@ -49,7 +49,7 @@
      <property name="title">
       <string>Room information</string>
      </property>
-     <layout class="QGridLayout" name="gridLayout_2" columnstretch="1,0,2">
+     <layout class="QGridLayout" name="gridLayout_2" columnstretch="1,1">
       <item row="1" column="0">
        <widget class="QLineEdit" name="le_nick">
         <property name="placeholderText">
@@ -57,34 +57,20 @@
         </property>
        </widget>
       </item>
-      <item row="0" column="0">
+      <item row="0" column="0" colspan="2">
        <widget class="QLineEdit" name="le_room">
         <property name="placeholderText">
-         <string>Room</string>
+         <string>Room address (room@server or xmpp:room@server?join)</string>
         </property>
        </widget>
       </item>
-      <item row="1" column="2">
+      <item row="1" column="1">
        <widget class="QLineEdit" name="le_pass">
         <property name="echoMode">
          <enum>QLineEdit::Password</enum>
         </property>
         <property name="placeholderText">
          <string>Password</string>
-        </property>
-       </widget>
-      </item>
-      <item row="0" column="1">
-       <widget class="QLabel" name="label">
-        <property name="text">
-         <string notr="true">@</string>
-        </property>
-       </widget>
-      </item>
-      <item row="0" column="2">
-       <widget class="QLineEdit" name="le_host">
-        <property name="placeholderText">
-         <string>Host</string>
         </property>
        </widget>
       </item>
@@ -178,7 +164,6 @@
  </customwidgets>
  <tabstops>
   <tabstop>le_room</tabstop>
-  <tabstop>le_host</tabstop>
   <tabstop>le_nick</tabstop>
   <tabstop>le_pass</tabstop>
   <tabstop>ck_history</tabstop>

@@ -522,6 +522,7 @@ QString DisplayProxy::getNick(PsiAccount *pa, const Jid &jid) const
 
 class HistoryDlg::Private {
 public:
+    QAction *chat = nullptr, *exportLocal = nullptr, *deleteLocal = nullptr;
     Jid jid;
     QPointer<PsiAccount> pa;
     PsiCon *psi = nullptr;
@@ -929,11 +930,15 @@ void HistoryDlg::findMessages()
 
 void HistoryDlg::removeHistory()
 {
-    int res = QMessageBox::question(
+    const auto account = getCurrentAccountId();
+    const auto jid = d->jid;
+    const int res = QMessageBox::question(
         this, tr("Remove history"),
-        tr("Are you sure you want to completely remove history for a contact %1?").arg(d->jid.full()),
-        QMessageBox::Ok | QMessageBox::Cancel);
-    if (res == QMessageBox::Ok) {
+        tr("Delete the entire local history for <b>%1</b>?").arg(jid.full().toHtmlEscaped()),
+        QMessageBox::Ok | QMessageBox::Cancel, QMessageBox::Cancel);
+    const auto selected = ui_.contactList->currentIndex().data(HistoryContactListModel::ItemIdRole).toString();
+    if (res == QMessageBox::Ok && d->pa && account == getCurrentAccountId() && jid == d->jid
+        && selected == account + '|' + jid.full()) {
         getEDBHandle()->erase(getCurrentAccountId(), d->jid);
         QModelIndex i_index = ui_.contactList->selectionModel()->currentIndex();
         QModelIndex p_index = i_index.parent();
@@ -948,7 +953,7 @@ void HistoryDlg::removeHistory()
 
 void HistoryDlg::openChat()
 {
-    if (d->pa && !d->jid.isEmpty() && !d->room)
+    if (d->pa && !d->jid.isEmpty() && !d->room && d->jid.resource().isEmpty())
         d->pa->actionOpenChat2(d->jid);
 }
 
@@ -1068,34 +1073,30 @@ void HistoryDlg::exportHistory()
     stopRequest();
 }
 
+bool HistoryDlg::updateContactActions()
+{
+    const auto index = ui_.contactList->currentIndex();
+    const int type = index.data(HistoryContactListModel::ItemTypeRole).toInt();
+    const auto id = index.data(HistoryContactListModel::ItemIdRole).toString();
+    const auto account = id.section('|', 0, 0);
+    const Jid jid(id.section('|', 1));
+    const bool contact = (type == HistoryContactListModel::RosterContact
+                          || type == HistoryContactListModel::NotInRosterContact) && !jid.isEmpty();
+    const bool known = contact && !account.isEmpty() && d->psi->contactList()->getAccount(account);
+    const bool room = index.parent().data(HistoryContactListModel::ItemIdRole).toString() == QLatin1String("group-chats");
+    d->chat->setEnabled(known && !room && jid.resource().isEmpty());
+    d->deleteLocal->setEnabled(known);
+    d->exportLocal->setEnabled(contact && (known || (d->psi->edb()->features() & EDB::AllAccounts)));
+    return contact;
+}
+
 void HistoryDlg::doMenu()
 {
-    QModelIndex index = ui_.contactList->selectionModel()->currentIndex();
-    if (!index.isValid())
+    if (!updateContactActions())
         return;
-    int itype = index.data(HistoryContactListModel::ItemTypeRole).toInt();
-    if (itype != HistoryContactListModel::RosterContact && itype != HistoryContactListModel::NotInRosterContact)
-        return;
-
-    openSelectedContact();
-    QMenu   *m    = new QMenu();
-    QAction *chat = m->addAction(IconsetFactory::icon("psi/chat").icon(), tr("&Open chat"), this, SLOT(openChat()));
-    QAction *exp
-        = m->addAction(IconsetFactory::icon("psi/save").icon(), tr("&Export history"), this, SLOT(exportHistory()));
-    QAction *del = m->addAction(IconsetFactory::icon("psi/clearChat").icon(), tr("&Delete history"), this,
-                                SLOT(removeHistory()));
-
-    if (!d->pa || d->jid.isEmpty()) {
-        chat->setEnabled(false);
-        del->setEnabled(false);
-    } else if (d->room || !d->jid.resource().isEmpty()) // Do not join a room implicitly
-        chat->setEnabled(false);
-    int features = d->psi->edb()->features();
-    if ((!d->pa && !(features & EDB::AllAccounts)) || (d->jid.isEmpty() && !(features & EDB::AllContacts)))
-        exp->setEnabled(false);
-
-    m->exec(QCursor::pos());
-    delete m;
+    QMenu menu(this);
+    menu.addActions({ d->chat, d->exportLocal, d->deleteLocal });
+    menu.exec(QCursor::pos());
 }
 
 void HistoryDlg::edbFinished()
@@ -1610,4 +1611,31 @@ void HistoryDlg::setShortcuts()
     connect(act, SIGNAL(triggered(bool)), ui_.searchField, SLOT(setFocus()));
     connect(act, SIGNAL(triggered(bool)), ui_.searchField, SLOT(selectAll()));
     addAction(act);
+
+    auto contactAction = [this](const QString &icon, const QString &text, const QString &key, auto slot) {
+        auto *action = new QAction(IconsetFactory::icon(icon).icon(), text, this);
+        action->setShortcuts(ShortcutManager::instance()->shortcuts(key));
+        action->setAutoRepeat(false);
+        action->setShortcutVisibleInContextMenu(true);
+        addAction(action);
+        connect(action, &QAction::triggered, this, [this, action, slot] {
+            if (!updateContactActions() || !action->isEnabled())
+                return;
+            // Moving the selection with the keyboard does not load its history.
+            const auto id = ui_.contactList->currentIndex().data(HistoryContactListModel::ItemIdRole).toString();
+            const auto matches = [this, &id] { return id == d->accountId + '|' + d->jid.full(); };
+            if (!matches())
+                openSelectedContact();
+            if (matches())
+                (this->*slot)();
+        });
+        return action;
+    };
+    d->chat = contactAction("psi/chat", tr("&Open chat"), "history.open-chat", &HistoryDlg::openChat);
+    d->exportLocal = contactAction("psi/save", tr("&Export local history"), "history.export", &HistoryDlg::exportHistory);
+    d->deleteLocal = contactAction("psi/clearChat", tr("&Delete local history"), "history.delete",
+                                   &HistoryDlg::removeHistory);
+    connect(ui_.contactList->selectionModel(), &QItemSelectionModel::currentChanged, this,
+            &HistoryDlg::updateContactActions);
+    updateContactActions();
 }
