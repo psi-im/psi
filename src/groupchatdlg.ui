@@ -117,7 +117,23 @@
            </widget>
           </item>
           <item>
+           <widget class="QLabel" name="lb_count">
+            <property name="toolTip">
+             <string>Message length</string>
+            </property>
+            <property name="text">
+             <string notr="true">0</string>
+            </property>
+            <property name="alignment">
+             <set>Qt::AlignRight|Qt::AlignVCenter</set>
+            </property>
+           </widget>
+          </item>
+          <item>
            <widget class="AccountLabel" name="lb_ident">
+            <property name="textFormat">
+             <enum>Qt::PlainText</enum>
+            </property>
             <property name="text">
              <string notr="true">AccountLabel</string>
             </property>

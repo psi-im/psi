@@ -246,6 +246,7 @@ private:
 
     void setMucSelfAvatar();
     void updateIdentityVisibility();
+    void updateCounter();
     void updateConfiguration();
 };
 

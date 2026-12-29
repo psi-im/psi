@@ -91,12 +91,7 @@ public:
             }
         });
 
-        QString n = q->actionName(static_cast<QAction *>(action));
-        if (!action->toolTip().isEmpty() && action->toolTip() != n) {
-            n += " - " + action->toolTip();
-        }
-        n.replace(" Plugin", "");
-        item->setText(0, n);
+        item->setText(0, q->actionName(action));
         item->setIcon(0, action->icon());
         item->setData(0, Qt::UserRole, action->objectName());
         return item;
@@ -358,12 +353,7 @@ void OptionsTabToolbars::addToolbarAction(QListWidget *parent, const QAction *ac
 {
     QListWidgetItem *item = new QListWidgetItem();
 
-    QString n = actionName(action);
-    if (!action->toolTip().isEmpty() && action->toolTip() != n) {
-        n += " - " + action->toolTip();
-    }
-    n.replace(" Plugin", "");
-    item->setText(n);
+    item->setText(actionName(action));
     item->setData(Qt::UserRole, name);
     item->setIcon(action->icon());
     item->setHidden(!action->isVisible());
@@ -665,17 +655,24 @@ void OptionsTabToolbars::toolbarDataChanged()
 
 QString OptionsTabToolbars::actionName(const QAction *a)
 {
-    QString n = a->text(), n2;
-    for (int i = 0; i < int(n.length()); i++) {
-        if (n[i] == '&' && n[i + 1] != '&')
+    QString name = a->text();
+    for (int i = 0; i < name.size(); ++i) {
+        if (name.at(i) != QLatin1Char('&'))
             continue;
-        else if (n[i] == '&' && n[i + 1] == '&')
-            n2 += '&';
-        else
-            n2 += n[i];
+        name.remove(i, 1);
     }
 
-    return n2;
+    const auto shortLabel = [](QString text) {
+        const auto suffix = QStringLiteral(" Plugin");
+        if (text.endsWith(suffix))
+            text.chop(suffix.size());
+        return text;
+    };
+    name              = shortLabel(name);
+    const QString tip = shortLabel(a->toolTip());
+    if (!tip.isEmpty() && tip != name)
+        name += QStringLiteral(" - ") + tip;
+    return name;
 }
 
 void OptionsTabToolbars::toolbarPosition()
