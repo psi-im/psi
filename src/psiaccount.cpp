@@ -2075,7 +2075,9 @@ void PsiAccount::updateClientVersionInfo()
 {
     AccountClientIdentity::apply(*d->client, d->clientVersionInfo,
                                  { ApplicationInfo::name(), ApplicationInfo::version(), SystemInfo::instance()->osName(),
-                                   SystemInfo::instance()->osVersion(), ApplicationInfo::capsNode() });
+                                   SystemInfo::instance()->osVersion(), ApplicationInfo::capsNode() },
+                                 { PsiOptions::instance()->getOption("options.client-info.share-version").toBool(),
+                                   PsiOptions::instance()->getOption("options.client-info.share-os").toBool() });
 }
 
 void PsiAccount::deleteQueueFile()
