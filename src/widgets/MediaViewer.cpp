@@ -12,6 +12,7 @@
 #include <QDir>
 #include <QEvent>
 #include <QEasingCurve>
+#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -26,6 +27,7 @@
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QMoveEvent>
+#include <QMovie>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPointer>
@@ -342,8 +344,16 @@ qreal MediaViewer::autoFitScale() const
 
 qreal MediaViewer::currentScale() const { return temporaryZoom_ ? temporaryScale_ : autoFitScale(); }
 
+void MediaViewer::stopAnimation()
+{
+    delete movie_;
+    movie_ = nullptr;
+}
+
 void MediaViewer::setImage(const QImage &image, const QString &fileName)
 {
+    stopAnimation();
+    rotation_ = 0;
     image_ = image;
     const QFileInfo fileInfo(fileName);
     currentFileName_ = fileInfo.fileName();
@@ -351,6 +361,29 @@ void MediaViewer::setImage(const QImage &image, const QString &fileName)
     setWindowTitle(currentFileName_.isEmpty() ? tr("Image") : currentFileName_);
     resetTemporaryZoom();
     update();
+
+    // Cache files may have no extension. Only inspect the local original,
+    // never use a gallery item's display name as a path.
+    if (image.isNull() || currentFilePath_.isEmpty() || !fileInfo.isFile())
+        return;
+    QFile file(currentFilePath_);
+    if (!file.open(QIODevice::ReadOnly))
+        return;
+    const auto header = file.read(6);
+    if (header != "GIF89a" && header != "GIF87a")
+        return;
+
+    // With CacheNone Qt reopens the file by name when the animation loops.
+    movie_ = new QMovie(currentFilePath_, QByteArrayLiteral("gif"), this);
+    movie_->setCacheMode(QMovie::CacheNone);
+    connect(movie_, &QMovie::frameChanged, this, [this] {
+        const auto frame = movie_->currentImage();
+        if (frame.isNull())
+            return;
+        image_ = rotation_ ? frame.transformed(QTransform().rotate(rotation_)) : frame;
+        update();
+    });
+    movie_->start();
 }
 
 void MediaViewer::setNavigationSource(MediaNavigationSource *source)
@@ -518,6 +551,7 @@ void MediaViewer::setupControls()
                                 QStyle::SP_ArrowForward, [this] {
         if (image_.isNull())
             return;
+        rotation_ = (rotation_ + 90) % 360;
         image_ = image_.transformed(QTransform().rotate(90));
         resetTemporaryZoom();
         update();
@@ -874,12 +908,11 @@ void MediaViewer::applyView(const MediaNavigationSource::View &view)
             unsetCursor();
             setControlsShown(controls_, true, false);
         }
-        image_           = {};
-        currentKey_      = view.key;
-        currentRevision_ = 0;
+        currentKey_ = view.key;
     }
-    if (view.revision != currentRevision_) {
-        setImage(view.image, view.name);
+    if (mediaChanged || view.revision != currentRevision_) {
+        const bool ready = view.state == MediaNavigationSource::State::Ready && !view.video;
+        setImage(view.image, ready ? view.path : QString());
         currentRevision_ = view.revision;
     }
     currentFileName_ = view.name;
@@ -1245,6 +1278,7 @@ void MediaViewer::resetTemporaryZoom()
 
 void MediaViewer::closeEvent(QCloseEvent *event)
 {
+    stopAnimation();
     releaseVideo();
     saveWindowSize();
     if (currentMediaViewer() == this)
