@@ -4,6 +4,7 @@
 #include <QBuffer>
 #include <QImageReader>
 #include "widgets/EmojiSupport.h"
+#include "widgets/emojiregistry.h"
 #include "widgets/ReactionUsage.h"
 #include "widgets/iconselect.h"
 #include "widgets/psirichtext.h"
@@ -15,6 +16,7 @@
 #include <QSet>
 #include <QFont>
 #include <QKeyEvent>
+#include <QTextBoundaryFinder>
 #include <QTextCharFormat>
 #include <QTextEdit>
 #include <QtTest/QtTest>
@@ -448,6 +450,23 @@ private slots:
         QCOMPARE(grid->findChildren<QWidget *>().size(), 1);
         picker.close();
         QVERIFY(running().isEmpty());
+    }
+
+    void iconMatchesRespectGraphemeBoundaries()
+    {
+        const QString handshake = QStringLiteral("🫱🏾‍🫲🏿");
+        const QString text      = handshake + QStringLiteral(" 🫱 :)");
+        QTextBoundaryFinder graphemes(QTextBoundaryFinder::Grapheme, text);
+        auto find = [&](const QString &alias) {
+            return EmojiSupport::nextIconMatch(QRegularExpression(QRegularExpression::escape(alias)), graphemes, 0);
+        };
+        QCOMPARE(find(handshake).capturedStart(), 0);
+        QCOMPARE(find(QStringLiteral("🫱")).capturedStart(), handshake.size() + 1);
+        QVERIFY(!find(QStringLiteral("🫲🏿")).hasMatch());
+        QVERIFY(!find(QStringLiteral("🏾")).hasMatch());
+        QCOMPARE(find(QStringLiteral(":)")).capturedStart(), text.size() - 2);
+        QVERIFY(!find(QString()).hasMatch());
+        QCOMPARE(EmojiRegistry::instance().findEmoji(text).first.toString(), handshake);
     }
 
     void classicSmileysConvertOnlyCompleteTokens()

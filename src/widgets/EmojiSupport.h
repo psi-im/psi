@@ -7,6 +7,9 @@
 #include <utility>
 
 class QFont;
+class QRegularExpression;
+class QRegularExpressionMatch;
+class QTextBoundaryFinder;
 class QTextCharFormat;
 class QTextEdit;
 
@@ -20,6 +23,9 @@ void applyLegacyFamily(QTextCharFormat &format);
 
 // A display-only format for composer emoji, sized at 130% of the input font.
 QTextCharFormat editorFormat(const QFont &base);
+
+// Share one grapheme scan across all icon pack patterns for a text run.
+QRegularExpressionMatch nextIconMatch(const QRegularExpression &pattern, QTextBoundaryFinder &graphemes, int from);
 
 // Recognize a complete classic smiley immediately before the cursor.
 std::pair<int, QString> completedClassicSmiley(QStringView beforeCursor);

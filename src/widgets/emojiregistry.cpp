@@ -60,18 +60,22 @@ EmojiRegistry::Category EmojiRegistry::startCategory(QStringView in) const
         // number, * or #. excludes 10 keycap
         return Category::SimpleKeycap;
 
+    // Component code points need not appear as standalone emoji in the generated ranges.
+    if (ucs >= 0x1f3fb && ucs <= 0x1f3ff)
+        return Category::SkinTone;
+    if (ucs >= 0x1f9b0 && ucs <= 0x1f9b3)
+        return Category::HairStyle;
+
     bool found = false;
     auto lb    = ranges_.lower_bound(ucs);
     if (lb == ranges_.end() || lb->first != ucs) {
+        if (lb == ranges_.begin())
+            return Category::None;
         --lb;
         found = (ucs > lb->first && ucs <= lb->second); // if this is a final range
     } else
         found = lb->first == ucs;
     if (found) {
-        if (ucs >= 0x1f3fb && ucs <= 0x1f3ff)
-            return Category::SkinTone;
-        if (ucs >= 0x1f9b0 && ucs <= 0x1f9b2)
-            return Category::HairStyle;
         return Category::Emoji; // there more cases to review. like emoji tags/flags etc
     }
     return Category::None;

@@ -6,8 +6,10 @@
 #include "psiiconset.h"
 #include "psioptions.h"
 #include "rtparse.h"
+#include "widgets/EmojiSupport.h"
 
 #include <QApplication>
+#include <QTextBoundaryFinder>
 #include <QTextDocument> // for escape()
 
 #include <QMap>
@@ -552,7 +554,8 @@ QString TextUtil::emoticonify(const QString &in)
     RTParse p(in);
     while (!p.atEnd()) {
         // returns us the first chunk as a plaintext string
-        QString str = p.next();
+        const QString str = p.next();
+        QTextBoundaryFinder graphemes(QTextBoundaryFinder::Grapheme, str);
 
         int i = 0;
         while (i >= 0) {
@@ -580,7 +583,7 @@ QString TextUtil::emoticonify(const QString &in)
 
                         // find the closest match
                         const QRegularExpression &rx    = icon->regExp();
-                        auto                      match = rx.match(str, iii);
+                        auto                      match = EmojiSupport::nextIconMatch(rx, graphemes, iii);
 
                         if (!match.hasMatch())
                             continue;
