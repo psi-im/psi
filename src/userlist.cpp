@@ -451,7 +451,7 @@ QString UserListItem::makeBareTip(bool trim, bool doLinkify) const
     }
 
     // subscription
-    if (!v_self && !v_isConference && subscription().type() != Subscription::Both && !mucItem)
+    if (!v_self && !v_isConference && !mucItem)
         str += QString("<div style='white-space:pre'>") + QObject::tr("Subscription") + ": " + subscription().toString()
             + "</div>";
 
