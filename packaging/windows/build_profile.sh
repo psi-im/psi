@@ -44,7 +44,6 @@ esac
 arch=x64
 crash=ON
 bundled_omemo=OFF
-gcc_runtime=libgcc_s_seh-1
 if [[ $MSYSTEM == MINGW32 ]]; then
     [[ "$profile" == legacy-win7 && $(gcc -dumpmachine) == i686-w64-mingw32 ]]
     arch=x86
@@ -53,7 +52,6 @@ if [[ $MSYSTEM == MINGW32 ]]; then
     bundled_omemo=ON
     # Keep the external libomemo-c checkout consistent with the Iris patch.
     export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.autocrlf GIT_CONFIG_VALUE_0=false
-    gcc_runtime=libgcc_s_dw2-1
     nsis_profile+=(-DTARGET_X86)
 fi
 
@@ -139,6 +137,7 @@ if [[ "$profile" == legacy-win7 && "$package_enabled" == ON ]]; then
         -DPSIMEDIA_WINDOWS_VIDEO_SOURCE=ksvideosrc
         "-DPSIMEDIA_GSTREAMER_RUNTIME_PLUGIN_DIR=$gst_plugins"
         -DPSIMEDIA_INSTALL_GSTREAMER_RUNTIME=ON
+        "-DPSI_WINDOWS_SRTP_DIR=$(cygpath -am "$srtp")"
         "-DGST_SDK_PATH=$gst" "-DGST_SDK=$gst"
         -DPKG_CONFIG_ARGN=--define-prefix
         "-DPLUGINS_INSTALL_PATH=$stage_dir/plugins"
@@ -148,6 +147,10 @@ fi
 cmake -S . "${version_args[@]}" -B "$build_dir" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release -DUSE_CRASH="$crash" \
     -DCMAKE_INSTALL_PREFIX="$stage_dir" \
+    "-DPSI_WINDOWS_RUNTIME_SDK=$(cygpath -am "$sdk_dir")" \
+    "-DPSI_WINDOWS_QT_ROOT=$(cygpath -am "$MINGW_PREFIX")" \
+    "-DPSI_WINDOWS_DEPENDENCY_REPORT=$(cygpath -am "$report")" \
+    "-DPSI_WINDOWS_PROFILE=$profile" \
     "-DCMAKE_PREFIX_PATH=$sdk_dir;$MINGW_PREFIX" \
     "-DQca3-qt5_DIR=$sdk_dir/lib/cmake/Qca3-qt5" \
     "-DQt5Keychain_DIR=$sdk_dir/lib/cmake/Qt5Keychain" \
@@ -241,19 +244,15 @@ if [[ "$build_testing" == ON ]]; then
 fi
 ccache --show-stats
 
-if [[ "$package_enabled" != ON ]]; then
-    echo "CI-only profile completed; packaging disabled."
-    exit 0
-fi
-
 cmake --install "$build_dir"
 test -f "$stage_dir/$app.exe"
+if [[ "$package_enabled" != ON ]]; then
+    cmake --build "$build_dir" --target windeploy
+    echo "CI deployment verified; archive and installer disabled."
+    exit 0
+fi
 if [[ "$profile" == legacy-win7 ]]; then
     test -f "$stage_dir/gstreamer-runtime.txt"
-    cp "$srtp"/lib/*srtp2*.dll "$stage_dir/"
-    # PsiMedia also finds the GCC runtimes shipped in the GStreamer SDK.
-    # All modules in this process must use the compiler's runtime instead.
-    cp $MINGW_PREFIX/bin/{libstdc++-6,$gcc_runtime,libwinpthread-1}.dll "$stage_dir/"
 fi
 
 if [[ $crash == ON ]]; then
@@ -272,27 +271,7 @@ test -n "$(find "$stage_dir/translations" -maxdepth 1 -type f -name 'psi_*.qm' -
 cp "$source_dir/COPYING" "$stage_dir/COPYING"
 cp "$source_dir/README.html" "$stage_dir/README.html"
 
-# MSYS2 suffixes Qt5 host tools to allow Qt5 and Qt6 to coexist. The packaging
-# helper also supports the upstream unsuffixed name; provide that alias for the
-# current MSYS2 Qt5 package without maintaining another Qt deployment path.
-if [[ ! -f $MINGW_PREFIX/bin/windeployqt.exe ]]; then
-    if [[ -f $MINGW_PREFIX/bin/windeployqt-qt5.exe ]]; then
-        cp $MINGW_PREFIX/bin/windeployqt-qt5.exe $MINGW_PREFIX/bin/windeployqt.exe
-    else
-        echo "Neither windeployqt.exe nor windeployqt-qt5.exe was found" >&2
-        exit 1
-    fi
-fi
-
-python packaging/windows/prepare_package.py \
-    --executable "$app.exe" \
-    --profile "$profile" \
-    --root "$stage_dir" \
-    --sdk "$sdk_dir" \
-    --arch "$arch" --mingw-prefix $MINGW_PREFIX \
-    --source-root "$source_dir" \
-    --qt-conf "$source_dir/win32/qt.conf" \
-    --report "$report"
+cmake --build "$build_dir" --target windeploy
 
 app_version=$(python - "$build_dir/src/psi_win.rc" <<'PY'
 import re

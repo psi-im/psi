@@ -79,8 +79,6 @@ if (-not (Test-Path (Join-Path $qcaDir 'Qca3-qt6Config.cmake'))) {
     throw "Shared QCA SDK is missing: $qcaDir"
 }
 $qcaPluginPath = Join-Path $sdkDir 'lib\qca3-qt6'
-Invoke-Checked python @((Join-Path $PSScriptRoot 'qca_providers.py'),
-    '--sdk', $sdkDir, '--require', 'wincrypto', 'cyrus-sasl', 'wingss')
 
 $updatePublicKey = Join-Path $sourceDir 'packaging/windows/keys/update-public.pem'
 if (-not (Test-Path -LiteralPath $updatePublicKey -PathType Leaf)) { throw 'Pinned Windows update public key is missing' }
@@ -94,6 +92,9 @@ $configureArgs = @(
     "-DCMAKE_INSTALL_PREFIX=$stageDir",
     "-DCMAKE_PREFIX_PATH=$sdkDir;$env:QT_ROOT_DIR",
     "-DSDK_PATH=$sdkDir",
+    "-DPSI_WINDOWS_RUNTIME_SDK=$sdkDir",
+    "-DPSI_WINDOWS_QT_ROOT=$env:QT_ROOT_DIR",
+    "-DPSI_WINDOWS_DEPENDENCY_REPORT=$report",
     "-DQt6Keychain_DIR=$qtKeychainDir",
     "-DQca3-qt6_DIR=$qcaDir",
     "-DTRANSLATIONS_DIR=$l10nDir\translations",
@@ -273,11 +274,11 @@ if ($RunTests) {
         throw "Regression tests failed with exit code $ctestStatus"
     }
 }
-# Regular CI stops after compilation and regression tests. No install tree,
-# ZIP, NSIS, runtime deployment, or released extensions are needed.
 if ($BuildOnly) {
     if ($ReleaseVersion) { throw 'BuildOnly must not set a release version' }
-    Write-Host 'Psi build and tests succeeded; packaging intentionally skipped.'
+    Invoke-Checked cmake @('--install', $buildDir)
+    Invoke-Checked cmake @('--build', $buildDir, '--target', 'windeploy')
+    Write-Host 'CI deployment verified; archive and installer disabled.'
     return
 }
 
@@ -312,13 +313,7 @@ if (-not $translation) {
 Copy-Item (Join-Path $sourceDir 'COPYING') (Join-Path $stageDir 'COPYING')
 Copy-Item (Join-Path $sourceDir 'README.html') (Join-Path $stageDir 'README.html')
 
-Invoke-Checked python @('packaging/windows/prepare_package_msvc.py', '--executable', $binary,
-    '--root', $stageDir,
-    '--sdk', $sdkDir,
-    '--qt-root', $env:QT_ROOT_DIR,
-    '--source-root', $sourceDir,
-    '--qt-conf', (Join-Path $sourceDir 'win32\qt.conf'),
-    '--report', $report)
+Invoke-Checked cmake @('--build', $buildDir, '--target', 'windeploy')
 
 # CMake owns the version mapping. NSIS must use the same display version
 # and numeric fields as the actual executable, not a second parser.

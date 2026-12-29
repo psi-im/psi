@@ -33,12 +33,40 @@ For each profile one canonical staging tree feeds both deliverables:
 * `psi-<version>-<profile>-<arch>.zip` — portable archive;
 * `psi-<version>-<profile>-<arch>-setup.exe` — NSIS installer.
 
-The staging tree is first populated with `cmake --install`, then completed by
-`windeployqt`. `prepare_package.py` copies the QCA3/Qt5Keychain SDK runtimes and
-walks every PE file recursively with MinGW `objdump` to copy all non-system DLL
-dependencies from the SDK or the active MinGW prefix. New plugin DLLs and
-configuration-specific dependencies therefore join the same dependency closure
-without a hand-maintained runtime DLL list.
+## Deploying dependencies
+
+Configure a dedicated `CMAKE_INSTALL_PREFIX` outside the SDK and build
+directory. Local production builds (`PRODUCTION=ON`) and CI use the same
+targets. Run the following from the source directory after configuration.
+
+```sh
+cmake --build build --parallel
+cmake --install build
+cmake --build build --target windeploy
+```
+
+`windeploy` depends on `install-deps`, then runs Qt's deployment tool with
+explicit output, library and plugin directories. MXE uses `install-deps`
+alone. Without a dedicated SDK, local builds search the configured prefixes
+for libraries and providers. Development builds use `prepare-bin-libs` and
+the executable output directory.
+
+For the same runtime checks as CI, use a Release build with shared QCA.
+Set `PSI_WINDOWS_RUNTIME_SDK` to the extracted profile SDK and
+`PSI_WINDOWS_QT_ROOT` to the Qt or MinGW prefix containing `bin`.
+This enables installation targets independently of production version
+selection. MSVC requires WinCrypto, Cyrus SASL and Windows SSPI. MinGW
+uses `PSI_WINDOWS_PROFILE=legacy-win7` for OpenSSL and SSPI on both x86
+and x64. The legacy media package also sets `PSI_WINDOWS_SRTP_DIR` to
+the installed SRTP prefix. See the two build_profile scripts for complete
+configuration examples.
+
+CMake stages the SDK and Qt runtime. The final step of `windeploy` uses
+Python with dumpbin or objdump to prune unused Qt plugins, resolve transitive
+DLLs and audit the deployed PE files. The default report is
+`dependencies.txt` in the build directory. Override it with
+`PSI_WINDOWS_DEPENDENCY_REPORT`. Regular CI exercises deployment without
+creating an archive or running NSIS.
 
 Every PE payload is checked against the target architecture. The legacy profile additionally rejects
 a conservative list of DLL/API-set imports known to require a post-Windows-7

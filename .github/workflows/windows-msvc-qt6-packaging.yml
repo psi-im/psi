@@ -5,6 +5,9 @@ name: Windows MSVC Qt 6.12 all-in-one packaging
 on:
   pull_request:
     paths:
+      - 'cmake/modules/win32-prepare-deps.cmake'
+      - 'cmake/modules/windows-deploy.cmake'
+      - 'cmake/modules/windows-runtime.cmake'
       - 'packaging/windows/**'
       - 'src/update/**'
       - 'cmake/modules/psi-windows-update.cmake'
