@@ -84,6 +84,11 @@ def read_dependencies(root, require_iris=False):
         values[prefix + "_SDK_TAG"] = tag
         values[prefix + "_SDK_ARCHIVE"] = asset
 
+    x86 = lock["windows_sdks"]["msys2_qt5"]["archive_x86"]
+    require(isinstance(x86, str) and ASSET.fullmatch(x86) and x86 != values["MSYS2_QT5_SDK_ARCHIVE"],
+            "Invalid or conflicting x86 SDK archive")
+    values["MSYS2_QT5_SDK_ARCHIVE_X86"] = x86
+
     iris_lock = root / IRIS_LOCK
     if require_iris:
         require(iris_lock.is_file(), "Initialize the pinned Iris submodule first")

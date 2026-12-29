@@ -1,0 +1,63 @@
+name: Windows 7 and 8 x86 Qt5 packages
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/windows-*qt5*.yml'
+      - '.github/workflows/windows-win7-x86.yml'
+      - '.github/workflows/windows-sdk-preflight.yml'
+      - '.github/actions/load-dependencies/**'
+      - '.github/scripts/resolve-dependencies.py'
+      - '.github/scripts/install-msys2-mingw64-qt5.sh'
+      - '.github/scripts/mingw32-qt5.sha256'
+      - 'packaging/windows/**'
+      - 'win32/**'
+      - 'dependencies.lock.json'
+      - 'iris'
+      - 'CMakeLists.txt'
+      - 'cmake/**'
+  workflow_dispatch:
+  workflow_call:
+    outputs:
+      built_sdk:
+        value: ${{ jobs.sdk.result == 'success' }}
+      sdk_tag:
+        value: ${{ jobs.check.outputs.sdk_tag }}
+      sdk_archive:
+        value: ${{ jobs.check.outputs.sdk_archive }}
+    inputs:
+      release_version:
+        type: string
+        default: ''
+concurrency:
+  group: win7-x86-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
+jobs:
+  check:
+    uses: ./.github/workflows/windows-sdk-preflight.yml
+    with:
+      profile: msys2-qt5
+      arch: x86
+  sdk:
+    needs: check
+    if: needs.check.outputs.exists == 'false'
+    uses: ./.github/workflows/windows-sdk-msys2-qt5-build.yml
+    with:
+      arch: x86
+      sdk_archive: ${{ needs.check.outputs.sdk_archive }}
+  package:
+    needs: [check, sdk]
+    if: >-
+      !cancelled() && needs.check.result == 'success' &&
+      (needs.check.outputs.exists == 'true' || needs.sdk.result == 'success')
+    uses: ./.github/workflows/windows-msys2-qt5-profile.yml
+    with:
+      profile: legacy-win7
+      arch: x86
+      package: true
+      run_tests: true
+      release_version: ${{ github.event_name != 'pull_request' && inputs.release_version || '' }}
+      use_sdk_artifact: ${{ needs.sdk.result == 'success' }}
+      sdk_tag: ${{ needs.check.outputs.sdk_tag }}
+      sdk_archive: ${{ needs.check.outputs.sdk_archive }}

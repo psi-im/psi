@@ -1,50 +1,54 @@
 #!/usr/bin/env bash
-# Restore legacy MINGW64 packages removed from MSYS2's sync database.
+# Restore legacy MinGW packages removed from MSYS2's sync database.
 # Keep the legacy Windows 7 CI profile working without migrating it to UCRT64.
 set -euo pipefail
 
 package_dir="$(mktemp -d)"
 trap 'rm -rf "$package_dir"' EXIT
 
-base_url="https://repo.msys2.org/mingw/mingw64"
-packages=(
-  # Qt 5 base dependencies removed from the MINGW64 sync database.
-  "mingw-w64-x86_64-dbus-1.16.6-1-any.pkg.tar.zst"
-  "mingw-w64-x86_64-double-conversion-3.4.0-1-any.pkg.tar.zst"
-  "mingw-w64-x86_64-md4c-0.6.0-1-any.pkg.tar.zst"
-  "mingw-w64-x86_64-qt5-base-5.15.19+kde+r96-4-any.pkg.tar.zst"
-  "mingw-w64-x86_64-libomemo-c-0.5.1-1-any.pkg.tar.zst"
-  # The last MINGW64 protobuf-c build and its matching protobuf/Abseil ABI.
-  "mingw-w64-x86_64-protobuf-c-1.5.2-11-any.pkg.tar.zst"
-  "mingw-w64-x86_64-protobuf-36.2-2-any.pkg.tar.zst"
-  "mingw-w64-x86_64-abseil-cpp-20260817.0-1-any.pkg.tar.zst"
-  "mingw-w64-x86_64-qt5-multimedia-5.15.19-1-any.pkg.tar.zst"
-  "mingw-w64-x86_64-qt5-tools-5.15.19-2-any.pkg.tar.zst"
-  "mingw-w64-x86_64-qt5-winextras-5.15.19-1-any.pkg.tar.zst"
-  "mingw-w64-x86_64-qt5-svg-5.15.19+kde+r5-1-any.pkg.tar.zst"
-  "mingw-w64-x86_64-usrsctp-0.9.5.0-3-any.pkg.tar.zst"
-  "mingw-w64-x86_64-hunspell-1.7.6-1-any.pkg.tar.zst"
-)
-# An image can restore additional signed packages in the same transaction.
-packages+=("$@")
-
-local_paths=()
-for package in "${packages[@]}"; do
-  curl --fail --location --show-error --silent --retry 3 \
-    "$base_url/$package" --output "$package_dir/$package"
-  # Keep the official detached signature alongside each local package.
-  # pacman will check it against MSYS2's trusted keyring during installation.
-  curl --fail --location --show-error --silent --retry 3 \
-    "$base_url/$package.sig" --output "$package_dir/$package.sig"
-  local_paths+=("$package_dir/$package")
-done
-
-cat > "$package_dir/SHA256SUMS" <<'SHA256'
+if [[ $MSYSTEM == MINGW32 ]]; then
+  base_url="https://repo.msys2.org/mingw/mingw32"
+  mapfile -t packages < <(awk '{print $2}' .github/scripts/mingw32-qt5.sha256)
+  cp .github/scripts/mingw32-qt5.sha256 "$package_dir/SHA256SUMS"
+else
+  base_url="https://repo.msys2.org/mingw/mingw64"
+  packages=(
+    # Qt 5 base dependencies removed from the MINGW64 sync database.
+    "mingw-w64-x86_64-dbus-1.16.6-1-any.pkg.tar.zst"
+    "mingw-w64-x86_64-double-conversion-3.4.0-1-any.pkg.tar.zst"
+    "mingw-w64-x86_64-md4c-0.6.0-1-any.pkg.tar.zst"
+    "mingw-w64-x86_64-qt5-base-5.15.19+kde+r96-4-any.pkg.tar.zst"
+    "mingw-w64-x86_64-libomemo-c-0.5.1-1-any.pkg.tar.zst"
+    # The last MINGW64 protobuf-c build and its matching protobuf/Abseil ABI.
+    "mingw-w64-x86_64-protobuf-c-1.5.2-11-any.pkg.tar.zst"
+    "mingw-w64-x86_64-protobuf-36.2-2-any.pkg.tar.zst"
+    "mingw-w64-x86_64-abseil-cpp-20260817.0-1-any.pkg.tar.zst"
+    "mingw-w64-x86_64-qt5-multimedia-5.15.19-1-any.pkg.tar.zst"
+    "mingw-w64-x86_64-qt5-tools-5.15.19-2-any.pkg.tar.zst"
+    "mingw-w64-x86_64-qt5-winextras-5.15.19-1-any.pkg.tar.zst"
+    "mingw-w64-x86_64-qt5-svg-5.15.19+kde+r5-1-any.pkg.tar.zst"
+    "mingw-w64-x86_64-usrsctp-0.9.5.0-3-any.pkg.tar.zst"
+    "mingw-w64-x86_64-hunspell-1.7.6-1-any.pkg.tar.zst"
+  )
+  # An image can restore additional signed packages in the same transaction.
+  packages+=("$@")
+  cat > "$package_dir/SHA256SUMS" <<'SHA256'
 18141c05175522df437224cdf56df0673161426931a66779c2cf6506731427c4  mingw-w64-x86_64-qt5-multimedia-5.15.19-1-any.pkg.tar.zst
 a96e2a38efe9ecba3ef9164b21bfc758c9b7dc0db7de061002f61398e0d00b95  mingw-w64-x86_64-qt5-tools-5.15.19-2-any.pkg.tar.zst
 55c62783072575ffbbdedc40573c12de2b1317a1583d4f3c4672ef4dcd3b70f8  mingw-w64-x86_64-qt5-winextras-5.15.19-1-any.pkg.tar.zst
 7e7859ddd92ce65ad38c8ea2ab2917d33a211ce2cff43207f7cadc15c99a2d3e  mingw-w64-x86_64-qt5-svg-5.15.19+kde+r5-1-any.pkg.tar.zst
 SHA256
+fi
+local_paths=()
+downloads=()
+for package in "${packages[@]}"; do
+  # Restore each archive and its detached signature in a single curl invocation.
+  for file in "$package" "$package.sig"; do
+    downloads+=("$base_url/$file" --output "$package_dir/$file")
+  done
+  local_paths+=("$package_dir/$package")
+done
+curl --parallel --parallel-max 4 --fail-early --fail --location --show-error --silent --retry 3 "${downloads[@]}"
 
 (
   cd "$package_dir"
@@ -72,3 +76,16 @@ for archive in "${local_paths[@]}"; do
   read -r name version < <(pacman -Qp "$archive")
   test "$(pacman -Q "$name")" = "$name $version"
 done
+
+if [[ $MSYSTEM == MINGW32 ]]; then
+  # ICU 76 uses the pre-GCC 16 std::call_once TLS exports. Check the Qt
+  # loader and host tools before building either QCA or the application.
+  [[ $(gcc -dumpmachine) == i686-w64-mingw32 ]]
+  qmake -query QT_VERSION
+  cmake --version
+  ccache --version
+  ninja --version
+  printf "int main() { return 0; }\n" | g++ -x c++ - -o "$package_dir/check.exe"
+  "$package_dir/check.exe"
+  python -c "import zlib"
+fi

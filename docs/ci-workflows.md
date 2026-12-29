@@ -12,7 +12,7 @@ and manual dispatch:
 - `ubuntu.yml`, `fedora.yml`: Linux Qt6 BASIC.
 - `macos-intel.yml`: macOS Intel (x86_64) Qt6 BASIC using osxcross on `ubuntu-24.04`.
 - `windows-msvc-qt6.yml`: Windows 10/11 Qt6.
-- `windows-msys2-qt5.yml`: Windows 7 Qt5 compatibility. A missing Qt5 SDK on a PR is built as a read-only artifact and tested with Psi+ packaging. Manual dispatch also tests packaging.
+- `windows-msys2-qt5.yml`: Windows 7/8 Qt5 compatibility on x64 and x86. The x86 profile runs on master, manual dispatch, and PRs touching Windows packaging, dependencies or CMake via `windows-win7-x86.yml`. Only master CI can append its verified SDK to the locked SDK release. A missing Qt5 SDK on a PR is built as a read-only artifact and tested with Psi+ packaging. Manual dispatch also tests packaging.
 - `dependency-lock.yml`: lightweight lock and CI contract checks (PRs to
   master). No additional AI-branch push run. The release gate requires a
   successful result for the exact master commit, so a master path filter

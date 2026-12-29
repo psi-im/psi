@@ -3,6 +3,9 @@ name: Windows locked SDK preflight
 on:
   workflow_call:
     inputs:
+      arch:
+        type: string
+        default: x64
       profile:
         description: Locked Windows SDK profile (msvc-qt6 or msys2-qt5)
         required: true
@@ -76,7 +79,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PROFILE: ${{ inputs.profile }}
           SDK_TAG: ${{ inputs.profile == 'msvc-qt6' && steps.deps.outputs.msvc_sdk_tag || steps.deps.outputs.msys2_sdk_tag }}
-          SDK_ARCHIVE: ${{ inputs.profile == 'msvc-qt6' && steps.deps.outputs.msvc_sdk_archive || steps.deps.outputs.msys2_sdk_archive }}
+          SDK_ARCHIVE: ${{ inputs.profile == 'msvc-qt6' && steps.deps.outputs.msvc_sdk_archive || inputs.arch == 'x86' && steps.deps.outputs.msys2_sdk_archive_x86 || steps.deps.outputs.msys2_sdk_archive }}
         run: |
           set -euo pipefail
           test -n "$SDK_TAG"

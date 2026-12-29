@@ -54,7 +54,7 @@ jobs:
       - build-sdk
       - preview-sdk
     if: >-
-      always() &&
+      !cancelled() &&
       needs.check-sdk.result == 'success' &&
       needs.check-sdk.outputs.run_ci == 'true' &&
       (needs.check-sdk.outputs.exists == 'true' || needs.build-sdk.result == 'success' || needs.preview-sdk.result == 'success')
@@ -69,3 +69,32 @@ jobs:
       use_sdk_artifact: ${{ needs.preview-sdk.result == 'success' }}
       sdk_tag: ${{ needs.check-sdk.outputs.sdk_tag }}
       sdk_archive: ${{ needs.check-sdk.outputs.sdk_archive }}
+
+  win7-x86:
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/windows-win7-x86.yml
+
+  publish-x86-sdk:
+    needs: [win7-x86, legacy-win7]
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/master' &&
+      needs.win7-x86.outputs.built_sdk == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: psi-windows-sdk-msys2-qt5-x86
+      - name: Append the tested i686 SDK to the locked Qt5 release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.win7-x86.outputs.sdk_tag }}
+          ARCHIVE: ${{ needs.win7-x86.outputs.sdk_archive }}
+        run: |
+          set -euo pipefail
+          test -s "$ARCHIVE"
+          gh release upload "$TAG" "$ARCHIVE" -R "$GITHUB_REPOSITORY"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" |
+            jq -e --arg name "$ARCHIVE" --arg digest "sha256:$(sha256sum "$ARCHIVE" | cut -d' ' -f1)" \
+              'any(.assets[]; .name == $name and .digest == $digest)'

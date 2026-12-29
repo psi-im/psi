@@ -16,6 +16,14 @@ SetCompressor /SOLID lzma
   !define REQUIRED_OS "Windows 10 or newer"
 !endif
 
+!ifdef TARGET_X86
+  !define ARCH "x86"
+  !define BITS 32
+!else
+  !define ARCH "x64"
+  !define BITS 64
+!endif
+
 !ifndef APP_VERSION
   !define APP_VERSION "development"
 !endif
@@ -29,7 +37,7 @@ SetCompressor /SOLID lzma
   !error "UNINSTALL_MANIFEST must point to generated uninstall commands"
 !endif
 !ifndef OUTPUT_FILE
-  !define OUTPUT_FILE "psi-win64-setup.exe"
+  !define OUTPUT_FILE "psi-win${BITS}-setup.exe"
 !endif
 !ifndef APP_ICON
   !error "APP_ICON must point to the Psi .ico file"
@@ -52,7 +60,7 @@ SetCompressor /SOLID lzma
 
 Name "${APP_NAME} ${APP_VERSION}"
 OutFile "${OUTPUT_FILE}"
-InstallDir "$PROGRAMFILES64\${APP_NAME}"
+InstallDir "$PROGRAMFILES${BITS}\${APP_NAME}"
 InstallDirRegKey HKLM "${APP_REGKEY}" "InstallLocation"
 BrandingText "${APP_NAME} XMPP Client"
 
@@ -62,7 +70,7 @@ VIAddVersionKey /LANG=1033 "ProductName" "${APP_NAME}"
 VIAddVersionKey /LANG=1033 "ProductVersion" "${APP_VERSION}"
 VIAddVersionKey /LANG=1033 "FileVersion" "${APP_VERSION}"
 VIAddVersionKey /LANG=1033 "CompanyName" "${APP_PUBLISHER}"
-VIAddVersionKey /LANG=1033 "FileDescription" "${APP_NAME} x64 Installer"
+VIAddVersionKey /LANG=1033 "FileDescription" "${APP_NAME} ${ARCH} Installer"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "GNU GPL v2 or later"
 
 !define MUI_ABORTWARNING
@@ -88,13 +96,13 @@ VIAddVersionKey /LANG=1033 "LegalCopyright" "GNU GPL v2 or later"
 Section "${APP_NAME}" SecPsi
   SectionIn RO
   SetShellVarContext all
-  SetRegView 64
+  SetRegView ${BITS}
 
 !ifdef VC_REDIST
   SetOutPath "$TEMP"
-  File /oname=psi-vc_redist.x64.exe "${VC_REDIST}"
-  ExecWait '"$TEMP\psi-vc_redist.x64.exe" /install /quiet /norestart' $0
-  Delete "$TEMP\psi-vc_redist.x64.exe"
+  File /oname=psi-vc_redist.${ARCH}.exe "${VC_REDIST}"
+  ExecWait '"$TEMP\psi-vc_redist.${ARCH}.exe" /install /quiet /norestart' $0
+  Delete "$TEMP\psi-vc_redist.${ARCH}.exe"
   ${If} $0 != 0
   ${AndIf} $0 != 3010
     MessageBox MB_OK|MB_ICONSTOP "Microsoft Visual C++ Redistributable installation failed (exit code $0)."
@@ -138,7 +146,7 @@ SectionEnd
 
 Section "Uninstall"
   SetShellVarContext all
-  SetRegView 64
+  SetRegView ${BITS}
 
   Delete "$DESKTOP\${APP_NAME}.lnk"
   SetShellVarContext current
@@ -198,10 +206,12 @@ Function DetectPreviousInstall
 FunctionEnd
 
 Function .onInit
+!ifndef TARGET_X86
   ${IfNot} ${RunningX64}
     MessageBox MB_OK|MB_ICONSTOP "This package contains only the 64-bit build of ${APP_NAME}."
     Abort
   ${EndIf}
+!endif
 
 !ifdef LEGACY_WIN7
   ${IfNot} ${AtLeastWin7}
@@ -215,7 +225,7 @@ Function .onInit
   ${EndIf}
 !endif
 
-  SetRegView 64
+  SetRegView ${BITS}
   SetShellVarContext all
   Call DetectPreviousInstall
   Call CheckPsiNotRunning
@@ -237,7 +247,7 @@ no_previous_install:
 FunctionEnd
 
 Function un.onInit
-  SetRegView 64
+  SetRegView ${BITS}
   SetShellVarContext all
   Call un.CheckPsiNotRunning
 FunctionEnd

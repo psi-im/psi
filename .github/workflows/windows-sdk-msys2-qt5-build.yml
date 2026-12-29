@@ -2,6 +2,9 @@ name: Build Windows Qt5 SDK artifact
 on:
   workflow_call:
     inputs:
+      arch:
+        type: string
+        default: x64
       sdk_archive:
         type: string
         required: true
@@ -29,7 +32,17 @@ jobs:
         with:
           require-iris: 'true'
 
+      - name: Set up MSYS2 MINGW32
+        if: inputs.arch == 'x86'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW32
+          update: true
+          # Install the entire i686 dependency set in one signed transaction.
+          # Pulling in current cc-libs first would conflict with GCC 15.
+          install: curl git zip unzip
       - name: Set up MSYS2 MINGW64
+        if: inputs.arch == 'x64'
         uses: msys2/setup-msys2@v2
         with:
           msystem: MINGW64
@@ -45,7 +58,7 @@ jobs:
             mingw-w64-x86_64-pkgconf
             mingw-w64-x86_64-openssl
 
-      - name: Install archived MINGW64 Qt5 and dependency packages
+      - name: Install archived MinGW Qt5 and dependency packages
         shell: msys2 {0}
         run: bash .github/scripts/install-msys2-mingw64-qt5.sh
 
@@ -100,7 +113,7 @@ jobs:
           cmake -S qtkeychain -B qtkeychain-build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX="$PWD/sdk" \
-            -DCMAKE_PREFIX_PATH=/mingw64 \
+            -DCMAKE_PREFIX_PATH=$MINGW_PREFIX \
             -DCMAKE_CXX_FLAGS='-D_WIN32_WINNT=0x0601 -DWINVER=0x0601' \
             -DBUILD_WITH_QT5=ON \
             -DBUILD_SHARED_LIBS=ON \
@@ -150,12 +163,12 @@ jobs:
 
           cmake -S consumer -B consumer-build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
-            "-DCMAKE_PREFIX_PATH=$PWD/relocated-sdk;/mingw64" \
+            "-DCMAKE_PREFIX_PATH=$PWD/relocated-sdk;$MINGW_PREFIX" \
             "-DQca3-qt5_DIR=$PWD/relocated-sdk/lib/cmake/Qca3-qt5" \
             "-DQt5Keychain_DIR=$PWD/relocated-sdk/lib/cmake/Qt5Keychain"
           cmake --build consumer-build --parallel 2
           QCA_PLUGIN_PATH="$PWD/relocated-sdk/lib/qca3-qt5" \
-            PATH="$PWD/relocated-sdk/bin:/mingw64/bin:$PATH" ./consumer-build/psi-sdk-consumer.exe
+            PATH="$PWD/relocated-sdk/bin:$MINGW_PREFIX/bin:$PATH" ./consumer-build/psi-sdk-consumer.exe
           mv relocated-sdk sdk
 
       - name: Write SDK manifest and archive
@@ -165,29 +178,33 @@ jobs:
           {
             echo 'Psi Windows SDK'
             echo '================='
-            echo 'Build environment: MSYS2 MINGW64 / Qt5'
+            echo "Build environment: MSYS2 $MSYSTEM / Qt5"
             echo 'Compile baseline: _WIN32_WINNT=0x0601, WINVER=0x0601; QCA providers: ossl and wingss'
             echo "QCA source: psi-im/qca $QCA_TAG"
             echo "QCA commit: $QCA_COMMIT"
             echo "QtKeychain source: frankosterfeld/qtkeychain $QTKEYCHAIN_TAG (Qt5)"
             echo "QtKeychain commit: $QTKEYCHAIN_COMMIT"
-            echo 'SDK contents: QCA3 Qt5 and Qt5Keychain development/runtime files not provided by current MSYS2 MINGW64 packages'
+            echo 'SDK contents: QCA3 Qt5 and Qt5Keychain development/runtime files not provided by MSYS2 packages'
             echo
             echo 'Required MSYS2 packages used by Psi/Iris and future plugin builds:'
-            pacman -Q \
-              mingw-w64-x86_64-gcc \
-              mingw-w64-x86_64-cmake \
-              mingw-w64-x86_64-ninja \
-              mingw-w64-x86_64-pkgconf \
-              mingw-w64-x86_64-qt5-base \
-              mingw-w64-x86_64-qt5-multimedia \
-              mingw-w64-x86_64-qt5-svg \
-              mingw-w64-x86_64-qt5-tools \
-              mingw-w64-x86_64-qt5-winextras \
-              mingw-w64-x86_64-hunspell \
-              mingw-w64-x86_64-openssl \
-              mingw-w64-x86_64-usrsctp \
-              mingw-w64-x86_64-libomemo-c
+            if [[ $MSYSTEM == MINGW32 ]]; then
+              pacman -Q | grep '^mingw-w64-i686-'
+            else
+              pacman -Q \
+                mingw-w64-x86_64-gcc \
+                mingw-w64-x86_64-cmake \
+                mingw-w64-x86_64-ninja \
+                mingw-w64-x86_64-pkgconf \
+                mingw-w64-x86_64-qt5-base \
+                mingw-w64-x86_64-qt5-multimedia \
+                mingw-w64-x86_64-qt5-svg \
+                mingw-w64-x86_64-qt5-tools \
+                mingw-w64-x86_64-qt5-winextras \
+                mingw-w64-x86_64-hunspell \
+                mingw-w64-x86_64-openssl \
+                mingw-w64-x86_64-usrsctp \
+                mingw-w64-x86_64-libomemo-c
+            fi
           } > sdk/SDK-MANIFEST.txt
 
           (cd sdk && zip -9 -r "../$SDK_ARCHIVE" .)
@@ -196,7 +213,7 @@ jobs:
       - name: Upload SDK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: psi-windows-sdk-msys2-qt5
+          name: psi-windows-sdk-msys2-qt5${{ inputs.arch == 'x86' && '-x86' || '' }}
           path: ${{ env.SDK_ARCHIVE }}
           if-no-files-found: error
           retention-days: 14
