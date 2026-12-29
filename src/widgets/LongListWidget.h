@@ -337,6 +337,7 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
     void paintEvent(QPaintEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
+    bool viewportEvent(QEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     ScrollMomentum::Plan scrollPlan() const;
@@ -407,6 +408,7 @@ private:
     void restoreViewportLock();
     void touchViewportLock();
     void releaseViewportLock(bool notify);
+    void applyPixelScroll(int delta);
     void animateScrollStep(int delta);
     void noteUserScrollStarted(bool preserveMomentum = false);
     void stopScrollAnimation();
@@ -447,10 +449,10 @@ private:
     QTimer seekTimer;
     QTimer viewportLockTimer;
     QVariantAnimation scrollAnimation;
-    bool smoothScrolling = true;
+    bool smoothScrolling = false;
+    int lastTouchPosition = 0;
     qreal wheelRemainder = 0;
-    QTimer momentumAnimation;
-    ScrollMomentum::Time momentumStart = 0;
+    QVariantAnimation momentumAnimation;
     ScrollMomentum momentum;
     ScrollMomentum::Time lastPixelTime = 0;
     ScrollMomentum::Time requestStarted = 0;

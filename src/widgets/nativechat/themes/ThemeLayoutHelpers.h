@@ -15,9 +15,16 @@ inline QHBoxLayout *rowLayout(Canvas &canvas, const QMargins &margins, int spaci
     auto *outer = new QHBoxLayout(canvas.row());
     outer->setContentsMargins(margins);
     outer->setSpacing(spacing);
-    if (auto *selection = canvas.take(Canvas::Selection))
-        outer->addWidget(selection, 0, Qt::AlignTop);
     return outer;
+}
+
+// Append last so QHBoxLayout mirrors the selection control in RTL interfaces.
+inline bool appendSelection(Canvas &canvas, QHBoxLayout *outer)
+{
+    auto *selection = canvas.take(Canvas::Selection);
+    if (selection)
+        outer->addWidget(selection, 0, Qt::AlignTop);
+    return selection != nullptr;
 }
 
 inline QWidget *messageHeader(Canvas &canvas, QWidget *parent)

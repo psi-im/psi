@@ -21,7 +21,7 @@ public:
         return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
     }
 
-    static constexpr int DurationMs = 190;
+    static constexpr int DurationMs = 126;
     struct Plan {
         int direction = 0;
         int screens = 1;
@@ -46,12 +46,13 @@ public:
 
     int advance(double progress, Time now = nowMs())
     {
+        // QScroller default OutQuad position curve and its linear velocity.
         const double t = 1 - std::clamp(progress, 0.0, 1.0);
-        const int next = int(std::round(distance * (1 - t * t * t)));
+        const int next = int(std::round(distance * (1 - t * t)));
         const int step = next - applied;
         applied = next;
         remaining = std::abs(double(distance) - applied);
-        speed = distance * 3000.0 / DurationMs * t * t;
+        speed = distance * 2000.0 / DurationMs * t;
         sampled = now;
         return step;
     }

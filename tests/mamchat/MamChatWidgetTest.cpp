@@ -6866,6 +6866,36 @@ private slots:
         QCOMPARE(closed.count(), 5);
     }
 
+    void selectionFollowsLayoutDirection()
+    {
+        for (const auto &theme : { NativeChatBuiltins::classic(), NativeChatBuiltins::modern(),
+                                   NativeChatBuiltins::bubble({ 50, true }) }) {
+            for (auto direction : { Qt::LeftToRight, Qt::RightToLeft }) {
+                MamChatWidget chat;
+                chat.setLayoutDirection(direction);
+                chat.resize(500, 420);
+                chat.setHistoryLoading(true);
+                chat.setTheme(theme);
+                chat.appendMessage(message(QStringLiteral("own"), QStringLiteral("Alpha"), 1, true));
+                chat.appendMessage(message(QStringLiteral("peer"), QStringLiteral("Beta"), 2));
+                chat.show();
+                QTRY_VERIFY(chat.itemWidget(0) && chat.itemWidget(1));
+                chat.selectMessageRange(0, 1);
+                for (int width : { 500, 2600, 500 }) {
+                    chat.resize(width, 420);
+                    for (int i : { 0, 1 }) {
+                        auto *row = chat.itemWidget(i);
+                        auto *check = row->findChild<QCheckBox *>(QStringLiteral("mamMessageSelection"));
+                        QVERIFY(check && check->isVisible());
+                        QTRY_VERIFY(direction == Qt::LeftToRight
+                                        ? check->mapTo(row, QPoint()).x() > row->width() * 3 / 4
+                                        : check->mapTo(row, QPoint()).x() < row->width() / 4);
+                    }
+                }
+            }
+        }
+    }
+
     void messageSelectionChecks_data()
     {
         QTest::addColumn<bool>("classic");
