@@ -1473,6 +1473,19 @@ void PsiCon::optionChanged(const QString &option)
     if (option == QLatin1String("options.ui.emoticons.ranking"))
         return;
 
+    if (option == QLatin1String("options.ui.spell-check.langs")
+        || option == QLatin1String("options.ui.spell-check.enabled")) {
+        auto *checker = SpellChecker::instance();
+        auto *options = PsiOptions::instance();
+        if (options->getOption("options.ui.spell-check.enabled").toBool()) {
+            const auto configured = options->getOption("options.ui.spell-check.langs").toString();
+            checker->setActiveLanguages(SpellChecker::selectedLanguages(checker->getAllLanguages(), configured));
+        } else {
+            checker->setActiveLanguages({});
+        }
+        return;
+    }
+
     // bool notifyRestart = true;
 
     // Global shortcuts
@@ -1518,19 +1531,6 @@ void PsiCon::optionChanged(const QString &option)
         QString css = PsiOptions::instance()->getOption(option).toString();
         if (!css.isEmpty())
             d->iconSelect->setStyleSheet(css);
-        return;
-    }
-
-    if (option == QString::fromLatin1("options.ui.spell-check.langs")) {
-        if (PsiOptions::instance()->getOption("options.ui.spell-check.enabled").toBool()) {
-            auto langs = LanguageManager::deserializeLanguageSet(PsiOptions::instance()->getOption(option).toString());
-            if (langs.isEmpty()) {
-                langs = SpellChecker::instance()->getAllLanguages();
-                auto list = LanguageManager::bestUiMatch(langs);
-                langs     = QSet<LanguageManager::LangId>(list.begin(), list.end());
-            }
-            SpellChecker::instance()->setActiveLanguages(langs);
-        }
         return;
     }
 

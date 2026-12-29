@@ -55,6 +55,17 @@ SpellChecker *SpellChecker::instance()
     return instance_;
 }
 
+QSet<LanguageManager::LangId> SpellChecker::selectedLanguages(const QSet<LanguageManager::LangId> &available,
+                                                            const QString &configured)
+{
+    auto selected = LanguageManager::deserializeLanguageSet(configured);
+    selected.intersect(available);
+    if (!selected.isEmpty())
+        return selected;
+    const auto defaults = LanguageManager::bestUiMatch(available);
+    return QSet<LanguageManager::LangId>(defaults.begin(), defaults.end());
+}
+
 SpellChecker::SpellChecker() : QObject(QCoreApplication::instance()) { }
 
 SpellChecker::~SpellChecker() { }

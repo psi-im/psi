@@ -29,7 +29,6 @@
 
 #include <QCoreApplication>
 #include <QDir>
-#include <QTimer>
 #include <QtDebug>
 
 static enchant::Broker *broker;
@@ -43,7 +42,6 @@ EnchantChecker::EnchantChecker()
 #endif
     if (broker) {
         broker->list_dicts(enchantDictDescribeFn, static_cast<void *>(this));
-        QTimer::singleShot(1000, [=]() { this->setActiveLanguages(getAllLanguages()); });
     }
 }
 
