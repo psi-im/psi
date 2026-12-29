@@ -238,7 +238,9 @@ void MUCJoinDlg::updateFavorites()
         QString bareJid = jid.bare();
         lwi             = bmMap.value(bareJid);
         if (!lwi) {
-            QString s = tr("%1 on %2").arg(jid.resource(), JIDUtil::toString(jid, false));
+            QString s = JIDUtil::toString(jid, false);
+            if (!jid.resource().isEmpty())
+                s += QStringLiteral(" (%1)").arg(jid.resource());
             lwi       = new QListWidgetItem(IconsetFactory::icon(QLatin1String("psi/history")).icon(), s);
             lwi->setData(FavoritesJidRole, j);
             lwi->setData(FavoritesIsBookmark, false);

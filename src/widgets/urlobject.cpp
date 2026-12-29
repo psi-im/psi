@@ -37,7 +37,7 @@ class URLObject::Private : QObject {
 public:
     QString     link;
     IconAction *act_xmpp, *act_mailto, *act_join_groupchat, *act_send_message, *act_chat, *act_browser,
-        *act_add_to_roster, *act_copy, *act_info;
+        *act_add_to_roster, *act_info;
     URLObject *urlObject;
 
     void connectXmppAction(QAction *action, const QString &query)
@@ -78,34 +78,20 @@ public:
         act_join_groupchat = new IconAction(tr, "psi/groupChat", tr, 0, this);
         connectXmppAction(act_join_groupchat, "join");
 
-        tr       = qApp->translate("URLLabel", "Copy location");
-        act_copy = new IconAction(tr, tr, 0, this);
-        connect(act_copy, SIGNAL(triggered()), SLOT(popupCopy()));
-
         tr       = qApp->translate("URLLabel", "User Info");
         act_info = new IconAction(tr, "psi/vCard", tr, 0, this);
         connectXmppAction(act_info, "vcard");
     }
 
-    QString copyString(QString from)
+    static void addCopyAction(QMenu *menu, const QString &label, const QString &text)
     {
-        QString l = from;
-
-        int colon = l.indexOf(':');
-        if (colon == -1)
-            colon = 0;
-        QString service = l.left(colon);
-
-        if (service == "mailto" || service == "jabber" || service == "jid" || service == "xmpp"
-            || service == "x-psi-atstyle") {
-            if (colon > -1)
-                l = l.mid(colon + 1);
-
-            while (l[0] == '/')
-                l = l.mid(1);
-        }
-
-        return l;
+        auto *action = menu->addAction(label);
+        connect(action, &QAction::triggered, menu, [text] {
+            auto *clipboard = QApplication::clipboard();
+            clipboard->setText(text);
+            if (clipboard->supportsSelection())
+                clipboard->setText(text, QClipboard::Selection);
+        });
     }
 
 public slots:
@@ -118,15 +104,6 @@ public slots:
     }
 
     void popupAction() { popupAction(link); }
-
-    void popupCopy(QString lnk)
-    {
-        QApplication::clipboard()->setText(copyString(lnk), QClipboard::Clipboard);
-        if (QApplication::clipboard()->supportsSelection())
-            QApplication::clipboard()->setText(copyString(lnk), QClipboard::Selection);
-    }
-
-    void popupCopy() { popupCopy(link); }
 
     void xmppAction(const QString &lnk, const QString &query)
     {
@@ -193,7 +170,10 @@ QMenu *URLObject::createPopupMenu(const QString &lnk)
         needGenericOpen = false;
         m->addAction(d->act_xmpp);
         m->addAction(d->act_chat);
-        m->addAction(d->act_send_message);
+#ifndef WIDGET_PLUGIN
+        if (PsiOptions::singleMessagesEnabled())
+#endif
+            m->addAction(d->act_send_message);
         m->addAction(d->act_join_groupchat);
         m->addAction(d->act_add_to_roster);
         m->addAction(d->act_info);
@@ -212,7 +192,12 @@ QMenu *URLObject::createPopupMenu(const QString &lnk)
         m->addAction(d->act_browser);
     }
 
-    m->addAction(d->act_copy);
+    const QString address = targetAddress(lnk);
+    const bool email = service == "mailto" || service == "x-psi-atstyle";
+    if (!address.isEmpty())
+        Private::addCopyAction(m, email ? tr("Copy email address") : tr("Copy JID"), address);
+    if (!email || address.isEmpty())
+        Private::addCopyAction(m, qApp->translate("URLLabel", "Copy location"), lnk);
 #ifndef WIDGET_PLUGIN
     m->setStyleSheet(PsiOptions::instance()->getOption("options.ui.look.css").toString());
 #endif

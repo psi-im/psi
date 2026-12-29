@@ -75,8 +75,8 @@ void OptionsTabChat::applyOptions()
     OptChatUI *d = static_cast<OptChatUI *>(w);
 
     PsiOptions *o = PsiOptions::instance();
-    o->setOption("options.messages.default-outgoing-message-type",
-                 bg_defAct->buttons().indexOf(bg_defAct->checkedButton()) == 0 ? "message" : "chat");
+    if (d->rb_defActMsg->isEnabled())
+        o->setOption("options.messages.default-outgoing-message-type", d->rb_defActMsg->isChecked() ? "message" : "chat");
     o->setOption("options.ui.chat.alert-for-already-open-chats", d->ck_alertOpenChats->isChecked());
     o->setOption("options.ui.chat.raise-chat-windows-on-new-messages", d->ck_raiseChatWindow->isChecked());
     o->setOption("options.ui.chat.switch-tab-on-new-messages", d->ck_switchTabOnMessage->isChecked());
@@ -117,9 +117,8 @@ void OptionsTabChat::restoreOptions()
     OptChatUI *d = static_cast<OptChatUI *>(w);
 
     PsiOptions *o = PsiOptions::instance();
-    bg_defAct->buttons()
-        .at(o->getOption("options.messages.default-outgoing-message-type").toString() == "message" ? 0 : 1)
-        ->setChecked(true);
+    d->rb_defActMsg->setEnabled(PsiOptions::singleMessagesEnabled());
+    (PsiOptions::defaultToSingleMessage() ? d->rb_defActMsg : d->rb_defActChat)->setChecked(true);
     d->ck_alertOpenChats->setChecked(o->getOption("options.ui.chat.alert-for-already-open-chats").toBool());
     d->ck_raiseChatWindow->setChecked(o->getOption("options.ui.chat.raise-chat-windows-on-new-messages").toBool());
     d->ck_switchTabOnMessage->setChecked(o->getOption("options.ui.chat.switch-tab-on-new-messages").toBool());

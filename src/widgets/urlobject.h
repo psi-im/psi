@@ -21,6 +21,7 @@
 #define URLOBJECT_H
 
 #include <QObject>
+#include <QUrl>
 
 class QMenu;
 
@@ -42,6 +43,24 @@ public:
     QMenu            *createPopupMenu(const QString &lnk);
 
     void popupAction(QString lnk);
+
+    // Keep the scheme and parameters when copying a link. A separate action
+    // copies just the target, without the account authority or the query.
+    static QString targetAddress(const QString &link)
+    {
+        const QUrl url(link);
+        const auto scheme = url.scheme();
+        if (!url.isValid() || (scheme != QLatin1String("xmpp") && scheme != QLatin1String("jid")
+            && scheme != QLatin1String("jabber") && scheme != QLatin1String("x-psi-atstyle")
+            && scheme != QLatin1String("mailto")))
+            return {};
+        auto address = url.path(QUrl::FullyDecoded);
+        if (address.startsWith('/'))
+            address.remove(0, 1);
+        if (address.isEmpty())
+            address = url.authority();
+        return address.contains('\r') || address.contains('\n') ? QString() : address;
+    }
 
 signals:
     void openURL(QString);

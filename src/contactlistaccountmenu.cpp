@@ -239,7 +239,7 @@ private slots:
             bookmarksManageAction_->setEnabled(false);
         }
 
-        newMessageAction_->setVisible(true);
+        newMessageAction_->setVisible(PsiOptions::singleMessagesEnabled());
         newMessageAction_->setEnabled(account->isAvailable());
         addContactAction_->setEnabled(account->isAvailable());
         serviceDiscoveryAction_->setEnabled(account->isAvailable());

@@ -1400,6 +1400,13 @@ void ChatDlg::resetComposing()
 
 PsiAccount *ChatDlg::account() const { return TabbableWidget::account(); }
 
+void ChatDlg::insertQuote(const QString &text)
+{
+    // A reply from another window must not replace a draft or its selection.
+    chatEdit()->moveCursor(QTextCursor::End);
+    chatEdit()->insertAsQuote(text);
+}
+
 void ChatDlg::setInputText(const QString &text)
 {
     // chatEdit()->setPlainText(text); because undo/redo history is reset when the function been called.

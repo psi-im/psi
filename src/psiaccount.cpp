@@ -3578,7 +3578,7 @@ static bool siblingChat(const Message &message, const Jid &owner)
  * Handles the passed Message \param m. Also message's type could be modified
  * here, if certain options are set.
  *
- * TODO: Generalize option.incomingAs and EventDlg::messagingEnabled()
+ * TODO: Generalize option.incomingAs and PsiOptions::singleMessagesEnabled()
  * processing in one common function that could be applied to the messages
  * loaded from the event queue, and settings were changed prior to that.
  */
@@ -5201,7 +5201,7 @@ void PsiAccount::actionDefault(const Jid &j)
             tab->bringToFront();
         }
     } else {
-        if (PsiOptions::instance()->getOption("options.messages.default-outgoing-message-type").toString() == "message")
+        if (PsiOptions::defaultToSingleMessage())
             actionSendMessage(u->jid());
         else
             actionOpenChat(u->jid());
@@ -5302,7 +5302,7 @@ void PsiAccount::actionHistory(const Jid &j)
 
 void PsiAccount::actionHistoryBox(const PsiEvent::Ptr &e)
 {
-    if (!EventDlg::messagingEnabled())
+    if (!PsiOptions::singleMessagesEnabled())
         return;
 
     EventDlg *w = new EventDlg(e->from(), this, false);
@@ -5361,7 +5361,7 @@ ChatDlg *PsiAccount::actionOpenChat(const Jid &j)
 
 // unlike actionOpenChat(), this function will work on jids that aren't
 //   necessarily in the userlist.
-void PsiAccount::actionOpenChat2(const Jid &_j)
+ChatDlg *PsiAccount::actionOpenChat2(const Jid &_j)
 {
     Jid           j = _j;
     UserListItem *u = findFirstRelevant(j);
@@ -5373,8 +5373,7 @@ void PsiAccount::actionOpenChat2(const Jid &_j)
         GCContact *c = findGCContact(j);
         if (c) {
             // if the contact is from a groupchat, use invokeGCChat
-            invokeGCChat(j);
-            return;
+            return invokeGCChat(j);
         } else {
             // otherwise, make an item
             u = new UserListItem;
@@ -5387,7 +5386,7 @@ void PsiAccount::actionOpenChat2(const Jid &_j)
             cpUpdate(*u);
         }
     }
-    actionOpenChat(j);
+    return actionOpenChat(j);
 }
 
 void PsiAccount::actionOpenSavedChat(const Jid &j) { openChat(j, FromXml); }
@@ -6057,6 +6056,11 @@ void PsiAccount::dj_newMessage(const Jid &jid, const QString &body, const QStrin
 
 void PsiAccount::dj_replyMessage(const Jid &jid, const QString &body, const QString &subject, const QString &thread)
 {
+    if (!PsiOptions::singleMessagesEnabled()) {
+        if (auto *chat = actionOpenChat2(jid); chat && !body.isEmpty())
+            chat->insertQuote(body);
+        return;
+    }
     QString re = (!subject.isEmpty() && subject.left(3) != "Re:") ? "Re: " : QString();
     dj_newMessage(jid, !body.isEmpty() ? TextUtil::quote(body) : body, re + subject, thread);
 }
@@ -7655,11 +7659,11 @@ void PsiAccount::invokeGCMessage(const Jid &j)
     delete u;
 }
 
-void PsiAccount::invokeGCChat(const Jid &j)
+ChatDlg *PsiAccount::invokeGCChat(const Jid &j)
 {
     GCContact *c = findGCContact(j);
     if (!c)
-        return;
+        return nullptr;
 
     // create dummy item, open chat, then destroy item.  HORRIBLE HACK!
     // note: we no longer destroy the item (commented out below)
@@ -7677,10 +7681,9 @@ void PsiAccount::invokeGCChat(const Jid &j)
     u->userResourceList().append(ur);
 
     d->userList.append(u);
-    actionOpenChat(j);
+    auto *chat = actionOpenChat(j);
     cpUpdate(*u);
-    // d->userList.removeAll(u);
-    // delete u;
+    return chat;
 }
 
 void PsiAccount::invokeGCInfo(const Jid &j) { actionInfo(j); }

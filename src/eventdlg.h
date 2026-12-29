@@ -112,8 +112,6 @@ public:
     EventDlg(const Jid &, PsiAccount *, bool unique);
     ~EventDlg();
 
-    static bool messagingEnabled();
-
     QString text() const;
     bool    isForAll() const;
     void    setHtml(const QString &);

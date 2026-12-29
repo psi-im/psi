@@ -296,6 +296,8 @@ PsiContactMenu::Private::Private(PsiContactMenu *menu, PsiContact *_contact) :
         menu_->addSeparator();
         menu_->addAction(vcardAction_);
         menu_->addAction(mucBookmarkAction_);
+        if (auto *gc = contact_->account()->findDialog<GCMainDlg *>(contact_->jid()))
+            menu_->addAction(gc->inviteAction());
         menu_->addAction(customStatusAction_);
         menu_->addAction(_copyMucJid);
         menu_->addAction(showLog);
@@ -331,6 +333,10 @@ void PsiContactMenu::Private::updateActions()
     clearEventsAction_->setVisible(contact_->alerting());
     _separator2->setVisible(contact_->alerting());
 
+    const bool singleMessages = PsiOptions::singleMessagesEnabled();
+    msgMenu_->setTitle(singleMessages ? tr("Send &Message") : tr("Open &Chat"));
+    msgMenu_->setIcon(IconsetFactory::icon(singleMessages ? "psi/sendMessage" : "psi/start-chat").icon());
+    sendMessageAction_->setVisible(singleMessages);
     sendMessageToMenu_->menuAction()->setVisible(false);
     sendMessageAction_->setEnabled(contact_->account()->isAvailable());
     sendMessageToMenu_->setEnabled(!sendMessageToMenu_->isEmpty());

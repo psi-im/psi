@@ -3553,6 +3553,41 @@ private slots:
         QCOMPARE(first->palette().color(QPalette::Base), base);
     }
 
+    void copyLinkTarget()
+    {
+        QCOMPARE(URLObject::targetAddress("xmpp:user@example.org?message;body=Hello"), QString("user@example.org"));
+        QCOMPARE(URLObject::targetAddress("xmpp://me@example.org/room@conference.example.org?join"),
+                 QString("room@conference.example.org"));
+        QCOMPARE(URLObject::targetAddress("mailto:other@example.org?subject=Hi"), QString("other@example.org"));
+        QVERIFY(URLObject::targetAddress("https://example.org/").isEmpty());
+        QVERIFY(URLObject::targetAddress("xmpp:").isEmpty());
+
+        MamChatWidget chat;
+        chat.resize(620, 420);
+        chat.setHistoryLoading(true);
+        const QString link = QStringLiteral("xmpp:user@example.org?chat");
+        chat.appendMessage(message("target", QStringLiteral("<a href='%1'>Contact</a>").arg(link)));
+        chat.show();
+        QTRY_VERIFY(chat.itemWidget(0));
+        auto *body = chat.itemWidget(0)->findChild<ChatMessageText *>("mamBody");
+        QVERIFY(body);
+        QTRY_VERIFY(body->isVisible());
+        const auto point = body->cursorRect(body->document()->find("Con")).center();
+        QCOMPARE(body->anchorAt(point), link);
+        QContextMenuEvent event(QContextMenuEvent::Mouse, point, body->viewport()->mapToGlobal(point));
+        QApplication::sendEvent(body->viewport(), &event);
+        auto *menu = chat.findChild<QMenu *>("mamMessageContextMenu");
+        QVERIFY(menu);
+        auto *copy = menu->findChild<QAction *>("mamCopyAddress");
+        auto *full = menu->findChild<QAction *>("mamCopyLink");
+        QVERIFY(copy && full);
+        copy->trigger();
+        QCOMPARE(QApplication::clipboard()->text(), QString("user@example.org"));
+        full->trigger();
+        QCOMPARE(QApplication::clipboard()->text(), link);
+        menu->close();
+    }
+
     void copyLinkInReply_data()
     {
         QTest::addColumn<bool>("plain");

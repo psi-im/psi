@@ -573,8 +573,7 @@ void PsiActionList::Private::optionsChanged()
     Q_ASSERT(!statusActionList.isNull());
     if (statusActionList.isNull())
         return;
-    actionmap.at("menu_new_message")
-        ->setVisible(PsiOptions::instance()->getOption("options.ui.message.enabled").toBool());
+    actionmap.at("menu_new_message")->setVisible(PsiOptions::singleMessagesEnabled());
     statusActionList->action("status_chat")
         ->setVisible(PsiOptions::instance()->getOption("options.ui.menu.status.chat").toBool());
     statusActionList->action("status_xa")

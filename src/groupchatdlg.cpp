@@ -54,6 +54,7 @@
 #include "mucconfigdlg.h"
 #include "mucmanager.h"
 #include "mucreasonseditor.h"
+#include "mucinvite.h"
 #include "nativechathistory.h"
 #include "nativechattheme.h"
 #include "pixmapratiolabel.h"
@@ -265,7 +266,7 @@ public:
     //     IconAction *act_whiteboard;
     // #endif
     QAction *act_send, *act_scrollup, *act_scrolldown, *act_close;
-    QAction *act_mini_cmd, *act_nick, *act_hide, *act_copy_muc_jid;
+    QAction *act_mini_cmd, *act_nick, *act_hide, *act_copy_muc_jid, *act_invite;
     QAction *act_minimize;
 
     MCmdSimpleSite mCmdSite;
@@ -840,6 +841,7 @@ void GCMainDlg::showContactContextMenu(const QString &nick, const QPoint &global
     act         = new QAction(IconsetFactory::icon("psi/sendMessage").icon(), tr("Send &Message"), pm);
     pm->addAction(act);
     act->setData(0);
+    act->setVisible(PsiOptions::singleMessagesEnabled());
     act = new QAction(IconsetFactory::icon("psi/start-chat").icon(), tr("Open &Chat Window"), pm);
     pm->addAction(act);
     act->setData(1);
@@ -1242,6 +1244,36 @@ GCMainDlg::GCMainDlg(PsiAccount *pa, const Jid &j, TabManager *tabManager) :
     d->act_bookmark = new IconAction(this);
     connect(d->act_bookmark, SIGNAL(triggered()), SLOT(doBookmark()));
     ui_.le_topic->addAction(d->act_bookmark);
+
+    d->act_invite = new QAction(tr("Invite a Contact..."), this);
+    connect(d->act_invite, &QAction::triggered, this, [this] {
+        if (d->state != Private::Connected || !account()->isAvailable())
+            return;
+        auto *dialog = new MucInviteDialog(jid(), account()->jid(), this);
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        for (auto *user : *account()->userList()) {
+            if (user->inList() && !user->isSelf() && !user->isConference() && !user->isPrivate()
+                && !user->isTransport())
+                dialog->addContact(user->name(), user->jid());
+        }
+        dialog->prepare();
+        connect(dialog, &QDialog::accepted, this, [this, dialog] {
+            const auto target = dialog->recipient();
+            if (d->state != Private::Connected || !account()->isAvailable() || !target.isValid())
+                return;
+            if (d->usersModel->hasJid(target)) {
+                QMessageBox::information(this, tr("Invite a Contact"), tr("This contact is already in the room."));
+                return;
+            }
+            account()->actionInvite(target, jid().bare());
+        });
+        connect(d->act_invite, &QAction::changed, dialog, [this, dialog] {
+            if (!d->act_invite->isEnabled())
+                dialog->reject();
+        });
+        dialog->open();
+    });
+    ui_.le_topic->addAction(d->act_invite);
 
     d->act_copy_muc_jid = new QAction(tr("Copy Groupchat JID"), this);
     connect(d->act_copy_muc_jid, &QAction::triggered, this,
@@ -2107,6 +2139,7 @@ void GCMainDlg::goDisc()
         d->state = Private::Idle;
         invalidateRoomConfiguration();
         d->actions->action("gchat_set_topic")->setEnabled(false);
+        d->act_invite->setEnabled(false);
         setStatusTabIcon(STATUS_OFFLINE);
         appendSysMsg(tr("Disconnected."), true);
         ui_.mle->chatEdit()->setEnabled(false);
@@ -2122,6 +2155,8 @@ void GCMainDlg::goForcedLeave()
         d->state = Private::ForcedLeave;
     }
 }
+
+QAction *GCMainDlg::inviteAction() const { return d->act_invite; }
 
 bool GCMainDlg::isInactive() const { return d->state == Private::ForcedLeave; }
 
@@ -2195,6 +2230,7 @@ void GCMainDlg::leave()
 void GCMainDlg::error(int, const QString &str)
 {
     d->actions->action("gchat_set_topic")->setEnabled(false);
+    d->act_invite->setEnabled(false);
     setStatusTabIcon(STATUS_ERROR);
 
     if (d->state == Private::Connecting)
@@ -2813,6 +2849,7 @@ void GCMainDlg::joined()
         ui_.pb_rejoin->hide();
         d->state = Private::Connected;
         d->actions->action("gchat_set_topic")->setEnabled(true);
+        d->act_invite->setEnabled(true);
         setStatusTabIcon(STATUS_ONLINE);
         ui_.mle->chatEdit()->setEnabled(true);
         setConnecting();
@@ -3771,6 +3808,7 @@ void GCMainDlg::buildMenu()
 
     d->pm_settings->addAction(d->act_nick);
     d->pm_settings->addAction(d->act_bookmark);
+    d->pm_settings->addAction(d->act_invite);
     d->pm_settings->addAction(d->actions->action("gchat_set_topic"));
     if (PsiOptions::instance()->getOption("options.ui.tabs.multi-rows").toBool() && d->tabmode) {
         d->pm_settings->addSeparator();

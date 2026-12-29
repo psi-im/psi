@@ -86,6 +86,7 @@ public:
 public:
     PsiAccount                     *account() const;
     void                            setInputText(const QString &text);
+    void                            insertQuote(const QString &text);
     Jid                             realJid() const;
     bool                            autoSelectContact() const { return autoSelectContact_; }
     static UserStatus               userStatusFor(const Jid &jid, QList<UserListItem *> ul, bool forceEmptyResource);

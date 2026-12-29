@@ -1017,7 +1017,7 @@ void PsiCon::changeProfile()
 
 EventDlg *PsiCon::createMessageDlg(const QString &to, PsiAccount *pa)
 {
-    if (!EventDlg::messagingEnabled())
+    if (!PsiOptions::singleMessagesEnabled())
         return nullptr;
 
     return createEventDlg(to, pa);

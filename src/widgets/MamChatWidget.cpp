@@ -5669,6 +5669,15 @@ QMenu *MamChatWidget::createMessageContextMenu(const QString &key, QWidget *targ
                 menu->addSeparator();
                 connect(menu->addAction(tr("Open link")), &QAction::triggered, this,
                         [link] { URLObject::getInstance()->popupAction(link); });
+                const QString address = URLObject::targetAddress(link);
+                if (!address.isEmpty()) {
+                    const auto scheme = QUrl(link).scheme();
+                    const bool email = scheme == QLatin1String("mailto") || scheme == QLatin1String("x-psi-atstyle");
+                    auto *copyAddress = menu->addAction(email ? tr("Copy email address") : tr("Copy JID"));
+                    copyAddress->setObjectName(QStringLiteral("mamCopyAddress"));
+                    connect(copyAddress, &QAction::triggered, this,
+                            [address] { QApplication::clipboard()->setText(address); });
+                }
                 auto *copyLink = menu->addAction(tr("Copy link address"));
                 copyLink->setObjectName(QStringLiteral("mamCopyLink"));
                 connect(copyLink, &QAction::triggered, this, [link] { QApplication::clipboard()->setText(link); });
