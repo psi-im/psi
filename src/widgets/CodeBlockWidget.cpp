@@ -262,6 +262,7 @@ CodeBlockWidget::CodeBlockWidget(QWidget *parent) : QWidget(parent)
     hoverTools_->setMinimumWidth(1);
     hoverTools_->hide();
     overlayLayout_->addWidget(hoverTools_);
+    header->installEventFilter(this);
     actionsLayout_ = new QHBoxLayout(hoverTools_);
     actionsLayout_->setContentsMargins(0, 0, 0, 0);
     actionsLayout_->setSpacing(4);
@@ -414,6 +415,8 @@ void CodeBlockWidget::addCodeAction(QAction *action)
     auto *tools = action == copyAction_ ? overlayLayout_ : actionsLayout_;
     tools->addWidget(button);
     actionButtons_.insert(action, button);
+    if (action == copyAction_)
+        button->installEventFilter(this);
     connect(action, &QObject::destroyed, this, [this, action] { removeCodeAction(action); });
     updateGeometry();
 }
@@ -702,11 +705,14 @@ void CodeBlockWidget::openInWindow()
     viewer->show();
 }
 
-bool CodeBlockWidget::event(QEvent *event)
+bool CodeBlockWidget::eventFilter(QObject *watched, QEvent *event)
 {
-    if (event->type() == QEvent::Enter || event->type() == QEvent::Leave)
-        hoverTools_->setVisible(event->type() == QEvent::Enter);
-    return QWidget::event(event);
+    // Keep the tools open across the gaps between buttons until the pointer leaves the entire overlay.
+    if (event->type() == QEvent::Enter && watched == actionButtons_.value(copyAction_))
+        hoverTools_->show();
+    else if (event->type() == QEvent::Leave && watched == overlayLayout_->parentWidget())
+        hoverTools_->hide();
+    return QWidget::eventFilter(watched, event);
 }
 
 void CodeBlockWidget::changeEvent(QEvent *event)

@@ -596,9 +596,11 @@ private slots:
             if (button->defaultAction() == block.copyAction())
                 copy = button;
         QVERIFY(copy);
+        auto *header = block.findChild<QWidget *>(QStringLiteral("mamCodeBlockHeader"));
+        QVERIFY(header);
         QEvent leave(QEvent::Leave);
         for (int width : { 360, 120 }) {
-            QApplication::sendEvent(&block, &leave);
+            QApplication::sendEvent(header, &leave);
             block.resize(width, block.sizeHint().height());
             QCoreApplication::processEvents();
             QVERIFY(copy->isVisible());
@@ -612,6 +614,11 @@ private slots:
             const auto hint = block.sizeHint();
 
             enterWidget(&block);
+            enterWidget(block.editor()->viewport());
+            QVERIFY(!block.languageSelector()->isVisible());
+            enterWidget(header);
+            QVERIFY(!block.languageSelector()->isVisible());
+            enterWidget(copy);
             QTRY_VERIFY(block.languageSelector()->isVisible());
             QCoreApplication::processEvents();
             QCOMPARE(block.width(), width);
@@ -619,6 +626,13 @@ private slots:
             QCOMPARE(block.editor()->mapTo(&block, QPoint()), firstLine);
             QCOMPARE(copy->mapTo(&block, QPoint()), position);
             QVERIFY(block.languageSelector()->mapTo(&block, QPoint()).x() < position.x());
+
+            QApplication::sendEvent(copy, &leave);
+            enterWidget(block.languageSelector());
+            QVERIFY(block.languageSelector()->isVisible());
+            QApplication::sendEvent(header, &leave);
+            QVERIFY(!block.languageSelector()->isVisible());
+            QVERIFY(copy->isVisible());
         }
     }
 
