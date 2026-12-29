@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include <QApplication>
 #include <QListWidget>
 #include <QMouseEvent>
 #include <QSignalBlocker>
@@ -41,6 +42,7 @@ public:
 
     void syncTabs()
     {
+        pressedRow_ = -1;
         const QSignalBlocker guard(this);
         const int rows = active_ && bar_ ? bar_->count() : 0;
         while (count() > rows)
@@ -74,18 +76,46 @@ public:
 
 signals:
     void middleClicked(int row);
+    void moveRequested(int from, int to);
 
 protected:
     void mousePressEvent(QMouseEvent *event) override
     {
-        if (event->button() == Qt::LeftButton)
+        pressedRow_ = -1;
+        if (event->button() == Qt::LeftButton) {
+            pressPosition_ = event->pos();
             QListWidget::mousePressEvent(event);
-        else
+            pressedRow_ = indexAt(pressPosition_).row();
+        } else {
             event->accept();
+        }
+    }
+
+    void mouseMoveEvent(QMouseEvent *event) override
+    {
+        if (!(event->buttons() & Qt::LeftButton)) {
+            QListWidget::mouseMoveEvent(event);
+            return;
+        }
+        // Do not let QListWidget switch conversations underneath a drag.
+        if (pressedRow_ < 0 || !bar_ || !bar_->isMovable() || pressedRow_ != bar_->currentIndex())
+            return;
+        if ((event->pos() - pressPosition_).manhattanLength() < QApplication::startDragDistance())
+            return;
+        const int target = indexAt(event->pos()).row();
+        if (target < 0 || target == pressedRow_)
+            return;
+        emit moveRequested(pressedRow_, target);
+        // tabMoved resynchronizes the view. Continue only after a successful move.
+        if (bar_ && bar_->currentIndex() == target) {
+            pressedRow_ = target;
+            pressPosition_ = event->pos();
+        }
     }
 
     void mouseReleaseEvent(QMouseEvent *event) override
     {
+        pressedRow_ = -1;
         if (event->button() == Qt::MiddleButton) {
             const int row = indexAt(event->pos()).row();
             if (row >= 0)
@@ -118,6 +148,8 @@ private:
         setMaximumHeight(count() * qMax(sizeHintForRow(0), fontMetrics().height()) + 2 * frameWidth());
     }
 
+    QPoint pressPosition_;
+    int pressedRow_ = -1;
     QTabBar *bar_;
     bool active_ = false;
 };

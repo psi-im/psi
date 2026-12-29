@@ -392,6 +392,10 @@ QWidget *PsiTabWidget::createRosterList(QWidget *parent)
     Q_ASSERT(!rosterList_);
     auto *list = new RosterTabList(tabBar_, parent);
     rosterList_ = list;
+    connect(list, &RosterTabList::moveRequested, this, [this](int from, int to) {
+        if (tabBar_->isTabPinned(from) == tabBar_->isTabPinned(to))
+            tabBar_->moveTab(from, to);
+    });
     connect(list, &RosterTabList::middleClicked, this, qOverload<int>(&PsiTabWidget::mouseMiddleClickTab));
     connect(list, &QListWidget::itemDoubleClicked, this, [this, list](QListWidgetItem *item) {
         mouseDoubleClickTab(list->row(item));

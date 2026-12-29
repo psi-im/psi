@@ -42,6 +42,29 @@ private slots:
         QCOMPARE(list.count(), 0);
     }
 
+    void reorderOpenChats()
+    {
+        QTabBar bar;
+        bar.setMovable(true);
+        bar.addTab("One");
+        bar.addTab("Two");
+        bar.addTab("Three");
+        RosterTabList list(&bar, nullptr);
+        list.setActive(true);
+        connect(&list, &RosterTabList::moveRequested, &bar, &QTabBar::moveTab);
+        const auto start = list.visualItemRect(list.item(0)).center();
+        const auto end = list.visualItemRect(list.item(2)).center();
+        QTest::mousePress(list.viewport(), Qt::LeftButton, {}, start);
+        QMouseEvent move(QEvent::MouseMove, end, list.viewport()->mapToGlobal(end), Qt::NoButton,
+                         Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(list.viewport(), &move);
+        QTest::mouseRelease(list.viewport(), Qt::LeftButton, {}, end);
+        QCOMPARE(bar.tabText(2), QStringLiteral("One"));
+        QCOMPARE(list.item(0)->text(), QStringLiteral("Two"));
+        QCOMPARE(bar.currentIndex(), 2);
+        QCOMPARE(list.currentRow(), 2);
+    }
+
     void labelsAndMiddleClick()
     {
         QTabBar bar;
