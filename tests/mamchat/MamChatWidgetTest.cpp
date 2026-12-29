@@ -3572,9 +3572,12 @@ private slots:
         const int textHeight = body()->heightForWidth(480);
         for (int gap : { 0, 1, 5, 10, 11, -1, 4 }) {
             chat.setTheme(NativeChatBuiltins::classic(gap));
-            QTRY_VERIFY(chat.itemWidget(1) && chat.itemWidget(1)->layout());
+            // LongListWidget keeps the previous row visible while the new height settles.
+            const int expected = qBound(0, gap, 10);
+            QTRY_VERIFY(chat.itemWidget(1) && chat.itemWidget(1)->layout()
+                        && chat.itemWidget(1)->layout()->contentsMargins()
+                            == QMargins(12, expected / 2, 12, expected - expected / 2));
             const auto margins = chat.itemWidget(1)->layout()->contentsMargins();
-            QCOMPARE(margins.top() + margins.bottom(), qBound(0, gap, 10));
             QCOMPARE(margins.left(), 12);
             QCOMPARE(margins.right(), 12);
             QVERIFY(body());
