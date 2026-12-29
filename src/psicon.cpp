@@ -56,7 +56,6 @@
 #include "iris/tcpportreserver.h"
 #include "jidutil.h"
 #include "mainwin.h"
-#include "mucjoindlg.h"
 #include "networkaccessmanager.h"
 #include "options/opt_toolbars.h"
 #include "options/optionsdlg.h"
@@ -619,8 +618,6 @@ bool PsiCon::init()
 
     connect(d->mainwin, SIGNAL(closeProgram()), SLOT(closeProgram()));
     connect(d->mainwin, SIGNAL(changeProfile()), SLOT(changeProfile()));
-    connect(d->mainwin, SIGNAL(doGroupChat()), SLOT(doGroupChat()));
-    connect(d->mainwin, SIGNAL(blankMessage()), SLOT(doNewBlankMessage()));
     connect(d->mainwin, SIGNAL(statusChanged(XMPP::Status::Type)), SLOT(statusMenuChanged(XMPP::Status::Type)));
     connect(d->mainwin, SIGNAL(statusMessageChanged(QString)), SLOT(setStatusMessage(QString)));
     connect(d->mainwin, SIGNAL(doOptions()), SLOT(doOptions()));
@@ -906,7 +903,7 @@ void PsiCon::setShortcuts()
     ShortcutManager::connect("global.event", this, SLOT(recvNextEvent()));
     ShortcutManager::connect("global.toggle-visibility", d->mainwin, SLOT(toggleVisible()));
     ShortcutManager::connect("global.bring-to-front", d->mainwin, SLOT(trayShow()));
-    ShortcutManager::connect("global.new-blank-message", this, SLOT(doNewBlankMessage()));
+    ShortcutManager::connect("global.new-blank-message", d->mainwin, SLOT(doNewBlankMessage()));
     ShortcutManager::connect("global.boss-key", d->bossKey, SLOT(shortCutActivated()));
 #ifdef PSI_PLUGINS
     PluginManager::instance()->setShortcuts();
@@ -1016,31 +1013,6 @@ void PsiCon::changeProfile()
     }
 
     doQuit(QuitProfile);
-}
-
-void PsiCon::doGroupChat()
-{
-#ifdef GROUPCHAT
-    PsiAccount *account = d->contactList->defaultAccount();
-    if (!account)
-        return;
-
-    MUCJoinDlg *w = new MUCJoinDlg(this, account);
-    w->show();
-#endif
-}
-
-void PsiCon::doNewBlankMessage()
-{
-    PsiAccount *account = d->contactList->defaultAccount();
-    if (!account)
-        return;
-
-    EventDlg *w = createMessageDlg("", account);
-    if (!w)
-        return;
-
-    w->show();
 }
 
 EventDlg *PsiCon::createMessageDlg(const QString &to, PsiAccount *pa)

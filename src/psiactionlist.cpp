@@ -244,15 +244,18 @@ void PsiActionList::Private::createMainWin()
     }
 
     {
+        auto accountAction = [this](const char *icon, const QString &text, MAction::Command command) {
+            return new MAction(IconsetFactory::icon(icon), text, command, psi, this);
+        };
         IconAction *add_act = nullptr;
         if (!PsiOptions::instance()->getOption("options.ui.contactlist.lockdown-roster").toBool())
-            add_act = new MAction(IconsetFactory::icon("psi/addContact"), tr("&Add a Contact"), 0, psi, this);
+            add_act = accountAction("psi/addContact", tr("&Add a Contact"), MAction::AddContact);
 
-        IconAction *lw_act = new MAction(IconsetFactory::icon("psi/xml"), tr("&XMPP Console"), 2, psi, this);
+        auto *lw_act = accountAction("psi/xml", tr("&XMPP Console"), MAction::XmlConsole);
 
         IconAction *actDisco = nullptr;
         if (!PsiOptions::instance()->getOption("options.ui.contactlist.disable-service-discovery").toBool())
-            actDisco = new MAction(IconsetFactory::icon("psi/disco"), tr("Service &Discovery"), 3, psi, this);
+            actDisco = accountAction("psi/disco", tr("Service &Discovery"), MAction::ServiceDiscovery);
 
         //        IconAction *actReadme = new IconAction (tr("ReadMe"), tr("&ReadMe"), 0, this);
         //        actReadme->setToolTip (tr("Show ReadMe file"));
@@ -266,10 +269,8 @@ void PsiActionList::Private::createMainWin()
         //        IconAction *actBugReport = new IconAction (tr("Report a Bug"), tr("Report a &Bug"), 0, this);
         //        actBugReport->setToolTip (tr("Report a Bug"));
 
-        IconAction *actNewMessage
-            = new IconAction(tr("New Blank Message"), "psi/sendMessage", tr("New &Blank Message"), 0, this);
-        IconAction *actJoinGroupchat
-            = new IconAction(tr("Join Groupchat"), "psi/groupChat", tr("Join &Groupchat"), 0, this);
+        auto *actNewMessage = accountAction("psi/sendMessage", tr("New &Blank Message"), MAction::NewMessage);
+        auto *actJoinGroupchat = accountAction("psi/groupChat", tr("Join &Groupchat"), MAction::JoinGroupchat);
 
         IconAction *actOptions = new IconAction(tr("Options"), "psi/options", tr("&Options"), 0, this);
         actOptions->setMenuRole(QAction::PreferencesRole);
@@ -568,6 +569,8 @@ void PsiActionList::Private::optionsChanged()
     Q_ASSERT(!statusActionList.isNull());
     if (statusActionList.isNull())
         return;
+    actionmap.at("menu_new_message")
+        ->setVisible(PsiOptions::instance()->getOption("options.ui.message.enabled").toBool());
     statusActionList->action("status_chat")
         ->setVisible(PsiOptions::instance()->getOption("options.ui.menu.status.chat").toBool());
     statusActionList->action("status_xa")
