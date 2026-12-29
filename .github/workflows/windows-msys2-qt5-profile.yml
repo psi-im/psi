@@ -96,7 +96,8 @@ jobs:
           package="$PACKAGE"
           if [[ -n "$BASE" ]]; then
             changed=$(git diff --name-only "$BASE" HEAD -- packaging/windows/ dependencies.lock.json \
-              .github/workflows/windows-msys2-qt5-profile.yml cmake/modules/psi-plugin-sources.cmake)
+              .github/workflows/windows-msys2-qt5-profile.yml cmake/modules/psi-plugin-sources.cmake \
+              cmake/modules/win32-prepare-deps.cmake cmake/modules/windows-{deploy,runtime}.cmake)
             if [[ -n "$changed" ]]; then package=true; fi
           fi
           echo "package=$package" >> "$GITHUB_OUTPUT"
