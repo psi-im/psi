@@ -7321,6 +7321,40 @@ private slots:
         QCOMPARE(list.selectedMessageCount(), 0);
     }
 
+    void localAvatarUsesStablePaletteAndAccountInitial()
+    {
+        MamChatWidget list;
+        list.resize(480, 260);
+        list.setHistoryLoading(true);
+        QPalette colors = list.palette();
+        colors.setColor(QPalette::Active, QPalette::Highlight, Qt::blue);
+        colors.setColor(QPalette::Inactive, QPalette::Highlight, Qt::white);
+        colors.setColor(QPalette::Disabled, QPalette::Highlight, Qt::white);
+        colors.setColor(QPalette::Active, QPalette::HighlightedText, Qt::yellow);
+        list.setPalette(colors);
+        list.setAvatarResolver({}, [] { return QStringLiteral("Alice"); });
+        auto local = message("local", "One", 0, true);
+        local.setNick(QString());
+        list.appendMessage(local);
+        auto other = message("other", "Two", 1);
+        other.setNick(QStringLiteral("Alice"));
+        list.appendMessage(other);
+        list.show();
+        QTRY_VERIFY(list.itemWidget(0) && list.itemWidget(1));
+        auto *mine = list.itemWidget(0)->findChild<QLabel *>("mamAvatar");
+        auto *peer = list.itemWidget(1)->findChild<QLabel *>("mamAvatar");
+        QVERIFY(mine && peer);
+        const auto expected = peer->pixmap(Qt::ReturnByValue).toImage();
+        QVERIFY(!expected.isNull());
+        QCOMPARE(mine->pixmap(Qt::ReturnByValue).toImage(), expected);
+        list.setEnabled(false);
+        list.refreshAvatars();
+        QCOMPARE(mine->pixmap(Qt::ReturnByValue).toImage(), expected);
+        list.setAvatarResolver({}, [] { return QStringLiteral("Bob"); });
+        QVERIFY(mine->pixmap(Qt::ReturnByValue).toImage() != expected);
+        QCOMPARE(peer->pixmap(Qt::ReturnByValue).toImage(), expected);
+    }
+
     void layoutsAvatarsAndThemeSwitch()
     {
         MamChatWidget list;

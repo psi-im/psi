@@ -1176,7 +1176,7 @@ void HistoryDlg::configureScope()
         if (message.isLocal())
             return avatars->getAvatar(d->pa->jid().withResource({}));
         return d->jid.resource().isEmpty() ? avatars->getAvatar(d->jid) : avatars->getMucAvatar(d->jid);
-    });
+    }, [this] { return d->ownNick; });
     if (!canUseServer()) {
         const QSignalBlocker blocker(ui_.archiveMode);
         ui_.archiveMode->setCurrentIndex(0);

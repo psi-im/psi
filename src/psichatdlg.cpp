@@ -699,7 +699,8 @@ void PsiChatDlg::initUi()
         if (message.isLocal())
             return avatars->getAvatar(account()->jid().withResource({}));
         return roomOccupantChat_ ? avatars->getMucAvatar(jid()) : avatars->getAvatar(jid());
-    });
+    }, [this] { return account()->nick(); });
+    connect(account(), &PsiAccount::nickChanged, nativeTimeline_, &MamChatWidget::refreshAvatars);
     connect(nativeTimeline_, &MamChatWidget::deleteMessageLocallyRequested, this,
             [this](qint64 eventId, const QString &clientId, bool local) {
                 const auto                peer = jid().bare();

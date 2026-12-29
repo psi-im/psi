@@ -447,6 +447,7 @@ void ChatDlg::deactivated()
 
     trackBar_ = true;
 
+    resetComposing();
     setChatState(XMPP::StateInactive);
 }
 
@@ -503,6 +504,7 @@ void ChatDlg::dragEnterEvent(QDragEnterEvent *event)
 void ChatDlg::setJid(const Jid &j)
 {
     if (!j.compare(jid())) {
+        resetComposing();
         if (!j.compare(jid(), false) || account()->groupchats().contains(jid().bare()))
             currentThread_.clear();
         if (rttController_) rttController_->peerChanged(j.full());
@@ -897,7 +899,8 @@ void ChatDlg::sendComposedMessage(Message m)
         m.setChatState(XMPP::StateActive);
     }
 
-    // Update current state
+    // Cancel queued typing even if encryption will complete asynchronously.
+    resetComposing();
     setChatState(XMPP::StateActive);
 
     // A process-local token belongs to this particular composed echo and
@@ -1369,8 +1372,13 @@ void ChatDlg::setComposing()
         /* User (re)starts composing */
         composingTimer_ = new QTimer(this);
         connect(composingTimer_, SIGNAL(timeout()), SLOT(checkComposing()));
-        composingTimer_->start(2000); // FIXME: magic number
-        emit composing(true);
+        composingTimer_->start(2000);
+        // Keep notification processing out of the editor's textChanged stack.
+        // Resetting the burst destroys the timer and cancels its queued start.
+        QTimer::singleShot(0, composingTimer_, [this] {
+            if (isComposing_)
+                emit composing(true);
+        });
     }
     isComposing_ = true;
 }
