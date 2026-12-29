@@ -18,6 +18,7 @@
  */
 
 #include "filesharedlg.h"
+#include "iconset.h"
 
 
 #include "chateditproxy.h"
@@ -67,6 +68,7 @@ FileShareDlg::FileShareDlg(PsiAccount *acc, const XMPP::Jid &myJid, const XMPP::
 {
     setAttribute(Qt::WA_DeleteOnClose);
     ui->setupUi(this);
+    setWindowIcon(IconsetFactory::icon("psi/share_file").icon());
     ui->composer->setFileSharingEnabled(false);
     if (originComposer_) {
         // Prevent a second send from consuming the draft while this dialog owns it.
@@ -469,7 +471,7 @@ void FileShareDlg::finish(bool confirmed)
 void FileShareDlg::shareFiles(PsiAccount *acc, const XMPP::Jid &myJid, const XMPP::Jid &recipient, const Callback &callback, QWidget *parent,
                              EncryptionOptions encryption, ChatEditProxy *composer)
 {
-    QStringList files  = FileUtil::getOpenFileNames(parent, QObject::tr("Open Files For Sharing"));
+    QStringList files  = FileUtil::getOpenFileNames(parent, FileShareDlg::tr("Share Files — Open Files"));
     auto        itList = acc->psi()->fileSharingManager()->fromFilesList(files, acc);
     if (!itList.count())
         return;

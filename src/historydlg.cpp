@@ -1612,6 +1612,19 @@ void HistoryDlg::setShortcuts()
     connect(act, SIGNAL(triggered(bool)), ui_.searchField, SLOT(selectAll()));
     addAction(act);
 
+    // Keep navigation local to the history pane. In live chats Ctrl+PgUp
+    // and Ctrl+PgDown belong to tab switching. Use scrollbar actions so an
+    // outward key at either boundary can request another archive page.
+    const auto historyEdge = [log = ui_.msgLog](const QKeySequence &key, QAbstractSlider::SliderAction edge) {
+        auto *action = new QAction(log);
+        action->setShortcut(key);
+        action->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+        log->addAction(action);
+        connect(action, &QAction::triggered, log, [log, edge] { log->verticalScrollBar()->triggerAction(edge); });
+    };
+    historyEdge(QKeySequence(QStringLiteral("Ctrl+PgUp")), QAbstractSlider::SliderToMinimum);
+    historyEdge(QKeySequence(QStringLiteral("Ctrl+PgDown")), QAbstractSlider::SliderToMaximum);
+
     auto contactAction = [this](const QString &icon, const QString &text, const QString &key, auto slot) {
         auto *action = new QAction(IconsetFactory::icon(icon).icon(), text, this);
         action->setShortcuts(ShortcutManager::instance()->shortcuts(key));

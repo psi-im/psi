@@ -1,4 +1,5 @@
 #include "psioptionseditor.h"
+#include "iconset.h"
 #include "dialoggeometry.h"
 
 #include "common.h"
@@ -62,6 +63,7 @@ OptionEditor::supportedType OptionEditor::supportedTypes[] = {
 OptionEditor::OptionEditor(bool new_, QString name_, QVariant value_)
 {
     setupUi(this);
+    setWindowIcon(IconsetFactory::icon("psi/advanced-plus").icon());
     setAttribute(Qt::WA_DeleteOnClose);
 
     if (new_) {
