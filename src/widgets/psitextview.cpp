@@ -196,6 +196,7 @@ span.emojis {
                   item->autoDownload(autoLimit);
                   auto format = audio ? d->voiceMsgCtrl->makeFormat(source, opener, true)
                                       : d->videoCtrl->makeFormat(source, opener, QSize(320, 220), true);
+                  format.setProperty(MediaSource, source);
                   const auto link = item->simpleSource();
                   if (link.isValid() && !link.host().isEmpty()
                       && (link.scheme() == QLatin1String("https") || link.scheme() == QLatin1String("http")))
@@ -211,6 +212,7 @@ span.emojis {
                       QVariant         vimg = document()->resource(QTextDocument::ImageResource, url);
                       QTextImageFormat fmt;
                       fmt.setName(url.toString());
+                      fmt.setProperty(MediaSource, source);
                       QImage img;
                       if (vimg.isValid()) {
                           img = vimg.value<QImage>();
@@ -233,7 +235,7 @@ span.emojis {
 
                   if (!item->isCached()) {
                       // Only uncached images need an automatic download.
-                      connect(item, &FileSharingItem::downloadFinished, this, [this, anchorName, url, item, insertAfter]() {
+                      connect(item, &FileSharingItem::downloadFinished, this, [this, anchorName, url, item, insertAfter, source]() {
                           if (!item->isCached())
                               return; // failed; the link stays until a download succeeds
                           item->disconnect(this);
@@ -268,6 +270,7 @@ span.emojis {
                           document()->addResource(QTextDocument::ImageResource, url, image);
                           QTextImageFormat format;
                           format.setName(url.toString());
+                          format.setProperty(MediaSource, source);
                           format.setWidth(image.width());
                           format.setHeight(image.height());
                           // Replace the complete marker range atomically.

@@ -1001,7 +1001,14 @@ void MediaViewer::saveImageAs()
 {
     if (navigationSource_ && navigationSource_->saveAs(this))
         return;
-    QString currentName = currentFileName_.isEmpty() ? QStringLiteral("image.png") : currentFileName_;
+    saveImage(this, image_, currentFileName_);
+}
+
+void MediaViewer::saveImage(QWidget *parent, QImage image, const QString &name)
+{
+    QString currentName = QFileInfo(name).fileName();
+    if (currentName.isEmpty())
+        currentName = QStringLiteral("image.png");
     if (QFileInfo(currentName).suffix().isEmpty())
         currentName += QStringLiteral(".png");
     QString initialPath;
@@ -1011,10 +1018,8 @@ void MediaViewer::saveImageAs()
         initialPath = QDir::home().filePath(currentName);
     } else {
         const QFileInfo info(initialPath);
-        if (info.isDir())
-            initialPath = QDir(initialPath).filePath(currentName);
-        else if (!info.dir().exists())
-            initialPath = QDir::home().filePath(currentName);
+        const auto directory = info.isDir() ? QDir(initialPath) : info.dir();
+        initialPath = (directory.exists() ? directory : QDir::home()).filePath(currentName);
     }
 
     QStringList imagePatterns;
@@ -1024,11 +1029,12 @@ void MediaViewer::saveImageAs()
         ? tr("All files (*)")
         : tr("Images (%1);;All files (*)").arg(imagePatterns.join(QLatin1Char(' ')));
 
-    const QString path = QFileDialog::getSaveFileName(this, tr("Save image"), initialPath, filter);
+    const QPointer<QWidget> guard(parent);
+    const QString path = QFileDialog::getSaveFileName(parent, tr("Save image"), initialPath, filter);
     if (path.isEmpty())
         return;
-    if (!image_.save(path)) {
-        QMessageBox::warning(this, tr("Error"), tr("Could not save the image."));
+    if (!image.save(path)) {
+        QMessageBox::warning(guard, tr("Error"), tr("Could not save the image."));
         return;
     }
     if (imageViewerSavePathSaver)
