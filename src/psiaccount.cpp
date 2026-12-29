@@ -4446,11 +4446,13 @@ void PsiAccount::changePW()
     }
 }
 
-void PsiAccount::showXmlConsole()
+void PsiAccount::showXmlConsole(const QString &filterJid)
 {
     if (!d->xmlConsole) {
         d->xmlConsole = new XmlConsole(this);
     }
+    if (!filterJid.isEmpty())
+        d->xmlConsole->showForJid(filterJid);
     bringToFront(d->xmlConsole);
 }
 
