@@ -67,15 +67,35 @@ include(win32-prepare-deps)
                     self.assertIn("x64" if bits == 64 else "x86", report)
 
     def test_production_prefix_with_and_without_windeployqt(self):
+        for mxe, generator, layout in (("ON", "Unix Makefiles", "qca3-qt5"),
+                                       ("ON", "Unix Makefiles", "Qca3-qt5"),
+                                       ("ON", "Ninja", "qca3-qt5"),
+                                       ("OFF", "Ninja", "qca3-qt5")):
+            with self.subTest(mxe=mxe, generator=generator, layout=layout):
+                self.exercise_local_qt5(mxe, generator, layout)
+
+    def exercise_local_qt5(self, mxe, generator, layout):
         with tempfile.TemporaryDirectory(prefix="Local Psi ") as directory:
             source = Path(directory)
-            qt = source / "Qt tree"
-            plugins = qt / "lib/qca3-qt5/crypto"
+            # MXE installs QCA under the target prefix and Qt under its qt5 subdirectory.
+            prefix = source / "x86_64-w64-mingw32.shared"
+            qt = prefix / "qt5"
+            plugins = prefix / "lib" / layout / "crypto"
             plugins.mkdir(parents=True)
-            (qt / "bin").mkdir()
-            (qt / "Qt5Config.cmake").touch()
+            (qt / "bin").mkdir(parents=True)
+            (prefix / "bin").mkdir()
+            qt_config = qt / "lib/cmake/Qt5"
+            qt_config.mkdir(parents=True)
+            (qt_config / "Qt5Config.cmake").touch()
             (qt / "bin/Qt5Core.dll").touch()
-            (qt / "bin/libqca3-qt5.dll").touch()
+            core = prefix / "bin/libqca3-qt5.dll"
+            core.touch()
+            qca_config = prefix / "lib/cmake/Qca3-qt5"
+            qca_config.mkdir(parents=True)
+            (qca_config / "Qca3-qt5Config.cmake").write_text(f"""
+add_library(Qca3::Qca SHARED IMPORTED)
+set_target_properties(Qca3::Qca PROPERTIES IMPORTED_CONFIGURATIONS RELEASE IMPORTED_LOCATION_RELEASE "{core}")
+""")
             (plugins / "libqca-ossl.dll").touch()
             (plugins / "libqca-wingss.dll").touch()
             (source / "win32").mkdir()
@@ -92,30 +112,32 @@ set(WIN32 ON)
 set(CMAKE_SHARED_LIBRARY_PREFIX lib)
 set(QT_DEFAULT_MAJOR_VERSION 5)
 set(QT_MOC_EXECUTABLE "{qt}/bin/moc.exe")
-add_library(Qca3::Qca SHARED IMPORTED)
+find_package(Qca3-qt5 CONFIG REQUIRED)
 add_executable(psi IMPORTED)
 set_target_properties(psi PROPERTIES IMPORTED_LOCATION "${{PROJECT_SOURCE_DIR}}/psi.exe")
+install(FILES psi.exe DESTINATION .)
 include(psi-cmake-functions)
 include(win32-prepare-deps)
 """)
-            for mxe in ("ON", "OFF"):
-                build = source / f"build {mxe}"
-                stage = source / f"stage {mxe}"
-                subprocess.run(["cmake", "-S", source, "-B", build, "-G", "Ninja",
-                                f"-DCMAKE_PREFIX_PATH={qt}", f"-DCMAKE_INSTALL_PREFIX={stage}",
-                                "-DPRODUCTION=ON", f"-DUSE_MXE={mxe}"], check=True)
-                target = "install-deps" if mxe == "ON" else "windeploy"
-                subprocess.run(["cmake", "--build", build, "--target", target], check=True)
-                self.assertTrue((stage / "libqca3-qt5.dll").exists())
-                for name in ("ossl", "wingss"):
-                    self.assertTrue((stage / f"qtplugins/crypto/libqca-{name}.dll").exists())
-                if mxe == "ON":
-                    self.assertTrue((stage / "Qt5Core.dll").exists())
-                    self.assertFalse(Path(str(tool) + ".args").exists())
-                else:
-                    args = Path(str(tool) + ".args").read_text().splitlines()
-                    self.assertEqual(args[args.index("--dir") + 1], str(stage))
-
+            build = source / "build"
+            stage = source / "stage"
+            subprocess.run(["cmake", "-S", source, "-B", build, "-G", generator,
+                            f"-DCMAKE_PREFIX_PATH={prefix}", f"-DCMAKE_INSTALL_PREFIX={stage}",
+                            f"-DQt5_DIR={qt_config}", f"-DQca3-qt5_DIR={qca_config}",
+                            "-DCMAKE_BUILD_TYPE=Release", "-DIRIS_BUNDLED_QCA=OFF",
+                            "-DPRODUCTION=ON", f"-DUSE_MXE={mxe}"], check=True)
+            subprocess.run(["cmake", "--build", build, "--target", "install"], check=True)
+            target = "install-deps" if mxe == "ON" else "windeploy"
+            subprocess.run(["cmake", "--build", build, "--target", target], check=True)
+            self.assertTrue((stage / "libqca3-qt5.dll").exists())
+            for name in ("ossl", "wingss"):
+                self.assertTrue((stage / f"qtplugins/crypto/libqca-{name}.dll").exists())
+            if mxe == "ON":
+                self.assertTrue((stage / "Qt5Core.dll").exists())
+                self.assertFalse(Path(str(tool) + ".args").exists())
+            else:
+                args = Path(str(tool) + ".args").read_text().splitlines()
+                self.assertEqual(args[args.index("--dir") + 1], str(stage))
     def test_local_qca_discovery(self):
         # A local windeploy build need not have a CI runtime SDK, or even
         # have the QCA installation on CMAKE_PREFIX_PATH.
