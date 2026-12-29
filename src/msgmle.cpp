@@ -275,7 +275,6 @@ ChatEdit::ChatEdit(QWidget *parent) :
     typedMsgsIndex = 0;
     initActions();
     setShortcuts();
-    optionsChanged(spellOption);
     optionsChanged(capOption);
     optionsChanged(smileyOption);
     optionsChanged(audioMessage);
@@ -626,8 +625,13 @@ void ChatEdit::optionsChanged(const QString &option)
 {
     if (act_editLastMessage && option.startsWith(QLatin1String("options.shortcuts.chat.")))
         setShortcuts();
-    if (option == spellOption)
-        setCheckSpelling(checkSpellingGloballyEnabled());
+    if (option == spellOption || option == QLatin1String("options.ui.spell-check.langs")) {
+        const bool enabled = checkSpellingGloballyEnabled();
+        if (enabled && check_spelling_)
+            spellhighlighter_->rehighlight();
+        else
+            setCheckSpelling(enabled);
+    }
     if (option == smileyOption)
         classicSmileyConversion_.setEnabled(PsiOptions::instance()->getOption(smileyOption).toBool());
     if (option == capOption)

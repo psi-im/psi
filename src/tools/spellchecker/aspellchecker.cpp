@@ -42,7 +42,6 @@ ASpellChecker::ASpellChecker() : config_(new_aspell_config())
     aspell_config_replace(config_, "dict-dir",
                           QString("%1/aspell").arg(QCoreApplication::applicationDirPath()).toLocal8Bit().data());
 #endif
-    setActiveLanguages(getAllLanguages());
 }
 
 ASpellChecker::~ASpellChecker()
