@@ -140,7 +140,7 @@ The Bubble date badge uses the palette's highlighted text role for contrast with
 | Selector | Meaning | Current reality |
 | --- | --- | --- |
 | `#mamCodeBlock` | Whole fenced code widget | Outer rounded background and border are hard-coded in its `paintEvent()`; QSS `background` does **not** recolour that paint |
-| `#mamCodeBlockHeader` | Header strip | QWidget; can accept QSS, but may not change the parent-painted region |
+| `#mamCodeBlockHeader` | Top-right overlay with persistent Copy and controls revealed by hovering over Copy | QWidget; can accept QSS, but may not change the parent-painted region |
 | `#mamCodeBlockBody` | Editor's surrounding area | QWidget |
 | `QPlainTextEdit#mamCodeBlockEditor` | Read-only code editor | Palette and local `setStyleSheet()` are applied by code; syntax highlighting uses QSourceHighlite |
 | `QToolButton#mamCodeBlockLanguage` | Language selector | Local QSS overrides the usual chat-window QSS |
