@@ -208,6 +208,12 @@ target_include_directories(mam_tray_action_test PRIVATE ${CMAKE_CURRENT_LIST_DIR
 target_link_libraries(mam_tray_action_test PRIVATE Qt${QT_DEFAULT_MAJOR_VERSION}::Widgets Qt${QT_DEFAULT_MAJOR_VERSION}::Test)
 add_test(NAME mam_tray_action COMMAND mam_tray_action_test)
 
+add_executable(mam_chat_toolbar_icons_test ChatToolbarIconsTest.cpp)
+target_include_directories(mam_chat_toolbar_icons_test PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../../src)
+target_link_libraries(mam_chat_toolbar_icons_test PRIVATE Qt${QT_DEFAULT_MAJOR_VERSION}::Widgets Qt${QT_DEFAULT_MAJOR_VERSION}::Test)
+add_test(NAME mam_chat_toolbar_icons COMMAND mam_chat_toolbar_icons_test)
+set_tests_properties(mam_chat_toolbar_icons PROPERTIES ENVIRONMENT "QT_SCALE_FACTOR=2.5")
+
 # Exercise the actual multi-row tab close buttons, including stale clicks
 # arriving while their removed page awaits deferred deletion.
 add_executable(mam_tab_close_test TabCloseTest.cpp

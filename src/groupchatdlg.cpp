@@ -20,6 +20,7 @@
 // TODO: Move all the 'logic' of groupchats into MUCManager
 
 #include "groupchatdlg.h"
+#include "ChatToolbarIcons.h"
 #include "widgets/MamHistoryLog.h"
 #include "mucmetadatalog.h"
 
@@ -1292,9 +1293,6 @@ GCMainDlg::GCMainDlg(PsiAccount *pa, const Jid &j, TabManager *tabManager) :
     d->act_minimize = new QAction(this);
     connect(d->act_minimize, SIGNAL(triggered()), SLOT(doMinimize()));
     addAction(d->act_minimize);
-
-    int s = PsiIconset::instance()->system().iconSize();
-    ui_.toolbar->setIconSize(QSize(s, s));
 
     // #ifdef WHITEBOARDING
     //     ui_.toolbar->addAction(d->act_whiteboard);
@@ -3333,6 +3331,8 @@ void GCMainDlg::setToolbuttons()
             }
         }
     }
+    ChatToolbarIcons::apply(ui_.toolbar, options->getOption(ChatToolbarIcons::OptionKey).toInt(),
+                            PsiIconset::instance()->system().iconSize());
 }
 
 void GCMainDlg::optionsUpdate()

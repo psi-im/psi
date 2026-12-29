@@ -24,6 +24,7 @@
  */
 
 #include "psichatdlg.h"
+#include "ChatToolbarIcons.h"
 #include "widgets/MamHistoryLog.h"
 
 #include "accountlabel.h"
@@ -1049,6 +1050,8 @@ void PsiChatDlg::updateToolbuttons()
             }
         }
     }
+    ChatToolbarIcons::apply(ui_.toolbar, options->getOption(ChatToolbarIcons::OptionKey).toInt(),
+                            PsiIconset::instance()->system().iconSize());
     updateCallAction();
 }
 
@@ -1167,9 +1170,6 @@ void PsiChatDlg::initToolBar()
 {
     rttController_->action()->setIcon(IconsetFactory::icon("psi/action_templates_edit").icon());
     ui_.toolbar->setWindowTitle(tr("Chat Toolbar"));
-    int s = PsiIconset::instance()->system().iconSize();
-    ui_.toolbar->setIconSize(QSize(s, s));
-
     updateToolbuttons();
 }
 
@@ -1579,8 +1579,6 @@ void PsiChatDlg::updateEncryption()
     action->setEnabled(hasMethods);
     action->setChecked(!methodId.isEmpty());
     ui_.tb_pgp->setIcon(encryptionIcon);
-    if (auto *toolbarButton = qobject_cast<QToolButton *>(ui_.toolbar->widgetForAction(action)))
-        toolbarButton->setIcon(encryptionIcon);
 
     const auto info = controller->methodInfo(methodId);
     if (methodId.isEmpty()) {

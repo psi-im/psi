@@ -1,4 +1,5 @@
 #include "opt_chat.h"
+#include "ChatToolbarIcons.h"
 #include "chattimestamp.h"
 
 #include "common.h"
@@ -60,6 +61,9 @@ QWidget *OptionsTabChat::widget()
         tr("Makes Psi switch tab on active tabbed window when you receive a new message."
            " It does not take the keyboard focus, so it will not interfere with your work."));
     d->ck_smallChats->setToolTip(tr("Makes Psi open chat windows in compact mode."));
+    d->cb_chatIconSize->addItem(tr("Automatic"), 0);
+    for (int size : { 16, 20, 24, 28, 32, 40, 48, 64 })
+        d->cb_chatIconSize->addItem(tr("%1 px").arg(size), size);
     d->cb_timestampMode->addItem(tr("Time (HH:mm)"), ChatTimestamp::optionValue(ChatTimestamp::Mode::Clock));
     d->cb_timestampMode->addItem(tr("Relative (5 minutes ago)"), ChatTimestamp::optionValue(ChatTimestamp::Mode::Relative));
     d->cb_timestampMode->setToolTip(tr("Use one timestamp format in chats, group chats and reply previews, regardless of the message theme."));
@@ -80,6 +84,7 @@ void OptionsTabChat::applyOptions()
     o->setOption("options.ui.chat.alert-for-already-open-chats", d->ck_alertOpenChats->isChecked());
     o->setOption("options.ui.chat.raise-chat-windows-on-new-messages", d->ck_raiseChatWindow->isChecked());
     o->setOption("options.ui.chat.switch-tab-on-new-messages", d->ck_switchTabOnMessage->isChecked());
+    o->setOption(ChatToolbarIcons::OptionKey, d->cb_chatIconSize->currentData().toInt());
     o->setOption("options.ui.chat.smooth-scrolling", d->ck_smoothScrolling->isChecked());
     o->setOption("options.ui.chat.show-reactions", d->ck_showReactions->isChecked());
     o->setOption("options.ui.chat.use-small-chats", d->ck_smallChats->isChecked());
@@ -122,6 +127,8 @@ void OptionsTabChat::restoreOptions()
     d->ck_alertOpenChats->setChecked(o->getOption("options.ui.chat.alert-for-already-open-chats").toBool());
     d->ck_raiseChatWindow->setChecked(o->getOption("options.ui.chat.raise-chat-windows-on-new-messages").toBool());
     d->ck_switchTabOnMessage->setChecked(o->getOption("options.ui.chat.switch-tab-on-new-messages").toBool());
+    const int iconIndex = d->cb_chatIconSize->findData(o->getOption(ChatToolbarIcons::OptionKey).toInt());
+    d->cb_chatIconSize->setCurrentIndex(qMax(0, iconIndex));
     d->ck_smoothScrolling->setChecked(o->getOption("options.ui.chat.smooth-scrolling").toBool());
     d->ck_showReactions->setChecked(o->getOption("options.ui.chat.show-reactions").toBool());
     d->ck_smallChats->setChecked(o->getOption("options.ui.chat.use-small-chats").toBool());
