@@ -416,7 +416,12 @@ MainWin::MainWin(bool _onTop, bool _asTool, PsiCon *psi) :
     connect(d->rosterAvatar, SIGNAL(setActivity()), this, SLOT(actSetActivityActivated()));
 
     // add contact view
-    d->vb_roster->addWidget(d->rosterWidget_);
+    if (d->mainTabs) {
+        d->vb_roster->addWidget(d->mainTabs->createRosterList(rosterBar), 1);
+        d->vb_roster->addWidget(d->rosterWidget_, 2);
+    } else {
+        d->vb_roster->addWidget(d->rosterWidget_);
+    }
 #ifdef PSI_WINDOWS_AUTO_UPDATE
     if (auto* updater = psi->findChild<PsiUpdater::WindowsUpdateController*>()) {
         using State = PsiUpdater::WindowsUpdateController::State;

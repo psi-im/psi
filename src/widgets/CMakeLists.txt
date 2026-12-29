@@ -92,6 +92,7 @@ set(HEADERS
     pixmapratiolabel.h
     psitabbar.h
     psitabwidget.h
+    rostertablist.h
     psitextview.h
     psitiplabel.h
     tabbar.h
@@ -135,4 +136,11 @@ endif()
 
 if(BUILD_TESTING)
     add_subdirectory(unittest/richtext)
+    find_package(Qt${QT_DEFAULT_MAJOR_VERSION} REQUIRED COMPONENTS Test)
+    add_executable(roster_tab_list_test unittest/rostertablisttest.cpp rostertablist.h)
+    set_target_properties(roster_tab_list_test PROPERTIES AUTOMOC ON)
+    target_include_directories(roster_tab_list_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(roster_tab_list_test PRIVATE Qt${QT_DEFAULT_MAJOR_VERSION}::Widgets Qt${QT_DEFAULT_MAJOR_VERSION}::Test)
+    add_test(NAME roster_tab_list COMMAND roster_tab_list_test)
+    set_tests_properties(roster_tab_list PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()

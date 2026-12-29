@@ -77,6 +77,7 @@ public:
     QString         captionForTab(TabbableWidget *tab) const;
 
     int             tabCount() const;
+    QWidget        *createRosterList(QWidget *parent);
     void            setUserManagementEnabled(bool enabled);    // default enabled
     void            setTabBarShownForSingles(bool enabled);    // default enabled
     void            setSimplifiedCaptionEnabled(bool enabled); // default disabled

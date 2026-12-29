@@ -44,7 +44,15 @@ QWidget *OptionsTabMsgCommon::widget()
     connect(d->ck_tabChats, &QCheckBox::toggled, d->cb_tabGrouping, &QComboBox::setEnabled);
     connect(d->ck_tabChats, &QCheckBox::toggled, d->cb_tabMdlClick, &QComboBox::setEnabled);
     connect(d->ck_tabChats, &QCheckBox::toggled, d->cb_tabDblClick, &QComboBox::setEnabled);
-    connect(d->ck_tabChats, &QCheckBox::toggled, d->ck_showTabButtons, &QCheckBox::setEnabled);
+    const auto updateTabControls = [d]() {
+        const bool combined = d->ck_tabChats->isChecked() && d->cb_tabGrouping->currentIndex() == 4;
+        d->ck_tabsInRoster->setEnabled(combined);
+        d->ck_showTabButtons->setEnabled(d->ck_tabChats->isChecked() && !(combined && d->ck_tabsInRoster->isChecked()));
+    };
+    connect(d->ck_tabChats, &QCheckBox::toggled, d, updateTabControls);
+    connect(d->ck_tabsInRoster, &QCheckBox::toggled, d, updateTabControls);
+    connect(d->cb_tabGrouping, qOverload<int>(&QComboBox::currentIndexChanged), d, updateTabControls);
+    updateTabControls();
     connect(d->ck_tabChats, &QCheckBox::toggled, d->ck_minimizeOnClose, &QCheckBox::setEnabled);
     connect(d->ck_tabChats, &QCheckBox::toggled, d->ck_tabShortcuts, &QCheckBox::setEnabled);
 
@@ -115,6 +123,8 @@ void OptionsTabMsgCommon::applyOptions()
     o->setOption("options.html.chat.render", d->ck_contactsMessageFormatting->isChecked());
     o->setOption("options.html.chat.send", d->ck_sendHtmlsMessageFormatting->isChecked());
     o->setOption("options.media.audio-message", d->ck_audioMessage->isChecked());
+    if (d->ck_tabsInRoster->isEnabled())
+        o->setOption("options.ui.tabs.in-roster", d->ck_tabsInRoster->isChecked());
     if (d->ck_showTabButtons->isEnabled())
         o->setOption("options.ui.tabs.show-tab-buttons", d->ck_showTabButtons->isChecked());
 
@@ -175,6 +185,7 @@ void OptionsTabMsgCommon::restoreOptions()
     d->ck_showCounter->setChecked(o->getOption("options.ui.message.show-character-count").toBool());
     d->ck_contactsMessageFormatting->setChecked(o->getOption("options.html.chat.render", true).toBool());
     d->ck_sendHtmlsMessageFormatting->setChecked(o->getOption("options.html.chat.send", true).toBool());
+    d->ck_tabsInRoster->setChecked(o->getOption("options.ui.tabs.in-roster").toBool());
     d->ck_showTabButtons->setChecked(o->getOption("options.ui.tabs.show-tab-buttons").toBool());
     d->ck_tabChats->setChecked(o->getOption("options.ui.tabs.use-tabs").toBool());
     d->cb_tabGrouping->setEnabled(o->getOption("options.ui.tabs.use-tabs").toBool());
