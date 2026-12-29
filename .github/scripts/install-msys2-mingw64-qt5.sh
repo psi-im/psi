@@ -17,6 +17,16 @@ else
     "mingw-w64-x86_64-dbus-1.16.6-1-any.pkg.tar.zst"
     "mingw-w64-x86_64-double-conversion-3.4.0-1-any.pkg.tar.zst"
     "mingw-w64-x86_64-md4c-0.6.0-1-any.pkg.tar.zst"
+    # Restore the Qt font and image libraries together. FreeType and
+    # HarfBuzz depend on each other in the last working MINGW64 package set.
+    "mingw-w64-x86_64-fontconfig-2.18.4-1-any.pkg.tar.zst"
+    "mingw-w64-x86_64-freetype-2.15.0-1-any.pkg.tar.zst"
+    "mingw-w64-x86_64-glib2-2.90.3-2-any.pkg.tar.zst"
+    "mingw-w64-x86_64-graphite2-1.3.15-1-any.pkg.tar.zst"
+    "mingw-w64-x86_64-harfbuzz-15.2.0-3-any.pkg.tar.zst"
+    "mingw-w64-x86_64-icu-79.1-1-any.pkg.tar.zst"
+    "mingw-w64-x86_64-libjpeg-turbo-3.2.2-1-any.pkg.tar.zst"
+    "mingw-w64-x86_64-libpng-1.6.59-2-any.pkg.tar.zst"
     "mingw-w64-x86_64-qt5-base-5.15.19+kde+r96-4-any.pkg.tar.zst"
     "mingw-w64-x86_64-libomemo-c-0.5.1-1-any.pkg.tar.zst"
     # The last MINGW64 protobuf-c build and its matching protobuf/Abseil ABI.
