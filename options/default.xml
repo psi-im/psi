@@ -141,6 +141,7 @@
                 <show-reactions type="bool">true</show-reactions>
                 <use-small-chats type="bool">false</use-small-chats>
                 <use-message-icons type="bool">true</use-message-icons>
+                <toolbar-icon-size type="int">0</toolbar-icon-size>
                 <scaled-message-icons type="bool">false</scaled-message-icons>
                 <show-status-changes type="bool">true</show-status-changes>
                 <show-previews type="bool">true</show-previews>
