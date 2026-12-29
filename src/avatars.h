@@ -78,6 +78,7 @@ public:
     static AvatarData avatarDataByHash(const QByteArray &hash);
     UserHashes        userHashes(const Jid &jid) const;
     PsiAccount       *account() const;
+    QByteArray        selfAvatarData() const;
     void              setSelfAvatar(const QString &fileName);
     // The profile editor already writes the full legacy card.
     XMPP::Task       *publishProfileAvatar(const QImage &image);

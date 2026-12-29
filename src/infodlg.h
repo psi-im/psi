@@ -87,6 +87,7 @@ private:
     void setReadOnly(bool);
     bool edited();
     void setEdited(bool);
+    void setSelfPhoto();
     void setPreviewPhoto(const QString &str);
     void requestResourceInfo(const XMPP::Jid &j);
     void requestLastActivity();
