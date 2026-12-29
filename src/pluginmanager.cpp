@@ -299,6 +299,12 @@ bool PluginManager::isEnabled(const QString &plugin) const
     return enabled;
 }
 
+QString PluginManager::enableError(const QString &plugin) const
+{
+    auto *host = hosts_.value(plugin);
+    return host ? host->enableError() : QString();
+}
+
 /**
  * Find the file which provides the named plugin. If the named plugin is not
  * known, an empty string is provided.

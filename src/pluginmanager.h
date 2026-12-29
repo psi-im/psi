@@ -70,6 +70,7 @@ public:
 
     bool    isAvailable(const QString &plugin) const;
     bool    isEnabled(const QString &plugin) const;
+    QString enableError(const QString &plugin) const;
     QString pathToPlugin(const QString &plugin) const;
     // QString  shortName(const QString &plugin) const;
     QString  pluginName(const QString &shortName) const;
