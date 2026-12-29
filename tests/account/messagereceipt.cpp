@@ -1147,6 +1147,39 @@ private slots:
         QVERIFY(plain && plain->isEmpty());
     }
 
+    void returnedMessageError()
+    {
+        Fixture f;
+        auto message = f.request();
+        message.setType(Message::Type::Error);
+        message.setError(Stanza::Error(Stanza::Error::ErrorType::Cancel,
+                                       Stanza::Error::ErrorCond::RecipientUnavailable, "Device disconnected"));
+        message.setBody({});
+        const AccountIncomingMessage incoming(message);
+        QVERIFY(incoming.content().normal);
+        const auto notice = incoming.errorNotice();
+        QCOMPARE(notice.from().full(), message.from().full());
+        QVERIFY(notice.type() == Message::Type::Error);
+        QVERIFY(notice.body().contains("Device disconnected"));
+        QVERIFY(!notice.body().contains("------"));
+        QVERIFY(notice.id().isEmpty());
+
+        message.setBody("Returned text");
+        message.setMessageReceipt(ReceiptReceived);
+        message.setDisplayedMarkerId("original-id");
+        message.setRetraction("earlier-message");
+        message.setReplaceId("earlier-message");
+        message.setProcessingHints(Message::NoStore);
+        const auto returned = AccountIncomingMessage(message).errorNotice();
+        QVERIFY(returned.body().endsWith("Returned text"));
+        QVERIFY(returned.messageReceipt() == ReceiptNone);
+        QVERIFY(returned.displayedMarkerId().isEmpty());
+        QVERIFY(returned.retraction().isEmpty());
+        QVERIFY(returned.replaceId().isEmpty());
+        QVERIFY(returned.processingHints().testFlag(Message::NoStore));
+        QCOMPARE(message.id(), QStringLiteral("original-id"));
+    }
+
     void incomingPlaintextDirectMessages()
     {
         Fixture f;

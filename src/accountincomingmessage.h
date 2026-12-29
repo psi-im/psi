@@ -30,6 +30,8 @@ struct AccountIncomingMessage {
     RttDelivery rttDelivery() const { return rttDelivery_; }
     // Split live state from ordinary delivery before it can enter a retry queue.
     std::optional<AccountIncomingMessage> takeTransientRtt();
+    // Keep returned payloads out of receipt, edit and retraction handling.
+    XMPP::Message errorNotice() const;
     bool isRoomDecline() const;
     static bool isMarkedRoomPrivate(const XMPP::Message &message);
     bool isReceivedRoomPrivateCarbon() const;
