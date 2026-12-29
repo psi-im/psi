@@ -18,12 +18,14 @@
  */
 
 #include "privacyruledlg.h"
+#include "iconset.h"
 
 #include "privacylistitem.h"
 
 PrivacyRuleDlg::PrivacyRuleDlg()
 {
     ui_.setupUi(this);
+    setWindowIcon(IconsetFactory::icon("psi/eye").icon());
 
     ui_.cb_action->addItem(tr("Deny"), PrivacyListItem::Deny);
     ui_.cb_action->addItem(tr("Allow"), PrivacyListItem::Allow);

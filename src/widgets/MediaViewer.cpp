@@ -350,6 +350,16 @@ void MediaViewer::stopAnimation()
     movie_ = nullptr;
 }
 
+void MediaViewer::updatePreviewTitle(bool image)
+{
+    if (image)
+        setWindowTitle(currentFileName_.isEmpty() ? tr("Share Files — Image Preview")
+                                                  : tr("Share Files — Image Preview (%1)").arg(currentFileName_));
+    else
+        setWindowTitle(currentFileName_.isEmpty() ? tr("Share Files — Media Preview")
+                                                  : tr("Share Files — Media Preview (%1)").arg(currentFileName_));
+}
+
 void MediaViewer::setImage(const QImage &image, const QString &fileName)
 {
     stopAnimation();
@@ -358,7 +368,7 @@ void MediaViewer::setImage(const QImage &image, const QString &fileName)
     const QFileInfo fileInfo(fileName);
     currentFileName_ = fileInfo.fileName();
     currentFilePath_ = fileInfo.isAbsolute() ? fileInfo.absoluteFilePath() : QString();
-    setWindowTitle(currentFileName_.isEmpty() ? tr("Image") : currentFileName_);
+    updatePreviewTitle(!image.isNull());
     resetTemporaryZoom();
     update();
 
@@ -917,7 +927,7 @@ void MediaViewer::applyView(const MediaNavigationSource::View &view)
     }
     currentFileName_ = view.name;
     currentFilePath_ = view.path;
-    setWindowTitle(view.name.isEmpty() ? tr("Media") : view.name);
+    updatePreviewTitle(!view.video && !view.image.isNull());
     position_->setText(QStringLiteral("%1 / %2").arg(view.index).arg(view.total));
     const bool loading = view.state == MediaNavigationSource::State::Loading;
     const bool determinate = loading && view.progressPercent >= 0;
@@ -1030,7 +1040,7 @@ void MediaViewer::saveImage(QWidget *parent, QImage image, const QString &name)
         : tr("Images (%1);;All files (*)").arg(imagePatterns.join(QLatin1Char(' ')));
 
     const QPointer<QWidget> guard(parent);
-    const QString path = QFileDialog::getSaveFileName(parent, tr("Save image"), initialPath, filter);
+    const QString path = QFileDialog::getSaveFileName(parent, tr("Share Files — Save Image"), initialPath, filter);
     if (path.isEmpty())
         return;
     if (!image.save(path)) {
