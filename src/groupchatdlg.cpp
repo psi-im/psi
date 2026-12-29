@@ -1947,16 +1947,21 @@ void GCMainDlg::sendNewTopic(const QMap<LanguageManager::LangId, QString> &topic
 
     Message m(jid());
     m.setType(Message::Type::Groupchat);
+    m.setId(client->genUniqueId());
+    // An empty placeholder tab must not clear a translated subject.
     for (auto it = topics.constBegin(); it != topics.constEnd(); ++it) {
-        m.setSubject(it.value(), LanguageManager::toString(it.key()));
+        if (!it.value().isEmpty())
+            m.setSubject(it.value(), LanguageManager::toString(it.key()));
     }
-    if (topics.isEmpty())
+    if (m.subjectMap().isEmpty())
         m.setSubject(QStringLiteral(""));
     m.setTimeStamp(QDateTime::currentDateTime());
 
     // XEP-0045 requires the room service to process and persist the subject.
     // Do not route this dedicated operation through chat message encryption.
-    client->sendMessage(m);
+    const auto stanza = m.toStanza(&client->stream());
+    if (stanza.isNull() || !client->sendStanza(stanza.element()))
+        appendSysMsg(tr("The room topic was not sent: could not write the XMPP stanza."), true);
 }
 
 void GCMainDlg::doShowInfo()
