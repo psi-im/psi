@@ -629,6 +629,11 @@ if(LINUX)
     set(MAIN_COMPONENT im)
     install(TARGETS ${PROJECT_NAME} DESTINATION ${BIN_INSTALL_DIR} COMPONENT ${MAIN_COMPONENT})
     if(NOT ONLY_BINARY)
+        string(TOUPPER "${PROJECT_NAME}" MAN_TITLE)
+        string(REPLACE "-" "\\-" MAN_COMMAND "${PROJECT_NAME}")
+        configure_file("${PROJECT_SOURCE_DIR}/linux/psi.1.in" "${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}.1" @ONLY)
+        install(FILES "${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}.1" DESTINATION "${DATA_INSTALL_DIR}/man/man1" COMPONENT ${MAIN_COMPONENT})
+
         #Generate .desktop file
         include(generate_desktopfile)
         install(FILES ${OUT_DESK_FILE} DESTINATION ${APPS_INSTALL_DIR} COMPONENT ${MAIN_COMPONENT})

@@ -42,8 +42,11 @@
 #include <QItemSelectionModel>
 #include <QKeyEvent>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QMimeData>
+#include <QRegularExpression>
 #include <QSortFilterProxyModel>
 #include <QStackedWidget>
 #include <QSet>
@@ -266,6 +269,12 @@ PsiRosterWidget::PsiRosterWidget(QWidget *parent) :
     filterEdit_->installEventFilter(this);
     filterPageLayout->addWidget(filterEdit_);
 
+    startChatButton_ = new QPushButton(tr("Start chat with this JID"), filterPage_);
+    startChatButton_->setAutoDefault(false);
+    startChatButton_->hide();
+    connect(startChatButton_, &QPushButton::clicked, this, &PsiRosterWidget::startChat);
+    filterPageLayout->addWidget(startChatButton_);
+
     filterPageView_ = new PsiFilteredContactListView(filterPage_);
     Mattermost::OverlayScrollBarManager::attach(*filterPageView_);
     connect(filterPageView_, SIGNAL(quitFilteringMode()), SLOT(quitFilteringMode()));
@@ -281,6 +290,8 @@ void PsiRosterWidget::setContactList(PsiContactList *contactList)
     Q_ASSERT(contactList);
     Q_ASSERT(!contactList_);
     contactList_ = contactList;
+    connect(contactList, &PsiContactList::accountCountChanged, this, &PsiRosterWidget::updateStartChat);
+    updateStartChat();
     connect(PsiOptions::instance(), SIGNAL(optionChanged(const QString &)), SLOT(optionChanged(const QString &)));
 
     connect(contactList_, SIGNAL(showAgentsChanged(bool)), SLOT(showAgentsChanged(bool)));
@@ -402,8 +413,45 @@ void PsiRosterWidget::setShowStatusMsg(bool enabled)
     PsiOptions::instance()->setOption(showStatusMessagesOptionPath, enabled);
 }
 
+void PsiRosterWidget::updateStartChat()
+{
+    const auto text = filterEdit_->text().trimmed();
+    // Restrict this shortcut to bare user addresses. A resource may identify
+    // a private room conversation and must never be silently stripped.
+    static const QRegularExpression address(QStringLiteral(R"(^[^@/\s]+@[^@/?#\s]+$)"));
+    startChatButton_->setVisible(!pickContactMode_ && contactList_ && contactList_->haveEnabledAccounts()
+                                 && address.match(text).hasMatch() && XMPP::Jid(text).isValid());
+}
+
+void PsiRosterWidget::startChat()
+{
+    if (startChatButton_->isHidden() || !contactList_)
+        return;
+    const XMPP::Jid jid(filterEdit_->text().trimmed());
+    const auto open = [this, jid](PsiAccount *account) {
+        if (!account || !account->enabled())
+            return;
+        if (PsiOptions::instance()->getOption("options.ui.contactlist.autohide-contact-filter").toBool())
+            quitFilteringMode();
+        account->actionOpenChat2(jid);
+    };
+    const auto &accounts = contactList_->enabledAccounts();
+    if (accounts.size() == 1) {
+        open(accounts.first());
+    } else if (!accounts.isEmpty()) {
+        auto *menu = new QMenu(startChatButton_);
+        menu->setAttribute(Qt::WA_DeleteOnClose);
+        for (auto *account : accounts) {
+            auto *action = menu->addAction(account->nameWithJid().replace('&', "&&"));
+            connect(action, &QAction::triggered, this, [open, guard = QPointer<PsiAccount>(account)] { open(guard); });
+        }
+        menu->popup(startChatButton_->mapToGlobal(startChatButton_->rect().bottomLeft()));
+    }
+}
+
 void PsiRosterWidget::filterEditTextChanged(const QString &text)
 {
+    updateStartChat();
     if (filterModel_)
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
         filterModel_->setFilterRegExp(QRegularExpression::escape(text));
@@ -474,6 +522,7 @@ void PsiRosterWidget::setFilterModeEnabled(bool enabled)
 void PsiRosterWidget::setPickContactMode(bool value)
 {
     pickContactMode_ = value;
+    updateStartChat();
     if (value) {
         setFilterModeEnabled(true);
     }
@@ -579,6 +628,11 @@ bool PsiRosterWidget::eventFilter(QObject *obj, QEvent *e)
                 return true;
             }
 
+            if ((ke->key() == Qt::Key_Return || ke->key() == Qt::Key_Enter) && !startChatButton_->isHidden()
+                && filterModel_ && !filterModel_->rowCount()) {
+                startChat();
+                return true;
+            }
             if (filterPageView_->handleKeyPressEvent(ke)) {
                 return true;
             }
