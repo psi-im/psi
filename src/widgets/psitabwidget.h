@@ -24,6 +24,9 @@
 
 #include <QDragEnterEvent>
 #include <QTabWidget>
+#include <QPointer>
+
+class RosterTabList;
 
 #define PSITABDRAGMIMETYPE "x-drag-drop/x-psi-tab-drag"
 
@@ -63,6 +66,8 @@ public:
     void     setTabPosition(QTabWidget::TabPosition pos);
     void     setCloseIcon(const QIcon &);
 
+    QWidget *createRosterList(QWidget *parent);
+    void setRosterListEnabled(bool enabled);
     void setTabBarShown(bool shown);     // default shown
     void setTabButtonsShown(bool shown); // default shown
     void setDragsEnabled(bool enabled);  // default enabled
@@ -100,6 +105,10 @@ private slots:
 private:
     QVector<QWidget *>      widgets_;
     PsiTabBar              *tabBar_;
+    QPointer<RosterTabList> rosterList_;
+    bool rosterListEnabled_ = false;
+    bool barShown_ = true;
+    bool buttonsShown_ = true;
     QVBoxLayout            *layout_;
     QHBoxLayout            *barLayout_;
     QStackedLayout         *stacked_;

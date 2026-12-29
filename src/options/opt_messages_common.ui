@@ -213,6 +213,16 @@
        </layout>
       </item>
       <item>
+       <widget class="QCheckBox" name="ck_tabsInRoster">
+        <property name="text">
+         <string>Show open chats above the roster instead of the tab bar</string>
+        </property>
+        <property name="toolTip">
+         <string>Available when chats and the roster share one window.</string>
+        </property>
+       </widget>
+      </item>
+      <item>
        <widget class="QCheckBox" name="ck_showTabButtons">
         <property name="text">
          <string>Show tab buttons</string>

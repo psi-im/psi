@@ -214,7 +214,8 @@ void TabDlg::showTabMenu(int tab, QPoint pos, QContextMenuEvent *event)
     Q_UNUSED(event);
     clearMenu(tabMenu_);
 
-    if (tab != -1) {
+    QPointer<TabbableWidget> page = getTab(tab);
+    if (page) {
         QAction *d = nullptr;
         QAction *h = tabMenu_->addAction(tr("Hide Tab"));
         if (userManagement_) {
@@ -238,24 +239,24 @@ void TabDlg::showTabMenu(int tab, QPoint pos, QContextMenuEvent *event)
 
         QAction *p = nullptr;
         if (PsiOptions::instance()->getOption("options.ui.tabs.multi-rows", true).toBool()) {
-            p = tabMenu_->addAction(tabWidget_->isPagePinned(getTab(tab)) ? tr("Unpin Tab") : tr("Pin Tab"));
+            p = tabMenu_->addAction(tabWidget_->isPagePinned(page) ? tr("Unpin Tab") : tr("Pin Tab"));
         }
 
         QAction *act = tabMenu_->exec(pos);
-        if (!act)
+        if (!act || !page || !managesTab(page))
             return;
         if (act == c) {
-            closeTab(getTab(tab));
+            closeTab(page);
         } else if (act == d) {
-            detachTab(getTab(tab));
+            detachTab(page);
         } else if (act == h) {
-            hideTab(getTab(tab));
+            hideTab(page);
         } else if (p && act == p) {
-            pinTab(getTab(tab));
+            pinTab(page);
         } else {
             TabDlg *target = sentTos[act];
             if (target)
-                queuedSendTabTo(getTab(tab), target);
+                queuedSendTabTo(page, target);
         }
     }
 }
@@ -763,6 +764,18 @@ bool TabDlg::eventFilter(QObject *obj, QEvent *event)
 }
 
 int TabDlg::tabCount() const { return tabs_.count(); }
+
+QWidget *TabDlg::createRosterList(QWidget *parent)
+{
+    auto *list = tabWidget_->createRosterList(parent);
+    auto apply = [this](const QString &option) {
+        if (option == QLatin1String("options.ui.tabs.in-roster"))
+            tabWidget_->setRosterListEnabled(PsiOptions::instance()->getOption(option).toBool());
+    };
+    connect(PsiOptions::instance(), &PsiOptions::optionChanged, this, apply);
+    apply(QStringLiteral("options.ui.tabs.in-roster"));
+    return list;
+}
 
 void TabDlg::setUserManagementEnabled(bool enabled)
 {

@@ -47,6 +47,7 @@ HEADERS += \
     $$PWD/psirichtext.h \
     $$PWD/psitooltip.h \
     $$PWD/psitiplabel.h \
+    $$PWD/rostertablist.h \
     $$PWD/psitabwidget.h \
     $$PWD/psitabbar.h \
     $$PWD/actionlineedit.h \
