@@ -30,6 +30,7 @@ public:
     void layoutTabs();
 
     void setMultiRow(bool b);
+    void setMultiRowWidths(int pinnedWidth, int normalLimit);
     bool multiRow() const;
 
     void setDragsEnabled(bool enabled); // default enabled

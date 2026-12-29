@@ -43,6 +43,19 @@ PsiTabWidget::PsiTabWidget(QWidget *parent) : QWidget(parent)
     bool multiRow = PsiOptions::instance()->getOption("options.ui.tabs.multi-rows", true).toBool();
     bool currentIndexAlwaysAtBottom
         = PsiOptions::instance()->getOption("options.ui.tabs.current-index-at-bottom", true).toBool();
+    if (multiRow) {
+        auto *options = PsiOptions::instance();
+        const auto applyWidths = [this, options] {
+            tabBar_->setMultiRowWidths(options->getOption("options.ui.tabs.pinned-width", 16).toInt(),
+                                       options->getOption("options.ui.tabs.max-label-length", 40).toInt());
+        };
+        applyWidths();
+        connect(options, &PsiOptions::optionChanged, this, [applyWidths](const QString &key) {
+            if (key == QLatin1String("options.ui.tabs.pinned-width")
+                || key == QLatin1String("options.ui.tabs.max-label-length"))
+                applyWidths();
+        });
+    }
     tabBar_->setMultiRow(multiRow);
     tabBar_->setUsesScrollButtons(!multiRow);
     tabBar_->setCurrentIndexAlwaysAtBottom(currentIndexAlwaysAtBottom);
@@ -270,14 +283,8 @@ void PsiTabWidget::setTabText(QWidget *widget, const QString &label)
 {
     int index = widgets_.indexOf(widget);
     if (index != -1) {
-        auto shortLabel = label;
-        auto labelSize  = label.size();
-        if (labelSize > 40) {
-#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
-            shortLabel = label.left(37) + "...";
-#else
-            shortLabel = label.first(37) + "...";
-#endif
+        const auto labelSize = label.size();
+        if (labelSize > 40 || tabBar_->multiRow()) {
             int maxLength = 80;
             // If label is longer than 80 symbols make this label multiline
             if (labelSize > maxLength) {
@@ -300,7 +307,8 @@ void PsiTabWidget::setTabText(QWidget *widget, const QString &label)
             }
         }
         tabBar_->setTabData(index, label);
-        tabBar_->setTabText(index, shortLabel);
+        // Multi-row tabs apply their own limit when laying out each row, including after pinning.
+        tabBar_->setTabText(index, !tabBar_->multiRow() && labelSize > 40 ? label.left(37) + "..." : label);
         if (rosterListEnabled_ && rosterList_)
             rosterList_->syncTab(index);
     }
