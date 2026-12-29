@@ -3292,9 +3292,9 @@ void GCMainDlg::setLooks()
 void GCMainDlg::updateIdentityVisibility()
 {
     const auto *options = PsiOptions::instance();
-    const bool small    = options->getOption("options.ui.chat.use-small-chats").toBool();
-    ui_.lb_ident->setVisible(!small && account()->psi()->contactList()->enabledAccounts().count() > 1);
-    ui_.lb_count->setVisible(!small && options->getOption("options.ui.message.show-character-count").toBool());
+    const bool compact  = options->getOption("options.ui.chat.use-small-chats").toBool();
+    ui_.lb_ident->setVisible(!compact && account()->psi()->contactList()->enabledAccounts().count() > 1);
+    ui_.lb_count->setVisible(!compact && options->getOption("options.ui.message.show-character-count").toBool());
     updateCounter();
 }
 
