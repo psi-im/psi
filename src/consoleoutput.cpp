@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "consoleoutput.h"
 
+#include <QDateTime>
 #include <QMutex>
+#include <array>
+#include <deque>
 #include <QThread>
 #include <QTimer>
 #include <atomic>
@@ -20,71 +23,91 @@ namespace {
 constexpr int maxPending = 256 * 1024;
 constexpr int maxLine = 8192;
 
-// Readers must continue draining while the GUI is blocked, including when
-// the GUI itself writes more than a pipe's capacity in one call.
+// Assign timestamps while holding the same lock for every source. The GUI
+// drains batches, but their order is the order of observation by the readers.
 struct Pending {
+    enum Source { Out, Err, QtLog };
+    struct Line {
+        qint64 time;
+        Source source;
+        QByteArray bytes;
+    };
+    struct Fragment {
+        QByteArray bytes;
+        qint64 lastWrite = 0;
+    };
     QMutex mutex;
-    QByteArray data;
+    std::array<Fragment, 3> fragments;
+    std::deque<Line> records;
+    int total = 0;
     bool truncated = false;
 
-    void append(const char *bytes, int length)
+    void finish(Source source, qint64 now)
     {
-        QMutexLocker lock(&mutex);
-        if (length > maxPending) {
-            bytes += length - maxPending;
-            length = maxPending;
+        auto &bytes = fragments[source].bytes;
+        if (bytes.endsWith('\r'))
+            bytes.chop(1);
+        total += int(bytes.size());
+        records.push_back({ now, source, std::move(bytes) });
+        bytes.clear();
+        while (total > maxPending || records.size() > 5000) {
+            total -= int(records.front().bytes.size());
+            records.pop_front();
             truncated = true;
         }
-        if (data.size() + length > maxPending) {
-            data.remove(0, data.size() + length - maxPending);
-            truncated = true;
-        }
-        data.append(bytes, length);
     }
 
-    void take(QString &out, const QString &prefix)
+    void append(Source source, const char *bytes, int length)
     {
-        QByteArray bytes;
+        QMutexLocker lock(&mutex);
+        const auto now = QDateTime::currentMSecsSinceEpoch();
+        auto &fragment = fragments[source];
+        fragment.lastWrite = now;
+        for (int i = 0; i < length; ++i) {
+            if (bytes[i] == '\n') {
+                finish(source, now);
+            } else {
+                if (fragment.bytes.size() >= maxLine)
+                    finish(source, now);
+                fragment.bytes.append(bytes[i]);
+            }
+        }
+    }
+
+    QString take()
+    {
+        std::deque<Line> batch;
         bool lost;
         {
             QMutexLocker lock(&mutex);
-            bytes.swap(data);
+            const auto now = QDateTime::currentMSecsSinceEpoch();
+            // A write can span several reads, or have no final newline.
+            for (auto source : { Out, Err, QtLog }) {
+                const auto &part = fragments[source];
+                if (!part.bytes.isEmpty() && now - part.lastWrite >= 500)
+                    finish(source, now);
+            }
+            batch.swap(records);
+            total = 0;
             lost = truncated;
             truncated = false;
         }
-        if (lost) {
-            partial.clear();
-            out += prefix + ConsoleOutput::tr("Earlier output omitted") + '\n';
-        }
-        // Console-style writes need not end with a newline. Allow a short
-        // grace period for split writes (including partial UTF-8 sequences).
-        if (!bytes.isEmpty())
-            idleTicks = 0;
-        else if (!partial.isEmpty() && ++idleTicks >= 5)
-            partial += '\n';
-        partial += bytes;
-        int start = 0;
-        while (start < partial.size()) {
-            int end = partial.indexOf('\n', start);
-            if (end < 0 && partial.size() - start < maxLine)
-                break;
-            const bool split = end < 0 || end - start > maxLine;
-            if (split)
-                end = start + maxLine;
-            int size = end - start;
-            if (size && partial.at(end - 1) == '\r')
-                --size;
-            const auto line = QByteArray::fromRawData(partial.constData() + start, size);
-            auto text = QString::fromUtf8(line);
+
+        QString result;
+        if (lost && !batch.empty())
+            result = ConsoleOutput::formatRecord(batch.front().time, QStringLiteral("console"),
+                                                 ConsoleOutput::tr("Earlier output omitted")) + '\n';
+        for (const auto &line : batch) {
+            const auto source = line.source == Out ? QStringLiteral("stdout")
+                : line.source == Err ? QStringLiteral("stderr") : QStringLiteral("Qt");
+            auto text = QString::fromUtf8(line.bytes);
             if (text.contains(QChar::ReplacementCharacter))
-                text = QString::fromLocal8Bit(line);
-            out += prefix + text + '\n';
-            start = end + (split ? 0 : 1);
+                text = QString::fromLocal8Bit(line.bytes);
+            result += ConsoleOutput::formatRecord(line.time, source, std::move(text)) + '\n';
         }
-        partial.remove(0, start);
+        result.chop(1);
+        return result;
     }
-    QByteArray partial;
-    int idleTicks = 0;
 };
 
 #ifdef Q_OS_WIN
@@ -100,7 +123,7 @@ void captureQt(QtMsgType type, const QMessageLogContext &context, const QString 
     {
         QMutexLocker lock(&handlerMutex);
         if (qtOutput)
-            qtOutput->append(line.constData(), int(line.size()));
+            qtOutput->append(Pending::QtLog, line.constData(), int(line.size()));
         previous = previousHandler;
     }
     if (previous)
@@ -109,7 +132,8 @@ void captureQt(QtMsgType type, const QMessageLogContext &context, const QString 
 #endif
 
 struct Stream {
-    Pending pending;
+    Pending &pending;
+    explicit Stream(Pending &queue) : pending(queue) { }
     int target = -1, saved = -1, reader = -1;
     std::unique_ptr<QThread> thread;
     std::atomic<bool> stopping { false };
@@ -197,7 +221,7 @@ struct Stream {
 #endif
             if (n <= 0)
                 break;
-            pending.append(buffer, n);
+            pending.append(file == stdout ? Pending::Out : Pending::Err, buffer, n);
             // Tee the raw bytes to the original terminal or redirected file.
             int offset = 0;
             while (offset < n) {
@@ -247,8 +271,8 @@ struct Stream {
 } // namespace
 
 struct ConsoleOutput::Private {
-    Stream out, err;
-    Pending qt;
+    Pending pending;
+    Stream out { pending }, err { pending };
     QTimer timer;
 };
 
@@ -266,7 +290,7 @@ std::shared_ptr<ConsoleOutput> ConsoleOutput::acquire()
 #ifdef Q_OS_WIN
     if (!qEnvironmentVariableIntValue("QT_FORCE_STDERR_LOGGING") && !GetConsoleWindow()) {
         QMutexLocker lock(&handlerMutex);
-        qtOutput = &state.qt;
+        qtOutput = &state.pending;
         previousHandler = qInstallMessageHandler(captureQt);
     }
 #endif
@@ -280,7 +304,7 @@ ConsoleOutput::~ConsoleOutput()
 {
 #ifdef Q_OS_WIN
     QMutexLocker lock(&handlerMutex);
-    if (qtOutput == &d->qt) {
+    if (qtOutput == &d->pending) {
         qtOutput = nullptr;
         const auto current = qInstallMessageHandler(previousHandler);
         if (current != captureQt)
@@ -289,16 +313,22 @@ ConsoleOutput::~ConsoleOutput()
 #endif
 }
 
+QString ConsoleOutput::formatRecord(qint64 time, const QString &source, QString text)
+{
+    const auto prefix = QDateTime::fromMSecsSinceEpoch(time).toString(QStringLiteral("[yyyy-MM-dd HH:mm:ss.zzz] ["))
+        + source + QStringLiteral("] ");
+    text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    text.replace('\r', '\n');
+    if (text.endsWith('\n'))
+        text.chop(1);
+    return prefix + text.replace('\n', '\n' + prefix);
+}
+
 void ConsoleOutput::drain()
 {
     std::fflush(stdout);
     std::fflush(stderr);
-    QString batch;
-    d->out.pending.take(batch, QStringLiteral("[stdout] "));
-    d->err.pending.take(batch, QStringLiteral("[stderr] "));
-    d->qt.take(batch, QStringLiteral("[Qt] "));
-    if (!batch.isEmpty()) {
-        batch.chop(1);
+    const auto batch = d->pending.take();
+    if (!batch.isEmpty())
         emit lines(batch);
-    }
 }

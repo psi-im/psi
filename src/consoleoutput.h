@@ -12,12 +12,15 @@ public:
     static std::shared_ptr<ConsoleOutput> acquire();
     ~ConsoleOutput() override;
 
+    // Publish complete lines already observed before an XML or UI event.
+    void drain();
+    static QString formatRecord(qint64 time, const QString &source, QString text);
+
 signals:
     void lines(const QString &text);
 
 private:
     ConsoleOutput();
-    void drain();
     struct Private;
     std::unique_ptr<Private> d;
 };

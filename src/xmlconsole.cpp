@@ -48,6 +48,15 @@
 // XmlConsole
 //----------------------------------------------------------------------------
 namespace {
+void appendLog(QPlainTextEdit *view, const QString &text)
+{
+    auto *scroll = view->verticalScrollBar();
+    const bool follow = scroll->value() == scroll->maximum();
+    view->appendPlainText(text);
+    if (follow)
+        scroll->setValue(scroll->maximum());
+}
+
 const QString loginOption = QStringLiteral("options.xml-console.enable-at-login");
 const QString includeOption = QStringLiteral("options.xml-console.login-accounts");
 const QString excludeOption = QStringLiteral("options.xml-console.skip-login-accounts");
@@ -85,11 +94,19 @@ XmlConsole::XmlConsole(PsiAccount *_pa) : QWidget()
     connect(ui_.pb_close, SIGNAL(clicked()), SLOT(close()));
     connect(ui_.pb_dumpRingbuf, SIGNAL(clicked()), SLOT(dumpRingbuf()));
 
-    ui_.output->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    const auto fixedFont = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    ui_.output->setFont(fixedFont);
+    ui_.combined->setFont(fixedFont);
+    ui_.capture->hide();
+    ui_.outputNotice->hide();
     connect(ui_.capture, &QCheckBox::toggled, this, &XmlConsole::setCapture);
     connect(ui_.save, &QPushButton::clicked, this, &XmlConsole::save);
     connect(ui_.tabs, &QTabWidget::currentChanged, this, [this] {
-        const bool xml = ui_.tabs->currentWidget() == ui_.xmlPage;
+        const bool xml = ui_.tabs->currentWidget() != ui_.outputPage;
+        const bool output = ui_.tabs->currentWidget() != ui_.xmlPage;
+        ui_.capture->setVisible(output);
+        ui_.outputNotice->setVisible(output);
+        ui_.gb_filter->setVisible(xml);
         ui_.ck_enable->setVisible(xml);
         ui_.pb_input->setVisible(xml);
         ui_.pb_dumpRingbuf->setVisible(xml);
@@ -124,8 +141,10 @@ void XmlConsole::closeEvent(QCloseEvent *event)
 void XmlConsole::setCapture(bool enabled)
 {
     if (!enabled) {
-        if (output_)
+        if (output_) {
+            output_->drain();
             disconnect(output_.get(), nullptr, this, nullptr);
+        }
         output_.reset();
         return;
     }
@@ -137,17 +156,18 @@ void XmlConsole::setCapture(bool enabled)
         return;
     }
     connect(output_.get(), &ConsoleOutput::lines, this, [this](const QString &text) {
-        auto *scroll = ui_.output->verticalScrollBar();
-        const bool follow = scroll->value() == scroll->maximum();
-        ui_.output->appendPlainText(text);
-        if (follow)
-            scroll->setValue(scroll->maximum());
+        appendLog(ui_.output, text);
+        appendLog(ui_.combined, text);
     });
 }
 
 void XmlConsole::clear()
 {
-    if (ui_.tabs->currentWidget() == ui_.xmlPage)
+    if (output_)
+        output_->drain();
+    if (ui_.tabs->currentWidget() == ui_.combinedPage)
+        ui_.combined->clear();
+    else if (ui_.tabs->currentWidget() == ui_.xmlPage)
         ui_.te->clear();
     else
         ui_.output->clear();
@@ -156,11 +176,16 @@ void XmlConsole::clear()
 void XmlConsole::save()
 {
     const bool xml = ui_.tabs->currentWidget() == ui_.xmlPage;
-    const auto path = QFileDialog::getSaveFileName(this, tr("Save console log"),
-                                                   xml ? QStringLiteral("xmpp.log") : QStringLiteral("psi.log"));
+    const bool combined = ui_.tabs->currentWidget() == ui_.combinedPage;
+    const auto name = combined ? QStringLiteral("psi-combined.log")
+                               : xml ? QStringLiteral("xmpp.log") : QStringLiteral("psi.log");
+    const auto path = QFileDialog::getSaveFileName(this, tr("Save console log"), name);
     if (path.isEmpty())
         return;
-    const auto data = (xml ? ui_.te->toPlainText() : ui_.output->toPlainText()).toUtf8();
+    if (output_)
+        output_->drain();
+    auto *log = combined ? ui_.combined : ui_.output;
+    const auto data = (xml ? ui_.te->toPlainText() : log->toPlainText()).toUtf8();
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit())
         QMessageBox::warning(this, tr("Save console log"), file.errorString());
@@ -210,22 +235,23 @@ void XmlConsole::dumpRingbuf()
     QList<PsiAccount::xmlRingElem> buf        = pa->dumpRingbuf();
     bool                           enablesave = ui_.ck_enable->isChecked();
     ui_.ck_enable->setChecked(true);
-    QString stamp;
-    for (const PsiAccount::xmlRingElem &el : std::as_const(buf)) {
-        stamp = "<!-- TS:" + el.time.toString(Qt::ISODate) + "-->";
-        if (el.type == PsiAccount::RingXmlOut) {
-            client_xmlOutgoing(stamp + el.xml);
-        } else {
-            client_xmlIncoming(stamp + el.xml);
-        }
-    }
+    for (const PsiAccount::xmlRingElem &el : std::as_const(buf))
+        addRecord(el.type != PsiAccount::RingXmlOut, el.xml, el.time);
     ui_.ck_enable->setChecked(enablesave);
 }
 
-void XmlConsole::addRecord(bool incoming, const QString &str)
+void XmlConsole::addRecord(bool incoming, const QString &str, const QDateTime &recorded)
 {
     if (filtered(str))
         return;
+    // Account XML stays local to this window. Publish earlier process
+    // output first, even if the periodic flush has not run yet.
+    if (output_)
+        output_->drain();
+    const auto time = recorded.isValid() ? recorded.toMSecsSinceEpoch() : QDateTime::currentMSecsSinceEpoch();
+    const auto source = incoming ? QStringLiteral("XML IN") : QStringLiteral("XML OUT");
+    appendLog(ui_.combined, ConsoleOutput::formatRecord(time, source, str));
+
     auto *textEdit    = ui_.te;
     auto *scrollBar   = textEdit->verticalScrollBar();
     int   prevSPos    = scrollBar->value();
@@ -236,6 +262,8 @@ void XmlConsole::addRecord(bool incoming, const QString &str)
     f.setBackground(incoming ? QColorConstants::Svg::lemonchiffon : QColorConstants::Svg::lightpink);
     textEdit->moveCursor(QTextCursor::End);
     textEdit->textCursor().insertFrame(f);
+    if (recorded.isValid())
+        textEdit->insertPlainText(QStringLiteral("<!-- TS:") + recorded.toString(Qt::ISODateWithMs) + QStringLiteral("-->"));
     textEdit->insertPlainText(str);
 
     if (!wasAtBottom) {

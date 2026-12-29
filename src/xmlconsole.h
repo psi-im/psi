@@ -23,6 +23,7 @@
 #include "ui_xmlconsole.h"
 
 #include <memory>
+#include <QDateTime>
 #include <QDialog>
 #include <QPointer>
 #include <QWidget>
@@ -55,7 +56,7 @@ private slots:
 protected:
     void closeEvent(QCloseEvent *) override;
     bool filtered(const QString &) const;
-    void addRecord(bool incoming, const QString &str);
+    void addRecord(bool incoming, const QString &str, const QDateTime &recorded = {});
 
 private:
     std::shared_ptr<ConsoleOutput> output_;

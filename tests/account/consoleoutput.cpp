@@ -2,7 +2,9 @@
 #include "consoleoutput.h"
 
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDebug>
+#include <QRegularExpression>
 #include <QProcess>
 #include <QTest>
 #include <cstdio>
@@ -37,6 +39,31 @@ static int exercise()
     if (!QTest::qWaitFor([&] { return output.contains("[stdout] split-line") && output.contains("[stderr] error-line")
                                       && output.contains("qt-warning"); }))
         return 5;
+    const QRegularExpression timestamp(QStringLiteral(
+        R"((?:^|\n)\[\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}\] \[stdout\] split-line)"));
+    if (!timestamp.match(output).hasMatch())
+        return 14;
+
+    // A diagnostic generated before an XML stanza must not be grouped
+    // behind later stdout just because the GUI drains both in one batch.
+    output.clear();
+    std::fputs("early-diagnostic\n", stderr);
+    std::fflush(stderr);
+    QTest::qSleep(120);
+    std::fputs("later-output\n", stdout);
+    std::fflush(stdout);
+    QTest::qSleep(120);
+    capture->drain();
+    if (!output.contains("[stderr] early-diagnostic") || !output.contains("[stdout] later-output")
+        || output.indexOf("early-diagnostic") > output.indexOf("later-output"))
+        return 15;
+    const QDateTime original(QDate(2026, 12, 29), QTime(14, 15, 16, 7));
+    const auto xml = ConsoleOutput::formatRecord(original.toMSecsSinceEpoch(), QStringLiteral("XML OUT"),
+                                                  QStringLiteral("<iq>\r\n</iq>\n"));
+    if (xml != QStringLiteral("[2026-12-29 14:15:16.007] [XML OUT] <iq>\n"
+                              "[2026-12-29 14:15:16.007] [XML OUT] </iq>"))
+        return 16;
+
     // Do not service the GUI event loop during a burst larger than the pipe and pending queue.
     const QByteArray burst(512 * 1024, 'x');
     std::fwrite(burst.constData(), 1, size_t(burst.size()), stdout);
