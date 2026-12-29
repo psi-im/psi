@@ -58,11 +58,24 @@ static int exercise()
         || output.indexOf("early-diagnostic") > output.indexOf("later-output"))
         return 15;
     const QDateTime original(QDate(2026, 12, 29), QTime(14, 15, 16, 7));
-    const auto xml = ConsoleOutput::formatRecord(original.toMSecsSinceEpoch(), QStringLiteral("XML OUT"),
-                                                  QStringLiteral("<iq>\r\n</iq>\n"));
-    if (xml != QStringLiteral("[2026-12-29 14:15:16.007] [XML OUT] <iq>\n"
-                              "[2026-12-29 14:15:16.007] [XML OUT] </iq>"))
+    const auto time = original.toMSecsSinceEpoch();
+    const auto xml = ConsoleOutput::formatXml(time, false, QStringLiteral("<iq>\r\n  <query/>\r\n</iq>\n"));
+    if (xml != QStringLiteral("[2026-12-29 14:15:16.007] XML OUT\n  <iq>\n    <query/>\n  </iq>"))
         return 16;
+    if (ConsoleOutput::formatXml(time, true, QStringLiteral("<stream:stream>"))
+        != QStringLiteral("[2026-12-29 14:15:16.007] XML IN\n  <stream:stream>"))
+        return 17;
+    if (ConsoleOutput::formatRecord(time, QStringLiteral("stderr"), QStringLiteral("one\rtwo\n"))
+        != QStringLiteral("[2026-12-29 14:15:16.007] [stderr] one\n[2026-12-29 14:15:16.007] [stderr] two"))
+        return 18;
+
+    const auto nested = ConsoleOutput::formatXml(time, true, QStringLiteral(
+        "<message>\n<event>\n<items/>\n</event>\n<body>a &amp; b</body>\n</message>\n"));
+    if (nested != QStringLiteral("[2026-12-29 14:15:16.007] XML IN\n  <message>\n    <event>\n"
+                                 "      <items/>\n    </event>\n    <body>a &amp; b</body>\n  </message>"))
+        return 19;
+    if (ConsoleOutput::formatXml(time, false, QStringLiteral("<iq><query/></iq>")) != xml)
+        return 20;
 
     // Do not service the GUI event loop during a burst larger than the pipe and pending queue.
     const QByteArray burst(512 * 1024, 'x');
