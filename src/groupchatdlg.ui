@@ -269,6 +269,16 @@
           </widget>
          </item>
          <item>
+          <widget class="QPushButton" name="pb_rejoin">
+           <property name="text">
+            <string>Rejoin room</string>
+           </property>
+           <property name="autoDefault">
+            <bool>false</bool>
+           </property>
+          </widget>
+         </item>
+         <item>
           <widget class="ChatEditProxy" name="mle">
            <property name="sizePolicy">
             <sizepolicy hsizetype="Expanding" vsizetype="Preferred">

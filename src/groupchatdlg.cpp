@@ -246,6 +246,7 @@ public:
 
     GCMainDlg                             *dlg;
     int                                    state;
+    bool                                   technicalRemoval = false;
     int                                    mucNameSource;
     MUCManager                            *mucManager;
     GCUserModel                           *usersModel;
@@ -1020,6 +1021,12 @@ GCMainDlg::GCMainDlg(PsiAccount *pa, const Jid &j, TabManager *tabManager) :
     setAcceptDrops(true);
 
     ui_.setupUi(this);
+    ui_.pb_rejoin->hide();
+    connect(ui_.pb_rejoin, &QPushButton::clicked, this, [this] {
+        if (d->technicalRemoval && account()->loggedIn()
+            && (d->state == Private::ForcedLeave || d->state == Private::Idle))
+            reactivate();
+    });
     // Archived failures arrive as regular history entries. Keep the
     // existing live failure notification until live failure routing is unified.
     connect(account()->client(), &XMPP::Client::stanzaDecryptionFailed, this,
@@ -2122,6 +2129,7 @@ void GCMainDlg::goConn()
 {
     if (d->state == Private::Idle) {
         resetOccupantMetadata();
+        ui_.pb_rejoin->hide();
         d->state = Private::Connecting;
         appendSysMsg(tr("Reconnecting..."), true);
 
@@ -2132,6 +2140,7 @@ void GCMainDlg::goConn()
         if (!account()->groupChatJoin(host, room, nick, d->password)) {
             appendSysMsg(tr("Error: You are in or joining this room already!"), true);
             d->state = Private::Idle;
+            ui_.pb_rejoin->setVisible(d->technicalRemoval);
         }
     }
 }
@@ -2154,6 +2163,7 @@ void GCMainDlg::dropEvent(QDropEvent *e)
 
 void GCMainDlg::pa_updatedActivity()
 {
+    ui_.pb_rejoin->setEnabled(account()->loggedIn());
     if (!account()->loggedIn()) {
         d->selfPingIdle_.stop();
         goDisc();
@@ -2188,6 +2198,7 @@ void GCMainDlg::error(int, const QString &str)
 
     resetOccupantMetadata();
     d->state = Private::Idle;
+    ui_.pb_rejoin->setVisible(d->technicalRemoval);
     invalidateRoomConfiguration();
 }
 
@@ -2211,6 +2222,13 @@ void GCMainDlg::mucKickMsgHelper(const QString &nick, const Status &s, const QSt
             message = youBy.arg(actor);
         }
         goForcedLeave();
+        // A technical removal may also include the ordinary kick code (307).
+        // Keep rejoining explicit, including after an account reconnect.
+        const auto &codes = s.getMUCStatuses();
+        d->technicalRemoval = codes.contains(333) && !s.hasMUCDestroy() && !codes.contains(301)
+            && !codes.contains(321) && !codes.contains(322);
+        ui_.pb_rejoin->setEnabled(account()->loggedIn());
+        ui_.pb_rejoin->setVisible(d->technicalRemoval);
     } else if (!actor.isEmpty()) {
         message = someoneBy.arg(nickJid, actor);
     } else {
@@ -2785,6 +2803,8 @@ void GCMainDlg::joined()
 {
     if (d->state == Private::Connecting) {
         d->usersModel->clear();
+        d->technicalRemoval = false;
+        ui_.pb_rejoin->hide();
         d->state = Private::Connected;
         d->actions->action("gchat_set_topic")->setEnabled(true);
         setStatusTabIcon(STATUS_ONLINE);
