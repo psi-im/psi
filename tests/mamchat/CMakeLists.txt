@@ -203,6 +203,11 @@ target_include_directories(mam_tray_badge_test PRIVATE ${CMAKE_CURRENT_LIST_DIR}
 target_link_libraries(mam_tray_badge_test PRIVATE Qt${QT_DEFAULT_MAJOR_VERSION}::Widgets Qt${QT_DEFAULT_MAJOR_VERSION}::Test)
 add_test(NAME mam_tray_badge COMMAND mam_tray_badge_test)
 
+add_executable(mam_tray_action_test TrayActionTest.cpp)
+target_include_directories(mam_tray_action_test PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../../src)
+target_link_libraries(mam_tray_action_test PRIVATE Qt${QT_DEFAULT_MAJOR_VERSION}::Widgets Qt${QT_DEFAULT_MAJOR_VERSION}::Test)
+add_test(NAME mam_tray_action COMMAND mam_tray_action_test)
+
 # Exercise the actual multi-row tab close buttons, including stale clicks
 # arriving while their removed page awaits deferred deletion.
 add_executable(mam_tab_close_test TabCloseTest.cpp

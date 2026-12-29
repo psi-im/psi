@@ -90,17 +90,15 @@ class MAction : public IconActionGroup {
 public:
     using IconActionGroup::operator=;
 
-    MAction(PsiIcon, const QString &, int id, PsiCon *, QObject *parent);
-    MAction(const QString &, int id, PsiCon *, QObject *parent);
+    enum Command { AddContact, XmlConsole, ServiceDiscovery, NewMessage, JoinGroupchat };
+
+    MAction(PsiIcon, const QString &, Command, PsiCon *, QObject *parent);
 
     // reimplemented
     virtual bool addTo(QWidget *);
 
     virtual IconAction *copy() const;
     virtual MAction    &operator=(const MAction &);
-
-signals:
-    void activated(PsiAccount *, int);
 
 private slots:
     void numAccountsChanged();
@@ -111,10 +109,10 @@ protected:
     virtual void doSetMenu(QMenu *menu);
 
 private:
-    int     id_;
+    Command command_;
     PsiCon *controller_;
 
-    void                init(const QString &name, PsiIcon, int id, PsiCon *psi);
+    void                dispatch(PsiAccount *account);
     QList<PsiAccount *> accounts() const;
 };
 

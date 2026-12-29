@@ -18,6 +18,7 @@
  */
 
 #include "mainwin.h"
+#include "TrayAction.h"
 #include "pluginmanager.h"
 
 #include "aboutdlg.h"
@@ -34,7 +35,6 @@
 #include "iris/xmpp_serverinfomanager.h"
 #include "mainwin_p.h"
 #include "mooddlg.h"
-#include "mucjoindlg.h"
 #include "psiaccount.h"
 #include "psiapplication.h"
 #include "psicon.h"
@@ -727,13 +727,6 @@ void MainWin::registerAction(IconAction *action)
         return true;
     };
 
-    auto mcd = [action](const QString &actionName, auto signal, auto dst, auto slot) {
-        if (actionName != action->objectName()) {
-            return;
-        }
-        QObject::connect(qobject_cast<MAction *>(action), signal, dst, slot, Qt::UniqueConnection);
-    };
-
     if (action->objectName() == QLatin1String("show_activity")) {
         const bool active = PsiOptions::instance()->getOption(activityModePath).toBool();
         action->setChecked(active);
@@ -760,14 +753,6 @@ void MainWin::registerAction(IconAction *action)
     }
     cd(QStringLiteral("button_options"), &IconAction::triggered, this, &MainWin::doOptions);
 
-    mcd(QStringLiteral("menu_disco"), &MAction::activated, this, &MainWin::activatedAccOption);
-    mcd(QStringLiteral("menu_add_contact"), &MAction::activated, this, &MainWin::activatedAccOption);
-    mcd(QStringLiteral("menu_xml_console"), &MAction::activated, this, &MainWin::activatedAccOption);
-
-    cd(QStringLiteral("menu_new_message"), &IconAction::triggered, this, &MainWin::blankMessage);
-#ifdef GROUPCHAT
-    cd(QStringLiteral("menu_join_groupchat"), &IconAction::triggered, this, &MainWin::doGroupChat);
-#endif
     cd(QStringLiteral("menu_options"), &IconAction::triggered, this, &MainWin::doOptions);
     cd(QStringLiteral("menu_file_transfer"), &IconAction::triggered, this, &MainWin::doFileTransDlg);
     cd(QStringLiteral("menu_toolbars"), &IconAction::triggered, this, &MainWin::doToolbars);
@@ -1273,15 +1258,9 @@ void MainWin::actActiveContacts()
     delete acm;
 }
 
-void MainWin::activatedAccOption(PsiAccount *pa, int x)
+void MainWin::doNewBlankMessage()
 {
-    if (x == 0) {
-        pa->openAddUserDlg();
-    } else if (x == 2) {
-        pa->showXmlConsole();
-    } else if (x == 3) {
-        pa->doDisco();
-    }
+    d->getAction("menu_new_message")->trigger();
 }
 
 void MainWin::buildTrayMenu()
@@ -1299,28 +1278,17 @@ void MainWin::buildTrayMenu()
         d->trayMenu->addSeparator();
 
         auto addWrappedAction = [&](const QString &actionName) {
-            auto action = d->getAction(actionName);
-            if (actionName == QLatin1String("separator") || !action->psiIcon() || !action->psiIcon()->isScalable()) {
-                action->addTo(d->trayMenu);
+            if (actionName == QLatin1String("separator")) {
+                d->trayMenu->addSeparator();
                 return;
             }
-
-            // Workaround for some unknown bug, likely this one https://bugreports.qt.io/browse/QTBUG-63187
-            // Replaces the possible SVG icon with QPixmap
-            auto actionCopy
-                = new QAction(QIcon(action->icon().pixmap(iconSize, iconSize)), action->text(), d->trayMenu);
-            actionCopy->setCheckable(action->isCheckable());
-            actionCopy->setChecked(action->isChecked());
-            connect(actionCopy, &QAction::triggered, action, &QAction::trigger);
-            // connect(actionCopy, &QAction::toggled, action, &QAction::setChecked);
-            connect(
-                action, &QAction::changed, actionCopy,
-                [action, actionCopy]() {
-                    if (actionCopy->isCheckable())
-                        actionCopy->setChecked(action->isChecked());
-                },
-                Qt::QueuedConnection);
-            d->trayMenu->addAction(actionCopy);
+            auto *action = d->getAction(actionName);
+            if (!action)
+                return;
+            if (action->psiIcon() && action->psiIcon()->isScalable())
+                TrayAction::addWithPixmap(d->trayMenu, action, iconSize);
+            else
+                action->addTo(d->trayMenu);
         };
 
         const QStringList _actions

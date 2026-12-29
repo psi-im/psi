@@ -91,12 +91,10 @@ signals:
     void statusChanged(XMPP::Status::Type);
     void statusMessageChanged(QString);
     void changeProfile();
-    void blankMessage();
     void closeProgram();
     void doOptions();
     void doToolbars();
     void doAccounts();
-    void doGroupChat();
     void doFileTransDlg();
     void accountInfo();
     void recvNextEvent();
@@ -113,6 +111,7 @@ private slots:
     void trayClicked(const QPoint &, int);
     void trayDoubleClicked();
     void trayShow();
+    void doNewBlankMessage();
     void trayHide();
     void trayHideShow();
 
@@ -122,7 +121,6 @@ private slots:
 
     void numAccountsChanged();
     void accountFeaturesChanged();
-    void activatedAccOption(PsiAccount *, int);
 
     void actReadmeActivated();
     void actOnlineWikiActivated();

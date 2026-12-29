@@ -168,8 +168,6 @@ public slots:
     void doWakeup();
     void closeProgram();
     void changeProfile();
-    void doGroupChat();
-    void doNewBlankMessage();
     void doOptions();
     void doFileTransDlg();
     void statusMenuChanged(XMPP::Status::Type, bool forceDialog = false);

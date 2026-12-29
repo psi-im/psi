@@ -22,6 +22,9 @@
 #include "alerticon.h"
 #include "icontoolbutton.h"
 #include "iconwidget.h"
+#ifdef GROUPCHAT
+#include "mucjoindlg.h"
+#endif
 #include "psiaccount.h"
 #include "psicontactlist.h"
 #include "psitoolbar.h"
@@ -36,7 +39,6 @@
 #include <QPixmap>
 #include <QPixmapCache>
 #include <QPointer>
-#include <QSignalMapper>
 #include <QStyle>
 #include <QTimer>
 #include <QtAlgorithms>
@@ -349,27 +351,16 @@ PopupAction &PopupAction::operator=(const PopupAction &from)
 // MAction
 //----------------------------------------------------------------------------
 
-MAction::MAction(PsiIcon i, const QString &s, int id, PsiCon *psi, QObject *parent) : IconActionGroup(parent)
+MAction::MAction(PsiIcon i, const QString &name, Command command, PsiCon *psi, QObject *parent) :
+    IconActionGroup(parent), command_(command), controller_(psi)
 {
-    init(s, i, id, psi);
-}
-
-MAction::MAction(const QString &s, int id, PsiCon *psi, QObject *parent) : IconActionGroup(parent)
-{
-    init(s, PsiIcon(), id, psi);
-}
-
-void MAction::init(const QString &name, PsiIcon i, int id, PsiCon *psi)
-{
-    id_         = id;
-    controller_ = psi;
-
     setText(name);
     setStatusTip(name);
     setPsiIcon(&i);
+    setMenu(nullptr);
 
     connect(controller_, SIGNAL(accountCountChanged()), SLOT(numAccountsChanged()));
-    if (id_ != 2)
+    if (command_ != XmlConsole)
         connect(controller_, &PsiCon::accountActivityChanged, this, &MAction::numAccountsChanged, Qt::QueuedConnection);
     connect(this, SIGNAL(triggered()), SLOT(slotActivated()));
     numAccountsChanged();
@@ -385,7 +376,7 @@ QList<PsiAccount *> MAction::accounts() const
 {
     // The XML console must be available before login to capture the handshake.
     const auto &enabled = controller_->contactList()->enabledAccounts();
-    if (id_ == 2)
+    if (command_ == XmlConsole)
         return enabled;
     QList<PsiAccount *> online;
     for (auto *account : enabled) {
@@ -397,9 +388,32 @@ QList<PsiAccount *> MAction::accounts() const
 
 void MAction::slotActivated()
 {
-    const auto candidates = accounts();
-    if (!candidates.isEmpty())
-        emit activated(candidates.constFirst(), id_);
+    // Use the same guarded target as the menu, even if a disconnect is queued.
+    if (auto *first = findChild<QAction *>(QString(), Qt::FindDirectChildrenOnly))
+        first->trigger();
+}
+
+void MAction::dispatch(PsiAccount *account)
+{
+    switch (command_) {
+    case AddContact:
+        account->openAddUserDlg();
+        break;
+    case XmlConsole:
+        account->showXmlConsole();
+        break;
+    case ServiceDiscovery:
+        account->doDisco();
+        break;
+    case NewMessage:
+        account->actionSendMessage("");
+        break;
+    case JoinGroupchat:
+#ifdef GROUPCHAT
+        (new MUCJoinDlg(controller_, account))->show();
+#endif
+        break;
+    }
 }
 
 void MAction::numAccountsChanged()
@@ -413,14 +427,14 @@ void MAction::numAccountsChanged()
         // a stale selection to the account that now occupies its old index.
         connect(action, &QAction::triggered, this, [this, target = QPointer<PsiAccount>(account)] {
             if (target && accounts().contains(target.data()))
-                emit activated(target.data(), id_);
+                dispatch(target.data());
         });
     }
 }
 
 IconAction *MAction::copy() const
 {
-    MAction *act = new MAction(text(), id_, controller_, nullptr);
+    MAction *act = new MAction(PsiIcon(), text(), command_, controller_, nullptr);
 
     *act = *this;
 

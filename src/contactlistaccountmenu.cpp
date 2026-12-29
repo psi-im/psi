@@ -215,7 +215,7 @@ private slots:
         bookmarksMenu_->addAction(doGroupChatAction_);
         bookmarksMenu_->addSeparator();
         bookmarksMenu_->addAction(bookmarksManageAction_);
-        bookmarksMenu_->setEnabled(true);
+        bookmarksMenu_->setEnabled(account->isAvailable());
         if (account->bookmarkManager()->isAvailable()) {
             bookmarksManageAction_->setEnabled(true);
             bookmarksMenu_->addSeparator();
@@ -334,7 +334,7 @@ private slots:
 
     void doGroupChat()
     {
-        if (!account)
+        if (!account || !account->isAvailable())
             return;
 
         MUCJoinDlg *w = new MUCJoinDlg(account->psi(), account);
@@ -360,7 +360,7 @@ private slots:
 
     void newMessage()
     {
-        if (!account)
+        if (!account || !account->isAvailable())
             return;
 
         account->actionSendMessage("");
