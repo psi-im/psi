@@ -32,7 +32,6 @@ class QLineEdit;
 class QMimeData;
 class QSortFilterProxyModel;
 class QStackedWidget;
-class QTabBar;
 
 class PsiRosterWidget : public QWidget {
     Q_OBJECT
@@ -48,6 +47,7 @@ signals:
     void contactPick(PsiContact *);
 
 public slots:
+    void setActivityMode(bool active);
     void filterEditTextChanged(const QString &);
     void quitFilteringMode();
     void updateFilterMode();
@@ -66,10 +66,8 @@ protected:
     bool eventFilter(QObject *obj, QEvent *e);
 
 private:
-    void updateRecentTab();
     PsiContactListView *rosterView() const;
-    QTabBar *rosterTabs_ = nullptr;
-    PsiContactListView *recentView_ = nullptr;
+    PsiContactListView *activityView_ = nullptr;
 
     QPointer<PsiContactList>    contactList_;
     QStackedWidget             *stackedWidget_;

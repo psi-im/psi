@@ -60,8 +60,6 @@ void OptionsTabRosterMain::applyOptions()
     PsiOptions::instance()->setOption("options.ui.contactlist.show-avatar-frame", d->ck_roster_avatar->isChecked());
     PsiOptions::instance()->setOption("options.contactlist.autohide-interval", d->sb_hideInterval->value());
 
-    PsiOptions::instance()->setOption("options.ui.contactlist.show-recent-chats", d->ck_recentChats->isChecked());
-
     // enabled icons
     PsiOptions::instance()->setOption("options.ui.contactlist.avatars.show", d->ck_showAvatarIcons->isChecked());
     PsiOptions::instance()->setOption("options.ui.contactlist.show-mood-icons", d->ck_showMoodIcons->isChecked());
@@ -102,7 +100,6 @@ void OptionsTabRosterMain::restoreOptions()
     d->sb_hideInterval->setValue(PsiOptions::instance()->getOption("options.contactlist.autohide-interval").toInt());
 
     // enabled icons
-    d->ck_recentChats->setChecked(PsiOptions::instance()->getOption("options.ui.contactlist.show-recent-chats").toBool());
     d->ck_showAvatarIcons->setChecked(
         PsiOptions::instance()->getOption("options.ui.contactlist.avatars.show").toBool());
     d->ck_showMoodIcons->setChecked(

@@ -148,3 +148,9 @@ target_include_directories(options_search_test PRIVATE ../../src/tools ../../src
 target_link_libraries(options_search_test PRIVATE Qt${QT_DEFAULT_MAJOR_VERSION}::Test
     Qt${QT_DEFAULT_MAJOR_VERSION}::Gui Qt${QT_DEFAULT_MAJOR_VERSION}::Xml)
 add_test(NAME options_search COMMAND options_search_test)
+
+add_executable(roster_toolbar_test rostertoolbartest.cpp)
+set_target_properties(roster_toolbar_test PROPERTIES AUTOMOC ON)
+target_include_directories(roster_toolbar_test PRIVATE ../../src)
+target_link_libraries(roster_toolbar_test PRIVATE Qt${QT_DEFAULT_MAJOR_VERSION}::Test Qt${QT_DEFAULT_MAJOR_VERSION}::Xml)
+add_test(NAME roster_toolbar COMMAND roster_toolbar_test)
