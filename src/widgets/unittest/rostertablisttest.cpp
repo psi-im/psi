@@ -18,6 +18,7 @@ private slots:
         bar.addTab("Three");
         list.syncTabs();
         QVERIFY(!list.isHidden());
+        QCOMPARE(list.frameShape(), QFrame::NoFrame);
         QCOMPARE(list.currentRow(), 0);
         QTest::keyClick(&list, Qt::Key_Down);
         QCOMPARE(bar.currentIndex(), 1);

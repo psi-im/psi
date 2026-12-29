@@ -61,9 +61,7 @@ ContactListView::ContactListView(QWidget *parent) : HoverableTreeView(parent), c
     setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     // setItemDelegate(new PsiContactListViewDelegate(this));
 
-#ifdef Q_OS_MACOS
     setFrameShape(QFrame::NoFrame);
-#endif
 
     connect(this, &ContactListView::doubleClicked, this, &ContactListView::itemActivated);
     connect(ColorOpt::instance(), &ColorOpt::changed, this, [this](const QString &option) {
