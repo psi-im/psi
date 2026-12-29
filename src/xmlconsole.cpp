@@ -45,16 +45,16 @@
 #include <QScrollBar>
 #include <QSyntaxHighlighter>
 #include <QTextEdit>
-#include <QTextFrame>
+#include <QTextBlock>
 #include <QVBoxLayout>
 
 //----------------------------------------------------------------------------
 // XmlConsole
 //----------------------------------------------------------------------------
 namespace {
-class CombinedHighlighter final : public QSyntaxHighlighter {
+class ConsoleHighlighter final : public QSyntaxHighlighter {
 public:
-    explicit CombinedHighlighter(QPlainTextEdit *view) : QSyntaxHighlighter(view->document()), view_(view)
+    explicit ConsoleHighlighter(QPlainTextEdit *view) : QSyntaxHighlighter(view->document()), view_(view)
     {
         view->installEventFilter(this);
     }
@@ -109,11 +109,12 @@ private:
     QPlainTextEdit *view_;
 };
 
-void appendLog(QPlainTextEdit *view, const QString &text)
+void appendLog(QPlainTextEdit *view, const QStringList &records)
 {
     auto *scroll = view->verticalScrollBar();
     const bool follow = scroll->value() == scroll->maximum();
-    view->appendPlainText(text);
+    const bool previousLineHasText = view->document()->lastBlock().length() > 1;
+    view->appendPlainText(ConsoleOutput::formatBatch(records, previousLineHasText));
     if (follow)
         scroll->setValue(scroll->maximum());
 }
@@ -144,35 +145,16 @@ XmlConsole::XmlConsole(PsiAccount *_pa) : QWidget()
 
     prompt = nullptr;
 
-    ui_.te->setUndoRedoEnabled(false);
-    ui_.te->setReadOnly(true);
-    ui_.te->setAcceptRichText(false);
-    BasicXMLSyntaxHighlighter *highlighter = new BasicXMLSyntaxHighlighter(ui_.te);
-    Q_UNUSED(highlighter);
-
     connect(ui_.pb_clear, SIGNAL(clicked()), SLOT(clear()));
     connect(ui_.pb_input, SIGNAL(clicked()), SLOT(insertXml()));
     connect(ui_.pb_close, SIGNAL(clicked()), SLOT(close()));
     connect(ui_.pb_dumpRingbuf, SIGNAL(clicked()), SLOT(dumpRingbuf()));
 
-    const auto fixedFont = QFontDatabase::systemFont(QFontDatabase::FixedFont);
-    ui_.output->setFont(fixedFont);
-    ui_.combined->setFont(fixedFont);
-    new CombinedHighlighter(ui_.combined);
-    ui_.capture->hide();
+    ui_.log->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    new ConsoleHighlighter(ui_.log);
     ui_.outputNotice->hide();
     connect(ui_.capture, &QCheckBox::toggled, this, &XmlConsole::setCapture);
     connect(ui_.save, &QPushButton::clicked, this, &XmlConsole::save);
-    connect(ui_.tabs, &QTabWidget::currentChanged, this, [this] {
-        const bool xml = ui_.tabs->currentWidget() != ui_.outputPage;
-        const bool output = ui_.tabs->currentWidget() != ui_.xmlPage;
-        ui_.capture->setVisible(output);
-        ui_.outputNotice->setVisible(output);
-        ui_.gb_filter->setVisible(xml);
-        ui_.ck_enable->setVisible(xml);
-        ui_.pb_input->setVisible(xml);
-        ui_.pb_dumpRingbuf->setVisible(xml);
-    });
     connect(ui_.onTop, &QCheckBox::toggled, this, [this](bool checked) {
         setWindowFlag(Qt::WindowStaysOnTopHint, checked);
         show();
@@ -203,6 +185,7 @@ void XmlConsole::closeEvent(QCloseEvent *event)
 void XmlConsole::setCapture(bool enabled)
 {
     if (!enabled) {
+        ui_.outputNotice->hide();
         if (output_) {
             output_->drain();
             disconnect(output_.get(), nullptr, this, nullptr);
@@ -217,37 +200,26 @@ void XmlConsole::setCapture(bool enabled)
         QMessageBox::warning(this, tr("Application output"), tr("Could not redirect the application output."));
         return;
     }
-    connect(output_.get(), &ConsoleOutput::lines, this, [this](const QString &text) {
-        appendLog(ui_.output, text);
-        appendLog(ui_.combined, text);
-    });
+    ui_.outputNotice->show();
+    connect(output_.get(), &ConsoleOutput::records, this,
+            [this](const QStringList &records) { appendLog(ui_.log, records); });
 }
 
 void XmlConsole::clear()
 {
     if (output_)
         output_->drain();
-    if (ui_.tabs->currentWidget() == ui_.combinedPage)
-        ui_.combined->clear();
-    else if (ui_.tabs->currentWidget() == ui_.xmlPage)
-        ui_.te->clear();
-    else
-        ui_.output->clear();
+    ui_.log->clear();
 }
 
 void XmlConsole::save()
 {
-    const bool xml = ui_.tabs->currentWidget() == ui_.xmlPage;
-    const bool combined = ui_.tabs->currentWidget() == ui_.combinedPage;
-    const auto name = combined ? QStringLiteral("psi-combined.log")
-                               : xml ? QStringLiteral("xmpp.log") : QStringLiteral("psi.log");
-    const auto path = QFileDialog::getSaveFileName(this, tr("Save console log"), name);
+    const auto path = QFileDialog::getSaveFileName(this, tr("Save console log"), QStringLiteral("psi-console.log"));
     if (path.isEmpty())
         return;
     if (output_)
         output_->drain();
-    auto *log = combined ? ui_.combined : ui_.output;
-    const auto data = (xml ? ui_.te->toPlainText() : log->toPlainText()).toUtf8();
+    const auto data = ui_.log->toPlainText().toUtf8();
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit())
         QMessageBox::warning(this, tr("Save console log"), file.errorString());
@@ -311,28 +283,7 @@ void XmlConsole::addRecord(bool incoming, const QString &str, const QDateTime &r
     if (output_)
         output_->drain();
     const auto time = recorded.isValid() ? recorded.toMSecsSinceEpoch() : QDateTime::currentMSecsSinceEpoch();
-    appendLog(ui_.combined, ConsoleOutput::formatXml(time, incoming, str));
-
-    auto *textEdit    = ui_.te;
-    auto *scrollBar   = textEdit->verticalScrollBar();
-    int   prevSPos    = scrollBar->value();
-    bool  wasAtBottom = (prevSPos == scrollBar->maximum());
-    auto  prevCur     = textEdit->textCursor();
-
-    QTextFrameFormat f;
-    f.setBackground(incoming ? QColorConstants::Svg::lemonchiffon : QColorConstants::Svg::lightpink);
-    textEdit->moveCursor(QTextCursor::End);
-    textEdit->textCursor().insertFrame(f);
-    if (recorded.isValid())
-        textEdit->insertPlainText(QStringLiteral("<!-- TS:") + recorded.toString(Qt::ISODateWithMs) + QStringLiteral("-->"));
-    textEdit->insertPlainText(str);
-
-    if (!wasAtBottom) {
-        textEdit->setTextCursor(prevCur);
-        scrollBar->setValue(prevSPos);
-    } else {
-        scrollBar->setValue(scrollBar->maximum());
-    }
+    appendLog(ui_.log, { ConsoleOutput::formatXml(time, incoming, str) });
 }
 
 void XmlConsole::client_xmlIncoming(const QString &str) { addRecord(true, str); }

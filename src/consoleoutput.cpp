@@ -64,8 +64,10 @@ struct Pending {
         const auto now = QDateTime::currentMSecsSinceEpoch();
         auto &fragment = fragments[source];
         fragment.lastWrite = now;
+        // Qt supplies one complete diagnostic per callback. Pipe reads
+        // can contain any number of unrelated stdout/stderr lines.
         for (int i = 0; i < length; ++i) {
-            if (bytes[i] == '\n') {
+            if (bytes[i] == '\n' && (source != QtLog || i == length - 1)) {
                 finish(source, now);
             } else {
                 if (fragment.bytes.size() >= maxLine)
@@ -75,7 +77,7 @@ struct Pending {
         }
     }
 
-    QString take()
+    QStringList take()
     {
         std::deque<Line> batch;
         bool lost;
@@ -94,19 +96,18 @@ struct Pending {
             truncated = false;
         }
 
-        QString result;
+        QStringList result;
         if (lost && !batch.empty())
-            result = ConsoleOutput::formatRecord(batch.front().time, QStringLiteral("console"),
-                                                 ConsoleOutput::tr("Earlier output omitted")) + '\n';
+            result.append(ConsoleOutput::formatRecord(batch.front().time, QStringLiteral("console"),
+                                                       ConsoleOutput::tr("Earlier output omitted")));
         for (const auto &line : batch) {
             const auto source = line.source == Out ? QStringLiteral("stdout")
                 : line.source == Err ? QStringLiteral("stderr") : QStringLiteral("Qt");
             auto text = QString::fromUtf8(line.bytes);
             if (text.contains(QChar::ReplacementCharacter))
                 text = QString::fromLocal8Bit(line.bytes);
-            result += ConsoleOutput::formatRecord(line.time, source, std::move(text)) + '\n';
+            result.append(ConsoleOutput::formatRecord(line.time, source, std::move(text)));
         }
-        result.chop(1);
         return result;
     }
 };
@@ -388,11 +389,30 @@ QString ConsoleOutput::formatRecord(qint64 time, const QString &source, QString 
     return prefix + text.replace('\n', '\n' + prefix);
 }
 
+// appendPlainText already starts a new block between batches. Leave one
+// empty block after each multiline record and reuse it before the next.
+QString ConsoleOutput::formatBatch(const QStringList &records, bool previousLineHasText)
+{
+    QString result;
+    for (const auto &record : records) {
+        const bool multiline = record.contains('\n');
+        if (!result.isEmpty())
+            result += '\n';
+        if (multiline && previousLineHasText)
+            result += '\n';
+        result += record;
+        if (multiline)
+            result += '\n';
+        previousLineHasText = !multiline;
+    }
+    return result;
+}
+
 void ConsoleOutput::drain()
 {
     std::fflush(stdout);
     std::fflush(stderr);
     const auto batch = d->pending.take();
     if (!batch.isEmpty())
-        emit lines(batch);
+        emit records(batch);
 }
