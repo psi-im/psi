@@ -71,8 +71,10 @@ jobs:
       sdk_archive: ${{ needs.check-sdk.outputs.sdk_archive }}
 
   win7-x86:
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/windows-win7-x86.yml
+    with:
+      only_if_sdk_missing: ${{ github.event_name == 'push' }}
 
   publish-x86-sdk:
     needs: [win7-x86, legacy-win7]
