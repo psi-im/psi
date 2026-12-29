@@ -5,7 +5,9 @@
 
 #include <QFont>
 #include <QFontInfo>
+#include <QRegularExpression>
 #include <QTextBlock>
+#include <QTextBoundaryFinder>
 #include <QTextCursor>
 #include <QTextDocument>
 #include <QTextEdit>
@@ -73,6 +75,26 @@ QTextCharFormat editorFormat(const QFont &base)
         format.setFontPointSize(QFontInfo(base).pointSizeF() * 1.3);
     applyLegacyFamily(format);
     return format;
+}
+
+QRegularExpressionMatch nextIconMatch(const QRegularExpression &pattern, QTextBoundaryFinder &graphemes, int from)
+{
+    const auto text = graphemes.string();
+    while (from >= 0 && from < text.size()) {
+        const auto match = pattern.match(text, from);
+        if (!match.hasMatch())
+            break;
+        graphemes.setPosition(match.capturedStart());
+        if (match.capturedLength() && graphemes.isAtBoundary()) {
+            graphemes.setPosition(match.capturedEnd());
+            if (graphemes.isAtBoundary())
+                return match;
+            graphemes.setPosition(match.capturedStart());
+        }
+        // A partial or empty match must not hide a later standalone icon.
+        from = graphemes.toNextBoundary();
+    }
+    return {};
 }
 
 std::pair<int, QString> completedClassicSmiley(QStringView beforeCursor)
