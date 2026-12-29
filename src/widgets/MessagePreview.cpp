@@ -4,6 +4,7 @@
 #include "ChatMessageText.h"
 #include "ChatSelectionCopy.h"
 #include "LinkButton.h"
+#include "textutil.h"
 #include <QApplication>
 #include <QEvent>
 #include <QFontMetrics>
@@ -184,7 +185,15 @@ void MessagePreview::setContent(const QString &heading, const QString &source, b
     richText_.clear();
     plainText_ = text;
     setTitle(title);
-    body_->setPlainText(text);
+    if (plainQuote) {
+        // Preserve the literal Classic quote prefixes, but keep visible URLs actionable.
+        ChatMessageBody::RichTextOptions options;
+        options.quoteStyling = false;
+        options.splitCode = false;
+        body_->setRichText(TextUtil::linkify(TextUtil::plain2rich(text)), options);
+    } else {
+        body_->setPlainText(text);
+    }
     updatePreview();
 }
 

@@ -24,37 +24,42 @@
 #include "psiaccount.h"
 #include "psicon.h"
 #include "psicontact.h"
+#include "psicontactlist.h"
 
+#include <QPointer>
 #include <utility>
 
-InviteToGroupChatMenu::InviteToGroupChatMenu(QWidget *parent) : QMenu(parent), controller_(nullptr) { }
+InviteToGroupChatMenu::InviteToGroupChatMenu(QWidget *parent) : QMenu(parent) { }
 
 void InviteToGroupChatMenu::updateMenu(PsiContact *contact)
 {
     if (isVisible())
         return;
     Q_ASSERT(contact);
-    controller_ = contact->account()->psi();
-    Q_ASSERT(controller_);
     clear();
-
-    for (PsiAccount *acc : controller_->contactList()->accounts()) {
-        auto rooms = acc->groupchats();
+    auto *primary = contact->account();
+    auto addRooms = [this](PsiAccount *account, QMenu *menu) {
+        auto rooms = account->groupchats();
         rooms.sort(Qt::CaseInsensitive);
-        for (const QString &groupChat : std::as_const(rooms)) {
-            QAction *action = new QAction(groupChat, this);
-            addAction(action);
-
-            action->setProperty("groupChat", QVariant(groupChat));
-            action->setProperty("account", QVariant(acc->id()));
-            connect(action, SIGNAL(triggered()), SLOT(actionActivated()));
+        for (const auto &room : std::as_const(rooms)) {
+            auto *action = menu->addAction(QString(room).replace('&', "&&"));
+            connect(action, &QAction::triggered, this, [this, sender = QPointer<PsiAccount>(account), room] {
+                if (sender && sender->isAvailable() && sender->groupchats().contains(room))
+                    emit inviteToGroupchat(sender.data(), room);
+            });
         }
+    };
+    if (!primary->isAvailable())
+        return;
+    addRooms(primary, this);
+    bool separate = !isEmpty();
+    for (auto *account : primary->psi()->contactList()->enabledAccounts()) {
+        if (account == primary || !account->isAvailable() || account->groupchats().isEmpty())
+            continue;
+        if (separate) {
+            addSeparator();
+            separate = false;
+        }
+        addRooms(account, addMenu(account->nameWithJid().replace('&', "&&")));
     }
-}
-
-void InviteToGroupChatMenu::actionActivated()
-{
-    QAction *action = static_cast<QAction *>(sender());
-    emit     inviteToGroupchat(controller_->contactList()->getAccount(action->property("account").toString()),
-                               action->property("groupChat").toString());
 }

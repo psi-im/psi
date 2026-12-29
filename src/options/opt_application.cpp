@@ -139,6 +139,7 @@ void OptionsTabApplication::applyOptions()
     PsiOptions::instance()->setOption("options.auto-update.check-on-startup", d->ck_autoUpdate->isChecked());
 
     // docklet
+    PsiOptions::instance()->setOption("options.ui.systemtray.show-details", d->ck_dockDetails->isChecked());
     PsiOptions::instance()->setOption("options.ui.systemtray.enable", d->ck_docklet->isChecked());
 #ifdef Q_OS_WIN
     PsiOptions::instance()->setOption("options.ui.systemtray.use-double-click", d->ck_dockDCstyle->isChecked());
@@ -214,6 +215,7 @@ void OptionsTabApplication::restoreOptions()
     }
 
     // docklet
+    d->ck_dockDetails->setChecked(PsiOptions::instance()->getOption("options.ui.systemtray.show-details").toBool());
     d->ck_docklet->setChecked(PsiOptions::instance()->getOption("options.ui.systemtray.enable").toBool());
 #ifdef Q_OS_WIN
     d->ck_dockDCstyle->setChecked(PsiOptions::instance()->getOption("options.ui.systemtray.use-double-click").toBool());
@@ -290,5 +292,6 @@ void OptionsTabApplication::doEnableQuitOnClose(Qt::CheckState state)
 #ifdef Q_OS_WIN
     d->ck_dockDCstyle->setEnabled(enabled);
 #endif
+    d->ck_dockDetails->setEnabled(enabled);
     d->ck_dockHideMW->setEnabled(enabled);
 }

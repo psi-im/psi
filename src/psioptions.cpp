@@ -183,7 +183,8 @@ bool PsiOptions::newProfile()
         chatToolbar.keys << "chat_clear" << "chat_find" << "chat_html_text" << "chat_add_contact";
         chatToolbar.keys += pluginsKeys;
         chatToolbar.keys << "spacer" << "chat_icon" << "chat_file" << "chat_pgp" << "chat_info" << "chat_history"
-                         << "chat_voice" << "chat_share_files" << "chat_active_contacts" << "chat_templates";
+                         << "chat_voice" << "chat_whiteboard" << "chat_share_files" << "chat_active_contacts"
+                         << "chat_templates";
 
         ToolbarPrefs groupchatToolbar;
         groupchatToolbar.on   = true;

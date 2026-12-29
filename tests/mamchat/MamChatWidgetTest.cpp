@@ -3553,6 +3553,56 @@ private slots:
         QCOMPARE(first->palette().color(QPalette::Base), base);
     }
 
+    void copyLinkInReply_data()
+    {
+        QTest::addColumn<bool>("plain");
+        QTest::addColumn<bool>("resolved");
+        QTest::newRow("rich source") << false << true;
+        QTest::newRow("rich fallback") << false << false;
+        QTest::newRow("classic source") << true << true;
+        QTest::newRow("classic fallback") << true << false;
+    }
+
+    void copyLinkInReply()
+    {
+        QFETCH(bool, plain);
+        QFETCH(bool, resolved);
+        MamChatWidget chat;
+        chat.resize(620, 420);
+        chat.setHistoryLoading(true);
+        chat.setTheme(NativeChatBuiltins::classic(), plain);
+        const QString url = QStringLiteral("https://example.org/path");
+        if (resolved) {
+            auto source = message("original", QStringLiteral("<a href='%1'>%1</a>").arg(url));
+            source.setReactionTargetId("source-id");
+            chat.appendMessage(source);
+        }
+        auto reply = message("reply", "Answer", 1, true);
+        reply.setReply({ "source-id", {}, "Peer", url });
+        chat.appendMessage(reply);
+        chat.show();
+        const int row = resolved ? 1 : 0;
+        QTRY_VERIFY(chat.itemWidget(row));
+        auto *preview = chat.itemWidget(row)->findChild<MessagePreview *>("mamReplyPreview");
+        QVERIFY(preview);
+        QCOMPARE(preview->property("replyResolved").toBool(), resolved);
+        auto *body = preview->findChild<ChatMessageText *>("previewText");
+        QVERIFY(body);
+        QTRY_VERIFY(body->isVisible());
+        const auto point = body->cursorRect(body->document()->find("https")).center();
+        QCOMPARE(body->anchorAt(point), url);
+        QContextMenuEvent event(QContextMenuEvent::Mouse, point, body->viewport()->mapToGlobal(point));
+        QApplication::sendEvent(body->viewport(), &event);
+        auto *menu = chat.findChild<QMenu *>("mamMessageContextMenu");
+        QVERIFY(menu);
+        auto *copy = menu->findChild<QAction *>("mamCopyLink");
+        QVERIFY(copy);
+        QApplication::clipboard()->clear();
+        copy->trigger();
+        QCOMPARE(QApplication::clipboard()->text(), url);
+        menu->close();
+    }
+
     void classicPlainQuotesAndCompactCopy()
     {
         MamChatWidget chat;

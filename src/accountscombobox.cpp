@@ -40,6 +40,15 @@ void AccountsComboBox::setAccount(PsiAccount *account)
     updateAccounts();
 }
 
+void AccountsComboBox::setSendingAccount(PsiAccount *account)
+{
+    // A disconnect must not silently move an existing draft to another identity.
+    preserveSender_ = true;
+    onlineOnly_     = true;
+    setPlaceholderText(tr("Select an online account"));
+    setAccount(account);
+}
+
 PsiCon *AccountsComboBox::controller() const { return controller_; }
 
 void AccountsComboBox::setController(PsiCon *controller)
@@ -72,25 +81,44 @@ void AccountsComboBox::setOnlineOnly(bool onlineOnly)
 
 void AccountsComboBox::changeAccount()
 {
-    account_ = nullptr;
-    if (currentIndex() >= 0 && currentIndex() < accounts().count())
-        account_ = accounts().at(currentIndex());
+    if (!controller_ || currentIndex() < 0)
+        return;
+    auto *selected = controller_->contactList()->getAccount(currentData().toString());
+    if (!selected || !accounts().contains(selected)) {
+        updateAccounts();
+        return;
+    }
+    account_ = selected;
     emit activated(account_);
+    if (preserveSender_)
+        emit senderAvailable(true);
 }
 
 void AccountsComboBox::updateAccounts()
 {
     clear();
-
     const auto accs = accounts();
     for (PsiAccount *account : accs)
-        addItem(account->nameWithJid());
+        addItem(account->nameWithJid(), account->id());
 
-    if (accounts().indexOf(account_) == -1) {
-        account_ = accounts().isEmpty() ? nullptr : accounts().constFirst();
+    if (preserveSender_) {
+        // Preserve the user's choice across reconnects, but not account removal.
+        if (account_ && (!controller_ || !controller_->contactList()->accounts().contains(account_))) {
+            account_ = nullptr;
+            setCurrentIndex(-1);
+            emit senderAvailable(false);
+            emit activated(nullptr);
+            return;
+        }
+        setCurrentIndex(accs.indexOf(account_));
+        emit senderAvailable(currentIndex() >= 0);
+        return;
+    }
+    if (!accs.contains(account_)) {
+        account_ = accs.value(0);
         emit activated(account_);
     }
-    setCurrentIndex(accounts().indexOf(account_));
+    setCurrentIndex(accs.indexOf(account_));
 }
 
 QList<PsiAccount *> AccountsComboBox::accounts() const

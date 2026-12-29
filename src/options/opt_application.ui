@@ -60,6 +60,13 @@
        </widget>
       </item>
       <item>
+       <widget class="QCheckBox" name="ck_dockDetails">
+        <property name="text">
+         <string>Show account and event details in tray tooltip</string>
+        </property>
+       </widget>
+      </item>
+      <item>
        <widget class="QCheckBox" name="ck_dockHideMW">
         <property name="text">
          <string>Start minimized</string>
@@ -279,6 +286,7 @@
  <tabstops>
   <tabstop>ck_docklet</tabstop>
   <tabstop>ck_dockDCstyle</tabstop>
+  <tabstop>ck_dockDetails</tabstop>
   <tabstop>ck_dockHideMW</tabstop>
   <tabstop>ck_dockToolMW</tabstop>
   <tabstop>le_dtPort</tabstop>

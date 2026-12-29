@@ -5669,8 +5669,9 @@ QMenu *MamChatWidget::createMessageContextMenu(const QString &key, QWidget *targ
                 menu->addSeparator();
                 connect(menu->addAction(tr("Open link")), &QAction::triggered, this,
                         [link] { URLObject::getInstance()->popupAction(link); });
-                connect(menu->addAction(tr("Copy link address")), &QAction::triggered, this,
-                        [link] { QApplication::clipboard()->setText(link); });
+                auto *copyLink = menu->addAction(tr("Copy link address"));
+                copyLink->setObjectName(QStringLiteral("mamCopyLink"));
+                connect(copyLink, &QAction::triggered, this, [link] { QApplication::clipboard()->setText(link); });
             }
         }
     }

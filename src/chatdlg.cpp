@@ -183,6 +183,7 @@ void ChatDlg::init()
         refreshRttContext();
     });
     initActions();
+    initToolBar();
     setShortcuts();
 
     chatEdit()->installEventFilter(this);

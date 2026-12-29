@@ -700,6 +700,8 @@ void MainWin::optionChanged(const QString &option)
 {
     if (option == activityModePath) {
         d->getAction("show_activity")->setChecked(PsiOptions::instance()->getOption(option).toBool());
+    } else if (option == "options.ui.systemtray.show-details") {
+        setTrayToolTip();
     } else if (option == toolbarsStateOptionPath && !d->allInOne) {
         loadToolbarsState();
     } else if (option == "options.ui.contactlist.css") {
@@ -1320,6 +1322,11 @@ void MainWin::buildTrayMenu()
 void MainWin::setTrayToolTip()
 {
     if (!d->tray) {
+        return;
+    }
+    if (!PsiOptions::instance()->getOption("options.ui.systemtray.show-details").toBool()) {
+        d->ToolTipText = ApplicationInfo::name();
+        d->tray->setToolTip(d->ToolTipText, d->ToolTipText);
         return;
     }
     QString s      = ApplicationInfo::name();
