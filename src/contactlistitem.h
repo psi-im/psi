@@ -44,7 +44,8 @@ public:
         MucPrivateChatsSpecialGroupType = 2,
         ConferenceSpecialGroupType      = 3,
         NotInListSpecialGroupType       = 4,
-        TransportsSpecialGroupType      = 5
+        TransportsSpecialGroupType      = 5,
+        PendingEvents                   = 6
     };
 
     ContactListItem(ContactListModel *model, Type type = Type::InvalidType,

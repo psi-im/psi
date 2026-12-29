@@ -153,6 +153,9 @@ bool ContactListProxyModel::lessThan(const QModelIndex &left, const QModelIndex 
         return false;
 
     ContactListModel *model = qobject_cast<ContactListModel *>(sourceModel());
+    if (model->pendingFirst() && !model->groupsEnabled() && item1->isContact() && item2->isContact()
+        && item1->contact()->alerting() != item2->contact()->alerting())
+        return item1->contact()->alerting();
     if (model->contactSortStyle() == "status" || !item1->isContact() || !item2->isContact()) {
         return item1->lessThan(item2);
     } else {

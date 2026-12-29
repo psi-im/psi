@@ -44,6 +44,16 @@
     </widget>
    </item>
    <item>
+    <widget class="QCheckBox" name="ck_pendingFirst">
+     <property name="text">
+      <string>Show contacts with pending events first</string>
+     </property>
+     <property name="toolTip">
+      <string>Temporarily group these contacts at the top of each account until their events are read or cleared.</string>
+     </property>
+    </widget>
+   </item>
+   <item>
     <widget class="QCheckBox" name="ck_useleft">
      <property name="enabled">
       <bool>true</bool>

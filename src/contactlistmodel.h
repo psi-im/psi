@@ -87,6 +87,9 @@ public:
 
     void invalidateLayout();
 
+    bool pendingFirst() const;
+    void setPendingFirst(bool enabled);
+
     bool groupsEnabled() const;
     void setGroupsEnabled(bool enabled);
 

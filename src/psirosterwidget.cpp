@@ -53,6 +53,7 @@ static const QString showAgentsOptionPath         = "options.ui.contactlist.show
 static const QString showSelfOptionPath           = "options.ui.contactlist.show.self-contact";
 static const QString showStatusMessagesOptionPath = "options.ui.contactlist.status-messages.show";
 static const QString allowAutoResizeOptionPath    = "options.ui.contactlist.automatically-resize-roster";
+static const QString pendingFirstOptionPath      = "options.ui.contactlist.pending-events-first";
 static const QString enableGroupsOptionPath       = "options.ui.contactlist.enable-groups";
 
 //----------------------------------------------------------------------------
@@ -180,7 +181,7 @@ void PsiRosterWidget::setContactList(PsiContactList *contactList)
     optionChanged(allowAutoResizeOptionPath);
 
     contactListModel_ = new ContactListDragModel(contactList_, this);
-    contactListModel_->invalidateLayout();
+    optionChanged(pendingFirstOptionPath);
     contactListModel_->setAccountsEnabled(true);
     contactListModel_->setGroupsEnabled(PsiOptions::instance()->getOption(enableGroupsOptionPath).toBool());
     // connect
@@ -214,6 +215,8 @@ void PsiRosterWidget::optionChanged(const QString &option)
     } else if (option == allowAutoResizeOptionPath) {
         contactListPageView_->setAutoResizeEnabled(
             PsiOptions::instance()->getOption(allowAutoResizeOptionPath).toBool());
+    } else if (option == pendingFirstOptionPath) {
+        contactListModel_->setPendingFirst(PsiOptions::instance()->getOption(option).toBool());
     } else if (option == enableGroupsOptionPath) {
         contactListModel_->setGroupsEnabled(PsiOptions::instance()->getOption(enableGroupsOptionPath).toBool());
     }

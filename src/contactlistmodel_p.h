@@ -49,6 +49,7 @@ private:
 
 public:
     ContactListModel                               *q;
+    bool                                            pendingFirst = false;
     bool                                            groupsEnabled;
     bool                                            accountsEnabled;
     PsiContactList                                 *contactList;
