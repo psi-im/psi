@@ -15,6 +15,7 @@ public:
     explicit RosterTabList(QTabBar *bar, QWidget *parent) : QListWidget(parent), bar_(bar)
     {
         setObjectName(QStringLiteral("rosterTabs"));
+        setFrameShape(QFrame::NoFrame);
         setAccessibleName(tr("Open chats"));
         setUniformItemSizes(true);
         setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
