@@ -1607,7 +1607,7 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
 
     // printf("PsiAccount: [%s] loaded\n", name().latin1());
 
-    if (PsiOptions::instance()->getOption("options.xml-console.enable-at-login").toBool() && enabled()) {
+    if (enabled() && XmlConsole::openOnLogin(this->id())) {
         this->showXmlConsole();
         d->xmlConsole->enable();
     }

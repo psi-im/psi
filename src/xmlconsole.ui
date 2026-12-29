@@ -21,7 +21,42 @@
     <number>6</number>
    </property>
    <item>
-    <widget class="QTextEdit" name="te"/>
+    <widget class="QTabWidget" name="tabs">
+     <widget class="QWidget" name="xmlPage">
+      <attribute name="title"><string>XMPP</string></attribute>
+      <layout class="QVBoxLayout" name="xmlLayout">
+        <item>
+         <widget class="QTextEdit" name="te"/>
+        </item>
+      </layout>
+     </widget>
+     <widget class="QWidget" name="outputPage">
+      <attribute name="title"><string>Application output</string></attribute>
+      <layout class="QVBoxLayout" name="outputLayout">
+       <item>
+        <widget class="QPlainTextEdit" name="output">
+         <property name="readOnly"><bool>true</bool></property>
+         <property name="undoRedoEnabled"><bool>false</bool></property>
+         <property name="maximumBlockCount"><number>5000</number></property>
+         <property name="lineWrapMode"><enum>QPlainTextEdit::NoWrap</enum></property>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+     <widget class="QWidget" name="combinedPage">
+      <attribute name="title"><string>Combined log</string></attribute>
+      <layout class="QVBoxLayout" name="combinedLayout">
+       <item>
+        <widget class="QPlainTextEdit" name="combined">
+         <property name="readOnly"><bool>true</bool></property>
+         <property name="undoRedoEnabled"><bool>false</bool></property>
+         <property name="maximumBlockCount"><number>5000</number></property>
+         <property name="lineWrapMode"><enum>QPlainTextEdit::NoWrap</enum></property>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+    </widget>
    </item>
    <item>
     <widget class="QGroupBox" name="gb_filter">
@@ -114,6 +149,31 @@
     </widget>
    </item>
    <item>
+    <widget class="QCheckBox" name="capture">
+     <property name="text"><string>Capture stdout, stderr and Qt messages</string></property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="outputNotice">
+     <property name="text"><string>Output can include private data from all accounts. Capture stops when you close this window. Only the latest 5,000 lines are kept.</string></property>
+     <property name="wordWrap"><bool>true</bool></property>
+    </widget>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="optionsLayout">
+     <item>
+      <widget class="QCheckBox" name="onTop">
+       <property name="text"><string>Always on top</string></property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QCheckBox" name="openOnLogin">
+       <property name="text"><string>Open XMPP console at startup for this account</string></property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+   <item>
     <layout class="QHBoxLayout">
      <property name="margin" >
       <number>0</number>
@@ -124,7 +184,7 @@
      <item>
       <widget class="QCheckBox" name="ck_enable">
        <property name="text">
-        <string>Enable</string>
+        <string>Enable XMPP</string>
        </property>
       </widget>
      </item>
@@ -146,6 +206,11 @@
        <property name="text">
         <string>Dump Ringbuf</string>
        </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="save">
+       <property name="text"><string>Save As...</string></property>
       </widget>
      </item>
      <item>

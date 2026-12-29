@@ -13,6 +13,13 @@ target_link_libraries(account_connection_guard_test PRIVATE
     Qt${QT_DEFAULT_MAJOR_VERSION}::Core Qt${QT_DEFAULT_MAJOR_VERSION}::Test)
 add_test(NAME account_connection_guard COMMAND account_connection_guard_test)
 
+add_executable(console_output_test consoleoutput.cpp ../../src/consoleoutput.cpp ../../src/consoleoutput.h)
+set_target_properties(console_output_test PROPERTIES AUTOMOC ON CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+target_include_directories(console_output_test PRIVATE ../../src)
+target_link_libraries(console_output_test PRIVATE Qt${QT_DEFAULT_MAJOR_VERSION}::Core Qt${QT_DEFAULT_MAJOR_VERSION}::Test)
+add_test(NAME console_output COMMAND console_output_test)
+set_tests_properties(console_output PROPERTIES TIMEOUT 40)
+
 add_executable(account_avatar_blob_inflight_test avatarblobinflighttest.cpp)
 set_target_properties(account_avatar_blob_inflight_test PROPERTIES AUTOMOC ON)
 target_include_directories(account_avatar_blob_inflight_test PRIVATE ../../src)

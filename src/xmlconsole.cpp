@@ -20,7 +20,9 @@
 #include "xmlconsole.h"
 
 #include "BasicXMLSyntaxHighlighter/BasicXMLSyntaxHighlighter.h"
+#include "consoleoutput.h"
 #include "iconset.h"
+#include "psioptions.h"
 #include "iris/xmpp_client.h"
 #include "psiaccount.h"
 #include "psicon.h"
@@ -28,6 +30,11 @@
 #include "textutil.h"
 
 #include <QCheckBox>
+#include <QCloseEvent>
+#include <QFileDialog>
+#include <QFontDatabase>
+#include <QSaveFile>
+#include <QSignalBlocker>
 #include <QHBoxLayout>
 #include <QLayout>
 #include <QMessageBox>
@@ -40,6 +47,28 @@
 //----------------------------------------------------------------------------
 // XmlConsole
 //----------------------------------------------------------------------------
+namespace {
+void appendLog(QPlainTextEdit *view, const QString &text)
+{
+    auto *scroll = view->verticalScrollBar();
+    const bool follow = scroll->value() == scroll->maximum();
+    view->appendPlainText(text);
+    if (follow)
+        scroll->setValue(scroll->maximum());
+}
+
+const QString loginOption = QStringLiteral("options.xml-console.enable-at-login");
+const QString includeOption = QStringLiteral("options.xml-console.login-accounts");
+const QString excludeOption = QStringLiteral("options.xml-console.skip-login-accounts");
+}
+
+bool XmlConsole::openOnLogin(const QString &accountId)
+{
+    auto *options = PsiOptions::instance();
+    const bool all = options->getOption(loginOption).toBool();
+    return all != options->getOption(all ? excludeOption : includeOption).toStringList().contains(accountId);
+}
+
 XmlConsole::XmlConsole(PsiAccount *_pa) : QWidget()
 {
     ui_.setupUi(this);
@@ -65,12 +94,102 @@ XmlConsole::XmlConsole(PsiAccount *_pa) : QWidget()
     connect(ui_.pb_close, SIGNAL(clicked()), SLOT(close()));
     connect(ui_.pb_dumpRingbuf, SIGNAL(clicked()), SLOT(dumpRingbuf()));
 
-    resize(560, 400);
+    const auto fixedFont = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    ui_.output->setFont(fixedFont);
+    ui_.combined->setFont(fixedFont);
+    ui_.capture->hide();
+    ui_.outputNotice->hide();
+    connect(ui_.capture, &QCheckBox::toggled, this, &XmlConsole::setCapture);
+    connect(ui_.save, &QPushButton::clicked, this, &XmlConsole::save);
+    connect(ui_.tabs, &QTabWidget::currentChanged, this, [this] {
+        const bool xml = ui_.tabs->currentWidget() != ui_.outputPage;
+        const bool output = ui_.tabs->currentWidget() != ui_.xmlPage;
+        ui_.capture->setVisible(output);
+        ui_.outputNotice->setVisible(output);
+        ui_.gb_filter->setVisible(xml);
+        ui_.ck_enable->setVisible(xml);
+        ui_.pb_input->setVisible(xml);
+        ui_.pb_dumpRingbuf->setVisible(xml);
+    });
+    connect(ui_.onTop, &QCheckBox::toggled, this, [this](bool checked) {
+        setWindowFlag(Qt::WindowStaysOnTopHint, checked);
+        show();
+    });
+    ui_.openOnLogin->setChecked(openOnLogin(pa->id()));
+    connect(ui_.openOnLogin, &QCheckBox::toggled, this, [this](bool checked) {
+        auto *options = PsiOptions::instance();
+        const bool all = options->getOption(loginOption).toBool();
+        for (const auto &key : { includeOption, excludeOption }) {
+            auto ids = options->getOption(key).toStringList();
+            ids.removeAll(pa->id());
+            if (checked != all && key == (all ? excludeOption : includeOption))
+                ids.append(pa->id());
+            options->setOption(key, ids);
+        }
+    });
+    resize(720, 480);
 }
 
 XmlConsole::~XmlConsole() { pa->dialogUnregister(this); }
 
-void XmlConsole::clear() { ui_.te->clear(); }
+void XmlConsole::closeEvent(QCloseEvent *event)
+{
+    ui_.capture->setChecked(false);
+    QWidget::closeEvent(event);
+}
+
+void XmlConsole::setCapture(bool enabled)
+{
+    if (!enabled) {
+        if (output_) {
+            output_->drain();
+            disconnect(output_.get(), nullptr, this, nullptr);
+        }
+        output_.reset();
+        return;
+    }
+    output_ = ConsoleOutput::acquire();
+    if (!output_) {
+        const QSignalBlocker guard(ui_.capture);
+        ui_.capture->setChecked(false);
+        QMessageBox::warning(this, tr("Application output"), tr("Could not redirect the application output."));
+        return;
+    }
+    connect(output_.get(), &ConsoleOutput::lines, this, [this](const QString &text) {
+        appendLog(ui_.output, text);
+        appendLog(ui_.combined, text);
+    });
+}
+
+void XmlConsole::clear()
+{
+    if (output_)
+        output_->drain();
+    if (ui_.tabs->currentWidget() == ui_.combinedPage)
+        ui_.combined->clear();
+    else if (ui_.tabs->currentWidget() == ui_.xmlPage)
+        ui_.te->clear();
+    else
+        ui_.output->clear();
+}
+
+void XmlConsole::save()
+{
+    const bool xml = ui_.tabs->currentWidget() == ui_.xmlPage;
+    const bool combined = ui_.tabs->currentWidget() == ui_.combinedPage;
+    const auto name = combined ? QStringLiteral("psi-combined.log")
+                               : xml ? QStringLiteral("xmpp.log") : QStringLiteral("psi.log");
+    const auto path = QFileDialog::getSaveFileName(this, tr("Save console log"), name);
+    if (path.isEmpty())
+        return;
+    if (output_)
+        output_->drain();
+    auto *log = combined ? ui_.combined : ui_.output;
+    const auto data = (xml ? ui_.te->toPlainText() : log->toPlainText()).toUtf8();
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit())
+        QMessageBox::warning(this, tr("Save console log"), file.errorString());
+}
 
 void XmlConsole::updateCaption()
 {
@@ -116,22 +235,23 @@ void XmlConsole::dumpRingbuf()
     QList<PsiAccount::xmlRingElem> buf        = pa->dumpRingbuf();
     bool                           enablesave = ui_.ck_enable->isChecked();
     ui_.ck_enable->setChecked(true);
-    QString stamp;
-    for (const PsiAccount::xmlRingElem &el : std::as_const(buf)) {
-        stamp = "<!-- TS:" + el.time.toString(Qt::ISODate) + "-->";
-        if (el.type == PsiAccount::RingXmlOut) {
-            client_xmlOutgoing(stamp + el.xml);
-        } else {
-            client_xmlIncoming(stamp + el.xml);
-        }
-    }
+    for (const PsiAccount::xmlRingElem &el : std::as_const(buf))
+        addRecord(el.type != PsiAccount::RingXmlOut, el.xml, el.time);
     ui_.ck_enable->setChecked(enablesave);
 }
 
-void XmlConsole::addRecord(bool incoming, const QString &str)
+void XmlConsole::addRecord(bool incoming, const QString &str, const QDateTime &recorded)
 {
     if (filtered(str))
         return;
+    // Account XML stays local to this window. Publish earlier process
+    // output first, even if the periodic flush has not run yet.
+    if (output_)
+        output_->drain();
+    const auto time = recorded.isValid() ? recorded.toMSecsSinceEpoch() : QDateTime::currentMSecsSinceEpoch();
+    const auto source = incoming ? QStringLiteral("XML IN") : QStringLiteral("XML OUT");
+    appendLog(ui_.combined, ConsoleOutput::formatRecord(time, source, str));
+
     auto *textEdit    = ui_.te;
     auto *scrollBar   = textEdit->verticalScrollBar();
     int   prevSPos    = scrollBar->value();
@@ -142,6 +262,8 @@ void XmlConsole::addRecord(bool incoming, const QString &str)
     f.setBackground(incoming ? QColorConstants::Svg::lemonchiffon : QColorConstants::Svg::lightpink);
     textEdit->moveCursor(QTextCursor::End);
     textEdit->textCursor().insertFrame(f);
+    if (recorded.isValid())
+        textEdit->insertPlainText(QStringLiteral("<!-- TS:") + recorded.toString(Qt::ISODateWithMs) + QStringLiteral("-->"));
     textEdit->insertPlainText(str);
 
     if (!wasAtBottom) {
