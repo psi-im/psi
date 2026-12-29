@@ -1,0 +1,63 @@
+.TH "@MAN_TITLE@" "1" "" "" "User Commands"
+.SH NAME
+@MAN_COMMAND@ \- desktop XMPP client
+.SH SYNOPSIS
+.B @MAN_COMMAND@
+.RI [ options ]
+.RI [ \-\-uri= URI ]
+.SH DESCRIPTION
+Start the XMPP client or control an existing session.
+Use a profile to keep a separate set of accounts and preferences.
+.SH OPTIONS
+.TP
+.BI \-\-profile= PROFILE
+Activate the session using this profile, or start it if necessary.
+.TP
+.B \-\-remote
+Only control a running session.
+Exit without starting a client if no matching session exists.
+.TP
+.B \-\-choose\-profile
+Show the profile chooser at startup.
+Cannot be combined with
+.BR \-\-remote .
+.TP
+.BI \-\-status= STATUS
+Set availability to
+.BR online ", " chat ", " away ", " xa ", " dnd " or " offline .
+.TP
+.BI \-\-status\-message= MESSAGE
+Set the text accompanying
+.BR \-\-status .
+.TP
+.B \-\-receive\-next\-event
+Receive the next pending event in a running session.
+.TP
+.B \-\-quit
+Ask the running session to quit.
+Combine with
+.B \-\-remote
+to avoid starting a new session.
+.TP
+.BI \-\-uri= URI
+Open an XMPP URI.
+This must be the last option.
+Quote the URI to protect shell metacharacters.
+.TP
+.BR \-h ", " \-? ", " \-\-help
+Print command line help and exit.
+.TP
+.BR \-v ", " \-\-version
+Print version information and exit.
+.SH EXAMPLES
+Open a chat using the work profile.
+.PP
+.nf
+@MAN_COMMAND@ \-\-profile=work \-\-uri='xmpp:alex@example.org?chat'
+.fi
+.PP
+Change the status of a running session.
+.PP
+.nf
+@MAN_COMMAND@ \-\-remote \-\-status=away \-\-status\-message='At lunch'
+.fi

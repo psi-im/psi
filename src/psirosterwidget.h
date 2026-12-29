@@ -30,6 +30,7 @@ class PsiFilteredContactListView;
 class PsiContact;
 class QLineEdit;
 class QMimeData;
+class QPushButton;
 class QSortFilterProxyModel;
 class QStackedWidget;
 
@@ -66,6 +67,8 @@ protected:
     bool eventFilter(QObject *obj, QEvent *e);
 
 private:
+    void updateStartChat();
+    void startChat();
     PsiContactListView *rosterView() const;
     PsiContactListView *activityView_ = nullptr;
 
@@ -76,6 +79,7 @@ private:
     PsiContactListView         *contactListPageView_;
     PsiFilteredContactListView *filterPageView_;
     QLineEdit                  *filterEdit_;
+    QPushButton                *startChatButton_;
 
     ContactListDragModel  *contactListModel_;
     QSortFilterProxyModel *filterModel_;
