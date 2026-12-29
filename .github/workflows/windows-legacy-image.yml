@@ -35,7 +35,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $os = docker info --format '{{.OSType}}'
+          # A freshly provisioned runner can start the job before Docker opens its pipe.
+          for ($attempt = 1; $attempt -le 12; $attempt++) {
+            $os = docker info --format '{{.OSType}}'
+            if ($LASTEXITCODE -eq 0 -or $attempt -eq 12) { break }
+            Start-Sleep -Seconds 5
+          }
           if ($LASTEXITCODE -ne 0 -or $os -ne 'windows') { throw 'Windows Docker engine required' }
           $base = 'mcr.microsoft.com/windows/servercore:ltsc2022'
           docker pull $base

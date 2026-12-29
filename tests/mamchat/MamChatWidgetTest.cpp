@@ -3553,6 +3553,35 @@ private slots:
         QCOMPARE(first->palette().color(QPalette::Base), base);
     }
 
+    void classicMessageGap()
+    {
+        MamChatWidget chat;
+        chat.resize(620, 420);
+        chat.setHistoryLoading(true);
+        chat.setTheme(NativeChatBuiltins::classic());
+        chat.appendMessage(message(QStringLiteral("first"), QStringLiteral("First")));
+        chat.appendMessage(message(QStringLiteral("second"), QStringLiteral("One\nTwo"), 1));
+        chat.show();
+        // The second row has no date divider around its renderer layout.
+        QTRY_VERIFY(chat.itemWidget(1) && chat.itemWidget(1)->layout());
+        QCOMPARE(chat.itemWidget(1)->layout()->contentsMargins(), QMargins(12, 2, 12, 2));
+        const auto body = [&] {
+            return chat.itemWidget(1)->findChild<ChatMessageText *>(QStringLiteral("mamBody"));
+        };
+        QVERIFY(body());
+        const int textHeight = body()->heightForWidth(480);
+        for (int gap : { 0, 1, 5, 10, 11, -1, 4 }) {
+            chat.setTheme(NativeChatBuiltins::classic(gap));
+            QTRY_VERIFY(chat.itemWidget(1) && chat.itemWidget(1)->layout());
+            const auto margins = chat.itemWidget(1)->layout()->contentsMargins();
+            QCOMPARE(margins.top() + margins.bottom(), qBound(0, gap, 10));
+            QCOMPARE(margins.left(), 12);
+            QCOMPARE(margins.right(), 12);
+            QVERIFY(body());
+            QCOMPARE(body()->heightForWidth(480), textHeight);
+        }
+    }
+
     void classicAbsoluteTimeDoesNotDuplicate()
     {
         MamChatWidget chat;

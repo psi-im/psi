@@ -116,6 +116,13 @@ it themselves. For description themes, add `"dateSeparator"` to the
 Dividers are part of the original message rows, not separate virtual list
 items, so appending and prepending history do not disturb navigation.
 
+### Classic message spacing
+
+Select Classic in the chat or groupchat theme picker and adjust **Space between messages**
+from 0 to 10 pixels. The default is 4 pixels. Zero removes the extra gap between
+messages. Lines within a message keep their normal spacing. History uses the
+setting for the corresponding conversation type.
+
 ### Bubble properties
 
 Select Bubble in the chat or groupchat theme picker to set the maximum text

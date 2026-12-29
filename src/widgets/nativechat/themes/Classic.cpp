@@ -7,7 +7,7 @@
 namespace {
 class ClassicRenderer final : public NativeChatMessageRenderer {
 public:
-    explicit ClassicRenderer(int spacing) : spacing_(spacing) { }
+    ClassicRenderer(int spacing, int gap) : spacing_(spacing), gap_(gap) { }
 
     NativeChatPartOptions partOptions(const NativeChatMessageInfo &info) const override
     {
@@ -31,7 +31,9 @@ public:
 
     void arrange(NativeChatMessageCanvas &canvas, const NativeChatMessageInfo &info) const override
     {
-        auto *row = NativeChatThemeLayout::rowLayout(canvas, QMargins(12, 2, 12, 2), spacing_);
+        // Split the gap across adjacent rows without rounding away odd values.
+        const int top = gap_ / 2;
+        auto *row = NativeChatThemeLayout::rowLayout(canvas, QMargins(12, top, 12, gap_ - top), spacing_);
         if (info.alert) {
             const bool light = canvas.row()->palette().color(QPalette::Base).lightness() > 128;
             canvas.setBodyTextColor(light ? QColor(185, 35, 45) : QColor(255, 120, 125));
@@ -41,11 +43,12 @@ public:
 
 private:
     int spacing_;
+    int gap_;
 };
 }
 
 namespace NativeChatBuiltins {
-NativeChatTheme classic()
+NativeChatTheme classic(int messageGap)
 {
     NativeChatTheme theme;
     theme.id = QStringLiteral("classic");
@@ -55,7 +58,7 @@ NativeChatTheme classic()
     theme.spacing = 4;
     theme.hoverHighlight = false;
     theme.timestampFormat = QStringLiteral("HH:mm:ss");
-    theme.setRenderer(std::make_shared<ClassicRenderer>(theme.spacing));
+    theme.setRenderer(std::make_shared<ClassicRenderer>(theme.spacing, qBound(0, messageGap, ClassicMaxGap)));
     return theme;
 }
 }
