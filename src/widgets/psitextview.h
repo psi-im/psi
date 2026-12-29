@@ -31,7 +31,7 @@ class FileSharingDeviceOpener;
 class PsiTextView : public QTextEdit {
     Q_OBJECT
 public:
-    enum MediaProperty { GifPreviewPath = QTextFormat::UserProperty + 0x52, VideoLink, AudioLink };
+    enum MediaProperty { GifPreviewPath = QTextFormat::UserProperty + 0x52, VideoLink, AudioLink, MediaSource };
 
     PsiTextView(QWidget *parent = nullptr);
     ~PsiTextView();

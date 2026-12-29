@@ -1534,6 +1534,12 @@ private slots:
         QApplication::sendEvent(target, &event);
         auto *menu = chat.findChild<QMenu *>(QStringLiteral("mamMessageContextMenu"));
         QVERIFY(menu);
+        auto *save = menu->findChild<QAction *>("mamSaveMedia");
+        QVERIFY(save);
+        QCOMPARE(account.saves, 0);
+        save->trigger();
+        QCOMPARE(account.saves, 1);
+        QCOMPARE(opener.saves, 0);
         const auto actionName = audio ? QStringLiteral("mamCopyAudioLink") : QStringLiteral("mamCopyVideoLink");
         auto *copy = menu->findChild<QAction *>(actionName);
         QCOMPARE(bool(copy), copyable);
@@ -1608,6 +1614,12 @@ private slots:
         auto *menu = chat.findChild<QMenu *>(QStringLiteral("mamMessageContextMenu"));
         QVERIFY(menu);
         auto *copyImage = menu->findChild<QAction *>(QStringLiteral("mamCopyImage"));
+        auto *save = menu->findChild<QAction *>("mamSaveMedia");
+        QVERIFY(save);
+        QCOMPARE(account.saves, 0);
+        save->trigger();
+        QCOMPARE(account.saves, 1);
+        QCOMPARE(opener.saves, 0);
         QVERIFY(copyImage); // Image pixels can be copied even without an HTTP URL.
         copyImage->trigger();
         const QImage copied = QApplication::clipboard()->image();
@@ -1615,6 +1627,7 @@ private slots:
         QCOMPARE(copied.pixelColor(0, 0), QColor(Qt::green));
         QVERIFY(menu->findChild<QAction *>(QStringLiteral("mamViewImage")));
         auto *copy = menu->findChild<QAction *>(QStringLiteral("mamCopyImageLink"));
+        QCOMPARE(bool(menu->findChild<QAction *>("mamOpenImageLink")), !expected.isEmpty());
         if (!expected.isEmpty()) {
             QVERIFY(copy);
             QApplication::clipboard()->setText(QStringLiteral("previous"));

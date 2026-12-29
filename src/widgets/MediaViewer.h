@@ -77,6 +77,7 @@ public:
     ~MediaViewer() override;
 
     static void setSizePersistence(SizeLoader loader, SizeSaver saver);
+    static void saveImage(QWidget *parent, QImage image, const QString &name);
     static void setSavePathPersistence(PathLoader loader, PathSaver saver);
     static void setFilterPersistence(FilterLoader loader, FilterSaver saver);
     static void showImage(const QImage &image, const QString &fileName, MediaNavigationSource *source = nullptr,

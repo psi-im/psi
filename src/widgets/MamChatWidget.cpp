@@ -27,6 +27,7 @@
 #include <cstring>
 #include <QDateTime>
 #include <QDesktopServices>
+#include <QMessageBox>
 #include <QFileIconProvider>
 #include <QFileInfo>
 #include <QImageReader>
@@ -5630,8 +5631,28 @@ QMenu *MamChatWidget::createMessageContextMenu(const QString &key, QWidget *targ
         const bool audio = object && object->hasProperty(PsiTextView::AudioLink);
         const auto property = audio ? PsiTextView::AudioLink : PsiTextView::VideoLink;
         const auto mediaLink = object ? object->stringProperty(property) : QString();
-        if (!mediaLink.isEmpty()) {
+        // Save through the account that owns the attachment, even for a
+        // public URL. This preserves original bytes (including animated GIFs).
+        const auto source = object ? object->property(PsiTextView::MediaSource).toUrl() : QUrl();
+        const bool shared = source.scheme() == QLatin1String("share") && mediaOpener_;
+        if (shared) {
             menu->addSeparator();
+            auto *save = menu->addAction(tr("Save as..."));
+            save->setObjectName(QStringLiteral("mamSaveMedia"));
+            connect(save, &QAction::triggered, this, [this, source] {
+                const auto account = QUrlQuery(source).queryItemValue(QStringLiteral("account"));
+                auto *opener = mediaOpener_ ? mediaOpener_->forAccount(account) : nullptr;
+                if (!opener)
+                    return;
+                opener->saveAs(source, this, [guard = QPointer<MamChatWidget>(this)](const QString &, const QString &error) {
+                    if (guard && !error.isEmpty())
+                        QMessageBox::warning(guard, tr("Save as..."), error.toHtmlEscaped());
+                });
+            });
+        }
+        if (!mediaLink.isEmpty()) {
+            if (!shared)
+                menu->addSeparator();
             auto *copy = menu->addAction(tr("Copy link address"));
             copy->setObjectName(audio ? QStringLiteral("mamCopyAudioLink") : QStringLiteral("mamCopyVideoLink"));
             connect(copy, &QAction::triggered, this, [mediaLink] { QApplication::clipboard()->setText(mediaLink); });
@@ -5642,7 +5663,14 @@ QMenu *MamChatWidget::createMessageContextMenu(const QString &key, QWidget *targ
             const FullImage full = fullImage(image, html, prose, mediaOpener_);
             const QString link = httpImageLink(image, html, mediaOpener_);
             if (!full.image.isNull() || !link.isEmpty()) {
-                menu->addSeparator();
+                if (!shared)
+                    menu->addSeparator();
+                if (!shared && !full.image.isNull()) {
+                    auto *save = menu->addAction(tr("Save image as..."));
+                    save->setObjectName(QStringLiteral("mamSaveImage"));
+                    connect(save, &QAction::triggered, this,
+                            [this, full] { MediaViewer::saveImage(this, full.image, full.fileName); });
+                }
                 if (!full.image.isNull()) {
                     auto *copyImage = menu->addAction(tr("Copy image"));
                     copyImage->setObjectName(QStringLiteral("mamCopyImage"));
@@ -5657,6 +5685,9 @@ QMenu *MamChatWidget::createMessageContextMenu(const QString &key, QWidget *targ
                     });
                 }
                 if (!link.isEmpty()) {
+                    auto *openLink = menu->addAction(tr("Open in browser"));
+                    openLink->setObjectName(QStringLiteral("mamOpenImageLink"));
+                    connect(openLink, &QAction::triggered, this, [link] { QDesktopServices::openUrl(QUrl(link)); });
                     auto *copyImageLink = menu->addAction(tr("Copy image link"));
                     copyImageLink->setObjectName(QStringLiteral("mamCopyImageLink"));
                     connect(copyImageLink, &QAction::triggered, this,
