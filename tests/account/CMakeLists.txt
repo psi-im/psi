@@ -68,6 +68,15 @@ if(ACCOUNT_IRIS_TARGET)
         ${ACCOUNT_IRIS_STATIC_CYCLE} Qt${QT_DEFAULT_MAJOR_VERSION}::Test)
     add_test(NAME muc_room_address COMMAND muc_room_address_test)
 
+    find_package(Qt${QT_DEFAULT_MAJOR_VERSION} REQUIRED COMPONENTS Widgets)
+    add_executable(muc_invite_test mucinvite.cpp)
+    set_target_properties(muc_invite_test PROPERTIES AUTOMOC ON)
+    target_include_directories(muc_invite_test PRIVATE ../../src)
+    target_link_libraries(muc_invite_test PRIVATE ${ACCOUNT_IRIS_TARGET}
+        ${ACCOUNT_IRIS_STATIC_CYCLE} Qt${QT_DEFAULT_MAJOR_VERSION}::Test Qt${QT_DEFAULT_MAJOR_VERSION}::Widgets)
+    add_test(NAME muc_invite COMMAND muc_invite_test)
+    set_tests_properties(muc_invite PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
     if(IRIS_ENABLE_OMEMO)
         find_package(Qt${QT_DEFAULT_MAJOR_VERSION} REQUIRED COMPONENTS Sql)
         add_executable(account_omemo_cleanup_test omemopepcleanup.cpp)

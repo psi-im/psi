@@ -422,7 +422,7 @@ public slots:
     void     actionHistory(const Jid &);
     ChatDlg *actionOpenChat(const Jid &);
     void     actionOpenSavedChat(const Jid &);
-    void     actionOpenChat2(const Jid &);
+    ChatDlg *actionOpenChat2(const Jid &);
     void     actionOpenChatSpecific(const Jid &);
     void     actionOpenPassiveChatSpecific(const Jid &);
 #ifdef WHITEBOARDING
@@ -467,7 +467,7 @@ public slots:
     void actionUnassignPgpKey(const Jid &);
 
     void invokeGCMessage(const Jid &);
-    void invokeGCChat(const Jid &);
+    ChatDlg *invokeGCChat(const Jid &);
     void invokeGCInfo(const Jid &);
 
 private slots:

@@ -1054,7 +1054,7 @@ void MainWin::buildMainMenu()
     // main menu
     QStringList actions;
     actions << "menu_add_contact";
-    if (PsiOptions::instance()->getOption("options.ui.message.enabled").toBool()) {
+    if (PsiOptions::singleMessagesEnabled()) {
         actions << "menu_new_message";
     }
     actions << "menu_disco"
@@ -1085,7 +1085,7 @@ void MainWin::buildGeneralMenu(QMenu *menu)
     // options menu
     QStringList actions;
     actions << "show_activity" << "separator" << "menu_add_contact";
-    if (PsiOptions::instance()->getOption("options.ui.message.enabled").toBool()) {
+    if (PsiOptions::singleMessagesEnabled()) {
         actions << "menu_new_message";
     }
     actions << "menu_disco"

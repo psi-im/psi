@@ -22,6 +22,7 @@
 #include "iconaction.h"
 #include "psiaccount.h"
 #include "psicontact.h"
+#include "psioptions.h"
 #include "shortcutmanager.h"
 
 #include <QMessageBox>
@@ -104,7 +105,7 @@ void ContactListGroupMenu::Private::updateActions()
     if (!group || group->contacts().isEmpty())
         return;
 
-    sendMessageAction_->setVisible(true);
+    sendMessageAction_->setVisible(PsiOptions::singleMessagesEnabled());
     sendMessageAction_->setEnabled(group->contacts().constFirst()->account()->isAvailable());
     actionCustomStatus_->setEnabled(group->contacts().constFirst()->account()->isAvailable());
     if (authMenu_)

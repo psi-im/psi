@@ -913,8 +913,6 @@ void EventDlg::init()
     // ShortcutManager::connect("message.send", this, SLOT(doSend()));
 }
 
-bool EventDlg::messagingEnabled() { return PsiOptions::instance()->getOption("options.ui.message.enabled").toBool(); }
-
 void EventDlg::setAccount(PsiAccount *pa)
 {
     if (d->pa)

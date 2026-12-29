@@ -723,8 +723,7 @@ void GCUserView::qlv_doubleClicked(const QModelIndex &index)
 
     QString nick   = index.data().toString();
     Status  status = index.data(GCUserModel::StatusRole).value<Status>();
-    if (PsiOptions::instance()->getOption(QLatin1String("options.messages.default-outgoing-message-type")).toString()
-        == QLatin1String("message"))
+    if (PsiOptions::defaultToSingleMessage())
         emit action(nick, status, 0); // message
     else
         emit action(nick, status, 1); // chat

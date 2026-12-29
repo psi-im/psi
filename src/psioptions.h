@@ -41,6 +41,12 @@ public:
     static void              reset();
 
     static bool exists(QString fileName);
+    static bool singleMessagesEnabled() { return instance()->getOption("options.ui.message.enabled").toBool(); }
+    static bool defaultToSingleMessage()
+    {
+        return singleMessagesEnabled()
+            && instance()->getOption("options.messages.default-outgoing-message-type").toString() == QLatin1String("message");
+    }
     ~PsiOptions();
     bool load(QString file);
     void load(XMPP::Client *client);

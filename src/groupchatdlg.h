@@ -101,6 +101,7 @@ public:
     MucMessageAuthor::Policy messageAuthorPolicy() const;
 
     bool        isInactive() const;
+    QAction    *inviteAction() const;
     void        reactivate();
     void        appendSysMsg(const QString &, bool alert = false);
     void        dispatchMessage(const MessageView &mv, const MessageEvent::Ptr &delivery = {});
