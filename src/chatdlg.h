@@ -194,6 +194,7 @@ protected:
     void         initHighlighters();
 
     virtual void initUi() = 0;
+    virtual void initToolBar() = 0;
     virtual void capsChanged();
     virtual void updateJidWidget(const QList<UserListItem *> &ul, int status, bool fromPresence);
     virtual void contactUpdated(UserListItem *u, int status, const QString &statusString);

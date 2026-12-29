@@ -519,7 +519,9 @@ EventDlg::EventDlg(const QString &to, PsiCon *psi, PsiAccount *pa) : AdvancedWid
 
     init();
 
-    d->cb_ident->setAccount(pa);
+    connect(d->cb_ident, &AccountsComboBox::senderAvailable, d->pb_send, &QWidget::setEnabled);
+    connect(d->cb_ident, &AccountsComboBox::senderAvailable, this, &EventDlg::updateIdentityVisibility);
+    d->cb_ident->setSendingAccount(pa);
 
     d->pb_send->show();
     d->le_to->setText(expandAddresses(to, false));
@@ -937,7 +939,8 @@ void EventDlg::updateIdentity(PsiAccount *pa)
 
 void EventDlg::updateIdentityVisibility()
 {
-    bool visible = d->psi->contactList()->enabledAccounts().count() > 1;
+    const bool visible = d->psi->contactList()->enabledAccounts().count() > 1
+        || (d->cb_ident && d->cb_ident->currentIndex() < 0 && d->cb_ident->count() > 0);
     if (d->cb_ident)
         d->cb_ident->setVisible(visible);
     if (d->lb_ident)
@@ -1295,7 +1298,7 @@ void EventDlg::doSend()
     if (!d->composing)
         return;
 
-    if (!d->pb_send->isEnabled())
+    if (!d->pb_send->isEnabled() || d->cb_ident->currentIndex() < 0)
         return;
 
     if (!d->pa->checkConnected(this))

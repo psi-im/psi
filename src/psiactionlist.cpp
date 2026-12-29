@@ -472,6 +472,8 @@ void PsiActionList::Private::createChat()
         IconAction *actAddContact
             = new IconAction(tr("Add Contact To Roster"), "psi/addContact", tr("Add Contact"), 0, this);
         IconAction *actIcon  = new IconAction(tr("Select Icon"), "psi/smile", tr("Select Icon"), 0, this);
+        auto *actRtt = new IconAction(tr("Real-time Text"), "psi/action_templates_edit", tr("Real-time Text"), 0, this);
+        auto *actWhiteboard = new IconAction(tr("Whiteboard"), "psi/whiteboard", tr("Whiteboard"), 0, this);
         IconAction *actVoice = new IconAction(tr("Voice Call"), "psi/avcall", tr("Voice Call"), 0, this);
         IconAction *actFile  = new IconAction(tr("Send File"), "psi/upload", tr("Send File"), 0, this);
         // Keep the historical action id "chat_pgp" for existing toolbar
@@ -495,6 +497,8 @@ void PsiActionList::Private::createChat()
                                   { "chat_add_contact", actAddContact },
                                   { "chat_icon", actIcon },
                                   { "chat_voice", actVoice },
+                                  { "chat_whiteboard", actWhiteboard },
+                                  { "chat_rtt", actRtt },
                                   { "chat_file", actFile },
                                   { "chat_pgp", actPgp },
                                   { "chat_info", actInfo },

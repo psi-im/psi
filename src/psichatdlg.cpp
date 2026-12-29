@@ -836,7 +836,6 @@ void PsiChatDlg::initUi()
 #endif
 
     initToolButtons();
-    initToolBar();
     updateAvatar();
 
     PsiToolTip::install(ui_.avatar);
@@ -964,6 +963,8 @@ void PsiChatDlg::setLooks()
 void PsiChatDlg::setShortcuts()
 {
     ChatDlg::setShortcuts();
+    if (rttController_)
+        rttController_->action()->setShortcuts(ShortcutManager::instance()->shortcuts("alist.chat_rtt"));
 
     actions_->action("chat_clear")->setShortcuts(ShortcutManager::instance()->shortcuts("chat.clear"));
     // typeahead find bar
@@ -1029,6 +1030,12 @@ void PsiChatDlg::updateToolbuttons()
             continue;
         }
 
+        if (actionName == QLatin1String("chat_rtt")) {
+            // Share the controller's consent, status and tooltip with the chat menu.
+            if (rttController_)
+                ui_.toolbar->addAction(rttController_->action());
+            continue;
+        }
         auto action = actions_->action(actionName);
         if (action) {
             action->addTo(ui_.toolbar);
@@ -1046,31 +1053,31 @@ void PsiChatDlg::updateToolbuttons()
 
 void PsiChatDlg::updateCallAction()
 {
-    auto action = actions_->action("chat_voice");
-    if (!action)
+    auto *voice = actions_->action("chat_voice");
+    auto *board = actions_->action("chat_whiteboard");
+    if (!voice || !board)
         return;
-    const auto target     = autoSelectContact() ? account()->sessionTarget(jid()) : jid();
-    const bool media      = account()->callUsesMedia(target);
+    const auto target = autoSelectContact() ? account()->sessionTarget(jid()) : jid();
+    const bool media = account()->callUsesMedia(target);
     const bool whiteboard = account()->canWhiteboard(target);
-    action->setPsiIcon(media ? QStringLiteral("psi/avcall") : QStringLiteral("psi/whiteboard"));
-    action->setText(media ? tr("Voice Call") : tr("Whiteboard"));
-    action->setToolTip(action->text());
-    action->setVisible(AvCallManager::isSupported() || whiteboard);
+    voice->setVisible(media);
+    board->setVisible(whiteboard);
+
+    // Only the compact layout needs a combined button.
+    ui_.tb_voice->setVisible(!smallChat_ && ui_.toolbar->isHidden() && (media || whiteboard));
+    auto *primary = media ? voice : board;
+    if (ui_.tb_voice->defaultAction() != primary) {
+        if (auto *previous = ui_.tb_voice->defaultAction())
+            ui_.tb_voice->removeAction(previous);
+        ui_.tb_voice->setDefaultAction(primary);
+    }
     if (!callMenu_) {
         callMenu_ = new QMenu(this);
-        callMenu_->addAction(IconsetFactory::icon("psi/whiteboard").icon(), tr("Whiteboard only"), this,
-                             &PsiChatDlg::doWhiteboard);
+        callMenu_->addAction(board);
     }
-    // A whiteboard without audio is offered next to the call when both are possible. The menu belongs to
-    // the buttons only: a menu on the action would make it a submenu of an action list.
     const bool split = media && whiteboard;
-    const auto mode  = split ? QToolButton::MenuButtonPopup : QToolButton::DelayedPopup;
-    if (auto button = qobject_cast<QToolButton *>(ui_.toolbar->widgetForAction(action))) {
-        button->setMenu(split ? callMenu_ : nullptr);
-        button->setPopupMode(mode);
-    }
     ui_.tb_voice->setMenu(split ? callMenu_ : nullptr);
-    ui_.tb_voice->setPopupMode(mode);
+    ui_.tb_voice->setPopupMode(split ? QToolButton::MenuButtonPopup : QToolButton::DelayedPopup);
 }
 
 void PsiChatDlg::copyUserJid()
@@ -1096,6 +1103,8 @@ void PsiChatDlg::initToolButtons()
 
     ActionList *list = account()->psi()->actionList()->actionLists(PsiActionList::Actions_Chat).value(0);
     for (const QString &name : list->actions()) {
+        if (name == QLatin1String("chat_rtt"))
+            continue; // The live action is owned by the RTT controller.
         auto action = list->copyAction(name, this);
         actions_->addAction(name, action);
         if (name == QString::fromLatin1("chat_clear")) {
@@ -1115,8 +1124,8 @@ void PsiChatDlg::initToolButtons()
             ui_.tb_emoticons->setMenu(account()->psi()->iconSelectPopup());
         } else if (name == QString::fromLatin1("chat_voice")) {
             connect(action, SIGNAL(triggered()), SLOT(doVoice()));
-            // act_voice_->setEnabled(false);
-            ui_.tb_voice->setDefaultAction(actions_->action("chat_voice"));
+        } else if (name == QLatin1String("chat_whiteboard")) {
+            connect(action, &QAction::triggered, this, &PsiChatDlg::doWhiteboard);
         } else if (name == QString::fromLatin1("chat_file")) {
             connect(action, SIGNAL(triggered()), SLOT(doFile()));
         } else if (name == QString::fromLatin1("chat_pgp")) {
@@ -1153,6 +1162,7 @@ void PsiChatDlg::initToolButtons()
 
 void PsiChatDlg::initToolBar()
 {
+    rttController_->action()->setIcon(IconsetFactory::icon("psi/action_templates_edit").icon());
     ui_.toolbar->setWindowTitle(tr("Chat Toolbar"));
     int s = PsiIconset::instance()->system().iconSize();
     ui_.toolbar->setIconSize(QSize(s, s));
@@ -1712,6 +1722,7 @@ void PsiChatDlg::buildMenu()
     pm_settings_->addSeparator();
 
     pm_settings_->addAction(actions_->action("chat_voice"));
+    pm_settings_->addAction(actions_->action("chat_whiteboard"));
     // The settings menu deliberately contains a named submenu, while the
     // encryption toolbutton shows its choices directly.
     encryptionMenu_->setIcon(actions_->action("chat_pgp")->icon());

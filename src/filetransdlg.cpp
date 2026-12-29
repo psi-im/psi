@@ -465,13 +465,9 @@ public:
     QTimer               t;
 };
 
-FileRequestDlg::FileRequestDlg(const Jid &j, PsiCon *psi, PsiAccount *pa) : QDialog(nullptr, psi_dialog_flags)
+FileRequestDlg::FileRequestDlg(const Jid &j, PsiCon *psi, PsiAccount *pa) :
+    FileRequestDlg(j, psi, pa, QStringList())
 {
-    setAttribute(Qt::WA_DeleteOnClose);
-    setModal(false);
-    setupUi(this);
-    QStringList l;
-    FileRequestDlg(j, psi, pa, l);
 }
 
 FileRequestDlg::FileRequestDlg(const Jid &jid, PsiCon *psi, PsiAccount *pa, const QStringList &files, bool direct) :
@@ -497,7 +493,12 @@ FileRequestDlg::FileRequestDlg(const Jid &jid, PsiCon *psi, PsiAccount *pa, cons
     d->cb_ident = d->psi->accountsComboBox(hb);
     hbLayout->addWidget(d->cb_ident);
     connect(d->cb_ident, SIGNAL(activated(PsiAccount *)), SLOT(updateIdentity(PsiAccount *)));
-    d->cb_ident->setAccount(pa);
+    connect(d->cb_ident, &AccountsComboBox::senderAvailable, this, [this](bool available) {
+        if (d->cb_ident->isEnabledTo(this))
+            pb_start->setEnabled(available);
+    });
+    connect(d->cb_ident, &AccountsComboBox::senderAvailable, this, &FileRequestDlg::updateIdentityVisibility);
+    d->cb_ident->setSendingAccount(pa);
     replaceWidget(lb_accountlabel, hb);
     setTabOrder(d->cb_ident, le_to);
     connect(d->psi, SIGNAL(accountCountChanged()), this, SLOT(updateIdentityVisibility()));
@@ -690,7 +691,8 @@ void FileRequestDlg::updateIdentity(PsiAccount *pa)
 
 void FileRequestDlg::updateIdentityVisibility()
 {
-    bool visible = d->pa->psi()->contactList()->enabledAccounts().count() > 1;
+    const bool visible = (d->psi ? d->psi : d->pa->psi())->contactList()->enabledAccounts().count() > 1
+        || (d->cb_ident && d->cb_ident->currentIndex() < 0 && d->cb_ident->count() > 0);
     if (d->cb_ident)
         d->cb_ident->setVisible(visible);
     if (d->lb_ident)
@@ -725,7 +727,7 @@ void FileRequestDlg::unblockWidgets()
     le_fname->setEnabled(true);
     tb_browse->setEnabled(true);
     d->te->setEnabled(true);
-    pb_start->setEnabled(true);
+    pb_start->setEnabled(!d->cb_ident || d->cb_ident->currentIndex() >= 0);
 }
 
 void FileRequestDlg::chooseFile()
@@ -740,6 +742,8 @@ void FileRequestDlg::chooseFile()
 
 void FileRequestDlg::doStart()
 {
+    if (d->sending && d->cb_ident->currentIndex() < 0)
+        return;
     if (!d->pa->checkConnected(this))
         return;
 

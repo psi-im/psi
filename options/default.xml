@@ -379,6 +379,7 @@ QLineEdit#le_status_text {
             </spell-check>
             <disable-send-button type="bool">true</disable-send-button>
             <systemtray comment="Options related to the system tray">
+                <show-details type="bool">true</show-details>
                 <enable type="bool">true</enable>
                 <use-double-click type="bool">false</use-double-click>
             </systemtray>
@@ -734,6 +735,8 @@ QLineEdit#le_status_text {
                 <chat_share_files type="QKeySequence"></chat_share_files>
                 <chat_templates type="QKeySequence"></chat_templates>
                 <chat_voice type="QKeySequence"></chat_voice>
+                <chat_whiteboard type="QKeySequence"></chat_whiteboard>
+                <chat_rtt type="QKeySequence"></chat_rtt>
                 <gchat_encryption type="QKeySequence"></gchat_encryption>
                 <gchat_info type="QKeySequence"></gchat_info>
                 <gchat_clear type="QKeySequence"></gchat_clear>

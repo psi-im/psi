@@ -24,7 +24,6 @@
 #include <QMenu>
 
 class PsiAccount;
-class PsiCon;
 class PsiContact;
 
 class InviteToGroupChatMenu : public QMenu {
@@ -36,10 +35,4 @@ public:
 
 signals:
     void inviteToGroupchat(PsiAccount *account, const QString &groupChat);
-
-private slots:
-    void actionActivated();
-
-private:
-    PsiCon *controller_;
 };

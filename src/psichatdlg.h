@@ -113,13 +113,13 @@ private slots:
     void chatEditCreated() override;
 
 private:
-    void initToolBar();
+    void initToolBar() override;
     void initToolButtons();
 
     // reimplemented
     void      initUi() override;
     void      capsChanged() override;
-    // Shows the call action as a call or as a whiteboard, with "Whiteboard only" when both are possible.
+    // The compact layout shares a single button between calls and whiteboards.
     void      updateCallAction();
     bool      isPgpEncryptionEnabled() const override;
     void      updateJidWidget(const QList<UserListItem *> &ul, int status, bool fromPresence) override;
