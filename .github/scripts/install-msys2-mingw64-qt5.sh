@@ -29,10 +29,12 @@ else
     "mingw-w64-x86_64-qt5-svg-5.15.19+kde+r5-1-any.pkg.tar.zst"
     "mingw-w64-x86_64-usrsctp-0.9.5.0-3-any.pkg.tar.zst"
     "mingw-w64-x86_64-hunspell-1.7.6-1-any.pkg.tar.zst"
+    "mingw-w64-x86_64-minizip-1.4-3-any.pkg.tar.zst"
   )
   # An image can restore additional signed packages in the same transaction.
   packages+=("$@")
   cat > "$package_dir/SHA256SUMS" <<'SHA256'
+18b8ea0a316d9efe2dcfe15b13c51275b743d97a3b8a293085fdfe0d7129cc6b  mingw-w64-x86_64-minizip-1.4-3-any.pkg.tar.zst
 18141c05175522df437224cdf56df0673161426931a66779c2cf6506731427c4  mingw-w64-x86_64-qt5-multimedia-5.15.19-1-any.pkg.tar.zst
 a96e2a38efe9ecba3ef9164b21bfc758c9b7dc0db7de061002f61398e0d00b95  mingw-w64-x86_64-qt5-tools-5.15.19-2-any.pkg.tar.zst
 55c62783072575ffbbdedc40573c12de2b1317a1583d4f3c4672ef4dcd3b70f8  mingw-w64-x86_64-qt5-winextras-5.15.19-1-any.pkg.tar.zst

@@ -20,7 +20,9 @@
 #include "xmlconsole.h"
 
 #include "BasicXMLSyntaxHighlighter/BasicXMLSyntaxHighlighter.h"
+#include "consoleoutput.h"
 #include "iconset.h"
+#include "psioptions.h"
 #include "iris/xmpp_client.h"
 #include "psiaccount.h"
 #include "psicon.h"
@@ -28,6 +30,11 @@
 #include "textutil.h"
 
 #include <QCheckBox>
+#include <QCloseEvent>
+#include <QFileDialog>
+#include <QFontDatabase>
+#include <QSaveFile>
+#include <QSignalBlocker>
 #include <QHBoxLayout>
 #include <QLayout>
 #include <QMessageBox>
@@ -40,6 +47,19 @@
 //----------------------------------------------------------------------------
 // XmlConsole
 //----------------------------------------------------------------------------
+namespace {
+const QString loginOption = QStringLiteral("options.xml-console.enable-at-login");
+const QString includeOption = QStringLiteral("options.xml-console.login-accounts");
+const QString excludeOption = QStringLiteral("options.xml-console.skip-login-accounts");
+}
+
+bool XmlConsole::openOnLogin(const QString &accountId)
+{
+    auto *options = PsiOptions::instance();
+    const bool all = options->getOption(loginOption).toBool();
+    return all != options->getOption(all ? excludeOption : includeOption).toStringList().contains(accountId);
+}
+
 XmlConsole::XmlConsole(PsiAccount *_pa) : QWidget()
 {
     ui_.setupUi(this);
@@ -65,12 +85,86 @@ XmlConsole::XmlConsole(PsiAccount *_pa) : QWidget()
     connect(ui_.pb_close, SIGNAL(clicked()), SLOT(close()));
     connect(ui_.pb_dumpRingbuf, SIGNAL(clicked()), SLOT(dumpRingbuf()));
 
-    resize(560, 400);
+    ui_.output->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    connect(ui_.capture, &QCheckBox::toggled, this, &XmlConsole::setCapture);
+    connect(ui_.save, &QPushButton::clicked, this, &XmlConsole::save);
+    connect(ui_.tabs, &QTabWidget::currentChanged, this, [this] {
+        const bool xml = ui_.tabs->currentWidget() == ui_.xmlPage;
+        ui_.ck_enable->setVisible(xml);
+        ui_.pb_input->setVisible(xml);
+        ui_.pb_dumpRingbuf->setVisible(xml);
+    });
+    connect(ui_.onTop, &QCheckBox::toggled, this, [this](bool checked) {
+        setWindowFlag(Qt::WindowStaysOnTopHint, checked);
+        show();
+    });
+    ui_.openOnLogin->setChecked(openOnLogin(pa->id()));
+    connect(ui_.openOnLogin, &QCheckBox::toggled, this, [this](bool checked) {
+        auto *options = PsiOptions::instance();
+        const bool all = options->getOption(loginOption).toBool();
+        for (const auto &key : { includeOption, excludeOption }) {
+            auto ids = options->getOption(key).toStringList();
+            ids.removeAll(pa->id());
+            if (checked != all && key == (all ? excludeOption : includeOption))
+                ids.append(pa->id());
+            options->setOption(key, ids);
+        }
+    });
+    resize(720, 480);
 }
 
 XmlConsole::~XmlConsole() { pa->dialogUnregister(this); }
 
-void XmlConsole::clear() { ui_.te->clear(); }
+void XmlConsole::closeEvent(QCloseEvent *event)
+{
+    ui_.capture->setChecked(false);
+    QWidget::closeEvent(event);
+}
+
+void XmlConsole::setCapture(bool enabled)
+{
+    if (!enabled) {
+        if (output_)
+            disconnect(output_.get(), nullptr, this, nullptr);
+        output_.reset();
+        return;
+    }
+    output_ = ConsoleOutput::acquire();
+    if (!output_) {
+        const QSignalBlocker guard(ui_.capture);
+        ui_.capture->setChecked(false);
+        QMessageBox::warning(this, tr("Application output"), tr("Could not redirect the application output."));
+        return;
+    }
+    connect(output_.get(), &ConsoleOutput::lines, this, [this](const QString &text) {
+        auto *scroll = ui_.output->verticalScrollBar();
+        const bool follow = scroll->value() == scroll->maximum();
+        ui_.output->appendPlainText(text);
+        if (follow)
+            scroll->setValue(scroll->maximum());
+    });
+}
+
+void XmlConsole::clear()
+{
+    if (ui_.tabs->currentWidget() == ui_.xmlPage)
+        ui_.te->clear();
+    else
+        ui_.output->clear();
+}
+
+void XmlConsole::save()
+{
+    const bool xml = ui_.tabs->currentWidget() == ui_.xmlPage;
+    const auto path = QFileDialog::getSaveFileName(this, tr("Save console log"),
+                                                   xml ? QStringLiteral("xmpp.log") : QStringLiteral("psi.log"));
+    if (path.isEmpty())
+        return;
+    const auto data = (xml ? ui_.te->toPlainText() : ui_.output->toPlainText()).toUtf8();
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit())
+        QMessageBox::warning(this, tr("Save console log"), file.errorString());
+}
 
 void XmlConsole::updateCaption()
 {

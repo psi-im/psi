@@ -22,10 +22,12 @@
 
 #include "ui_xmlconsole.h"
 
+#include <memory>
 #include <QDialog>
 #include <QPointer>
 #include <QWidget>
 
+class ConsoleOutput;
 class PsiAccount;
 class QCheckBox;
 class QTextEdit;
@@ -37,9 +39,12 @@ public:
     XmlConsole(PsiAccount *);
     ~XmlConsole();
     void enable();
+    static bool openOnLogin(const QString &accountId);
 
 private slots:
     void clear();
+    void save();
+    void setCapture(bool enabled);
     void updateCaption();
     void insertXml();
     void dumpRingbuf();
@@ -48,10 +53,12 @@ private slots:
     void xml_textReady(const QString &);
 
 protected:
+    void closeEvent(QCloseEvent *) override;
     bool filtered(const QString &) const;
     void addRecord(bool incoming, const QString &str);
 
 private:
+    std::shared_ptr<ConsoleOutput> output_;
     Ui::XMLConsole      ui_;
     PsiAccount         *pa;
     QPointer<XmlPrompt> prompt;

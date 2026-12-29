@@ -905,6 +905,8 @@ QLineEdit#le_status_text {
         </vcard>
         <xml-console>
             <enable-at-login type="bool">false</enable-at-login>
+            <login-accounts type="QStringList" comment="Account IDs with XMPP console startup enabled"/>
+            <skip-login-accounts type="QStringList" comment="Account IDs excluded from global XMPP console startup"/>
         </xml-console>
         <media>
             <require-end-to-end comment="Calls and whiteboards with contacts whose chat uses OMEMO only with OMEMO-verified encryption" type="bool">false</require-end-to-end>

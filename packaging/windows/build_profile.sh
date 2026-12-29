@@ -219,7 +219,7 @@ if [[ "$build_testing" == ON ]]; then
         objdump -p "$test_exe" | sed -n 's/^[[:space:]]*DLL Name: /  /p'
     done
 
-    if ! PATH="$test_path" ctest --test-dir "$build_dir" --output-on-failure --no-tests=error -V -R '^avcall'; then
+    if ! PATH="$test_path" ctest --test-dir "$build_dir" --output-on-failure --no-tests=error -V -R '^(avcall|console_output$)'; then
         # A Windows process that aborts loses its pipe-buffered QTest output.
         # Run each QTest function separately to report where it terminates.
         for test_exe in "$build_dir"/psi/avcall*_test.exe; do

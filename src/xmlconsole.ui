@@ -21,97 +21,144 @@
     <number>6</number>
    </property>
    <item>
-    <widget class="QTextEdit" name="te"/>
+    <widget class="QTabWidget" name="tabs">
+     <widget class="QWidget" name="xmlPage">
+      <attribute name="title"><string>XMPP</string></attribute>
+      <layout class="QVBoxLayout" name="xmlLayout">
+        <item>
+         <widget class="QTextEdit" name="te"/>
+        </item>
+        <item>
+         <widget class="QGroupBox" name="gb_filter">
+          <property name="title">
+           <string>Filter</string>
+          </property>
+          <layout class="QHBoxLayout">
+           <property name="margin" >
+            <number>9</number>
+           </property>
+           <property name="spacing" >
+            <number>6</number>
+           </property>
+           <item>
+            <widget class="QCheckBox" name="ck_message">
+             <property name="toolTip">
+              <string>&lt;message&gt; stanza used to send information to other XMPP entities without requiring a response.</string>
+             </property>
+             <property name="text">
+              <string>Message</string>
+             </property>
+             <property name="checked">
+              <bool>true</bool>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QCheckBox" name="ck_presence">
+             <property name="toolTip">
+              <string>&lt;presence&gt; stanza used for status of other clients and components. It's a multi-cast so extensions use it to broadcast own things to contacts, such as capabilities, music choice, or location.</string>
+             </property>
+             <property name="text">
+              <string>Presence</string>
+             </property>
+             <property name="checked">
+              <bool>true</bool>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QCheckBox" name="ck_iq">
+             <property name="toolTip">
+              <string>&lt;iq&gt; (info/query) stanza used for requesting and modifying information.</string>
+             </property>
+             <property name="text">
+              <string>IQ</string>
+             </property>
+             <property name="checked">
+              <bool>true</bool>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QCheckBox" name="ck_sm">
+             <property name="toolTip">
+              <string>&lt;a&gt; (ack) and &lt;r&gt; (request ack) stanzas used to acknowledge successful receipt of a stanza.</string>
+             </property>
+             <property name="text">
+              <string>SM</string>
+             </property>
+             <property name="checked">
+              <bool>false</bool>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <spacer>
+             <property name="orientation">
+              <enum>Qt::Horizontal</enum>
+             </property>
+             <property name="sizeHint" >
+              <size>
+               <width>40</width>
+               <height>20</height>
+              </size>
+             </property>
+            </spacer>
+           </item>
+           <item>
+            <widget class="QLabel" name="label">
+             <property name="text">
+              <string>JID:</string>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QLineEdit" name="le_jid"/>
+           </item>
+          </layout>
+         </widget>
+        </item>
+      </layout>
+     </widget>
+     <widget class="QWidget" name="outputPage">
+      <attribute name="title"><string>Application output</string></attribute>
+      <layout class="QVBoxLayout" name="outputLayout">
+       <item>
+        <widget class="QCheckBox" name="capture">
+         <property name="text"><string>Capture stdout, stderr and Qt messages</string></property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QLabel" name="outputNotice">
+         <property name="text"><string>Output can include private data from all accounts. Capture stops when you close this window. Only the latest 5,000 lines are kept.</string></property>
+         <property name="wordWrap"><bool>true</bool></property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QPlainTextEdit" name="output">
+         <property name="readOnly"><bool>true</bool></property>
+         <property name="undoRedoEnabled"><bool>false</bool></property>
+         <property name="maximumBlockCount"><number>5000</number></property>
+         <property name="lineWrapMode"><enum>QPlainTextEdit::NoWrap</enum></property>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+    </widget>
    </item>
    <item>
-    <widget class="QGroupBox" name="gb_filter">
-     <property name="title">
-      <string>Filter</string>
-     </property>
-     <layout class="QHBoxLayout">
-      <property name="margin" >
-       <number>9</number>
-      </property>
-      <property name="spacing" >
-       <number>6</number>
-      </property>
-      <item>
-       <widget class="QCheckBox" name="ck_message">
-        <property name="toolTip">
-         <string>&lt;message&gt; stanza used to send information to other XMPP entities without requiring a response.</string>
-        </property>
-        <property name="text">
-         <string>Message</string>
-        </property>
-        <property name="checked">
-         <bool>true</bool>
-        </property>
-       </widget>
-      </item>
-      <item>
-       <widget class="QCheckBox" name="ck_presence">
-        <property name="toolTip">
-         <string>&lt;presence&gt; stanza used for status of other clients and components. It's a multi-cast so extensions use it to broadcast own things to contacts, such as capabilities, music choice, or location.</string>
-        </property>
-        <property name="text">
-         <string>Presence</string>
-        </property>
-        <property name="checked">
-         <bool>true</bool>
-        </property>
-       </widget>
-      </item>
-      <item>
-       <widget class="QCheckBox" name="ck_iq">
-        <property name="toolTip">
-         <string>&lt;iq&gt; (info/query) stanza used for requesting and modifying information.</string>
-        </property>
-        <property name="text">
-         <string>IQ</string>
-        </property>
-        <property name="checked">
-         <bool>true</bool>
-        </property>
-       </widget>
-      </item>
-      <item>
-       <widget class="QCheckBox" name="ck_sm">
-        <property name="toolTip">
-         <string>&lt;a&gt; (ack) and &lt;r&gt; (request ack) stanzas used to acknowledge successful receipt of a stanza.</string>
-        </property>
-        <property name="text">
-         <string>SM</string>
-        </property>
-        <property name="checked">
-         <bool>false</bool>
-        </property>
-       </widget>
-      </item>
-      <item>
-       <spacer>
-        <property name="orientation">
-         <enum>Qt::Horizontal</enum>
-        </property>
-        <property name="sizeHint" >
-         <size>
-          <width>40</width>
-          <height>20</height>
-         </size>
-        </property>
-       </spacer>
-      </item>
-      <item>
-       <widget class="QLabel" name="label">
-        <property name="text">
-         <string>JID:</string>
-        </property>
-       </widget>
-      </item>
-      <item>
-       <widget class="QLineEdit" name="le_jid"/>
-      </item>
-     </layout>
-    </widget>
+    <layout class="QHBoxLayout" name="optionsLayout">
+     <item>
+      <widget class="QCheckBox" name="onTop">
+       <property name="text"><string>Always on top</string></property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QCheckBox" name="openOnLogin">
+       <property name="text"><string>Open XMPP console at startup for this account</string></property>
+      </widget>
+     </item>
+    </layout>
    </item>
    <item>
     <layout class="QHBoxLayout">
@@ -124,7 +171,7 @@
      <item>
       <widget class="QCheckBox" name="ck_enable">
        <property name="text">
-        <string>Enable</string>
+        <string>Enable XMPP</string>
        </property>
       </widget>
      </item>
@@ -146,6 +193,11 @@
        <property name="text">
         <string>Dump Ringbuf</string>
        </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="save">
+       <property name="text"><string>Save As...</string></property>
       </widget>
      </item>
      <item>
