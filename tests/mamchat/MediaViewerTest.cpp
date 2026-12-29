@@ -11,6 +11,8 @@
 #include <QProgressBar>
 #include <QScreen>
 #include <QMouseEvent>
+#include <QMovie>
+#include <QTemporaryDir>
 #include <QMoveEvent>
 #include <QWheelEvent>
 #include <QWindowStateChangeEvent>
@@ -75,6 +77,72 @@ class MediaViewerTest final : public QObject {
     Q_OBJECT
 
 private slots:
+    void animatedGifFollowsGallerySelection()
+    {
+        // A looping 4x2 GIF alternating solid red and blue every 100 ms.
+        const auto bytes = QByteArray::fromBase64(
+            "R0lGODlhBAACAPAAAP8AAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQACgAAACwAAAAABAACAAACA4Rv"
+            "BQAh+QQACgAAACwAAAAABAACAIAAAP8AAAACA4RvBQA7");
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QFile file(dir.filePath(QStringLiteral("cached-payload")));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(bytes), qint64(bytes.size()));
+        file.close();
+
+        MediaNavigationSource::View gif;
+        gif.key = QStringLiteral("animated");
+        gif.name = QStringLiteral("example.gif");
+        gif.path = file.fileName();
+        gif.image = QImage::fromData(bytes);
+        QVERIFY(!gif.image.isNull());
+        gif.revision = 1;
+        gif.index = 1;
+        gif.total = 2;
+        MediaViewer viewer(gif.image, gif.path);
+        auto *source = new TestNavigationSource;
+        viewer.setNavigationSource(source);
+        viewer.show();
+        const auto color = [&] {
+            const auto center = viewer.displayedImageRect().center().toPoint();
+            return viewer.grab(QRect(center, QSize(1, 1))).toImage().pixelColor(0, 0);
+        };
+        QTRY_COMPARE(color(), QColor(Qt::blue));
+        auto preview = gif;
+        preview.state = MediaNavigationSource::State::Loading;
+        preview.path.clear();
+        emit source->changed(preview);
+        QVERIFY(!viewer.findChild<QMovie *>());
+        ++gif.revision;
+        emit source->changed(gif);
+        QPointer<QMovie> movie = viewer.findChild<QMovie *>();
+        QVERIFY(movie);
+        auto *rotate = viewer.findChild<QToolButton *>("mediaRotate");
+        QVERIFY(rotate);
+        rotate->click();
+        zoom(viewer, 1);
+        emit source->changed(gif); // A position update must not restart playback.
+        QVERIFY(movie && movie == viewer.findChild<QMovie *>());
+        QTRY_COMPARE(color(), QColor(Qt::blue));
+        QTRY_COMPARE(color(), QColor(Qt::red));
+        QVERIFY(viewer.hasTemporaryZoom());
+        QVERIFY(viewer.displayedImageRect().height() > viewer.displayedImageRect().width());
+
+        MediaNavigationSource::View still;
+        still.key = QStringLiteral("next");
+        still.image = QImage(20, 20, QImage::Format_RGB32);
+        still.image.fill(Qt::green);
+        still.revision = gif.revision;
+        still.index = 2;
+        still.total = 2;
+        emit source->changed(still);
+        QVERIFY(!movie);
+        QCOMPARE(color(), QColor(Qt::green));
+        emit source->changed(gif);
+        QTRY_COMPARE(color(), QColor(Qt::blue));
+        QVERIFY(viewer.displayedImageRect().width() > viewer.displayedImageRect().height());
+    }
+
     void filtersAreRestoredAcrossViewerInstances()
     {
         auto preferences = std::make_shared<MediaFilter>(

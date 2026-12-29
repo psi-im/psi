@@ -17,6 +17,7 @@ class QContextMenuEvent;
 class QKeyEvent;
 class QMouseEvent;
 class QMoveEvent;
+class QMovie;
 class QResizeEvent;
 class QWheelEvent;
 class QLabel;
@@ -123,6 +124,7 @@ private:
     void    updatePanCursor();
     bool    showAdjacentImage(int step);
     void    setImage(const QImage &image, const QString &fileName);
+    void    stopAnimation();
     void    saveWindowSize() const;
     void    bringToFront();
     QString currentFilePath() const;
@@ -132,6 +134,8 @@ private:
     void    resetTemporaryZoom();
 
     QImage                          image_;
+    QMovie                         *movie_ = nullptr;
+    int                             rotation_ = 0;
     qreal                           temporaryScale_ = 1.0;
     QPointF                         panOffset_;
     QPoint                          lastDragPosition_;
