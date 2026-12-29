@@ -47,7 +47,9 @@ QWidget *OptionsTabMsgCommon::widget()
     const auto updateTabControls = [d]() {
         const bool combined = d->ck_tabChats->isChecked() && d->cb_tabGrouping->currentIndex() == 4;
         d->ck_tabsInRoster->setEnabled(combined);
-        d->ck_showTabButtons->setEnabled(d->ck_tabChats->isChecked() && !(combined && d->ck_tabsInRoster->isChecked()));
+        const bool showTabBar = d->ck_tabChats->isChecked() && !(combined && d->ck_tabsInRoster->isChecked());
+        d->ck_showTabButtons->setEnabled(showTabBar);
+        d->tabWidths->setEnabled(showTabBar);
     };
     connect(d->ck_tabChats, &QCheckBox::toggled, d, updateTabControls);
     connect(d->ck_tabsInRoster, &QCheckBox::toggled, d, updateTabControls);
@@ -128,6 +130,10 @@ void OptionsTabMsgCommon::applyOptions()
     if (d->ck_showTabButtons->isEnabled())
         o->setOption("options.ui.tabs.show-tab-buttons", d->ck_showTabButtons->isChecked());
 
+    if (!d->tabWidths->isHidden() && d->tabWidths->isEnabled()) {
+        o->setOption("options.ui.tabs.pinned-width", d->sb_pinnedWidth->value());
+        o->setOption("options.ui.tabs.max-label-length", d->sb_normalLimit->value());
+    }
     o->setOption("options.ui.tabs.use-tabs", d->ck_tabChats->isChecked());
     if (d->cb_tabGrouping->isEnabled()) {
         QString tabGrouping;
@@ -215,6 +221,9 @@ void OptionsTabMsgCommon::restoreOptions()
     }
     d->ck_minimizeOnClose->setEnabled(d->ck_tabChats->isChecked());
     d->ck_minimizeOnClose->setChecked(o->getOption("options.ui.tabs.minimize-on-close").toBool());
+    d->tabWidths->setVisible(o->getOption("options.ui.tabs.multi-rows").toBool());
+    d->sb_pinnedWidth->setValue(o->getOption("options.ui.tabs.pinned-width").toInt());
+    d->sb_normalLimit->setValue(o->getOption("options.ui.tabs.max-label-length").toInt());
     d->ck_tabShortcuts->setChecked(o->getOption("options.ui.tabs.use-tab-shortcuts").toBool());
     d->ck_showPreviews->setChecked(o->getOption("options.ui.chat.show-previews").toBool());
     d->ck_showGroupchatPreviews->setChecked(o->getOption("options.ui.muc.show-previews").toBool());

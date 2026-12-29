@@ -7,18 +7,21 @@
 #include <QProxyStyle>
 #include <QSignalSpy>
 #include <QStyle>
+#include <QStyleOptionTab>
 #include <QTest>
 #include <utility>
 
 class TabPaintProbe : public QProxyStyle {
 public:
     mutable QList<qreal> scales;
+    mutable QStringList  labels;
 
     void drawControl(ControlElement element, const QStyleOption *option, QPainter *painter,
                      const QWidget *widget = nullptr) const override
     {
         // Unselected tabs are painted whole, the active label is drawn separately.
         if (element == CE_TabBarTab || element == CE_TabBarTabLabel) {
+            labels.append(static_cast<const QStyleOptionTab *>(option)->text);
             scales.append(painter->deviceTransform().m11());
             return;
         }
@@ -30,6 +33,64 @@ class TabCloseTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void independentMultiRowWidths()
+    {
+        TabPaintProbe style;
+        TabBar        bar;
+        bar.setStyle(&style);
+        bar.resize(1000, 100);
+        bar.setUsesScrollButtons(false);
+        bar.setMultiRow(true);
+        const QString first = QStringLiteral("A&&B&&Cdefghijk");
+        const QString second = QString::fromUtf8("x😀yzabcdef");
+        bar.addTab(first);
+        bar.addTab(second);
+        bar.setTabPinned(0, true);
+        bar.show();
+        bar.setMultiRowWidths(5, 3);
+        const int narrow = bar.tabRect(0).width();
+        const int shortLabel = bar.tabRect(1).width();
+        style.labels.clear();
+        bar.grab();
+        QVERIFY(style.labels.contains(QStringLiteral("A&&B&&C")));
+        QVERIFY(style.labels.contains(QString::fromUtf8("x😀…")));
+        QCOMPARE(bar.tabText(0), first);
+        QCOMPARE(bar.tabText(1), second);
+
+        bar.setMultiRowWidths(16, 3);
+        QVERIFY(bar.tabRect(0).width() > narrow);
+        QCOMPARE(bar.tabRect(1).width(), shortLabel);
+        bar.setMultiRowWidths(16, 40);
+        QVERIFY(bar.tabRect(1).width() > shortLabel);
+        style.labels.clear();
+        bar.grab();
+        QVERIFY(style.labels.contains(first));
+        QVERIFY(style.labels.contains(second));
+    }
+
+    void pinnedTabsExactlyFillRow()
+    {
+        TabBar bar;
+        bar.resize(1000, 100);
+        bar.setUsesScrollButtons(false);
+        bar.setMultiRow(true);
+        bar.setMultiRowWidths(6, 20);
+        bar.addTab(QStringLiteral("Alpha"));
+        bar.addTab(QStringLiteral("Beta"));
+        bar.setTabPinned(0, true);
+        bar.setTabPinned(1, true);
+        bar.show();
+        bar.layoutTabs();
+        const int width = bar.tabRect(0).width();
+        bar.resize(2 * width, 100);
+        bar.layoutTabs();
+        QCOMPARE(bar.tabRect(0).top(), bar.tabRect(1).top());
+        QCOMPARE(bar.tabRect(1).right(), bar.width() - 1);
+        bar.setMultiRowWidths(12, 20);
+        QVERIFY(bar.tabRect(0).top() != bar.tabRect(1).top());
+        QCOMPARE(bar.tabAt(bar.tabRect(1).center()), 1);
+    }
+
     void multiRowLabelsUseDisplayScale()
     {
         TabPaintProbe style;

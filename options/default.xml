@@ -663,6 +663,8 @@ QLineEdit#le_status_text {
                 <use-tab-shortcuts type="bool">true</use-tab-shortcuts>
                 <show-tab-buttons type="bool">true</show-tab-buttons>
                 <multi-rows comment="Use multi rows mode for chat tab bar" type="bool">false</multi-rows>
+                <pinned-width type="int" comment="Pinned tab width in characters in multi-row mode">16</pinned-width>
+                <max-label-length type="int" comment="Maximum label length for unpinned tabs in multi-row mode">40</max-label-length>
                 <current-index-at-bottom comment="Move current row to bottom in multi-row mode" type="bool">true</current-index-at-bottom>
                 <disable-wheel-scroll type="bool">false</disable-wheel-scroll>
             </tabs>

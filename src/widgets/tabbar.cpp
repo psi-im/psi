@@ -32,9 +32,31 @@
 #include <QPixmap>
 #include <QStyleOptionTab>
 #include <QStylePainter>
+#include <QTextBoundaryFinder>
 #include <memory>
 
-#define PINNED_CHARS 16
+// A doubled ampersand in a tab caption represents one visible character.
+static QString limitedTabLabel(QString text, int limit, bool pinned)
+{
+    if (text.size() <= limit)
+        return text;
+    text.replace(QStringLiteral("&&"), QStringLiteral("&"));
+    QTextBoundaryFinder boundaries(QTextBoundaryFinder::Grapheme, text);
+    qsizetype end = 0;
+    for (int i = 0; i < limit; ++i) {
+        const auto next = boundaries.toNextBoundary();
+        if (next < 0)
+            break;
+        end = next;
+    }
+    if (end < text.size()) {
+        if (!pinned && limit > 1)
+            text = text.left(boundaries.toPreviousBoundary()) + QChar(0x2026);
+        else
+            text.truncate(end);
+    }
+    return text.replace(QStringLiteral("&"), QStringLiteral("&&"));
+}
 
 class CloseButton : public QAbstractButton {
     Q_OBJECT
@@ -84,6 +106,8 @@ public:
     int                      dragHoverTab;
     QPoint                   mousePressPoint;
     int                      pinnedTabs;
+    int                      pinnedWidth = 16;
+    int                      normalLimit = 40;
     bool                     update;
     bool                     stopRecursive;
     bool                     indexAlwaysAtBottom;
@@ -280,14 +304,11 @@ void TabBar::Private::layoutTabs()
             }
         }
 
+        const bool pinned = i < pinnedTabs;
+        tab.text = limitedTabLabel(tab.text, pinned ? pinnedWidth : normalLimit, pinned);
         tab.rect.setSize(tabSizeHint(tab));
-        // Make pinned tab if need
-        if (i < pinnedTabs) {
-            tab.text = tab.text.left(QStringView { tab.text }.left(PINNED_CHARS).contains(QLatin1Char { '&' })
-                                         ? (PINNED_CHARS + 1)
-                                         : PINNED_CHARS);
+        if (pinned)
             tab.rect.setWidth(pinnedTabWidth);
-        }
         hackedTabs << tab;
     }
 
@@ -297,10 +318,9 @@ void TabBar::Private::layoutTabs()
 
     int firstNormalTab = pinnedInRow * pinnedRows;
     // Not enough space for normal tab in row with pinned tabs
-    if (pinnedTabs == hackedTabs.size()
-        || (pinnedTabs
-            && (barWidth - pinnedTabWidth * (pinnedTabs - pinnedRows * pinnedInRow)
-                < hackedTabs.at(pinnedTabs).rect.width()))) {
+    if (firstNormalTab < pinnedTabs
+        && (pinnedTabs == hackedTabs.size()
+            || barWidth - pinnedTabWidth * (pinnedTabs - firstNormalTab) < hackedTabs.at(pinnedTabs).rect.width())) {
 
         pinnedRows++;
         firstNormalTab = pinnedTabs;
@@ -319,7 +339,7 @@ void TabBar::Private::layoutTabs()
         normalRows = rows - pinnedRows;
     }
 
-    double   sf = static_cast<double>(barWidth * normalRows) / tabsWidthHint;
+    double   sf = tabsWidthHint ? static_cast<double>(barWidth * normalRows) / tabsWidthHint : 1.0;
     LayoutSf layout;
     if (rows == 1 || hackedTabs.size() == 1) {
         // Only one row in bar
@@ -441,7 +461,7 @@ int TabBar::Private::pinnedTabWidthHint() const
     q->initStyleOption(&opt, 0);
     opt.leftButtonSize  = QSize();
     opt.rightButtonSize = QSize();
-    opt.text            = QString(PINNED_CHARS, 'X');
+    opt.text            = QString(pinnedWidth, QLatin1Char('X'));
     QSize iconSize      = opt.iconSize;
     int   hframe        = q->style()->pixelMetric(QStyle::PM_TabBarTabHSpace, &opt, q);
     int   vframe        = q->style()->pixelMetric(QStyle::PM_TabBarTabVSpace, &opt, q);
@@ -586,6 +606,20 @@ void TabBar::layoutTabs()
         }
     }
     update();
+}
+
+void TabBar::setMultiRowWidths(int pinnedWidth, int normalLimit)
+{
+    pinnedWidth = qBound(1, pinnedWidth, 256);
+    normalLimit = qBound(1, normalLimit, 256);
+    if (d->pinnedWidth == pinnedWidth && d->normalLimit == normalLimit)
+        return;
+    d->pinnedWidth = pinnedWidth;
+    d->normalLimit = normalLimit;
+    if (d->multiRow) {
+        layoutTabs();
+        updateGeometry();
+    }
 }
 
 void TabBar::setMultiRow(bool b)
