@@ -1,0 +1,29 @@
+name: MUC Jingle routing
+on:
+  pull_request:
+    paths:
+      - 'contrib/prosody/mod_muc_jingle/**'
+      - '.github/workflows/muc-jingle-prosody.yml'
+  push:
+    branches: [master]
+    paths:
+      - 'contrib/prosody/mod_muc_jingle/**'
+      - '.github/workflows/muc-jingle-prosody.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  routing:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Prosody
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y prosody
+          sudo systemctl stop prosody.service || true
+      - name: Check four live resources with and without the module
+        run: bash contrib/prosody/mod_muc_jingle/tests/run.sh
