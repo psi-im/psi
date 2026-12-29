@@ -200,6 +200,14 @@ PsiContactMenu::Private::Private(PsiContactMenu *menu, PsiContact *_contact) :
             gc->doBookmark();
     });
 
+    auto *showLog = new IconAction(tr("Show XMPP Log"), this, "psi/xml");
+    connect(showLog, &QAction::triggered, this, [this] {
+        if (!contact_ || !contact_->account())
+            return;
+        const auto address = contact_->jid();
+        contact_->account()->showXmlConsole(contact_->isPrivate() ? address.full() : address.bare());
+    });
+
     if (!contact_->isConference()) {
         menu_->addAction(addAuthAction_);
         menu_->addAction(transportLogonAction_);
@@ -269,6 +277,7 @@ PsiContactMenu::Private::Private(PsiContactMenu *menu, PsiContact *_contact) :
         _advancedMenu = menu_->addMenu(tr("Advanc&ed"));
         if (!contact_->isPrivate())
             _advancedMenu->addAction(_copyUserJid);
+        _advancedMenu->addAction(showLog);
         _advancedMenu->addAction(customStatusAction_);
         _advancedMenu->addAction(visibleAction_);
         _advancedMenu->addAction(authRemoveAction_);
@@ -288,6 +297,7 @@ PsiContactMenu::Private::Private(PsiContactMenu *menu, PsiContact *_contact) :
         menu_->addAction(mucAddToBookmarks);
         menu_->addAction(customStatusAction_);
         menu_->addAction(_copyMucJid);
+        menu_->addAction(showLog);
     }
     // All actions must exist before an asynchronous readiness update can run.
     connect(MediaDeviceWatcher::instance(), &MediaDeviceWatcher::capabilitiesChanged, this,

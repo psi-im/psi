@@ -139,7 +139,10 @@
        </widget>
       </item>
       <item>
-       <widget class="QLineEdit" name="le_jid"/>
+       <widget class="QLineEdit" name="le_jid">
+        <property name="clearButtonEnabled"><bool>true</bool></property>
+        <property name="toolTip"><string>Filter new XMPP entries by sender or recipient. Include a resource to match it exactly.</string></property>
+       </widget>
       </item>
      </layout>
     </widget>

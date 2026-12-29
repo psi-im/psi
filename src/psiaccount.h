@@ -225,7 +225,7 @@ public:
     void doDisco();
     void doWakeup();
 
-    void        showXmlConsole();
+    void        showXmlConsole(const QString &filterJid = {});
     void        openAddUserDlg();
     void        openAddUserDlg(const XMPP::Jid &jid, const QString &nick, const QString &group);
     bool        groupChatJoin(const QString &host, const QString &room, const QString &nick, const QString &pass,

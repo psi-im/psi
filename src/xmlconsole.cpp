@@ -235,6 +235,15 @@ void XmlConsole::updateCaption()
 
 void XmlConsole::enable() { ui_.ck_enable->setChecked(true); }
 
+void XmlConsole::showForJid(const QString &jid)
+{
+    ui_.le_jid->setText(jid);
+    enable();
+    // Seed a fresh view without erasing an existing trace or replaying it twice.
+    if (ui_.log->document()->isEmpty())
+        dumpRingbuf();
+}
+
 bool XmlConsole::filtered(const QString &str) const
 {
     if (ui_.ck_enable->isChecked()) {

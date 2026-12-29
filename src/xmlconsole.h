@@ -40,6 +40,7 @@ public:
     XmlConsole(PsiAccount *);
     ~XmlConsole();
     void enable();
+    void showForJid(const QString &jid);
     static bool openOnLogin(const QString &accountId);
 
 private slots:
