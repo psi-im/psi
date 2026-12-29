@@ -116,6 +116,72 @@ include(win32-prepare-deps)
                     args = Path(str(tool) + ".args").read_text().splitlines()
                     self.assertEqual(args[args.index("--dir") + 1], str(stage))
 
+    def test_local_qca_discovery(self):
+        # A local windeploy build need not have a CI runtime SDK, or even
+        # have the QCA installation on CMAKE_PREFIX_PATH.
+        layouts = {
+            "package": "lib/qca3-qt6/crypto",
+            "legacy-case": "lib/Qca3-qt6/crypto",
+            "qt-plugins": "plugins/qca3-qt6/crypto",
+            "qt-lib": "lib/qca3-qt6/crypto",
+        }
+        for layout, subdir in layouts.items():
+            with self.subTest(layout=layout), tempfile.TemporaryDirectory(prefix="Psi local ") as directory:
+                source = Path(directory)
+                qt, build, stage = source / "Qt tree", source / "build", source / "install"
+                qca = qt if layout.startswith("qt-") else source / "QCA tree"
+                plugins = qca / subdir
+                plugins.mkdir(parents=True)
+                (plugins / "libqca-wincrypto.dll").write_text("provider")
+                (plugins / "libqca-wingss.dll").touch()
+                (qt / "bin").mkdir(parents=True)
+                (qt / "Qt6Config.cmake").touch()
+                (qt / "bin/Qt6Core.dll").touch()
+                (qca / "bin").mkdir(exist_ok=True)
+                core = qca / "bin/libqca3-qt6.dll"
+                core.write_text("selected")
+                if layout == "package":
+                    # The selected QCA must win over a second copy in Qt.
+                    (qt / "bin" / core.name).write_text("other")
+                    (qt / "plugins/crypto").mkdir(parents=True)
+                    (qt / "plugins/crypto/libqca-wincrypto.dll").write_text("other")
+                (source / "win32").mkdir()
+                (source / "win32/qt.conf").touch()
+                (source / "psi.exe").touch()
+                tool = qt / "bin/windeployqt"
+                tool.write_text("#!/bin/sh\nexit 0\n")
+                tool.chmod(0o755)
+                (source / "CMakeLists.txt").write_text(f"""
+cmake_minimum_required(VERSION 3.10)
+project(psi NONE)
+set(CMAKE_MODULE_PATH "{MODULES.as_posix()}")
+set(WIN32 ON)
+set(CMAKE_SHARED_LIBRARY_PREFIX lib)
+set(QT_DEFAULT_MAJOR_VERSION 6)
+set(Qt6_DIR "{qt}")
+add_library(Qt6::Core SHARED IMPORTED)
+set_target_properties(Qt6::Core PROPERTIES IMPORTED_LOCATION "{qt}/bin/Qt6Core.dll")
+add_library(Qca3::Qca SHARED IMPORTED)
+add_executable(psi IMPORTED)
+set_target_properties(psi PROPERTIES IMPORTED_LOCATION "${{PROJECT_SOURCE_DIR}}/psi.exe")
+install(FILES psi.exe DESTINATION .)
+include(psi-cmake-functions)
+if("{layout}" STREQUAL "package")
+    set_target_properties(Qca3::Qca PROPERTIES IMPORTED_CONFIGURATIONS RELEASE IMPORTED_LOCATION_RELEASE "{core}")
+elseif("{layout}" STREQUAL "legacy-case")
+    set(Qca_DIR "{qca}/")
+endif()
+include(win32-prepare-deps)
+""")
+                subprocess.run(["cmake", "-S", source, "-B", build, "-G", "Unix Makefiles",
+                                f"-DCMAKE_INSTALL_PREFIX={stage}", "-DPRODUCTION=ON"], check=True)
+                for target in ("install", "install-deps", "windeploy"):
+                    subprocess.run(["cmake", "--build", build, "--target", target], check=True)
+                crypto = stage / "qtplugins/crypto"
+                self.assertEqual((crypto / "libqca-wincrypto.dll").read_text(), "provider")
+                self.assertTrue((crypto / "libqca-wingss.dll").exists())
+                self.assertEqual((stage / core.name).read_text(), "selected")
+
     def test_profiles(self):
         for profile, bits, generator in (("msvc", 64, "Ninja"), ("legacy-win7", 64, "Ninja"),
                                          ("legacy-win7", 32, "Unix Makefiles")):
