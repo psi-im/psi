@@ -80,6 +80,7 @@ protected:
     void setPlainText(const QString &) { }
 
     // reimplemented
+    bool       viewportEvent(QEvent *event) override;
     void       contextMenuEvent(QContextMenuEvent *e) override;
     void       mouseMoveEvent(QMouseEvent *e) override;
     void       mousePressEvent(QMouseEvent *e) override;

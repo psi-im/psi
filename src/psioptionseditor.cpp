@@ -135,6 +135,10 @@ PsiOptionsEditor::PsiOptionsEditor(QWidget *parent) : QWidget(parent)
     tm_  = new OptionsTreeModel(o_, this);
     tpm_ = new QSortFilterProxyModel(this);
     tpm_->setSourceModel(tm_);
+    tpm_->setFilterRole(OptionsTreeModel::SearchRole);
+    tpm_->setFilterKeyColumn(-1);
+    tpm_->setFilterCaseSensitivity(Qt::CaseInsensitive);
+    tpm_->setRecursiveFilteringEnabled(true);
 
     QVBoxLayout *layout = new QVBoxLayout(this);
 
@@ -147,9 +151,15 @@ PsiOptionsEditor::PsiOptionsEditor(QWidget *parent) : QWidget(parent)
     filterLayout->addWidget(lb_filter);
     filterLayout->addWidget(le_filter);
     layout->addItem(filterLayout);
-    connect(le_filter, &QLineEdit::textChanged, this, [this]() { tpm_->setFilterWildcard(le_filter->text()); });
+    le_filter->setClearButtonEnabled(true);
+    connect(le_filter, &QLineEdit::textChanged, this, [this](const QString &text) {
+        tpm_->setFilterWildcard(text);
+        if (!cb_->isChecked() && !text.isEmpty())
+            tv_->expandAll();
+    });
 
     tv_ = new QTreeView(this);
+    tv_->setLayoutDirection(Qt::LeftToRight);
     tv_->setModel(tpm_);
     tv_->setAlternatingRowColors(true);
     layout->addWidget(tv_);
@@ -188,18 +198,12 @@ PsiOptionsEditor::PsiOptionsEditor(QWidget *parent) : QWidget(parent)
     cb_->setText(tr("Display options as a flat list"));
     cb_->setToolTip(tr("Display options as a flat list."));
     cb_->setProperty("isOption", false);
-    connect(cb_, &QCheckBox::toggled, tm_, [this](bool b) {
-        if (tm_->setFlat(b)) {
-            if (!b) {
-                tpm_->setFilterWildcard(QString());
-                le_filter->setFocusPolicy(Qt::NoFocus);
-            } else {
-                le_filter->setFocusPolicy(Qt::StrongFocus);
-                QTimer::singleShot(0, le_filter, SLOT(setFocus()));
-            }
-            lb_filter->setVisible(b);
-            le_filter->setVisible(b);
-        }
+    connect(cb_, &QCheckBox::toggled, this, [this](bool flat) {
+        tm_->setFlat(flat);
+        if (!flat && !le_filter->text().isEmpty())
+            tv_->expandAll();
+        tv_->setCurrentIndex(tpm_->index(0, 0));
+        le_filter->setFocus();
     });
     cb_->setChecked(true);
     layout->insertWidget(0, cb_);
@@ -229,7 +233,7 @@ PsiOptionsEditor::PsiOptionsEditor(QWidget *parent) : QWidget(parent)
     connect(tv_, SIGNAL(expanded(const QModelIndex &)), SLOT(updateWidth()));
     connect(tv_, SIGNAL(collapsed(const QModelIndex &)), SLOT(updateWidth()));
 
-    tv_->setCurrentIndex(tpm_->index(0, 0, QModelIndex()));
+    selectionChanged(tv_->currentIndex());
 
     if (!parent) {
         show();
@@ -240,9 +244,11 @@ PsiOptionsEditor::PsiOptionsEditor(QWidget *parent) : QWidget(parent)
 
 void PsiOptionsEditor::tv_edit(const QModelIndex &idx)
 {
-    // QModelIndex idx = tv_->currentIndex();
+
     QString  option = tm_->indexToOptionName(tpm_->mapToSource(idx));
-    QVariant value  = PsiOptions::instance()->getOption(option);
+    if (option.isEmpty() || o_->isInternalNode(option))
+        return;
+    QVariant value = o_->getOption(option);
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
     if (value.type() == QVariant::Bool) {
 #else
@@ -274,6 +280,15 @@ void PsiOptionsEditor::updateWidth()
 
 void PsiOptionsEditor::selectionChanged(const QModelIndex &idx_f)
 {
+    pb_delete->setEnabled(idx_f.isValid());
+    pb_reset->setEnabled(idx_f.isValid());
+    if (!idx_f.isValid()) {
+        pb_edit->setEnabled(false);
+        lb_path->clear();
+        lb_comment->clear();
+        lb_type->setText(tr("(no selection)"));
+        return;
+    }
     QModelIndex idx     = tpm_->mapToSource(idx_f);
     QString     type    = tm_->data(idx.sibling(idx.row(), 1), Qt::DisplayRole).toString();
     QString     comment = tm_->data(idx.sibling(idx.row(), 3), Qt::DisplayRole).toString();
@@ -295,7 +310,7 @@ void PsiOptionsEditor::add()
 {
     QModelIndex idx    = tv_->currentIndex();
     QString     option = tm_->indexToOptionName(tpm_->mapToSource(idx));
-    if (o_->isInternalNode(option)) {
+    if (!option.isEmpty() && o_->isInternalNode(option)) {
         option += ".";
     } else {
         option = option.left(option.lastIndexOf(".") + 1);
@@ -346,8 +361,12 @@ void PsiOptionsEditor::resetit()
 
 void PsiOptionsEditor::keyPressEvent(QKeyEvent *e)
 {
-    if (e->modifiers() & Qt::ControlModifier && e->key() == Qt::Key_F)
-        cb_->setChecked(true);
+    if (e->matches(QKeySequence::Find)) {
+        le_filter->setFocus();
+        le_filter->selectAll();
+        return;
+    }
+    QWidget::keyPressEvent(e);
 }
 
 #include "psioptionseditor.moc"

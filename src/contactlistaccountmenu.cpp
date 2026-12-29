@@ -225,7 +225,7 @@ private slots:
             std::vector<SortableItem> sorted;
             sorted.reserve(conferences.size());
             for (auto const &c : conferences) {
-                sorted.emplace_back(c.name().isEmpty() ? c.jid().bare() : c.name().toLower(), &c);
+                sorted.emplace_back((c.name().isEmpty() ? c.jid().bare() : c.name()).toLower(), &c);
             }
             std::ranges::sort(sorted);
             for (const auto &cp : sorted) {

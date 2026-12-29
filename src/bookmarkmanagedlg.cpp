@@ -62,6 +62,17 @@ BookmarkManageDlg::BookmarkManageDlg(PsiAccount *account) : QDialog(), account_(
 
     model_ = new QStandardItemModel(this);
     ui_.listView->setModel(model_);
+    // Sort only on request, since the list also supports manual ordering.
+    auto *sortButton = ui_.bookmarkButtonBox->addButton(tr("A–Z"), QDialogButtonBox::ActionRole);
+    sortButton->setToolTip(tr("Sort bookmarks by name"));
+    connect(sortButton, &QPushButton::clicked, this, [this]() {
+        for (int row = 0; row < model_->rowCount(); ++row) {
+            auto *item = model_->item(row);
+            item->setData(item->text().toCaseFolded(), SortNameRole);
+        }
+        model_->setSortRole(SortNameRole);
+        model_->sort(0);
+    });
     connect(ui_.listView->itemDelegate(), SIGNAL(closeEditor(QWidget *, QAbstractItemDelegate::EndEditHint)),
             SLOT(closeEditor(QWidget *, QAbstractItemDelegate::EndEditHint)));
     connect(ui_.listView->selectionModel(), SIGNAL(selectionChanged(const QItemSelection &, const QItemSelection &)),
@@ -104,7 +115,7 @@ void BookmarkManageDlg::loadBookmarks()
     baseline_ = account_->bookmarkManager()->conferences();
 
     for (const ConferenceBookmark &c : baseline_) {
-        QStandardItem *item = new QStandardItem(c.name());
+        QStandardItem *item = new QStandardItem(c.name().isEmpty() ? c.jid().bare() : c.name());
         item->setData(QVariant(c.name()), MucNameRole);
         item->setData(QVariant(c.jid().full()), JidRole);
         item->setData(QVariant(c.autoJoin()), AutoJoinRole);
@@ -294,7 +305,7 @@ void BookmarkManageDlg::importBookmarks()
             while (!elem.isNull()) {
                 ConferenceBookmark c(elem);
 
-                QStandardItem *item = new QStandardItem(c.name());
+                QStandardItem *item = new QStandardItem(c.name().isEmpty() ? c.jid().bare() : c.name());
                 item->setData(QVariant(c.name()), MucNameRole);
                 item->setData(QVariant(c.jid().full()), JidRole);
                 item->setData(QVariant(c.autoJoin()), AutoJoinRole);

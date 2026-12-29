@@ -21,7 +21,9 @@
 #include <QUrlQuery>
 
 #include <QAbstractTextDocumentLayout>
+#include <QHelpEvent>
 #include <QMenu>
+#include <QToolTip>
 #include <QMimeData>
 #include <QRegularExpression>
 #include <QScrollBar>
@@ -711,6 +713,24 @@ void PsiTextView::mouseMoveEvent(QMouseEvent *e)
 
     QString anchor = anchorAt(e->pos());
     viewport()->setCursor(anchor.isEmpty() ? Qt::ArrowCursor : Qt::PointingHandCursor);
+}
+
+bool PsiTextView::viewportEvent(QEvent *event)
+{
+    if (event->type() == QEvent::ToolTip) {
+        const auto *help = static_cast<QHelpEvent *>(event);
+        const auto href = anchorAt(help->pos());
+        if (href.startsWith(QLatin1String("https://"), Qt::CaseInsensitive)
+            || href.startsWith(QLatin1String("http://"), Qt::CaseInsensitive)) {
+            const QString target = QUrl(href).toString(QUrl::FullyEncoded);
+            if (!target.isEmpty()) {
+                QToolTip::showText(help->globalPos(), QStringLiteral("<qt dir='ltr'>%1</qt>").arg(target.toHtmlEscaped()),
+                                   viewport());
+                return true;
+            }
+        }
+    }
+    return QTextEdit::viewportEvent(event);
 }
 
 // Copied (with modifications) from QTextBrowser

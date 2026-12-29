@@ -193,6 +193,7 @@ DiscoListView::DiscoListView(DiscoDlg *parent) : QTreeWidget(parent)
 {
     dlg = parent;
     installEventFilter(this);
+    setLayoutDirection(Qt::LeftToRight);
     setHeaderLabels(QStringList() << tr("Name") << tr("JID") << tr("Node"));
     //    header()->setResizeMode(0, QHeaderView::Stretch);
     //    header()->setResizeMode(1, QHeaderView::ResizeToContents);

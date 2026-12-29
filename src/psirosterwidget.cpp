@@ -375,8 +375,12 @@ bool PsiRosterWidget::eventFilter(QObject *obj, QEvent *e)
         QKeyEvent *ke   = static_cast<QKeyEvent *>(e);
         QString    text = ke->text().trimmed();
         if (!text.isEmpty() && (obj == contactListPageView_ || obj == contactListPage_)) {
-            bool correctChar = (text[0].isLetterOrNumber() || text[0].isPunct())
-                && (ke->modifiers() == Qt::NoModifier || ke->modifiers() == Qt::ShiftModifier);
+            // Preserve the numeric keypad's tree expansion shortcuts.
+            const auto mods = ke->modifiers();
+            const bool expand = mods.testFlag(Qt::KeypadModifier)
+                && (ke->key() == Qt::Key_Plus || ke->key() == Qt::Key_Minus);
+            const bool correctChar = !expand && text.at(0).isPrint()
+                && !(mods & ~(Qt::ShiftModifier | Qt::KeypadModifier | Qt::GroupSwitchModifier));
             if (correctChar && !contactListPageView_->textInputInProgress()) {
                 setFilterModeEnabled(true);
                 filterEdit_->setText(text);

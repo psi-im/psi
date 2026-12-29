@@ -1,13 +1,56 @@
 #include "groupchattopicdlg.h"
 
+#include "desktoputil.h"
 #include "groupchatdlg.h"
 #include "iconset.h"
 #include "psioptions.h"
 #include "shortcutmanager.h"
+#include "textutil.h"
 #include "ui_groupchattopicaddlang.h"
 #include "ui_groupchattopicdlg.h"
 
+#include <QMouseEvent>
 #include <QPlainTextEdit>
+#include <QTextBlock>
+#include <QTextLayout>
+#include <QUrl>
+
+namespace {
+class TopicEdit final : public QPlainTextEdit {
+public:
+    using QPlainTextEdit::QPlainTextEdit;
+
+protected:
+    void mousePressEvent(QMouseEvent *event) override
+    {
+        if (event->button() == Qt::LeftButton && event->modifiers() == Qt::ControlModifier) {
+            const auto block = cursorForPosition(event->pos()).block();
+            const auto point = QPointF(event->pos()) - blockBoundingGeometry(block).translated(contentOffset()).topLeft();
+            for (int i = 0; i < block.layout()->lineCount(); ++i) {
+                const auto line = block.layout()->lineAt(i);
+                if (!line.naturalTextRect().contains(point))
+                    continue;
+                const int pos = line.xToCursor(point.x(), QTextLine::CursorOnCharacter);
+                // Use the chat link parser without changing the editable plain text or its undo stack.
+                QTextDocument links;
+                links.setHtml(QStringLiteral("<pre>%1</pre>").arg(TextUtil::linkify(TextUtil::escape(block.text()))));
+                if (pos < 0 || pos >= block.text().size() || links.toPlainText() != block.text())
+                    break;
+                QTextCursor cursor(&links);
+                cursor.setPosition(pos + 1);
+                const QUrl url(cursor.charFormat().anchorHref());
+                if (url.isValid() && !url.host().isEmpty()
+                    && (url.scheme() == QLatin1String("http") || url.scheme() == QLatin1String("https"))) {
+                    DesktopUtil::openUrl(url);
+                    return;
+                }
+                break;
+            }
+        }
+        QPlainTextEdit::mousePressEvent(event);
+    }
+};
+} // namespace
 
 GroupchatTopicDlg::GroupchatTopicDlg(GCMainDlg *parent) :
     QDialog(parent), m_ui(new Ui::GroupchatTopicDlg), m_addLangUi(new Ui::GroupChatTopicAddLangDlg)
@@ -129,7 +172,8 @@ void GroupchatTopicDlg::addLanguage(const LanguageManager::LangId &id, const QSt
     QFont f;
     f.fromString(PsiOptions::instance()->getOption("options.ui.look.font.chat").toString());
 
-    QPlainTextEdit *edit = new QPlainTextEdit(text);
+    auto *edit = new TopicEdit(text);
+    edit->setToolTip(tr("Ctrl+click to open a web link"));
     edit->setFont(f);
     edit->setProperty("langId", QVariant::fromValue<LanguageManager::LangId>(id));
     m_ui->twLang->addTab(edit, LanguageManager::languageName(id));
