@@ -362,6 +362,15 @@ InfoWidget::InfoWidget(int type, const Jid &j, const VCard4::VCard &vcard, PsiAc
     connect(d->pa->client(), SIGNAL(resourceUnavailable(const Jid &, const Resource &)),
             SLOT(contactUnavailable(const Jid &, const Resource &)));
     connect(d->pa, SIGNAL(updateContact(const Jid &)), SLOT(contactUpdated(const Jid &)));
+    if (d->type == Self) {
+        connect(pa->avatarFactory(), &AvatarFactory::avatarChanged, this, [this](const Jid &jid) {
+            if (!d->jid.compare(jid, false))
+                return;
+            updateStatus();
+            if (!d->busy && !d->photoEdited)
+                setSelfPhoto();
+        });
+    }
     connect(VCardFactory::instance(), &VCardFactory::vcardChanged, this,
             [this](const Jid &j, VCardFactory::Flags flags) {
                 if (!d->busy && !(d->type == Self && (edited() || d->photoEdited))
@@ -616,24 +625,19 @@ void InfoWidget::setData(const VCard4::VCard &i)
     m_ui.le_role->setText(i.role());
     m_ui.te_desc->setPlainText(i.note());
 
-    auto pix = d->type == MucContact ? d->pa->avatarFactory()->getMucAvatar(d->jid)
-                                     : d->pa->avatarFactory()->getAvatar(d->jid);
-    if (pix.isNull()) {
-        d->photo = i.photo();
-        if (d->photo.isEmpty()) {
-            clearPhoto();
-        } else {
-            // FIXME ideally we should come here after avatar factory is updated
-            // the this code would be unnecessary
-            updatePhoto();
-        }
+    if (d->type == Self) {
+        setSelfPhoto();
     } else {
-        // yes we could use pixmap directly. let's keep it for future code optimization
-        QByteArray ba;
-        QBuffer    b(&ba);
-        b.open(QIODevice::WriteOnly);
-        pix.toImage().save(&b, "PNG");
-        d->photo = ba;
+        const auto pix = d->type == MucContact ? d->pa->avatarFactory()->getMucAvatar(d->jid)
+                                               : d->pa->avatarFactory()->getAvatar(d->jid);
+        if (pix.isNull()) {
+            d->photo = i.photo();
+        } else {
+            d->photo.clear();
+            QBuffer buffer(&d->photo);
+            buffer.open(QIODevice::WriteOnly);
+            pix.toImage().save(&buffer, "PNG");
+        }
         updatePhoto();
     }
 
@@ -695,23 +699,31 @@ void InfoWidget::setupCountriesLookup()
     this->m_ui.le_country->setCompleter(completer);
 }
 
+void InfoWidget::setSelfPhoto()
+{
+    d->photo = d->pa->avatarFactory()->selfAvatarData();
+    updatePhoto();
+}
+
 void InfoWidget::showEvent(QShowEvent *event)
 {
     QWidget::showEvent(event);
-    if (!d->photoEdited && !d->vcard.photo().isEmpty()) {
-        // printf("There is a picture...\n");
+    if (d->type != Self && !d->photoEdited && !d->vcard.photo().isEmpty())
         d->photo = d->vcard.photo();
-        updatePhoto();
-    }
+    updatePhoto();
 }
 
 bool InfoWidget::updatePhoto()
 {
-    const QImage img = QImage::fromData(d->photo);
+    const QImage img = d->photo.isEmpty() ? QImage() : QImage::fromData(d->photo);
     if (img.isNull()) {
-        d->photo = {};
+        d->photo.clear();
+        d->photoMime.clear();
+        m_ui.tb_photo->setIcon(QIcon());
+        m_ui.tb_photo->setText(tr("Picture not\navailable"));
         return false;
     }
+    m_ui.tb_photo->setText(QString());
     QMimeDatabase db;
     d->photoMime   = db.mimeTypeForData(d->photo).name();
     int max_width  = m_ui.tb_photo->width() - 10;  // FIXME: Ugly magic number
@@ -1186,10 +1198,9 @@ void InfoWidget::setPreviewPhoto(const QString &path)
  */
 void InfoWidget::clearPhoto()
 {
-    m_ui.tb_photo->setIcon(QIcon());
-    m_ui.tb_photo->setText(tr("Picture not\navailable"));
     d->photoEdited = true;
-    d->photo = QByteArray();
+    d->photo.clear();
+    updatePhoto();
 
     // the picture changed, so notify there are some changes done
     d->te_edited = true;

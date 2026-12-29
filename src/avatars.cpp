@@ -185,7 +185,20 @@ public:
     // reuse room@service/nick. Discard both positive and negative state when
     // the original occupant leaves, including decoded iconset pixmaps.
     void clearMucNegative(const Jid &jid) { clearNegative(jid.full()); }
-    void clearContactNegative(const Jid &jid) { clearNegative(jid.bare()); }
+
+    void applyPublishedAvatar(const Jid &jid, const QByteArray &data)
+    {
+        // A successful publication need not be echoed to the publishing resource.
+        const auto bare = jid.bare();
+        blobFlights_.supersede(bare, {});
+        const auto result = data.isEmpty()
+            ? removeIcon(AvatarType, bare)
+            : setIcon(AvatarType, bare, data, QCryptographicHash::hash(data, QCryptographicHash::Sha1));
+        if (result == UserUpdateRequired) {
+            iconset_.removeIcon(QStringLiteral("avatars/%1").arg(bare));
+            emit avatarChanged(jid);
+        }
+    }
 
     void forgetMucOccupant(const Jid &jid)
     {
@@ -1307,6 +1320,17 @@ AvatarFactory::UserHashes AvatarFactory::userHashes(const Jid &jid) const
     return ret;
 }
 
+QByteArray AvatarFactory::selfAvatarData() const
+{
+    const auto jid   = account()->jid().withResource({});
+    const auto icons = AvatarCache::instance()->icons(jid.bare());
+    // Prefer published data over a local override or a scaled roster thumbnail.
+    if (icons.avatar && !icons.avatarFromVCard)
+        return icons.avatar->data();
+    const auto card = VCardFactory::instance()->vcard(jid);
+    return card ? QByteArray(card.photo()) : QByteArray();
+}
+
 void AvatarFactory::setSelfAvatar(const QString &fileName)
 {
     const QImage image = fileName.isEmpty() ? QImage() : QImage(fileName);
@@ -1361,11 +1385,14 @@ Task *AvatarFactory::publishAvatar(const QImage &image, EditSource source)
     if (!data.isEmpty())
         options.insert(QStringLiteral("pubsub#access_model"), { QStringLiteral("open") });
     auto *task = account()->client()->pubSubManager()->publishAvatar({ data, size, {} }, options, current);
-    connect(task, &Task::finished, this, [this, task, data] {
-        if (task->success() && account()->serverInfoManager()->accountFeatures().hasAvatarConversion()) {
-            VCardFactory::instance()->setPhoto(account()->jid(), data, VCardFactory::Silent);
-            AvatarCache::instance()->clearContactNegative(account()->jid());
-        }
+    const auto jid       = account()->jid().withResource({});
+    const bool converted = info->accountFeatures().hasAvatarConversion();
+    connect(task, &Task::finished, this, [task, data, current, jid, converted] {
+        if (!task->success() || !current())
+            return;
+        if (converted)
+            VCardFactory::instance()->setPhoto(jid, data, {});
+        AvatarCache::instance()->applyPublishedAvatar(jid, data);
     });
     if (source == EditSource::Menu)
         reportError(task);
