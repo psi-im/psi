@@ -119,6 +119,7 @@ GroupchatTopicDlg::GroupchatTopicDlg(GCMainDlg *parent) :
                 }
                 if (!found) {
                     addLanguage(id);
+                    m_ui->twLang->setCurrentIndex(m_ui->twLang->count() - 1);
                 }
             });
 
