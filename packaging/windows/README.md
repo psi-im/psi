@@ -51,6 +51,14 @@ alone. Without a dedicated SDK, local builds search the configured prefixes
 for libraries and providers. Development builds use `prepare-bin-libs` and
 the executable output directory.
 
+For a local MinGW or MXE build targeting Windows 7/8, configure Psi with
+`-DPSI_WINDOWS_PROFILE=legacy-win7` on either x86 or x64. This requires
+both the QCA OpenSSL and SSPI providers. With no profile or with `modern`,
+deployment prefers WinCrypto when both TLS providers are installed.
+After switching profiles, rerun `install-deps` to replace the old provider.
+The profile selects providers only and cannot make an incompatible toolchain
+or dependency run on Windows 7.
+
 For the same runtime checks as CI, use a Release build with shared QCA.
 Set `PSI_WINDOWS_RUNTIME_SDK` to the extracted profile SDK and
 `PSI_WINDOWS_QT_ROOT` to the Qt or MinGW prefix containing `bin`.

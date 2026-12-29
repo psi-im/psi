@@ -74,11 +74,16 @@ include(win32-prepare-deps)
             with self.subTest(mxe=mxe, generator=generator, layout=layout):
                 self.exercise_local_qt5(mxe, generator, layout)
 
-    def exercise_local_qt5(self, mxe, generator, layout):
+    def test_mxe_provider_selection(self):
+        for arch in ("i686", "x86_64"):
+            with self.subTest(arch=arch):
+                self.exercise_local_qt5("ON", "Unix Makefiles", "qca3-qt5", arch)
+
+    def exercise_local_qt5(self, mxe, generator, layout, profile_arch=None):
         with tempfile.TemporaryDirectory(prefix="Local Psi ") as directory:
             source = Path(directory)
             # MXE installs QCA under the target prefix and Qt under its qt5 subdirectory.
-            prefix = source / "x86_64-w64-mingw32.shared"
+            prefix = source / f"{profile_arch or 'x86_64'}-w64-mingw32.shared"
             qt = prefix / "qt5"
             plugins = prefix / "lib" / layout / "crypto"
             plugins.mkdir(parents=True)
@@ -111,6 +116,7 @@ set(CMAKE_MODULE_PATH "{MODULES.as_posix()}")
 set(WIN32 ON)
 set(CMAKE_SHARED_LIBRARY_PREFIX lib)
 set(QT_DEFAULT_MAJOR_VERSION 5)
+set(CMAKE_SIZEOF_VOID_P {4 if profile_arch == 'i686' else 8})
 set(QT_MOC_EXECUTABLE "{qt}/bin/moc.exe")
 find_package(Qca3-qt5 CONFIG REQUIRED)
 add_executable(psi IMPORTED)
@@ -138,6 +144,27 @@ include(win32-prepare-deps)
             else:
                 args = Path(str(tool) + ".args").read_text().splitlines()
                 self.assertEqual(args[args.index("--dir") + 1], str(stage))
+            if profile_arch:
+                (plugins / "libqca-wincrypto.dll").touch()
+                (plugins / "libqca-gnupg.dll").touch()
+                crypto = stage / "qtplugins/crypto"
+                for profile, primary in (("", "wincrypto"), ("legacy-win7", "ossl"), ("modern", "wincrypto")):
+                    subprocess.run(["cmake", "-S", source, "-B", build, f"-DPSI_WINDOWS_PROFILE={profile}"],
+                                   check=True)
+                    subprocess.run(["cmake", "--build", build, "--target", "install-deps"], check=True)
+                    self.assertEqual({file.name for file in crypto.glob("*.dll")},
+                                     {f"libqca-{primary}.dll", "libqca-wingss.dll", "libqca-gnupg.dll"})
+
+                # An incomplete legacy installation must not erase the working deployment.
+                (plugins / "libqca-ossl.dll").unlink()
+                subprocess.run(["cmake", "-S", source, "-B", build, "-DPSI_WINDOWS_PROFILE=legacy-win7"],
+                               check=True)
+                result = subprocess.run(["cmake", "--build", build, "--target", "install-deps"],
+                                        text=True, capture_output=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("ossl", result.stderr)
+                self.assertTrue((crypto / "libqca-wincrypto.dll").exists())
+
     def test_local_qca_discovery(self):
         # A local windeploy build need not have a CI runtime SDK, or even
         # have the QCA installation on CMAKE_PREFIX_PATH.
