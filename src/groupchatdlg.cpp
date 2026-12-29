@@ -1200,6 +1200,8 @@ GCMainDlg::GCMainDlg(PsiAccount *pa, const Jid &j, TabManager *tabManager) :
         } else if (name == QString::fromLatin1("gchat_html_text")) {
             connect(action, &QAction::triggered, d->mle(), &ChatEdit::doHTMLTextMenu);
         } else if (name == QString::fromLatin1("gchat_icon")) {
+            connect(action, &QAction::triggered, this,
+                    [this]() { account()->psi()->iconSelectPopup()->popupForKeyboard(d->mle()); });
             connect(account()->psi()->iconSelectPopup(), SIGNAL(emoticonSelected(QString,QString)), d, SLOT(addEmoticon(QString,QString)));
             action->setMenu(pa->psi()->iconSelectPopup());
             ui_.tb_emoticons->setMenu(pa->psi()->iconSelectPopup());
@@ -1524,6 +1526,7 @@ void GCMainDlg::ensureTabbedCorrectly()
 void GCMainDlg::setShortcuts()
 {
 
+    d->actions->action("gchat_icon")->setShortcuts(ShortcutManager::instance()->shortcuts("alist.gchat_icon"));
     d->actions->action("gchat_clear")->setShortcuts(ShortcutManager::instance()->shortcuts("chat.clear"));
     d->actions->action("gchat_find")->setShortcuts(ShortcutManager::instance()->shortcuts("chat.find"));
     d->act_send->setShortcuts(ShortcutManager::instance()->shortcuts("chat.send"));

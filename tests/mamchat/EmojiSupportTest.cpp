@@ -9,6 +9,7 @@
 #include "widgets/psirichtext.h"
 #include "iconset.h"
 #include <QAbstractButton>
+#include <QAction>
 #include <QLineEdit>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -229,6 +230,46 @@ private slots:
         QTest::mouseClick(ranked, Qt::LeftButton, Qt::NoModifier, QPoint(5, 5));
         QCOMPARE(composer.size(), 2);
         QVERIFY(reaction.isEmpty());
+    }
+
+    void keyboardPickerStartsOnFirstIcon()
+    {
+        Iconset pack;
+        QPixmap pixmap(24, 24);
+        pixmap.fill(Qt::green);
+        for (const auto &name : { QStringLiteral("first"), QStringLiteral("second") }) {
+            PsiIcon icon;
+            icon.setName(name);
+            icon.setText({ PsiIcon::IconText(QString(), name) });
+            icon.setImpix(Impix(pixmap));
+            pack.setIcon(name, icon);
+        }
+        QTextEdit editor;
+        editor.show();
+        IconSelectPopup picker;
+        picker.setEmojiSortingEnabled(false);
+        picker.setIconset(pack);
+        auto *search = picker.findChild<QLineEdit *>();
+        QVERIFY(search);
+        search->setText(QStringLiteral("missing"));
+        QSignalSpy selected(&picker, &IconSelectPopup::emoticonSelected);
+        QAction action(&editor);
+        action.setMenu(&picker);
+        action.setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+M")));
+        editor.addAction(&action);
+        connect(&action, &QAction::triggered, &picker, [&] { picker.popupForKeyboard(&editor); });
+        QTRY_VERIFY(editor.isActiveWindow());
+        QTest::keyClick(&editor, Qt::Key_M, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_VERIFY(picker.isVisible());
+        QVERIFY(search->text().isEmpty());
+        QTest::keyClick(search, Qt::Key_Right);
+        QTest::keyClick(search, Qt::Key_Return);
+        QCOMPARE(selected.size(), 1);
+        QCOMPARE(selected.takeFirst().first().toString(), QStringLiteral("second"));
+        picker.popupForKeyboard(&editor);
+        QTest::keyClick(search, Qt::Key_Return);
+        QCOMPARE(selected.size(), 1);
+        QCOMPARE(selected.takeFirst().first().toString(), QStringLiteral("first"));
     }
 
     void paintedGridFiltersPackWithoutChildButtons()
