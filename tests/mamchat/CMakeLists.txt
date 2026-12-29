@@ -219,6 +219,7 @@ target_include_directories(mam_tab_close_test BEFORE PRIVATE
 target_link_libraries(mam_tab_close_test PRIVATE
     Qt${QT_DEFAULT_MAJOR_VERSION}::Widgets Qt${QT_DEFAULT_MAJOR_VERSION}::Test)
 add_test(NAME mam_tab_close COMMAND mam_tab_close_test)
+set_tests_properties(mam_tab_close PROPERTIES ENVIRONMENT "QT_SCALE_FACTOR=1.5")
 
 # Ordinary commits run on the worker. Verify WAL/FULL durability and
 # automatic checkpointing without a separate checkpoint connection.
