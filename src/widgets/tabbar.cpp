@@ -925,16 +925,16 @@ void TabBar::paintEvent(QPaintEvent *event)
         rowHeight = tabs[0].rect.height();
     }
 
-    // There is some problems when tabs are painted not in first row.
-    // Draw on a pixmap like a painting in the first row. Then move image
-    // to real TabBar widget.
-    QPixmap pixmap(width(), rowHeight);
-    pixmap.fill(Qt::transparent);
-    QStylePainter pp(&pixmap, this);
-    bool          drawSelected = false;
-    QPixmap       pinPixmap    = IconsetFactory::iconPixmap("psi/pin", fontInfo().pixelSize() * EqTextIconK + .5);
+    bool    drawSelected = false;
+    QPixmap pinPixmap    = IconsetFactory::iconPixmap("psi/pin", fontInfo().pixelSize() * EqTextIconK + .5);
     for (int i = 0; i < tabs.size(); i++) {
         QStyleOptionTab tab = tabs[i];
+        if (tab.position == QStyleOptionTab::Beginning || tab.position == QStyleOptionTab::OnlyOneTab) {
+            // Keep first-row coordinates for styles such as Breeze, but paint at the widget's native resolution.
+            p.save();
+            p.translate(0, tab.rect.top());
+            p.setClipRect(0, 0, width(), rowHeight, Qt::IntersectClip);
+        }
         if (i != selected) {
             if (i == d->hoverTab)
                 tab.state |= QStyle::State_MouseOver;
@@ -944,10 +944,9 @@ void TabBar::paintEvent(QPaintEvent *event)
             else
                 tab.rect.moveTop(0);
 
-            // Just dd.drawControl works incorrect with KDE5 breeze style
-            pp.style()->drawControl(QStyle::CE_TabBarTab, &tab, &pp);
+            p.style()->drawControl(QStyle::CE_TabBarTab, &tab, &p);
             if (i < d->pinnedTabs) {
-                pp.drawPixmap(tab.rect.topRight() - QPoint(pinPixmap.width(), -3), pinPixmap);
+                p.drawPixmap(tab.rect.topRight() - QPoint(pinPixmap.width(), -3), pinPixmap);
             }
         } else {
             drawSelected = true;
@@ -968,27 +967,25 @@ void TabBar::paintEvent(QPaintEvent *event)
                 tab.palette.setColor(QPalette::WindowText, Qt::red);
                 tab.palette.setColor(QPalette::Light, Qt::red);
                 tab.palette.setColor(QPalette::Dark, Qt::red);
-                pp.drawControl(QStyle::CE_TabBarTabShape, tab);
+                p.drawControl(QStyle::CE_TabBarTabShape, tab);
                 tab.palette = oldPalette;
 
                 // Use bold font for current tab
-                QFont f = pp.font();
+                QFont f = p.font();
                 f.setBold(true);
-                pp.save();
-                pp.setFont(f);
-                pp.drawControl(QStyle::CE_TabBarTabLabel, tab);
-                pp.restore();
+                p.save();
+                p.setFont(f);
+                p.drawControl(QStyle::CE_TabBarTabLabel, tab);
+                p.restore();
 
                 if (selected < d->pinnedTabs) {
-                    pp.drawPixmap(tab.rect.topRight() - QPoint(pinPixmap.width(), -3), pinPixmap);
+                    p.drawPixmap(tab.rect.topRight() - QPoint(pinPixmap.width(), -3), pinPixmap);
                 }
 
                 drawSelected = false;
             }
 
-            QRect rect(0, tabs.at(i).rect.top(), width(), rowHeight);
-            p.drawItemPixmap(rect, Qt::AlignCenter, pixmap);
-            pixmap.fill(Qt::transparent);
+            p.restore();
         }
     }
 
@@ -1091,7 +1088,9 @@ void TabBar::mouseMoveEvent(QMouseEvent *event)
         }
         if (d->dragTab > -1) {
             QStyleOptionTab tab = d->hackedTabs[d->dragTab];
-            QPixmap         pixmap(tab.rect.size());
+            const qreal     dpr = devicePixelRatioF();
+            QPixmap         pixmap(tab.rect.size() * dpr);
+            pixmap.setDevicePixelRatio(dpr);
             tab.rect.moveTo(0, 0);
             tab.state = QStyle::State_Active | QStyle::State_Enabled | QStyle::State_Selected;
             pixmap.fill(Qt::transparent);
@@ -1100,6 +1099,7 @@ void TabBar::mouseMoveEvent(QMouseEvent *event)
             f.setBold(true);
             pp.setFont(f);
             pp.style()->drawControl(QStyle::CE_TabBarTab, &tab, &pp);
+            pp.end();
 
             QDrag *drag = new QDrag(this);
             drag->setMimeData(new QMimeData);

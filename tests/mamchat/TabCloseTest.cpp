@@ -3,16 +3,55 @@
 
 #include <QAbstractButton>
 #include <QApplication>
+#include <QPainter>
+#include <QProxyStyle>
 #include <QSignalSpy>
 #include <QStyle>
 #include <QTest>
+#include <utility>
 
-// A delayed mouse release must not turn a removed tab's close button into a
-// request to close an invalid page index.
+class TabPaintProbe : public QProxyStyle {
+public:
+    mutable QList<qreal> scales;
+
+    void drawControl(ControlElement element, const QStyleOption *option, QPainter *painter,
+                     const QWidget *widget = nullptr) const override
+    {
+        // Unselected tabs are painted whole, the active label is drawn separately.
+        if (element == CE_TabBarTab || element == CE_TabBarTabLabel) {
+            scales.append(painter->deviceTransform().m11());
+            return;
+        }
+        QProxyStyle::drawControl(element, option, painter, widget);
+    }
+};
+
 class TabCloseTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void multiRowLabelsUseDisplayScale()
+    {
+        TabPaintProbe style;
+        TabBar        bar;
+        bar.setStyle(&style);
+        bar.resize(451, 400);
+        bar.setUsesScrollButtons(false);
+        bar.setMultiRow(true);
+        for (int i = 0; i < 9; ++i)
+            bar.addTab(QStringLiteral("Sample Tab %1").arg(i));
+        bar.setCurrentIndex(4);
+        bar.show();
+        bar.layoutTabs();
+        QVERIFY(bar.tabRect(0).top() != bar.tabRect(8).top());
+
+        style.scales.clear();
+        const auto image = bar.grab();
+        QCOMPARE(style.scales.size(), bar.count());
+        for (qreal scale : std::as_const(style.scales))
+            QCOMPARE(scale, image.devicePixelRatioF());
+    }
+
     void removedTabButtonDoesNotEmitCloseRequested()
     {
         TabBar bar;
