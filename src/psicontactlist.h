@@ -136,6 +136,7 @@ signals:
      * existing one was removed altogether.
      */
     void saveAccounts();
+    void accountOrderChanged();
     /**
      * This signal is emitted when event queue of one account was changed
      * by adding or removing an event.

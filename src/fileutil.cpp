@@ -26,6 +26,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QMessageBox>
+#include <QPointer>
 #include <QProcess>
 #include <QStandardPaths>
 #include <QTextStream>
@@ -124,8 +125,24 @@ QStringList FileUtil::getOpenFileNames(QWidget *parent, const QString &caption, 
 QString FileUtil::getSaveFileName(QWidget *parent, const QString &caption, const QString &defaultFileName,
                                   const QString &filter, QString *selectedFilter)
 {
-    QString dir      = QDir(saveDialogDirectory(false)).filePath(defaultFileName);
-    QString fileName = QFileDialog::getSaveFileName(parent, caption, dir, filter, selectedFilter);
+    const auto dir = QDir(saveDialogDirectory(false)).filePath(defaultFileName);
+    const auto suffix = QFileInfo(defaultFileName).suffix();
+    QString fileName;
+    if (filter.isEmpty() && !suffix.isEmpty()) {
+        // Apply the suggested suffix before Qt asks about overwriting the
+        // destination. An explicit extension entered by the user still wins.
+        QPointer<QFileDialog> dialog = new QFileDialog(parent, caption, dir);
+        dialog->setAcceptMode(QFileDialog::AcceptSave);
+        dialog->setDefaultSuffix(suffix);
+        if (dialog->exec() == QDialog::Accepted && dialog) {
+            fileName = dialog->selectedFiles().value(0);
+            if (selectedFilter)
+                *selectedFilter = dialog->selectedNameFilter();
+        }
+        delete dialog.data();
+    } else {
+        fileName = QFileDialog::getSaveFileName(parent, caption, dir, filter, selectedFilter);
+    }
     if (!fileName.isEmpty()) {
         QFileInfo fi(fileName);
         if (QDir(fi.path()).exists()) {

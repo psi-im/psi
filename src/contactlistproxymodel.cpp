@@ -153,6 +153,12 @@ bool ContactListProxyModel::lessThan(const QModelIndex &left, const QModelIndex 
         return false;
 
     ContactListModel *model = qobject_cast<ContactListModel *>(sourceModel());
+    if (item1->isAccount() && item2->isAccount() && model->contactList()) {
+        // The persisted order includes disabled accounts, so re-enabling an
+        // account restores its position regardless of connection order.
+        const auto &accounts = model->contactList()->accounts();
+        return accounts.indexOf(item1->account()) < accounts.indexOf(item2->account());
+    }
     if (model->pendingFirst() && !model->groupsEnabled() && item1->isContact() && item2->isContact()
         && item1->contact()->alerting() != item2->contact()->alerting())
         return item1->contact()->alerting();

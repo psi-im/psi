@@ -144,6 +144,7 @@ public slots:
 
     void optionsUpdate();
     void doBookmark();
+    void doBookmarkAt(const QPoint &globalPos);
 
 private slots:
     void openURL(const QString &);

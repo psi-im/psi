@@ -49,6 +49,12 @@ p, li { white-space: pre-wrap; }
       <number>0</number>
      </property>
      <item>
+      <widget class="AccountLabel" name="lb_ident">
+       <property name="textFormat"><enum>Qt::PlainText</enum></property>
+       <property name="wordWrap"><bool>true</bool></property>
+      </widget>
+     </item>
+     <item>
       <widget class="QWidget" name="w_serviceTranslation" native="true">
        <layout class="QVBoxLayout" name="verticalLayout">
         <property name="margin">
@@ -317,7 +323,7 @@ p, li { white-space: pre-wrap; }
        <item>
         <widget class="IconButton" name="pb_close" native="true">
          <property name="text" stdset="0">
-          <string>&amp;Close</string>
+          <string>&amp;Cancel</string>
          </property>
         </widget>
        </item>
@@ -329,6 +335,11 @@ p, li { white-space: pre-wrap; }
  </widget>
  <layoutdefault spacing="6" margin="11"/>
  <customwidgets>
+  <customwidget>
+   <class>AccountLabel</class>
+   <extends>QLabel</extends>
+   <header>accountlabel.h</header>
+  </customwidget>
   <customwidget>
    <class>BusyWidget</class>
    <extends></extends>

@@ -1996,6 +1996,11 @@ void GCMainDlg::doClearButton()
 
 void GCMainDlg::doBookmark()
 {
+    doBookmarkAt(ui_.le_topic->mapToGlobal(ui_.le_topic->rect().bottomRight()));
+}
+
+void GCMainDlg::doBookmarkAt(const QPoint &globalPos)
+{
     BookmarkManager *bm = account()->bookmarkManager();
     if (!bm->isAvailable()) {
         return;
@@ -2078,7 +2083,7 @@ void GCMainDlg::doBookmark()
     });
 
     menu->addAction(wa);
-    menu->popup(ui_.le_topic->mapToGlobal(QPoint(ui_.le_topic->width() - dlg->width(), ui_.le_topic->height())));
+    menu->popup(globalPos - QPoint(menu->sizeHint().width(), 0));
 }
 
 void GCMainDlg::configureRoom()

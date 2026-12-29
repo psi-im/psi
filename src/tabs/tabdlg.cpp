@@ -218,16 +218,15 @@ void TabDlg::showTabMenu(int tab, QPoint pos, QContextMenuEvent *event)
     if (page) {
         QAction *d = nullptr;
         QAction *h = tabMenu_->addAction(tr("Hide Tab"));
-        if (userManagement_) {
-            d = tabMenu_->addAction(tr("Detach Tab"));
-        }
-
         QAction *c = tabMenu_->addAction(tr("Close Tab"));
 
         QHash<QAction *, TabDlg *> sentTos;
         if (userManagement_) {
             QMenu *sendTo = new QMenu(tabMenu_);
             sendTo->setTitle(tr("Send Tab To"));
+            d = sendTo->addAction(tr("New Window"));
+            d->setEnabled(tabWidget_->count() > 1);
+            sendTo->addSeparator();
             for (TabDlg *tabSet : tabManager_->tabSets()) {
                 QAction *act = sendTo->addAction(tabSet->desiredCaption());
                 if (tabSet == this)
