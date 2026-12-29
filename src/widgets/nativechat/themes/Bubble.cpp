@@ -86,7 +86,7 @@ public:
     int  textColumns() const { return textColumns_; }
     void setTextColumns(int columns)
     {
-        textColumns_ = qBound(10, columns, 1000);
+        textColumns_ = columns == 0 ? 0 : qBound(10, columns, 1000);
         updateMaximumWidth();
     }
 
@@ -212,18 +212,17 @@ private:
 
     void updatePlacement()
     {
-        if (!row_) {
-            setMaximumWidth(naturalLimit_);
-            return;
-        }
-        const int width = row_->width();
-        setMaximumWidth(qMin(naturalLimit_, qMax(1, width * 85 / 100)));
-        if (!flow_)
+        int limit = textColumns_ == 0 ? QWIDGETSIZE_MAX : naturalLimit_;
+        if (row_ && textColumns_ != 0)
+            limit = qMin(limit, qMax(1, row_->width() * 85 / 100));
+        setMaximumWidth(limit);
+        if (!row_ || !flow_)
             return;
 
         // Compare against the uncapped width of a regular message, even for
         // tailless actions. Short messages and selection must not move the split.
-        const bool trailing = allowTrailing_ && width <= 2 * (textWidth_ + 2 * Padding + TailWidth);
+        const bool trailing = allowTrailing_
+            && (textColumns_ == 0 || row_->width() <= 2 * (textWidth_ + 2 * Padding + TailWidth));
         const auto direction = trailing ? QBoxLayout::RightToLeft : QBoxLayout::LeftToRight;
         if (flow_->direction() != direction) {
             flow_->setDirection(direction);
@@ -379,7 +378,8 @@ class BubbleRenderer final : public NativeChatMessageRenderer {
 public:
     explicit BubbleRenderer(BubbleOptions options) : options_(options)
     {
-        options_.columns = qBound(BubbleOptions::MinColumns, options.columns, BubbleOptions::MaxColumns);
+        if (options.columns != 0)
+            options_.columns = qBound(BubbleOptions::MinColumns, options.columns, BubbleOptions::MaxColumns);
     }
 
     NativeChatPartOptions partOptions(const NativeChatMessageInfo &) const override

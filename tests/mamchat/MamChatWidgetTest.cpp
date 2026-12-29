@@ -5453,6 +5453,29 @@ private slots:
         QCOMPARE(bubble(1)->property("tailSide").toString(), QStringLiteral("right"));
     }
 
+    void bubbleThemeUnlimitedWidth()
+    {
+        MamChatWidget list;
+        list.resize(1800, 600);
+        list.setHistoryLoading(true);
+        list.setTheme(NativeChatBuiltins::bubble({ 0, true }));
+        list.appendMessage(message(QStringLiteral("own"), QStringLiteral("Hi"), 1, true));
+        list.appendMessage(message(QStringLiteral("peer"), QStringLiteral("Long message ").repeated(100), 2));
+        list.show();
+        QTRY_VERIFY(list.itemWidget(0) && list.itemWidget(1));
+        auto *own = list.itemWidget(0)->findChild<QWidget *>(QStringLiteral("mamBubble"));
+        auto *row = list.itemWidget(1);
+        auto *peer = row->findChild<QWidget *>(QStringLiteral("mamBubble"));
+        QVERIFY(own && peer);
+        QCOMPARE(own->property("tailSide").toString(), QStringLiteral("right"));
+        QVERIFY(own->width() < list.width() / 3);
+        QCOMPARE(peer->property("textColumns").toInt(), 0);
+        QTRY_VERIFY(peer->width() > row->width() * 85 / 100);
+        list.resize(750, 600);
+        QTRY_VERIFY(peer->width() <= row->width());
+        QTRY_VERIFY(peer->width() > row->width() * 85 / 100);
+    }
+
     void bubbleThemeAlignsOwnMessagesAndLimitsWidth()
     {
         MamChatWidget list;
