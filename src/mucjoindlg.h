@@ -78,6 +78,7 @@ private:
 
     QTimer *historyLookup_ = nullptr;
     void cancelHistoryLookup();
+    XMPP::Jid normalizeRoomAddress();
     void sendJoin(const XMPP::Jid &room, const QString &password, const QDateTime &last);
     void disableWidgets();
     void enableWidgets();

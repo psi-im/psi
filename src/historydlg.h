@@ -173,6 +173,7 @@ private:
     QString                  getCurrentAccountId() const;
     HistoryContactListModel *contactListModel();
     void                     setShortcuts();
+    bool                     updateContactActions();
     void                     configureScope();
     bool                     serverMode() const;
     bool                     canUseServer() const;
