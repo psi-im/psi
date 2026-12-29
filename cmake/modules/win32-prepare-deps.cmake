@@ -108,6 +108,9 @@ if(WIN32)
         endforeach()
     endif()
     if(NOT IRIS_BUNDLED_QCA)
+        if(NOT "${PSI_WINDOWS_PROFILE}" MATCHES "^(|modern|legacy-win7|msvc)$")
+            message(FATAL_ERROR "Unknown Windows deployment profile: ${PSI_WINDOWS_PROFILE}")
+        endif()
         set(qca_name qca)
         set(qca_target Qca::Qca)
         if(TARGET Qca3::Qca)
@@ -557,7 +560,8 @@ if(WIN32)
     if(NOT IRIS_BUNDLED_QCA)
         add_custom_command(TARGET ${LIBS_TARGET} POST_BUILD
             COMMAND "${CMAKE_COMMAND}" "-DROOT=${DEPS_INSTALL_PREFIX}" "-DSEARCH_DIRS=${qca_paths}"
-                "-DDEBUG_SUFFIX=${D}" -P "${CMAKE_CURRENT_LIST_DIR}/windows-runtime.cmake"
+                "-DPROFILE=${PSI_WINDOWS_PROFILE}" "-DDEBUG_SUFFIX=${D}"
+                -P "${CMAKE_CURRENT_LIST_DIR}/windows-runtime.cmake"
             VERBATIM)
     endif()
 endif()
