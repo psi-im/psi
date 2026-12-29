@@ -26,6 +26,8 @@ QString chatPrefix(bool groupChat)
     return groupChat ? QStringLiteral("options.ui.muc.") : QStringLiteral("options.ui.chat.");
 }
 
+const QString plainQuotesKey = QStringLiteral("classic.plain-quotes");
+const QString compactCopyKey = QStringLiteral("classic.compact-copy");
 const QString classicGapKey = QStringLiteral("classic.message-gap");
 
 int classicGap(const QString &prefix)
@@ -47,20 +49,40 @@ public:
         gap_->setSuffix(NativeChatViewThemeProvider::tr(" px"));
         form->addRow(NativeChatViewThemeProvider::tr("Space between messages:"), gap_);
         connect(gap_, qOverload<int>(&QSpinBox::valueChanged), this, &OptionsTab::dataChanged);
+        plainQuotes_ = new QCheckBox(NativeChatViewThemeProvider::tr("Show quotes with > in messages and replies"), panel);
+        compactCopy_ = new QCheckBox(
+            NativeChatViewThemeProvider::tr("Use Classic text selection and compact copying"), panel);
+        compactCopy_->setToolTip(NativeChatViewThemeProvider::tr(
+            "Drag between messages to select parts of the first and last lines. "
+            "Copy whole messages with the time and nickname on the same line."));
+        for (auto *box : { plainQuotes_, compactCopy_ }) {
+            form->addRow(box);
+            connect(box, &QCheckBox::toggled, this, &OptionsTab::dataChanged);
+        }
         return panel;
     }
 
     void restoreOptions() override
     {
-        const QSignalBlocker blocker(gap_);
+        const QSignalBlocker blocker(gap_), quotes(plainQuotes_), copy(compactCopy_);
+        plainQuotes_->setChecked(PsiOptions::instance()->getOption(prefix_ + plainQuotesKey).toBool());
+        compactCopy_->setChecked(PsiOptions::instance()->getOption(prefix_ + compactCopyKey).toBool());
         gap_->setValue(classicGap(prefix_));
     }
 
-    void applyOptions() override { PsiOptions::instance()->setOption(prefix_ + classicGapKey, gap_->value()); }
+    void applyOptions() override
+    {
+        auto *options = PsiOptions::instance();
+        options->setOption(prefix_ + classicGapKey, gap_->value());
+        options->setOption(prefix_ + plainQuotesKey, plainQuotes_->isChecked());
+        options->setOption(prefix_ + compactCopyKey, compactCopy_->isChecked());
+    }
 
 private:
     const QString prefix_;
-    QSpinBox *gap_ = nullptr;
+    QSpinBox  *gap_ = nullptr;
+    QCheckBox *plainQuotes_ = nullptr;
+    QCheckBox *compactCopy_ = nullptr;
 };
 
 BubbleOptions bubbleOptions(const QString &prefix)
@@ -186,6 +208,14 @@ QString NativeChatViewThemeProvider::optionsDescription() const { return tr("Cho
 void configureNativeChat(MamChatWidget *view, PsiAccount *account, bool groupChat)
 {
     view->setMediaOpener(account->fileSharingDeviceOpener());
+    const auto applyBehavior = [view](const QString &key) {
+        if (key.isEmpty() || key == QLatin1String("options.ui.chat.smooth-scrolling"))
+            view->setSmoothScrollingEnabled(PsiOptions::instance()->getOption("options.ui.chat.smooth-scrolling").toBool());
+        if (key.isEmpty() || key == QLatin1String("options.ui.chat.show-reactions"))
+            view->setReactionsEnabled(PsiOptions::instance()->getOption("options.ui.chat.show-reactions").toBool());
+    };
+    applyBehavior({});
+    QObject::connect(PsiOptions::instance(), &PsiOptions::optionChanged, view, applyBehavior);
 #ifndef Q_OS_LINUX
     // Linux already has its native primary selection; leave that behavior alone.
     const QString autoCopy = QStringLiteral("options.ui.automatically-copy-selected-text");
@@ -227,7 +257,9 @@ void configureNativeChat(MamChatWidget *view, PsiAccount *account, bool groupCha
     const auto apply = [view, themeId, prefix] {
         const auto id = themeId();
         if (id == QLatin1String("classic"))
-            view->setTheme(NativeChatBuiltins::classic(classicGap(prefix())));
+            view->setTheme(NativeChatBuiltins::classic(classicGap(prefix())),
+                           PsiOptions::instance()->getOption(prefix() + plainQuotesKey).toBool(),
+                           PsiOptions::instance()->getOption(prefix() + compactCopyKey).toBool());
         else if (id == QLatin1String("bubble"))
             view->setTheme(NativeChatBuiltins::bubble(bubbleOptions(prefix())));
         else
@@ -239,7 +271,7 @@ void configureNativeChat(MamChatWidget *view, PsiAccount *account, bool groupCha
                      [apply, themeId, prefix](const QString &name) {
         const auto base = prefix();
         if (name == base + QStringLiteral("native-theme")
-            || (name == base + classicGapKey && themeId() == QLatin1String("classic"))
+            || (name.startsWith(base + QStringLiteral("classic.")) && themeId() == QLatin1String("classic"))
             || (name.startsWith(base + QStringLiteral("bubble.")) && themeId() == QLatin1String("bubble")))
             apply();
     });

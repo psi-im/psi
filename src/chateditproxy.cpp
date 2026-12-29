@@ -107,6 +107,13 @@ bool ChatEditProxy::eventFilter(QObject *target, QEvent *event)
     return true;
 }
 
+void ChatEditProxy::setPlainQuotes(bool enabled)
+{
+    plainQuotes_ = enabled;
+    if (!textEdit_->isCorrection())
+        refreshReplyPreview();
+}
+
 void ChatEditProxy::setReply(const ChatReply &reply)
 {
     if (!reply.isValid())
@@ -133,8 +140,9 @@ void ChatEditProxy::refreshReplyPreview()
         return;
     }
     replyPreview_->setDismissToolTip(tr("Cancel reply"));
-    replyPreview_->setContent(reply_.author.isEmpty() ? tr("Reply") : tr("Reply to %1").arg(reply_.author),
-                              reply_.text);
+    const auto title = plainQuotes_ ? reply_.author
+        : reply_.author.isEmpty() ? tr("Reply") : tr("Reply to %1").arg(reply_.author);
+    replyPreview_->setContent(title, reply_.text, plainQuotes_);
     replyPreview_->show();
     refreshReplyTimestamp();
 }

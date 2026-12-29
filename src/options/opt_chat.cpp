@@ -80,6 +80,8 @@ void OptionsTabChat::applyOptions()
     o->setOption("options.ui.chat.alert-for-already-open-chats", d->ck_alertOpenChats->isChecked());
     o->setOption("options.ui.chat.raise-chat-windows-on-new-messages", d->ck_raiseChatWindow->isChecked());
     o->setOption("options.ui.chat.switch-tab-on-new-messages", d->ck_switchTabOnMessage->isChecked());
+    o->setOption("options.ui.chat.smooth-scrolling", d->ck_smoothScrolling->isChecked());
+    o->setOption("options.ui.chat.show-reactions", d->ck_showReactions->isChecked());
     o->setOption("options.ui.chat.use-small-chats", d->ck_smallChats->isChecked());
     o->setOption(QString::fromLatin1(ChatTimestamp::OptionKey), d->cb_timestampMode->currentData().toString());
     o->setOption("options.ui.chat.show-status-changes", d->ck_showStatusChanges->isChecked());
@@ -121,6 +123,8 @@ void OptionsTabChat::restoreOptions()
     d->ck_alertOpenChats->setChecked(o->getOption("options.ui.chat.alert-for-already-open-chats").toBool());
     d->ck_raiseChatWindow->setChecked(o->getOption("options.ui.chat.raise-chat-windows-on-new-messages").toBool());
     d->ck_switchTabOnMessage->setChecked(o->getOption("options.ui.chat.switch-tab-on-new-messages").toBool());
+    d->ck_smoothScrolling->setChecked(o->getOption("options.ui.chat.smooth-scrolling").toBool());
+    d->ck_showReactions->setChecked(o->getOption("options.ui.chat.show-reactions").toBool());
     d->ck_smallChats->setChecked(o->getOption("options.ui.chat.use-small-chats").toBool());
     const QString timeMode = ChatTimestamp::optionValue(ChatTimestamp::fromOption(
         o->getOption(QString::fromLatin1(ChatTimestamp::OptionKey)).toString()));

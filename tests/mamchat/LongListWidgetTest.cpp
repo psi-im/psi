@@ -9,6 +9,7 @@
 #include <QEvent>
 #include <QWheelEvent>
 #include <QScrollBar>
+#include <QScroller>
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 #include <QEnterEvent>
 #endif
@@ -261,9 +262,44 @@ private slots:
         up();
         QCOMPARE(bar->value(), bottom);
         QTRY_COMPARE(bar->value(), bottom - 240);
+
+        // A steady stream of pulses must move the viewport before input stops.
+        QElapsedTimer burst;
+        burst.start();
+        int pulses = 0;
+        while (burst.elapsed() < 80 && pulses < 40) {
+            up();
+            ++pulses;
+            QTest::qWait(3);
+        }
+        QVERIFY(bar->value() < bottom - 240);
+        QTRY_COMPARE(bar->value(), bottom - 240 - 120 * pulses);
         up();
         list.scrollToEnd();
         QTest::qWait(250);
+        QCOMPARE(bar->value(), bar->maximum());
+    }
+
+    void touchFlickStopsOnNavigation()
+    {
+        TestLongListWidget list;
+        list.resize(460, 320);
+        list.setDefaultItemHeight(80);
+        list.setItemCount(100);
+        list.setRangeAvailable(0, 99);
+        list.show();
+        list.scrollToEnd();
+        settleEvents();
+        auto* bar = list.verticalScrollBar();
+        auto* scroller = QScroller::scroller(list.viewport());
+        const int bottom = bar->value();
+        scroller->handleInput(QScroller::InputPress, QPointF(100, 30), 100);
+        scroller->handleInput(QScroller::InputMove, QPointF(100, 80), 130);
+        scroller->handleInput(QScroller::InputMove, QPointF(100, 150), 160);
+        scroller->handleInput(QScroller::InputRelease, QPointF(100, 200), 180);
+        QTRY_VERIFY(bar->value() < bottom);
+        list.scrollToEnd();
+        QCOMPARE(scroller->state(), QScroller::Inactive);
         QCOMPARE(bar->value(), bar->maximum());
     }
 

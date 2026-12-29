@@ -1063,6 +1063,7 @@ GCMainDlg::GCMainDlg(PsiAccount *pa, const Jid &j, TabManager *tabManager) :
     delete ui_.log; // .ui layout placeholder, not a message log.
     // Qt 5 leaves the replacement explicitly hidden after reparenting.
     nativeTimeline_->show();
+    connect(nativeTimeline_, &MamChatWidget::plainQuotesChanged, ui_.mle, &ChatEditProxy::setPlainQuotes);
     configureNativeChat(nativeTimeline_, account(), true);
     installNativeHistoryPayloadLoader(nativeTimeline_, account(), true, [this] { return jid(); },
                                       [this] { return nick(); });

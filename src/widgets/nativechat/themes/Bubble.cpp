@@ -227,8 +227,8 @@ private:
         if (flow_->direction() != direction) {
             flow_->setDirection(direction);
             if (hasSelection_) {
-                auto *selection = flow_->takeAt(trailing ? 0 : flow_->count() - 1);
-                flow_->insertItem(trailing ? flow_->count() : 0, selection);
+                auto *selection = flow_->takeAt(trailing ? flow_->count() - 1 : 0);
+                flow_->insertItem(trailing ? 0 : flow_->count(), selection);
             }
         }
         if (tail_ == NoTail)
@@ -304,8 +304,6 @@ QHBoxLayout *bubbleRowLayout(Canvas &canvas)
     auto *outer = new QHBoxLayout(message);
     outer->setContentsMargins(12, 4, 12, 4);
     outer->setSpacing(6);
-    if (auto *selection = canvas.take(Canvas::Selection))
-        outer->addWidget(selection, 0, Qt::AlignTop);
 
     if (separator) {
         auto *divider = new QWidget(canvas.row());
@@ -405,6 +403,7 @@ public:
             outer->addStretch(1);
             outer->addWidget(bubble, 0, Qt::AlignTop);
             outer->addStretch(1);
+            NativeChatThemeLayout::appendSelection(canvas, outer);
             if (auto *clock = qobject_cast<QLabel *>(canvas.take(Canvas::NoticeTimestamp)))
                 new NoticeClockPositioner(clock, bubble, canvas.row());
             canvas.setActionAnchor(bubble);
@@ -423,11 +422,11 @@ public:
         bubble->column()->addWidget(canvas.take(Canvas::Body), 0, Qt::AlignTop);
         // Keep the bubble directly in the row layout so Qt can measure the
         // height of scaled images on the first layout pass.
-        const bool hasSelection = outer->count() != 0;
         if (avatar)
             outer->addWidget(avatar, 0, Qt::AlignTop);
         outer->addWidget(bubble, 0, Qt::AlignTop);
         outer->addStretch(1);
+        const bool hasSelection = NativeChatThemeLayout::appendSelection(canvas, outer);
         bubble->followRow(canvas.row(), outer, info.local && options_.allowTrailing, hasSelection);
         canvas.setActionAnchor(bubble);
     }

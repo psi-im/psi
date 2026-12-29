@@ -39,6 +39,7 @@ public:
         auto *content = new QWidget(canvas.row());
         content->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
         outer->addWidget(content, 1, Qt::AlignTop);
+        NativeChatThemeLayout::appendSelection(canvas, outer);
         auto *column = new QVBoxLayout(content);
         column->setContentsMargins(0, 0, 0, 0);
         column->setSpacing(3);

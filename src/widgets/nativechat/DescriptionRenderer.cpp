@@ -130,6 +130,7 @@ public:
             if (auto *avatar = canvas.take(Canvas::Avatar))
                 outer->addWidget(avatar, 0, Qt::AlignTop);
             outer->addWidget(content, 1, Qt::AlignTop);
+            NativeChatThemeLayout::appendSelection(canvas, outer);
             auto *column = new QVBoxLayout(content);
             column->setContentsMargins(0, 0, 0, 0);
             column->setSpacing(3);
@@ -140,6 +141,7 @@ public:
         }
 
         outer->addWidget(content, 1, Qt::AlignTop);
+        NativeChatThemeLayout::appendSelection(canvas, outer);
         QHash<QString, QWidget *> elements;
         for (const auto &slot : slots_)
             if (auto *part = canvas.take(slotParts().value(slot)))

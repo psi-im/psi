@@ -47,8 +47,8 @@ private slots:
     {
         ScrollMomentum motion;
         QVERIFY(motion.impulse(-120, -500, 500, 0));
-        const int first = motion.advance(0.5, 90);
-        QCOMPARE(first, -105);
+        const int first = motion.advance(0.5, 63);
+        QCOMPARE(first, -90);
         QVERIFY(motion.impulse(-120, -500, 500, 90));
         QCOMPARE(first + motion.advance(1, 280), -240);
         QVERIFY(motion.impulse(-120, -500, 500, 300));

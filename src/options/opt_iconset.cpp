@@ -536,7 +536,7 @@ QWidget *OptionsTabIconsetEmoticons::widget()
 
     d->ck_useEmoticons->setToolTip(
         tr("<P>Emoticons are short sequences of characters that are used to convey an emotion or idea.</P>"
-           "<P>Enable this option if you want Psi to replace common emoticons with a graphical image.</P>"
+           "<P>Enable this option to convert typed smileys to emoji and show graphical emoticons in messages.</P>"
            "<P>For example, <B>:-)</B> would be replaced by <icon name=\"psi/smile\"></P>"));
 
     // TODO: add ToolTip

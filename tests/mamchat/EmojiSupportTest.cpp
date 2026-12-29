@@ -23,6 +23,7 @@
 // behavior is exercised without requiring accounts or Psi application state.
 class TestEmojiComposer : public QTextEdit {
 public:
+    void setEnabledSmileys(bool enabled) { conversion_.setEnabled(enabled); }
     bool sent = false;
 
 protected:
@@ -471,6 +472,20 @@ private slots:
             QCOMPARE(result.first, 0);
             QVERIFY(result.second.isEmpty());
         }
+    }
+
+    void disablingSmileysKeepsAliasesAndClearsUndo()
+    {
+        TestEmojiComposer editor;
+        editor.setEnabledSmileys(false);
+        QTest::keyClicks(&editor, ":) :-)");
+        QCOMPARE(editor.toPlainText(), QStringLiteral(":) :-)"));
+        editor.setEnabledSmileys(true);
+        QTest::keyClicks(&editor, " :)");
+        QCOMPARE(editor.toPlainText(), QString::fromUtf8(":) :-) 🙂"));
+        editor.setEnabledSmileys(false);
+        QTest::keyClick(&editor, Qt::Key_Backspace);
+        QCOMPARE(editor.toPlainText(), QStringLiteral(":) :-) "));
     }
 
     void convertsImmediatelyBeforeEnterOrPunctuation()

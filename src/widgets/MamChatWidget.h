@@ -127,7 +127,8 @@ public:
     bool           isGroupChat() const { return groupChat_; }
     // Without a renderer, the theme is laid out from its description alone.
     // A renderer must outlive the rows it builds (see nativechatrenderer.h).
-    void           setTheme(const NativeChatTheme &theme);
+    void           setTheme(const NativeChatTheme &theme, bool plainQuotes = false, bool compactCopy = false);
+    void           setReactionsEnabled(bool enabled);
     void           setTimestampMode(ChatTimestamp::Mode mode);
     ChatTimestamp::Mode timestampMode() const { return timestampMode_; }
     void           setAvatarResolver(std::function<QPixmap(const MessageView &)> resolver);
@@ -193,6 +194,7 @@ public:
 
 signals:
     void groupChatChanged();
+    void plainQuotesChanged(bool enabled);
     void textSearchCompleted(bool found);
     void closeFindBarRequested();
     void historyPayloadUnavailable();
@@ -270,6 +272,9 @@ private:
     QPixmap                   backgroundImage_;
     NativeChatTheme::ImageMode backgroundImageMode_ = NativeChatTheme::Tile;
     QPixmap                   scaledBackground_;
+    bool                      reactionsEnabled_ = true;
+    bool                      plainQuotes_ = false;
+    bool                      compactCopy_ = false;
     bool                      messageIcons_ = true;
     QColor                    sentColor_;
     QColor                    receivedColor_;
@@ -361,7 +366,7 @@ private:
     void                                          updateRowPalette(QFrame *row, bool selected);
     QString plainMessage(const Row &) const;
     QString searchablePlainText(const Row &);
-    QString copiedMessage(const Row &) const;
+    QString copiedMessage(const Row &, bool compact) const;
     QMenu *createMessageContextMenu(const QString &key, QWidget *target, const QPoint &globalPosition);
     QMenu *createSelectionContextMenu();
     bool canDeleteMessageLocally(const Row &row) const;
@@ -428,6 +433,7 @@ private:
     struct SelectionCopy {
         QStringList keys;
         QString text;
+        bool compact = false;
         quint64 generation = 0, selectionRevision = 0;
         int offset = 0;
     };
@@ -510,6 +516,16 @@ private:
     bool    searchCaseSensitive_ = false;
     void updateTextSearchHighlight(int index, QWidget *row);
 
+    // Only the two ends of a Classic text drag can be partial. Keep their
+    // offsets and excerpts independent of the lifetime of virtualized rows.
+    struct TextEdge {
+        int start = 0, end = 0;
+        quint64 revision = 0;
+        QString text;
+    };
+    QHash<QString, TextEdge> textEdges_;
+    int pressedTextPosition_ = -1;
+    void selectRange(int first, int last, QHash<QString, TextEdge> edges);
     QSet<QString> selectedKeys_;
     QString       selectionAnchorKey_;
     QString       pressedKey_;

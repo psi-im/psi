@@ -21,7 +21,7 @@ public:
     // An invalid text color restores normal Qt palette inheritance.
     void setColors(const QColor &barColor, const QColor &textColor = {});
     void setLinkColor(const QColor &color);
-    void setContent(const QString &title, const QString &text);
+    void setContent(const QString &title, const QString &text, bool plainQuote = false);
     // The time belongs to the quoted original, not the reply. Empty means
     // the original timestamp is unknown (e.g. an unresolved XEP-0461 reply).
     void setTimestamp(const QString &text, const QString &fullTime = {});
