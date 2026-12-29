@@ -72,6 +72,7 @@
 #include <QToolButton>
 #include <QUrlQuery>
 #include <QTextBlockFormat>
+#include <QTextBoundaryFinder>
 #include <QTextImageFormat>
 #include <QTextFragment>
 #include <QTextDocument>
@@ -4752,9 +4753,11 @@ void MamChatWidget::setNicknameColorResolver(std::function<QColor(const MessageV
 
 void MamChatWidget::refreshNicknameColors() { restyleRows(); }
 
-void MamChatWidget::setAvatarResolver(std::function<QPixmap(const MessageView &)> resolver)
+void MamChatWidget::setAvatarResolver(std::function<QPixmap(const MessageView &)> resolver,
+                                      std::function<QString()> localName)
 {
-    avatarResolver_ = std::move(resolver);
+    avatarResolver_  = std::move(resolver);
+    localAvatarName_ = std::move(localName);
     refreshAvatars();
 }
 
@@ -4772,13 +4775,23 @@ void MamChatWidget::updateAvatar(QLabel *label, const MessageView &message)
     clip.addRoundedRect(QRectF(0, 0, size, size), 6, 6);
     painter.setClipPath(clip);
     if (source.isNull()) {
-        painter.fillRect(QRect(0, 0, size, size), palette().brush(QPalette::Highlight));
-        painter.setPen(palette().color(QPalette::HighlightedText));
+        // Rows can be materialized while the window is inactive or disabled.
+        painter.fillRect(QRect(0, 0, size, size), palette().brush(QPalette::Active, QPalette::Highlight));
+        painter.setPen(palette().color(QPalette::Active, QPalette::HighlightedText));
         QFont initial = font();
         initial.setPixelSize(qMax(12, size / 2));
         painter.setFont(initial);
-        const QString nick = message.nick().isEmpty() ? (message.isLocal() ? tr("Me") : tr("Message")) : message.nick();
-        painter.drawText(QRect(0, 0, size, size), Qt::AlignCenter, nick.left(1).toUpper());
+        QString nick = message.nick().trimmed();
+        // Keep room identities separate from the account's personal nickname.
+        if (message.isLocal() && localAvatarName_ && (!groupChat_ || nick.isEmpty())) {
+            const auto local = localAvatarName_().trimmed();
+            if (!local.isEmpty())
+                nick = local;
+        }
+        if (nick.isEmpty())
+            nick = message.isLocal() ? tr("Me") : tr("Message");
+        QTextBoundaryFinder boundaries(QTextBoundaryFinder::Grapheme, nick);
+        painter.drawText(QRect(0, 0, size, size), Qt::AlignCenter, nick.left(boundaries.toNextBoundary()).toUpper());
     } else {
         const auto  scaled = source.scaled(picture.size(), Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
         const QRect crop((scaled.width() - picture.width()) / 2, (scaled.height() - picture.height()) / 2,

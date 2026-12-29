@@ -131,7 +131,8 @@ public:
     void           setReactionsEnabled(bool enabled);
     void           setTimestampMode(ChatTimestamp::Mode mode);
     ChatTimestamp::Mode timestampMode() const { return timestampMode_; }
-    void           setAvatarResolver(std::function<QPixmap(const MessageView &)> resolver);
+    void           setAvatarResolver(std::function<QPixmap(const MessageView &)> resolver,
+                                     std::function<QString()> localName = {});
     void           setNicknameColorResolver(std::function<QColor(const MessageView &)> resolver);
     void           refreshNicknameColors();
     void           refreshAvatars();
@@ -405,6 +406,7 @@ private:
     // Keep opened temporary attachments on disk for the lifetime of this chat.
     QList<std::shared_ptr<QTemporaryDir>>         openedTemporaryFiles_;
     std::function<QPixmap(const MessageView &)>   avatarResolver_;
+    std::function<QString()>                      localAvatarName_;
     std::function<QColor(const MessageView &)>    nicknameColorResolver_;
     int                                           indexOfKey(const QString &key) const;
     void                                          refreshSelection();

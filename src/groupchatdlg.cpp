@@ -1076,7 +1076,7 @@ GCMainDlg::GCMainDlg(PsiAccount *pa, const Jid &j, TabManager *tabManager) :
     // (including a null one) inside the timeline.
     nativeTimeline_->setAvatarResolver([this](const MessageView &message) {
         return account()->avatarFactory()->getMucAvatar(jid().withResource(message.nick()));
-    });
+    }, [this] { return nick(); });
     connect(nativeTimeline_, &MamChatWidget::outgoingReactions, this, &GCMainDlg::outgoingReactions);
     connect(nativeTimeline_, &MamChatWidget::outgoingMessageRetraction, this, &GCMainDlg::sendMessageRetraction);
     connect(nativeTimeline_, &MamChatWidget::moderatedRetractionRequested, this, &GCMainDlg::sendModeratedRetraction);
