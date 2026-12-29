@@ -479,6 +479,7 @@ ContactListModel::ContactListModel(PsiContactList *contactList, QObject *parent)
     connect(d->contactList, SIGNAL(showAgentsChanged(bool)), SIGNAL(showTransportsChanged()));
     connect(d->contactList, SIGNAL(rosterRequestFinished()), SLOT(rosterRequestFinished()));
     connect(d->contactList, SIGNAL(contactSortStyleChanged(QString)), SIGNAL(contactSortStyleChanged()));
+    connect(contactList, &PsiContactList::accountOrderChanged, this, &ContactListModel::contactSortStyleChanged);
 }
 
 ContactListModel::~ContactListModel() { delete d; }

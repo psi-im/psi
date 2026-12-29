@@ -311,6 +311,7 @@ void PsiContactList::setAccountsOrder(QList<PsiAccount *> accounts)
         }
     }
     if (needSave) {
+        emit accountOrderChanged();
         emit saveAccounts();
     }
 }

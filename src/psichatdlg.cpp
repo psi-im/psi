@@ -815,11 +815,10 @@ void PsiChatDlg::initUi()
         updateAutojidIcon();
         connect(act_autojid, SIGNAL(triggered()), SLOT(doSwitchJidMode()));
         le_autojid->addAction(act_autojid);
-
-        QAction *act_copy_user_jid = new QAction(tr("Copy user JID"), this);
-        le_autojid->addAction(act_copy_user_jid);
-        connect(act_copy_user_jid, SIGNAL(triggered()), SLOT(copyUserJid()));
     }
+    auto *copyJid = new QAction(tr("Copy user JID"), this);
+    le_autojid->addAction(copyJid);
+    connect(copyJid, &QAction::triggered, this, &PsiChatDlg::copyUserJid);
 
     ui_.lb_ident->setAccount(account());
     ui_.lb_ident->setShowJid(false);
@@ -1074,7 +1073,10 @@ void PsiChatDlg::updateCallAction()
     ui_.tb_voice->setPopupMode(mode);
 }
 
-void PsiChatDlg::copyUserJid() { QApplication::clipboard()->setText(jid().bare()); }
+void PsiChatDlg::copyUserJid()
+{
+    QApplication::clipboard()->setText(isRoomOccupantChat() ? jid().full() : jid().bare());
+}
 
 void PsiChatDlg::updateContactAdding(const Jid &j)
 {

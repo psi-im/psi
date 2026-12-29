@@ -39,6 +39,7 @@
 
 #include <QApplication>
 #include <QClipboard>
+#include <QCursor>
 #include <QFileDialog>
 #include <QInputDialog>
 #include <QMessageBox>
@@ -193,11 +194,12 @@ PsiContactMenu::Private::Private(PsiContactMenu *menu, PsiContact *_contact) :
     _copyMucJid = new IconAction(tr("Copy Groupchat JID"), "", tr("Copy Groupchat JID"), 0, this);
     connect(_copyMucJid, SIGNAL(triggered(bool)), SLOT(copyJid()));
 
-    mucAddToBookmarks = new IconAction(tr("Add To Bookmarks"), this, "psi/bookmark_add");
-    QObject::connect(mucAddToBookmarks, &QAction::triggered, this, [this](bool) {
-        GCMainDlg *gc = contact_->account()->findDialog<GCMainDlg *>(contact_->jid());
-        if (gc)
-            gc->doBookmark();
+    mucBookmarkAction_ = new QAction(this);
+    connect(mucBookmarkAction_, &QAction::triggered, this, [this] {
+        if (contact_) {
+            if (auto *gc = contact_->account()->findDialog<GCMainDlg *>(contact_->jid()))
+                gc->doBookmarkAt(QCursor::pos());
+        }
     });
 
     auto *showLog = new IconAction(tr("Show XMPP Log"), this, "psi/xml");
@@ -275,8 +277,7 @@ PsiContactMenu::Private::Private(PsiContactMenu *menu, PsiContact *_contact) :
         menu_->addSeparator();
 
         _advancedMenu = menu_->addMenu(tr("Advanc&ed"));
-        if (!contact_->isPrivate())
-            _advancedMenu->addAction(_copyUserJid);
+        _advancedMenu->addAction(_copyUserJid);
         _advancedMenu->addAction(showLog);
         _advancedMenu->addAction(customStatusAction_);
         _advancedMenu->addAction(visibleAction_);
@@ -294,7 +295,7 @@ PsiContactMenu::Private::Private(PsiContactMenu *menu, PsiContact *_contact) :
         menu_->addAction(mucLeaveAction_);
         menu_->addSeparator();
         menu_->addAction(vcardAction_);
-        menu_->addAction(mucAddToBookmarks);
+        menu_->addAction(mucBookmarkAction_);
         menu_->addAction(customStatusAction_);
         menu_->addAction(_copyMucJid);
         menu_->addAction(showLog);
@@ -311,7 +312,10 @@ void PsiContactMenu::Private::updateActions()
 
     if (contact_->isConference()) {
         auto bm = contact_->account()->bookmarkManager();
-        mucAddToBookmarks->setVisible(bm->isAvailable() && bm->indexOfConference(contact_->jid()) == -1);
+        const bool saved = bm->isAvailable() && bm->isBookmarked(contact_->jid());
+        mucBookmarkAction_->setVisible(bm->isAvailable());
+        mucBookmarkAction_->setText(saved ? tr("Edit Bookmark") : tr("Add To Bookmarks"));
+        mucBookmarkAction_->setIcon(IconsetFactory::icon(saved ? "psi/bookmarks" : "psi/bookmark_add").icon());
         updateBlockActionState();
         return;
     }
@@ -661,7 +665,11 @@ void PsiContactMenu::Private::openActiveChat(PsiContact *, const XMPP::Jid &jid)
     contact_->account()->actionOpenChatSpecific(jid);
 }
 
-void PsiContactMenu::Private::copyJid() { qApp->clipboard()->setText(contact_->jid().bare()); }
+void PsiContactMenu::Private::copyJid()
+{
+    if (contact_)
+        qApp->clipboard()->setText(contact_->isPrivate() ? contact_->jid().full() : contact_->jid().bare());
+}
 
 void PsiContactMenu::Private::updateBlockActionState()
 {

@@ -98,6 +98,7 @@ void AddUserDlg::init(const QStringList &groups, PsiAccount *pa)
     setAttribute(Qt::WA_DeleteOnClose);
     d     = new Private;
     d->pa = pa;
+    lb_ident->setAccount(pa);
     d->pa->dialogRegister(this);
     d->jt    = nullptr;
     d->tasks = new TaskList;

@@ -39,6 +39,13 @@
         </widget>
        </item>
        <item>
+        <widget class="QPushButton" name="pb_rename">
+         <property name="enabled"><bool>false</bool></property>
+         <property name="text"><string>&amp;Rename</string></property>
+         <property name="autoDefault"><bool>false</bool></property>
+        </widget>
+       </item>
+       <item>
         <widget class="IconButton" name="pb_remove" native="true">
          <property name="text" stdset="0">
           <string>Rem&amp;ove</string>

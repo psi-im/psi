@@ -182,6 +182,11 @@ public:
 
         connect(q->ui_.pb_new, SIGNAL(clicked()), SLOT(addProxy()));
         connect(q->ui_.pb_remove, SIGNAL(clicked()), SLOT(removeProxy()));
+        connect(q->ui_.pb_rename, &QPushButton::clicked, this, [this] {
+            auto *list = q->ui_.lbx_proxy;
+            if (auto *item = list->currentItem())
+                list->editItem(item);
+        });
 
         connect(q->ui_.buttonBox->button(QDialogButtonBox::Save), SIGNAL(clicked()), this, SLOT(accept()));
         connect(q->ui_.buttonBox->button(QDialogButtonBox::Cancel), SIGNAL(clicked()), q, SLOT(reject()));
@@ -282,6 +287,7 @@ public slots:
     {
         Q_UNUSED(previous);
         q->ui_.pb_remove->setEnabled(bool(current));
+        q->ui_.pb_rename->setEnabled(bool(current));
 
         QList<QWidget *> editors = QList<QWidget *>()
             << q->ui_.cb_type << q->ui_.le_host << q->ui_.le_port << q->ui_.le_user << q->ui_.le_pass << q->ui_.le_url
