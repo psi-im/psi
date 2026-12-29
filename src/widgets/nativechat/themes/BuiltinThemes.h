@@ -5,7 +5,9 @@
 class NativeChatThemes;
 namespace NativeChatBuiltins {
 NativeChatTheme modern();
-NativeChatTheme classic();
+inline constexpr int ClassicDefaultGap = 4;
+inline constexpr int ClassicMaxGap = 10;
+NativeChatTheme classic(int messageGap = ClassicDefaultGap);
 struct BubbleOptions {
     static constexpr int MinColumns = 20;
     static constexpr int MaxColumns = 160;

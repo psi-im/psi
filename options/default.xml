@@ -110,6 +110,9 @@
             <chat comment="Chat dialog options">
                 <external-media-player type="QString"></external-media-player>
                 <native-theme type="QString">bubble</native-theme>
+                <classic>
+                    <message-gap type="int" comment="Space between Classic messages in pixels (0-10)">4</message-gap>
+                </classic>
                 <bubble>
                     <columns type="int">80</columns>
                     <allow-trailing type="bool">true</allow-trailing>
@@ -347,6 +350,9 @@ QLineEdit#le_status_text {
                 <roster-restore-width comment="Width the participant list is shown at again after it was hidden" type="int">150</roster-restore-width>
                 <roster-at-left type="bool">false</roster-at-left>
                 <native-theme type="QString">bubble</native-theme>
+                <classic>
+                    <message-gap type="int" comment="Space between Classic messages in pixels (0-10)">4</message-gap>
+                </classic>
                 <bubble>
                     <columns type="int">80</columns>
                     <allow-trailing type="bool">true</allow-trailing>

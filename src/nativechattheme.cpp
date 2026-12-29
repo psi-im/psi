@@ -26,6 +26,43 @@ QString chatPrefix(bool groupChat)
     return groupChat ? QStringLiteral("options.ui.muc.") : QStringLiteral("options.ui.chat.");
 }
 
+const QString classicGapKey = QStringLiteral("classic.message-gap");
+
+int classicGap(const QString &prefix)
+{
+    return PsiOptions::instance()->getOption(prefix + classicGapKey, NativeChatBuiltins::ClassicDefaultGap).toInt();
+}
+
+class ClassicOptionsPage final : public OptionsTab {
+public:
+    ClassicOptionsPage(QObject *parent, bool groupChat) : OptionsTab(parent), prefix_(chatPrefix(groupChat)) { }
+
+    QWidget *widget() override
+    {
+        auto *panel = new QWidget;
+        auto *form = new QFormLayout(panel);
+        form->setContentsMargins(0, 0, 0, 0);
+        gap_ = new QSpinBox(panel);
+        gap_->setRange(0, NativeChatBuiltins::ClassicMaxGap);
+        gap_->setSuffix(NativeChatViewThemeProvider::tr(" px"));
+        form->addRow(NativeChatViewThemeProvider::tr("Space between messages:"), gap_);
+        connect(gap_, qOverload<int>(&QSpinBox::valueChanged), this, &OptionsTab::dataChanged);
+        return panel;
+    }
+
+    void restoreOptions() override
+    {
+        const QSignalBlocker blocker(gap_);
+        gap_->setValue(classicGap(prefix_));
+    }
+
+    void applyOptions() override { PsiOptions::instance()->setOption(prefix_ + classicGapKey, gap_->value()); }
+
+private:
+    const QString prefix_;
+    QSpinBox *gap_ = nullptr;
+};
+
 BubbleOptions bubbleOptions(const QString &prefix)
 {
     auto *options = PsiOptions::instance();
@@ -136,6 +173,8 @@ void NativeChatViewThemeProvider::setCurrentTheme(const QString &id, const QStri
 }
 OptionsTab *NativeChatViewThemeProvider::themeOptions(const QString &id, QObject *parent) const
 {
+    if (id == QLatin1String("classic"))
+        return new ClassicOptionsPage(parent, groupChat_);
     return id == QLatin1String("bubble") ? new BubbleOptionsPage(parent, groupChat_) : nullptr;
 }
 QString NativeChatViewThemeProvider::optionsName() const
@@ -187,8 +226,12 @@ void configureNativeChat(MamChatWidget *view, PsiAccount *account, bool groupCha
     };
     const auto apply = [view, themeId, prefix] {
         const auto id = themeId();
-        view->setTheme(id == QLatin1String("bubble") ? NativeChatBuiltins::bubble(bubbleOptions(prefix()))
-                                                    : NativeChatThemes::instance()->theme(id));
+        if (id == QLatin1String("classic"))
+            view->setTheme(NativeChatBuiltins::classic(classicGap(prefix())));
+        else if (id == QLatin1String("bubble"))
+            view->setTheme(NativeChatBuiltins::bubble(bubbleOptions(prefix())));
+        else
+            view->setTheme(NativeChatThemes::instance()->theme(id));
     };
     apply();
     QObject::connect(view, &MamChatWidget::groupChatChanged, view, apply);
@@ -196,6 +239,7 @@ void configureNativeChat(MamChatWidget *view, PsiAccount *account, bool groupCha
                      [apply, themeId, prefix](const QString &name) {
         const auto base = prefix();
         if (name == base + QStringLiteral("native-theme")
+            || (name == base + classicGapKey && themeId() == QLatin1String("classic"))
             || (name.startsWith(base + QStringLiteral("bubble.")) && themeId() == QLatin1String("bubble")))
             apply();
     });
