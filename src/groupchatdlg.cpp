@@ -1203,8 +1203,6 @@ GCMainDlg::GCMainDlg(PsiAccount *pa, const Jid &j, TabManager *tabManager) :
             connect(account()->psi()->iconSelectPopup(), SIGNAL(emoticonSelected(QString,QString)), d, SLOT(addEmoticon(QString,QString)));
             action->setMenu(pa->psi()->iconSelectPopup());
             ui_.tb_emoticons->setMenu(pa->psi()->iconSelectPopup());
-        } else if (name == QString::fromLatin1("gchat_info")) {
-            connect(action, SIGNAL(triggered()), SLOT(doInfo()));
         } else if (name == QString::fromLatin1("gchat_share_files")) {
             connect(action, &QAction::triggered, this, [this]() { shareFiles(); });
         } else if (name == "gchat_pin_tab") {
@@ -3293,12 +3291,11 @@ void GCMainDlg::setLooks()
 
 void GCMainDlg::updateIdentityVisibility()
 {
-    if (!PsiOptions::instance()->getOption("options.ui.chat.use-small-chats").toBool()) {
-        bool visible = account()->psi()->contactList()->enabledAccounts().count() > 1;
-        ui_.lb_ident->setVisible(visible);
-    } else {
-        ui_.lb_ident->setVisible(false);
-    }
+    const auto *options = PsiOptions::instance();
+    const bool compact  = options->getOption("options.ui.chat.use-small-chats").toBool();
+    ui_.lb_ident->setVisible(!compact && account()->psi()->contactList()->enabledAccounts().count() > 1);
+    ui_.lb_count->setVisible(!compact && options->getOption("options.ui.message.show-character-count").toBool());
+    updateCounter();
 }
 
 void GCMainDlg::setToolbuttons()
@@ -3823,6 +3820,12 @@ void GCMainDlg::buildMenu()
 #endif
 }
 
+void GCMainDlg::updateCounter()
+{
+    if (!ui_.lb_count->isHidden())
+        ui_.lb_count->setNum(int(d->mle()->messageText().length()));
+}
+
 void GCMainDlg::chatEditCreated()
 {
     d->mCmdSite.setInput(ui_.mle->chatEdit());
@@ -3832,6 +3835,7 @@ void GCMainDlg::chatEditCreated()
     ui_.mle->chatEdit()->setDialog(this);
 
     ui_.mle->chatEdit()->installEventFilter(d);
+    connect(d->mle(), &ChatEdit::textChanged, this, &GCMainDlg::updateCounter);
     connect(ui_.mle->chatEdit(), &ChatEdit::fileSharingRequested, this, [this](const QMimeData *data) {
         shareFiles(data);
     });
