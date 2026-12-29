@@ -27,6 +27,7 @@
 
 class Iconset;
 class PsiIcon;
+class QTextEdit;
 
 class IconSelectPopup : public QMenu {
     Q_OBJECT
@@ -43,6 +44,7 @@ public:
     QStringList rankedReactions(int limit = 10) const;
     QPixmap reactionPixmap(const QString &emoji, const QSize &size) const;
     void recordUse(const QString &text);
+    void popupForKeyboard(QTextEdit *editor);
     // An explicit one-shot destination; never emit composer selection signals
     // for a reaction, even if its originating chat has been destroyed.
     void popupForReaction(const QPoint &where, QObject *context, std::function<void(const QString &)> selected);

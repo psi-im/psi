@@ -966,6 +966,7 @@ void PsiChatDlg::setShortcuts()
     if (rttController_)
         rttController_->action()->setShortcuts(ShortcutManager::instance()->shortcuts("alist.chat_rtt"));
 
+    actions_->action("chat_icon")->setShortcuts(ShortcutManager::instance()->shortcuts("alist.chat_icon"));
     actions_->action("chat_clear")->setShortcuts(ShortcutManager::instance()->shortcuts("chat.clear"));
     // typeahead find bar
     actions_->action("chat_find")->setShortcuts(ShortcutManager::instance()->shortcuts("chat.find"));
@@ -1118,6 +1119,8 @@ void PsiChatDlg::initToolButtons()
         } else if (name == QString::fromLatin1("chat_add_contact")) {
             connect(action, SIGNAL(triggered()), SLOT(addContact()));
         } else if (name == QString::fromLatin1("chat_icon")) {
+            connect(action, &QAction::triggered, this,
+                    [this]() { account()->psi()->iconSelectPopup()->popupForKeyboard(chatEdit()); });
             connect(account()->psi()->iconSelectPopup(), SIGNAL(emoticonSelected(QString,QString)), this,
                     SLOT(addEmoticon(QString,QString)));
             action->setMenu(account()->psi()->iconSelectPopup());

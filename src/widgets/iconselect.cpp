@@ -30,6 +30,7 @@
 #include <QKeyEvent>
 #include <QPaintEvent>
 #include <QRegion>
+#include <QTextEdit>
 #include <QToolTip>
 #include <QtMath>
 #include <algorithm>
@@ -281,6 +282,7 @@ public:
             return false;
         int next = active_;
         switch (key) {
+        case Qt::Key_Home: next = 0; break;
         case Qt::Key_Left: next += isRightToLeft() ? 1 : -1; break;
         case Qt::Key_Right: next += isRightToLeft() ? -1 : 1; break;
         case Qt::Key_Down: next += columns_; break;
@@ -716,7 +718,8 @@ public:
     {
         if (object == findBar_ && event->type() == QEvent::KeyPress) {
             const auto key = static_cast<QKeyEvent *>(event)->key();
-            if (key == Qt::Key_Down || key == Qt::Key_Up || key == Qt::Key_Return || key == Qt::Key_Enter)
+            if (key == Qt::Key_Down || key == Qt::Key_Up || key == Qt::Key_Return || key == Qt::Key_Enter
+                || (findBar_->text().isEmpty() && (key == Qt::Key_Left || key == Qt::Key_Right)))
                 return emotsSel_->navigate(key);
         }
         return QObject::eventFilter(object, event);
@@ -868,6 +871,15 @@ void IconSelectPopup::recordUse(const QString &text)
         return;
     d->ranking.recordUse(text);
     emit rankingChanged();
+}
+
+void IconSelectPopup::popupForKeyboard(QTextEdit *editor)
+{
+    if (isVisible())
+        close();
+    d->findBar_->clear();
+    popup(editor->viewport()->mapToGlobal(editor->cursorRect().bottomLeft()));
+    d->emotsSel_->navigate(Qt::Key_Home);
 }
 
 void IconSelectPopup::popupForReaction(const QPoint &where, QObject *context,
