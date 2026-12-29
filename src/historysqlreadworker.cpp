@@ -125,6 +125,11 @@ void HistorySqlReadWorker::read(HistoryReadRequest request)
         }
         emit completed(result);
     };
+    if (request.type == HistoryReadRequest::RecentChats) {
+        result.recentChats = HistoryArchive::recentChats(db_, &error);
+        finish();
+        return;
+    }
     if (request.type == HistoryReadRequest::MediaLinks || request.type == HistoryReadRequest::ChatMediaLinks) {
         result.mediaLinks = request.type == HistoryReadRequest::MediaLinks
             ? HistoryMediaRefs::linksAfter(db_, request.before, request.limit, &error)

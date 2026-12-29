@@ -1909,6 +1909,15 @@ void PsiAccount::clearEventQueue()
     }
 }
 
+void PsiAccount::clearContactEvents(const Jid &jid)
+{
+    // Match the same queue key as cpUpdate(), including the nick for room PMs.
+    d->eventQueue->clear(jid, true);
+    if (auto *item = find(jid))
+        cpUpdate(*item);
+    updateReadNext(jid);
+}
+
 void PsiAccount::forgetLocallyDeletedEvents(const QString &peer, const QStringList &incomingIds,
                                             const QStringList &outgoingIds)
 {

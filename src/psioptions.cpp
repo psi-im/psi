@@ -18,6 +18,7 @@
  */
 
 #include "psioptions.h"
+#include "rostertoolbar.h"
 
 #include "applicationinfo.h"
 #include "atomicxmlfile/atomicxmlfile.h"
@@ -201,9 +202,7 @@ bool PsiOptions::newProfile()
         ToolbarPrefs showContacts;
         showContacts.on   = true;
         showContacts.name = tr("Show contacts");
-        showContacts.keys << "menu_options" << "menu_add_contact" << "view_groups" << "menu_join_groupchat"
-                          << "menu_disco" << "menu_play_sounds"
-                          << "menu_xml_console";
+        showContacts.keys = RosterToolbar::defaultActions();
 
         QList<ToolbarPrefs> toolbars = { chatToolbar, groupchatToolbar, buttons, showContacts };
         for (ToolbarPrefs tb : std::as_const(toolbars)) {
@@ -384,6 +383,7 @@ bool PsiOptions::load(QString file)
     if (!AtomicXmlFile(file).loadDocument(&doc))
         return false;
     auto root = doc.documentElement();
+    RosterToolbar::migrateActivity(root);
     migrateChatOptions(root);
     migrateChatShortcuts(root);
     return loadOptions(root, "options", ApplicationInfo::optionsNS());
@@ -480,6 +480,7 @@ void PsiOptions::getOptionsStorage_finished()
     if (t->success()) {
         QDomElement e = t->options();
         e.setAttribute("xmlns", ApplicationInfo::optionsNS());
+        RosterToolbar::migrateActivity(e);
         migrateChatOptions(e);
         loadOptions(e, "options", ApplicationInfo::optionsNS());
     }

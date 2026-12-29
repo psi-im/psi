@@ -84,6 +84,18 @@ PsiContactMenu::Private::Private(PsiContactMenu *menu, PsiContact *_contact) :
     connect(receiveIncomingEventAction_, SIGNAL(triggered()), SLOT(receiveIncomingEvent()));
     receiveIncomingEventAction_->setShortcuts(ShortcutManager::instance()->shortcuts("contactlist.event"));
 
+    clearEventsAction_ = new QAction(tr("Clear Pending Events…"), this);
+    connect(clearEventsAction_, &QAction::triggered, this, [this]() {
+        if (!contact_)
+            return;
+        QPointer<PsiAccount> account = contact_->account();
+        const auto jid = contact_->jid();
+        const auto question = tr("Clear all pending events for %1?").arg(jid.full().toHtmlEscaped());
+        if (QMessageBox::question(nullptr, tr("Clear Pending Events"), question, QMessageBox::Yes | QMessageBox::No,
+                                  QMessageBox::No) == QMessageBox::Yes && account)
+            account->clearContactEvents(jid);
+    });
+
     sendMessageAction_ = new IconAction(tr("Send &Message"), this, "psi/sendMessage");
     connect(sendMessageAction_, SIGNAL(triggered()), SLOT(sendMessage()));
     sendMessageAction_->setShortcuts(ShortcutManager::instance()->shortcuts("contactlist.message"));
@@ -195,6 +207,7 @@ PsiContactMenu::Private::Private(PsiContactMenu *menu, PsiContact *_contact) :
         _separator1 = menu_->addSeparator();
 
         menu_->addAction(receiveIncomingEventAction_);
+        menu_->addAction(clearEventsAction_);
         _separator2 = menu_->addSeparator();
 
         msgMenu_ = menu_->addMenu(IconsetFactory::icon("psi/sendMessage").icon(), tr("Send &Message"));
@@ -301,6 +314,7 @@ void PsiContactMenu::Private::updateActions()
     customStatusAction_->setEnabled(contact_->account()->isAvailable() && !contact_->isPrivate());
 
     receiveIncomingEventAction_->setVisible(contact_->alerting());
+    clearEventsAction_->setVisible(contact_->alerting());
     _separator2->setVisible(contact_->alerting());
 
     sendMessageToMenu_->menuAction()->setVisible(false);

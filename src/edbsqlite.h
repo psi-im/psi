@@ -84,6 +84,7 @@ public:
     void               setStorageParam(const QString &key, const QString &val) override;
 
     EDBResult            localHistoryPage(const QString &, const XMPP::Jid &, qint64, int) override;
+    void                 requestRecentChats(QObject *, RecentChatsCallback) override;
     void                 requestLocalHistoryPage(const QString &, const XMPP::Jid &, qint64, int, QObject *,
                                                  std::function<void(EDBResult, bool)>) override;
     EDBItemPtr            resolvedHistoryEvent(qint64 eventId) override;
@@ -134,6 +135,7 @@ private:
             Type_append,
             Type_find,
             Type_erase,
+            Type_recentChats,
             Type_local,
             Type_displayed,
             Type_archiveRead,
@@ -186,6 +188,11 @@ private:
         std::function<void(bool, bool)> finished;
     };
     QHash<int, PendingLocalDeletion> pendingLocalDeletion_;
+    struct PendingRecentChats {
+        QPointer<QObject> receiver;
+        RecentChatsCallback finished;
+    };
+    QHash<int, PendingRecentChats> pendingRecentChats_;
     struct PendingLocalPage {
         QPointer<QObject> receiver;
         std::function<void(EDBResult, bool)> finished;

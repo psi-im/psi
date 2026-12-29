@@ -144,6 +144,7 @@ public:
     virtual ContactProfile  *contactProfile() const;
     EventQueue              *eventQueue() const;
     void                     clearEventQueue();
+    void                     clearContactEvents(const XMPP::Jid &jid);
     PsiDisplayedSync         *displayedSync() const;
     void                     forgetLocallyDeletedEvents(const QString &peer, const QStringList &incomingIds,
                                                         const QStringList &outgoingIds);

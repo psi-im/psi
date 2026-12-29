@@ -195,7 +195,7 @@ QString EDBSqLite::rcHistoryQueueStats() const
     add("requests_queued", rlist.size());
     add("pending_writes", pendingWrites_.size());
     add("pending_resolved", pendingResolved_.size());
-    add("pending_reads", pendingReads_.size() + pendingLocalPages_.size() + pendingDisplayedCursors_.size()
+    add("pending_reads", pendingReads_.size() + pendingRecentChats_.size() + pendingLocalPages_.size() + pendingDisplayedCursors_.size()
         + pendingArchiveReads_.size() + pendingResolved_.size() + pendingMessageLookups_.size()
         + pendingMediaStatistics_.size() + pendingMediaLinks_.size() + pendingMediaLinked_.size());
     add("pending_other_writes", pendingArchiveWrites_.size() + pendingLocalDeletion_.size());
@@ -228,6 +228,17 @@ EDBResult EDBSqLite::localHistoryPage(const QString &account, const Jid &peer, q
         return {};
     return decodeLocalRecords(
         HistoryArchive::localRecords(QSqlDatabase::database("history"), account, peer.full(), before, limit));
+}
+
+void EDBSqLite::requestRecentChats(QObject *receiver, RecentChatsCallback finished)
+{
+    if (!receiver)
+        return;
+    auto *r = new item_query_req;
+    r->type = item_query_req::Type_recentChats;
+    r->id = genUniqueId();
+    pendingRecentChats_.insert(r->id, { receiver, std::move(finished) });
+    enqueueRequest(r);
 }
 
 void EDBSqLite::requestLocalHistoryPage(const QString &account, const Jid &peer, qint64 before, int limit,
@@ -818,6 +829,10 @@ void EDBSqLite::setStorageParam(const QString &key, const QString &val)
 
 void EDBSqLite::onHistoryWriteCompleted(HistoryWriteResult written)
 {
+    if (written.success && (written.inserted || !written.localDeletion.hiddenEvents.isEmpty()
+                            || pendingArchiveWrites_.contains(written.id)
+                            || pendingWrites_.value(written.id) == WriteEffect::Erase))
+        emit recentChatsChanged();
     if (written.success && !written.localDeletion.hiddenEvents.isEmpty())
         emit localMessagesDeleted(written.changedKey.account, written.changedKey.peer, written.localDeletion);
     if (pendingLocalDeletion_.contains(written.id)) {
@@ -858,6 +873,12 @@ void EDBSqLite::onHistoryWriteCompleted(HistoryWriteResult written)
 
 void EDBSqLite::onHistoryReadCompleted(HistoryReadResult read)
 {
+    if (pendingRecentChats_.contains(read.id)) {
+        auto pending = pendingRecentChats_.take(read.id);
+        if (pending.receiver)
+            pending.finished(std::move(read.recentChats), read.success);
+        return;
+    }
     if (pendingMediaStatistics_.contains(read.id)) {
         auto pending = pendingMediaStatistics_.take(read.id);
         if (pending.receiver) pending.finished(read.mediaStatistics, read.success);
@@ -1029,6 +1050,10 @@ void EDBSqLite::performRequests()
             auto pending = pendingMediaLinked_.take(r->id);
             if (pending.receiver)
                 pending.finished({}, false);
+        } else if (type == item_query_req::Type_recentChats) {
+            auto pending = pendingRecentChats_.take(r->id);
+            if (pending.receiver)
+                pending.finished({}, false);
         } else if (type == item_query_req::Type_local) {
             auto pending = pendingLocalPages_.take(r->id);
             if (pending.receiver)
@@ -1068,7 +1093,8 @@ void EDBSqLite::performRequests()
         return;
     }
 
-    if (type == item_query_req::Type_get || type == item_query_req::Type_find || type == item_query_req::Type_local
+    if (type == item_query_req::Type_recentChats || type == item_query_req::Type_get
+        || type == item_query_req::Type_find || type == item_query_req::Type_local
         || type == item_query_req::Type_displayed || type == item_query_req::Type_archiveRead
         || type == item_query_req::Type_resolved || type == item_query_req::Type_lookup
         || type == item_query_req::Type_plaintext || type == item_query_req::Type_mediaLinks
@@ -1092,7 +1118,9 @@ void EDBSqLite::performRequests()
         read.eventIds = r->eventIds;
         read.publicationIds = r->publicationIds;
         read.identity         = std::move(r->identity);
-        if (type == item_query_req::Type_mediaLinks)
+        if (type == item_query_req::Type_recentChats)
+            read.type = HistoryReadRequest::RecentChats;
+        else if (type == item_query_req::Type_mediaLinks)
             read.type = HistoryReadRequest::MediaLinks;
         else if (type == item_query_req::Type_chatMediaStatistics)
             read.type = HistoryReadRequest::ChatMediaStatistics;

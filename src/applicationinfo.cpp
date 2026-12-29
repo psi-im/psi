@@ -203,7 +203,7 @@ QString ApplicationInfo::homeDir(ApplicationInfo::HomedirType type)
 
     if (configDir_.isEmpty()) {
         // Try the environment override first
-        configDir_ = QString::fromLocal8Bit(getenv("PSIDATADIR"));
+        configDir_ = qEnvironmentVariable("PSIDATADIR");
 
         if (configDir_.isEmpty()) {
 #if defined(Q_OS_WIN)

@@ -52,7 +52,8 @@ private:
         AutoJoinRole = Qt::UserRole + 3,
         NickRole     = Qt::UserRole + 4,
         PasswordRole = Qt::UserRole + 5,
-        StoreHistoryRole = Qt::UserRole + 6
+        StoreHistoryRole = Qt::UserRole + 6,
+        SortNameRole     = Qt::UserRole + 7
     };
 
     void loadBookmarks();

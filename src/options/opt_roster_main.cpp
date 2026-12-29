@@ -54,6 +54,7 @@ void OptionsTabRosterMain::applyOptions()
     PsiOptions::instance()->setOption("options.ui.contactlist.always-on-top", d->ck_alwaysOnTop->isChecked());
     PsiOptions::instance()->setOption("options.ui.contactlist.automatically-resize-roster",
                                       d->ck_autoRosterSize->isChecked());
+    PsiOptions::instance()->setOption("options.ui.contactlist.pending-events-first", d->ck_pendingFirst->isChecked());
     PsiOptions::instance()->setOption("options.ui.contactlist.use-left-click", d->ck_useleft->isChecked());
     PsiOptions::instance()->setOption("options.ui.contactlist.show-menubar", d->ck_showMenubar->isChecked());
     PsiOptions::instance()->setOption("options.ui.contactlist.show-avatar-frame", d->ck_roster_avatar->isChecked());
@@ -90,6 +91,7 @@ void OptionsTabRosterMain::restoreOptions()
     d->ck_alwaysOnTop->setChecked(PsiOptions::instance()->getOption("options.ui.contactlist.always-on-top").toBool());
     d->ck_autoRosterSize->setChecked(
         PsiOptions::instance()->getOption("options.ui.contactlist.automatically-resize-roster").toBool());
+    d->ck_pendingFirst->setChecked(PsiOptions::instance()->getOption("options.ui.contactlist.pending-events-first").toBool());
     d->ck_useleft->setChecked(PsiOptions::instance()->getOption("options.ui.contactlist.use-left-click").toBool());
     d->ck_useleft->setVisible(false);
     d->ck_showMenubar->setChecked(PsiOptions::instance()->getOption("options.ui.contactlist.show-menubar").toBool());

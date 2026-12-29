@@ -25,6 +25,8 @@
 #include "psicon.h"
 #include "psicontact.h"
 
+#include <utility>
+
 InviteToGroupChatMenu::InviteToGroupChatMenu(QWidget *parent) : QMenu(parent), controller_(nullptr) { }
 
 void InviteToGroupChatMenu::updateMenu(PsiContact *contact)
@@ -37,7 +39,9 @@ void InviteToGroupChatMenu::updateMenu(PsiContact *contact)
     clear();
 
     for (PsiAccount *acc : controller_->contactList()->accounts()) {
-        for (const QString &groupChat : acc->groupchats()) {
+        auto rooms = acc->groupchats();
+        rooms.sort(Qt::CaseInsensitive);
+        for (const QString &groupChat : std::as_const(rooms)) {
             QAction *action = new QAction(groupChat, this);
             addAction(action);
 

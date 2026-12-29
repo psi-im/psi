@@ -47,6 +47,7 @@ signals:
     void contactPick(PsiContact *);
 
 public slots:
+    void setActivityMode(bool active);
     void filterEditTextChanged(const QString &);
     void quitFilteringMode();
     void updateFilterMode();
@@ -65,6 +66,9 @@ protected:
     bool eventFilter(QObject *obj, QEvent *e);
 
 private:
+    PsiContactListView *rosterView() const;
+    PsiContactListView *activityView_ = nullptr;
+
     QPointer<PsiContactList>    contactList_;
     QStackedWidget             *stackedWidget_;
     QWidget                    *contactListPage_;

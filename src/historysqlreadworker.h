@@ -26,6 +26,7 @@ struct HistoryReadRequest {
     enum Type {
         Get,
         Find,
+        RecentChats,
         LocalPage,
         DisplayedCursor,
         ArchiveBefore,
@@ -62,6 +63,7 @@ struct HistoryReadResult {
     bool success = false;
     int beginRow = 0;
     QList<QSqlRecord> rows;
+    HistoryArchive::RecentChats recentChats;
     HistoryArchive::DisplayedCursor cursor;
     HistoryArchive::Page archivePage;
     HistoryArchive::Snapshot archiveSnapshot;

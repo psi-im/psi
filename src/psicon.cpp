@@ -757,6 +757,7 @@ bool PsiCon::init()
         if (!edb->init())
             return false;
         d->fileSharingManager->followHistory(edb);
+        emit historyReady();
         connect(edb, &EDB::localMessagesDeleted, this,
                 [this](const QString &owner, const QString &peer, const HistoryArchive::LocalDeletionResult &changes) {
                     if (auto *account = d->contactList->getAccount(owner))

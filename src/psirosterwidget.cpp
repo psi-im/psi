@@ -24,11 +24,14 @@
 #include "contactlistmodel.h"
 #include "contactlistproxymodel.h"
 #include "debug.h"
+#include "eventdb.h"
 #ifdef MODELTEST
 #include "modeltest.h"
 #endif
 #include "psiaccount.h"
 #include "psicontact.h"
+#include "psicontactlist.h"
+#include "psicon.h"
 #include "psicontactlistview.h"
 #include "psifilteredcontactlistview.h"
 #include "psioptions.h"
@@ -44,6 +47,9 @@
 #include <QSortFilterProxyModel>
 #include <QStackedWidget>
 #include <QSet>
+#include <QTimer>
+#include <QLabel>
+#include <QPointer>
 #include <QVBoxLayout>
 
 static const QString contactSortStyleOptionPath   = "options.ui.contactlist.contact-sort-style";
@@ -53,6 +59,7 @@ static const QString showAgentsOptionPath         = "options.ui.contactlist.show
 static const QString showSelfOptionPath           = "options.ui.contactlist.show.self-contact";
 static const QString showStatusMessagesOptionPath = "options.ui.contactlist.status-messages.show";
 static const QString allowAutoResizeOptionPath    = "options.ui.contactlist.automatically-resize-roster";
+static const QString pendingFirstOptionPath      = "options.ui.contactlist.pending-events-first";
 static const QString enableGroupsOptionPath       = "options.ui.contactlist.enable-groups";
 
 //----------------------------------------------------------------------------
@@ -107,6 +114,114 @@ protected:
 //----------------------------------------------------------------------------
 // PsiRosterWidget
 //----------------------------------------------------------------------------
+
+namespace {
+class ActivityRosterModel final : public ContactListProxyModel {
+public:
+    ActivityRosterModel(PsiContactList *contacts, QObject *parent) : ContactListProxyModel(parent)
+    {
+        auto *flat = new ContactListDragModel(contacts, this);
+        flat->invalidateLayout();
+        setSourceModel(flat);
+        refresh_.setSingleShot(true);
+        connect(&refresh_, &QTimer::timeout, this, [this] { reload(); });
+        auto bind = [this](EDB *db) {
+            db_ = db;
+            connect(db, &EDB::recentChatsChanged, this, [this] {
+                // Coalesce bursts without postponing updates indefinitely.
+                if (active_ && !refresh_.isActive())
+                    refresh_.start(750);
+            });
+            if (active_)
+                reload();
+        };
+        auto *psi = contacts->psi();
+        if (psi->edb())
+            bind(psi->edb());
+        else
+            connect(psi, &PsiCon::historyReady, this, [psi, bind] { bind(psi->edb()); });
+    }
+
+    void setActive(bool active)
+    {
+        active_ = active;
+        if (active)
+            reload();
+        else
+            refresh_.stop();
+    }
+
+protected:
+    bool filterAcceptsRow(int row, const QModelIndex &parent) const override
+    {
+        auto *contact = contactAt(sourceModel()->index(row, 0, parent));
+        if (!contact || !contact->account() || !contact->account()->enabled())
+            return false;
+        if (contact->alerting())
+            return true;
+        if ((contact->isHidden() && !showHidden()) || (contact->isAgent() && !showTransports())
+            || (contact->isSelf() && !showSelf()))
+            return false;
+        return chats_.contains(key(contact));
+    }
+
+    bool lessThan(const QModelIndex &left, const QModelIndex &right) const override
+    {
+        auto *lhs = contactAt(left);
+        auto *rhs = contactAt(right);
+        const bool leftPending  = lhs && lhs->alerting();
+        const bool rightPending = rhs && rhs->alerting();
+        if (leftPending != rightPending)
+            return leftPending;
+        const auto l = key(lhs);
+        const auto r = key(rhs);
+        const auto a = chats_.value(l);
+        const auto b = chats_.value(r);
+        return a == b ? l < r : a > b;
+    }
+
+private:
+    static PsiContact *contactAt(const QModelIndex &index)
+    {
+        auto *item = index.data(ContactListModel::ContactListItemRole).value<ContactListItem *>();
+        return item ? item->contact() : nullptr;
+    }
+
+    static QPair<QString, QString> key(PsiContact *contact)
+    {
+        if (!contact || !contact->account())
+            return {};
+        return { contact->account()->id(), contact->isPrivate() ? contact->jid().full() : contact->jid().bare() };
+    }
+
+    void reload()
+    {
+        if (!db_ || !active_)
+            return;
+        if (reading_) {
+            dirty_ = true;
+            return;
+        }
+        reading_ = true;
+        db_->requestRecentChats(this, [this](HistoryArchive::RecentChats chats, bool ok) {
+            reading_ = false;
+            if (ok && chats_ != chats) {
+                chats_ = std::move(chats);
+                invalidate();
+            }
+            if (dirty_) {
+                dirty_ = false;
+                reload();
+            }
+        });
+    }
+
+    QPointer<EDB> db_;
+    HistoryArchive::RecentChats chats_;
+    QTimer refresh_;
+    bool active_ = false, reading_ = false, dirty_ = false;
+};
+} // namespace
 
 PsiRosterWidget::PsiRosterWidget(QWidget *parent) :
     QWidget(parent), stackedWidget_(nullptr), contactListPage_(nullptr), filterPage_(nullptr),
@@ -180,7 +295,7 @@ void PsiRosterWidget::setContactList(PsiContactList *contactList)
     optionChanged(allowAutoResizeOptionPath);
 
     contactListModel_ = new ContactListDragModel(contactList_, this);
-    contactListModel_->invalidateLayout();
+    optionChanged(pendingFirstOptionPath);
     contactListModel_->setAccountsEnabled(true);
     contactListModel_->setGroupsEnabled(PsiOptions::instance()->getOption(enableGroupsOptionPath).toBool());
     // connect
@@ -195,6 +310,50 @@ void PsiRosterWidget::setContactList(PsiContactList *contactList)
 #endif
 
     contactListPageView_->setModel(contactListProxyModel);
+}
+
+PsiContactListView *PsiRosterWidget::rosterView() const
+{
+    return activityView_ && !activityView_->isHidden() ? activityView_ : contactListPageView_;
+}
+
+void PsiRosterWidget::setActivityMode(bool active)
+{
+    if (pickContactMode_ || active == (rosterView() == activityView_))
+        return;
+
+    quitFilteringMode();
+    filterEdit_->clear();
+    const bool focused = rosterView()->hasFocus();
+    if (active && !activityView_) {
+        activityView_ = new PsiContactListView(contactListPage_);
+        activityView_->setObjectName(QStringLiteral("activityView"));
+        activityView_->setAcceptDrops(false);
+        activityView_->installEventFilter(this);
+        Mattermost::OverlayScrollBarManager::attach(*activityView_);
+        auto *model = new ActivityRosterModel(contactList_, activityView_);
+        activityView_->setModel(model);
+        auto *empty = new QLabel(tr("No pending events or recent chats in local history."), activityView_->viewport());
+        empty->setWordWrap(true);
+        empty->setAlignment(Qt::AlignCenter);
+        empty->setAttribute(Qt::WA_TransparentForMouseEvents);
+        auto *layout = new QVBoxLayout(activityView_->viewport());
+        layout->addWidget(empty);
+        auto updateEmpty = [model, empty] { empty->setVisible(!model->rowCount()); };
+        updateEmpty();
+        connect(model, &QAbstractItemModel::layoutChanged, empty, updateEmpty);
+        connect(model, &QAbstractItemModel::modelReset, empty, updateEmpty);
+        connect(model, &QAbstractItemModel::rowsInserted, empty, updateEmpty);
+        connect(model, &QAbstractItemModel::rowsRemoved, empty, updateEmpty);
+        contactListPage_->layout()->addWidget(activityView_);
+    }
+    if (activityView_) {
+        activityView_->setVisible(active);
+        static_cast<ActivityRosterModel *>(activityView_->model())->setActive(active);
+    }
+    contactListPageView_->setVisible(!active);
+    if (focused)
+        rosterView()->setFocus();
 }
 
 void PsiRosterWidget::optionChanged(const QString &option)
@@ -214,6 +373,8 @@ void PsiRosterWidget::optionChanged(const QString &option)
     } else if (option == allowAutoResizeOptionPath) {
         contactListPageView_->setAutoResizeEnabled(
             PsiOptions::instance()->getOption(allowAutoResizeOptionPath).toBool());
+    } else if (option == pendingFirstOptionPath) {
+        contactListModel_->setPendingFirst(PsiOptions::instance()->getOption(option).toBool());
     } else if (option == enableGroupsOptionPath) {
         contactListModel_->setGroupsEnabled(PsiOptions::instance()->getOption(enableGroupsOptionPath).toBool());
     }
@@ -286,7 +447,7 @@ void PsiRosterWidget::setFilterModeEnabled(bool enabled)
         filterModel_->setSourceModel(clone);
         filterPageView_->setModel(filterModel_);
 
-        selectionSource      = contactListPageView_;
+        selectionSource      = rosterView();
         selectionDestination = filterPageView_;
 
         stackedWidget_->setCurrentWidget(filterPage_);
@@ -295,18 +456,19 @@ void PsiRosterWidget::setFilterModeEnabled(bool enabled)
         filterEdit_->setFocus();
     } else {
         selectionSource      = filterPageView_;
-        selectionDestination = contactListPageView_;
+        selectionDestination = rosterView();
 
         stackedWidget_->setCurrentWidget(contactListPage_);
-        contactListPageView_->setFocus();
-
-        delete filterModel_;
-        filterModel_ = nullptr;
+        rosterView()->setFocus();
     }
 
     QMimeData *selection = selectionSource->selection();
     selectionDestination->restoreSelection(selection);
     delete selection;
+    if (!enabled) {
+        delete filterModel_;
+        filterModel_ = nullptr;
+    }
 }
 
 void PsiRosterWidget::setPickContactMode(bool value)
@@ -325,7 +487,7 @@ QList<PsiContact *> PsiRosterWidget::selectedContacts() const
     // not from the hidden unfiltered roster.
     const PsiContactListView *view
         = stackedWidget_->currentWidget() == filterPage_ ? static_cast<PsiContactListView *>(filterPageView_)
-                                                         : contactListPageView_;
+                                                         : rosterView();
     if (!view || !view->model())
         return {};
 
@@ -374,10 +536,14 @@ bool PsiRosterWidget::eventFilter(QObject *obj, QEvent *e)
     if (e->type() == QEvent::KeyPress) {
         QKeyEvent *ke   = static_cast<QKeyEvent *>(e);
         QString    text = ke->text().trimmed();
-        if (!text.isEmpty() && (obj == contactListPageView_ || obj == contactListPage_)) {
-            bool correctChar = (text[0].isLetterOrNumber() || text[0].isPunct())
-                && (ke->modifiers() == Qt::NoModifier || ke->modifiers() == Qt::ShiftModifier);
-            if (correctChar && !contactListPageView_->textInputInProgress()) {
+        if (!text.isEmpty() && (obj == rosterView() || obj == contactListPage_)) {
+            // Preserve the numeric keypad's tree expansion shortcuts.
+            const auto mods = ke->modifiers();
+            const bool expand = mods.testFlag(Qt::KeypadModifier)
+                && (ke->key() == Qt::Key_Plus || ke->key() == Qt::Key_Minus);
+            const bool correctChar = !expand && text.at(0).isPrint()
+                && !(mods & ~(Qt::ShiftModifier | Qt::KeypadModifier | Qt::GroupSwitchModifier));
+            if (correctChar && !rosterView()->textInputInProgress()) {
                 setFilterModeEnabled(true);
                 filterEdit_->setText(text);
                 return true;

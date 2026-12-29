@@ -159,7 +159,7 @@ QMimeData *ContactListDragModel::mimeData(const QModelIndexList &indexes) const
             continue;
 
         ContactListItem *item = toItem(index);
-        if (!item)
+        if (!item || item->specialGroupType() == ContactListItem::SpecialGroupType::PendingEvents)
             continue;
 
         items << item;

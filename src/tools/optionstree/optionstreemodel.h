@@ -43,6 +43,8 @@ public:
     QModelIndex   parent(const QModelIndex &index) const;
     Qt::ItemFlags flags(const QModelIndex &index) const;
 
+    enum { SearchRole = Qt::UserRole + 1 };
+
     // custom accessors
     QString indexToOptionName(QModelIndex idx) const;
 

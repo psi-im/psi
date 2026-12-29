@@ -135,6 +135,8 @@ public:
     virtual QString            getStorageParam(const QString &key)                     = 0;
     virtual void               setStorageParam(const QString &key, const QString &val) = 0;
 
+    using RecentChatsCallback = std::function<void(HistoryArchive::RecentChats, bool)>;
+    virtual void requestRecentChats(QObject *, RecentChatsCallback finished) { finished({}, false); }
     virtual EDBResult localHistoryPage(const QString &, const XMPP::Jid &, qint64, int) { return {}; }
     // Completion always runs on receiver's thread. Dropping the receiver
     // cancels delivery without cancelling an already executing database read.
@@ -184,6 +186,7 @@ public:
                                          std::function<void(bool suppressed, bool success)>);
 
 signals:
+    void recentChatsChanged();
     // GUI notification after commit, shared by every materialized history view.
     void localMessagesDeleted(const QString &account, const QString &peer,
                               const HistoryArchive::LocalDeletionResult &changes);

@@ -36,6 +36,11 @@ ContactListItem::ContactListItem(ContactListModel *model, Type type, SpecialGrou
     _totalContacts(0), _onlineContacts(0), _shouldBeVisible(type != Type::GroupType), _hidden(false)
 {
     switch (_specialGroupType) {
+    case SpecialGroupType::PendingEvents:
+        _internalName = QStringLiteral("☣special_group_pending_events");
+        _displayName  = QCoreApplication::translate("ContactListItem", "Pending events");
+        break;
+
     case SpecialGroupType::GeneralSpecialGroupType:
         _internalName = QString::fromUtf8("☣special_group_general");
         _displayName  = PsiContact::generalGroupName();
@@ -106,7 +111,11 @@ bool ContactListItem::isEditable() const
     }
 }
 
-bool ContactListItem::isDragEnabled() const { return _type == Type::ContactType && !_contact->isSelf(); }
+bool ContactListItem::isDragEnabled() const
+{
+    return isContact() && !_contact->isSelf()
+        && (!parent() || parent()->specialGroupType() != SpecialGroupType::PendingEvents);
+}
 
 bool ContactListItem::isRemovable() const
 {
@@ -147,7 +156,8 @@ ContactListItemMenu *ContactListItem::contextMenu()
         menu = new ContactListAccountMenu(_account, _model);
         break;
     case Type::GroupType:
-        menu = new ContactListGroupMenu(this, _model);
+        if (_specialGroupType != SpecialGroupType::PendingEvents)
+            menu = new ContactListGroupMenu(this, _model);
         break;
     default:
         break;
@@ -162,6 +172,10 @@ bool ContactListItem::lessThan(const ContactListItem *other) const
 {
     if (_type == Type::GroupType && other->_type == Type::GroupType) {
         if (_specialGroupType != other->_specialGroupType) {
+            if (_specialGroupType == SpecialGroupType::PendingEvents)
+                return true;
+            if (other->_specialGroupType == SpecialGroupType::PendingEvents)
+                return false;
             return _specialGroupType < other->_specialGroupType;
         } else {
             return QString::localeAwareCompare(_displayName.toLower(), other->_displayName.toLower()) < 0;
@@ -230,7 +244,7 @@ QString ContactListItem::internalName() const
         res = _account->id();
         break;
     case Type::GroupType:
-        res = account()->id() + "::" + name();
+        res = account()->id() + "::" + (_specialGroupType == SpecialGroupType::PendingEvents ? _internalName : name());
         break;
     default:
         break;
@@ -319,7 +333,8 @@ ContactListItem *ContactListItem::findGroup(const QString &groupName)
         ContactListItem *item = static_cast<ContactListItem *>(child);
 
         if (_type == Type::AccountType) {
-            if (item->isGroup() && item->name() == groupName) {
+            if (item->isGroup() && item->specialGroupType() != SpecialGroupType::PendingEvents
+                && item->name() == groupName) {
                 res = item;
                 break;
             }

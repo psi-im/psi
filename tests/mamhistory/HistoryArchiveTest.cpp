@@ -100,6 +100,34 @@ private slots:
         db = {};
         QSqlDatabase::removeDatabase("test-history");
     }
+    void recentChatsIgnoreControlEventsAndDeletedRows()
+    {
+        QVERIFY(migrate(db));
+        QSqlQuery q(db);
+        QVERIFY(q.exec("INSERT INTO contacts VALUES(1,'a',1,'peer',-1),(2,'b',1,'peer',-1),"
+                       "(3,'a',3,'room',-1),(4,'a',2,'room/Nick',-1),(5,'a',1,'empty',-1)"));
+        QVERIFY(q.exec(R"SQL(
+            INSERT INTO events(contact_id,history_date_ms,type,m_text,extra_data,message_flags) VALUES
+              (1,100,1,'first',NULL,0),(1,200,1,'second','{}',1),(1,150,1,'late replay',NULL,0),
+              (1,300,1,'removed',NULL,16),(1,400,1,'retracted',NULL,8),
+              (1,500,1,'reaction fallback','{"psi:events":{"target":"id"}}',0),
+              (1,600,1,'marker','{"psi:protocol-only":true}',0),(1,700,4,'error',NULL,0),
+              (2,800,0,'other account',NULL,0),(3,250,9,'group',NULL,0),
+              (4,110,1,'','{"urn:xmpp:sfs:0":["file"]}',0),(5,750,1,'',NULL,0)
+        )SQL"));
+        QSqlError error;
+        auto chats = recentChats(db, &error);
+        QVERIFY2(!error.isValid(), qPrintable(error.text()));
+        QCOMPARE(chats.size(), 4);
+        QCOMPARE(chats.value({ "a", "peer" }), 200LL);
+        QCOMPARE(chats.value({ "b", "peer" }), 800LL);
+        QCOMPARE(chats.value({ "a", "room" }), 250LL);
+        QCOMPARE(chats.value({ "a", "room/Nick" }), 110LL);
+        QVERIFY(q.exec("UPDATE events SET message_flags=16 WHERE contact_id=1 AND history_date_ms=200"));
+        QCOMPARE(recentChats(db).value({ "a", "peer" }), 150LL);
+        QVERIFY(q.exec("DELETE FROM events WHERE contact_id=1"));
+        QVERIFY(!recentChats(db).contains({ "a", "peer" }));
+    }
     void roomHistoryReusesIdenticalDecodedCopies()
     {
         QVERIFY(migrate(db));

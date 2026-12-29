@@ -204,7 +204,11 @@ void PsiActionList::Private::createMainWin()
                                                    tr("Show Status Messages"), 0, viewGroups, nullptr, true);
         showSelf->setToolTip(tr("Toggles visibility of status messages of contacts"));
 
-        ActionNames actions[] = { { "view_groups", viewGroups },
+        auto *activity = new IconAction(tr("Activity"), "psi/time", tr("Activity"), 0, this, nullptr, true);
+        activity->setToolTip(tr("Show pending events and recent chats. Click again to return to the roster."));
+
+        ActionNames actions[] = { { "show_activity", activity },
+                                  { "view_groups", viewGroups },
                                   { "enable_groups", actEnableGroups },
                                   { "show_offline", showOffline },
                                   //{ "show_away",    showAway    },

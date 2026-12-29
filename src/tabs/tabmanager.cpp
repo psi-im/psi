@@ -68,6 +68,9 @@ TabDlg *TabManager::newTabs(QWidget *widget)
     QString geometryOption = QString("options.ui.tabs.group-state.%1.size").arg(group);
 
     TabDlg *tab = new TabDlg(this, geometryOption, tabDlgDelegate_);
+    // Match the tab group's geometry policy even after moving tabs between windows.
+    if (!group.isEmpty())
+        tab->setWindowRole(QStringLiteral("psi-tabs-") + group);
     tab->setUserManagementEnabled(userManagement_);
     tab->setTabBarShownForSingles(tabSingles_);
     tab->setSimplifiedCaptionEnabled(simplifiedCaption_);

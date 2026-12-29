@@ -307,6 +307,7 @@ void MainWin::Private::updateMenu(const QStringList &actions, QMenu *menu)
 // MainWin
 //----------------------------------------------------------------------------
 
+const QString activityModePath         = "options.ui.contactlist.activity-mode";
 const QString toolbarsStateOptionPath = "options.ui.save.toolbars-state";
 const QString rosterGeometryPath      = "options.ui.save.roster-width";
 const QString tabsGeometryPath        = "options.ui.save.log-width";
@@ -573,6 +574,8 @@ MainWin::MainWin(bool _onTop, bool _asTool, PsiCon *psi) :
 #endif
 
     mainMenuBar()->addMenu(viewMenu);
+    d->getAction("show_activity")->addTo(viewMenu);
+    viewMenu->addSeparator();
     d->getAction("show_offline")->addTo(viewMenu);
     // if (PsiOptions::instance()->getOption("options.ui.menu.view.show-away").toBool()) {
     //     d->getAction("show_away")->addTo(viewMenu);
@@ -690,7 +693,9 @@ void MainWin::splitterMoved()
 
 void MainWin::optionChanged(const QString &option)
 {
-    if (option == toolbarsStateOptionPath && !d->allInOne) {
+    if (option == activityModePath) {
+        d->getAction("show_activity")->setChecked(PsiOptions::instance()->getOption(option).toBool());
+    } else if (option == toolbarsStateOptionPath && !d->allInOne) {
         loadToolbarsState();
     } else if (option == "options.ui.contactlist.css") {
         const QString css = PsiOptions::instance()->getOption(option).toString();
@@ -723,6 +728,16 @@ void MainWin::registerAction(IconAction *action)
         }
         QObject::connect(qobject_cast<MAction *>(action), signal, dst, slot, Qt::UniqueConnection);
     };
+
+    if (action->objectName() == QLatin1String("show_activity")) {
+        const bool active = PsiOptions::instance()->getOption(activityModePath).toBool();
+        action->setChecked(active);
+        d->rosterWidget_->setActivityMode(active);
+        connect(action, &IconAction::toggled, d->rosterWidget_, &PsiRosterWidget::setActivityMode);
+        connect(action, &IconAction::triggered, this, [](bool checked) {
+            PsiOptions::instance()->setOption(activityModePath, checked);
+        });
+    }
 
     // clang-format off
     cd(QStringLiteral("choose_status"), &IconAction::triggered, this, &MainWin::actChooseStatusActivated);
@@ -1077,7 +1092,7 @@ void MainWin::buildGeneralMenu(QMenu *menu)
 {
     // options menu
     QStringList actions;
-    actions << "menu_add_contact";
+    actions << "show_activity" << "separator" << "menu_add_contact";
     if (PsiOptions::instance()->getOption("options.ui.message.enabled").toBool()) {
         actions << "menu_new_message";
     }

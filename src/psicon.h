@@ -150,6 +150,7 @@ signals:
     void accountActivityChanged();
     void emitOptionsUpdate();
     void restoringSavedChatsChanged();
+    void historyReady();
     void statusMessageChanged(QString);
     void statusPresetsChanged();
 

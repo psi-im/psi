@@ -218,6 +218,10 @@ ContactListItem::SpecialGroupType ContactListModel::Private::specialGroupFor(Psi
 {
     ContactListItem::SpecialGroupType type = ContactListItem::SpecialGroupType::NoneSpecialGroupType;
 
+    // This affects only presentation. Never write the temporary group to the roster.
+    if (pendingFirst && groupsEnabled && contact->alerting())
+        return ContactListItem::SpecialGroupType::PendingEvents;
+
     if (contact->isPrivate()) {
         type = ContactListItem::SpecialGroupType::MucPrivateChatsSpecialGroupType;
     } else if (!contact->inList()) {
@@ -370,6 +374,11 @@ void ContactListModel::Private::contactUpdated()
     if (!monitoredContacts.contains(contact))
         return;
 
+    if (!groupsEnabled || contact->isSelf()) {
+        addOperation(contact, UpdateContact);
+        return;
+    }
+
     // Check for groups changing
     // Maybe very difficult and should be simplified?
     QList<ContactListItem *> groupItems;
@@ -392,7 +401,10 @@ void ContactListModel::Private::contactUpdated()
         groups1.sort();
         QStringList groups2 = contact->groups();
         groups2.sort();
-        if (groups1 != groups2) {
+        // A real group may have the same translated name as a virtual one.
+        const bool wasSpecial = !groupItems.isEmpty()
+            && groupItems.first()->specialGroupType() != ContactListItem::SpecialGroupType::NoneSpecialGroupType;
+        if (wasSpecial || groups1 != groups2) {
             operation = Operation::ContactGroupsChanged;
         }
     } else if (groupItems.size() > 1
@@ -493,6 +505,16 @@ void ContactListModel::destroyingContactList()
     d->clear();
 
     d->contactList = nullptr;
+    invalidateLayout();
+}
+
+bool ContactListModel::pendingFirst() const { return d->pendingFirst; }
+
+void ContactListModel::setPendingFirst(bool enabled)
+{
+    if (d->pendingFirst == enabled)
+        return;
+    d->pendingFirst = enabled;
     invalidateLayout();
 }
 
@@ -619,6 +641,8 @@ bool ContactListModel::setData(const QModelIndex &index, const QVariant &data, i
         contact->activate();
         return true;
     } else if (role == Qt::EditRole) {
+        if (item->specialGroupType() == ContactListItem::SpecialGroupType::PendingEvents)
+            return false;
         QString name = data.toString();
         if (contact) {
             item->setName(name);

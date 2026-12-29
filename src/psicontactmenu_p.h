@@ -80,6 +80,7 @@ public:
     QAction *transportLogonAction_;
     QAction *transportLogoffAction_;
     QAction *receiveIncomingEventAction_;
+    QAction *clearEventsAction_;
     QMenu   *msgMenu_;
     QAction *sendMessageAction_;
     QMenu   *sendMessageToMenu_;

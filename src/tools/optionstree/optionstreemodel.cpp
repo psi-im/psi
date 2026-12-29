@@ -135,6 +135,13 @@ QVariant OptionsTreeModel::data(const QModelIndex &index, int role) const
 
     QString option  = indexToOptionName(index);
     Section section = Section(index.column());
+    if (role == SearchRole) {
+        if (section == Name)
+            return option;
+        if (section == Value && !tree_->isInternalNode(option))
+            return tree_->getOption(option).toString();
+        return {};
+    }
     if ((role == Qt::DisplayRole) || (role == Qt::EditRole)) {
         if (section == Name) {
             if (flat_) {
@@ -347,4 +354,7 @@ int OptionsTreeModel::nameToIndex(QString name) const
     }
 }
 
-QString OptionsTreeModel::indexToOptionName(QModelIndex idx) const { return indexMap[int(idx.internalId())]; }
+QString OptionsTreeModel::indexToOptionName(QModelIndex idx) const
+{
+    return idx.isValid() ? indexMap.value(int(idx.internalId())) : QString();
+}
