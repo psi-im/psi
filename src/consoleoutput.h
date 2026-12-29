@@ -2,6 +2,7 @@
 #pragma once
 
 #include <QObject>
+#include <QStringList>
 #include <memory>
 
 // GUI-thread subscriptions share one process-wide redirect. The last
@@ -17,8 +18,10 @@ public:
     static QString formatXml(qint64 time, bool incoming, QString text);
     static QString formatRecord(qint64 time, const QString &source, QString text);
 
+    static QString formatBatch(const QStringList &records, bool previousLineHasText);
+
 signals:
-    void lines(const QString &text);
+    void records(const QStringList &records);
 
 private:
     ConsoleOutput();

@@ -18,7 +18,8 @@ static int exercise()
     auto capture = ConsoleOutput::acquire();
     if (!capture)
         return 1;
-    QObject::connect(capture.get(), &ConsoleOutput::lines, [&](const QString &text) { output += text + '\n'; });
+    QObject::connect(capture.get(), &ConsoleOutput::records,
+                     [&](const QStringList &batch) { output += batch.join('\n') + '\n'; });
     auto second = ConsoleOutput::acquire();
     if (capture != second)
         return 2;
@@ -77,6 +78,15 @@ static int exercise()
     if (ConsoleOutput::formatXml(time, false, QStringLiteral("<iq><query/></iq>")) != xml)
         return 20;
 
+    const QString line = QStringLiteral("single");
+    const QString pair = QStringLiteral("one\ntwo");
+    if (ConsoleOutput::formatBatch({ line, line, pair, pair, line }, false)
+        != QStringLiteral("single\nsingle\n\none\ntwo\n\none\ntwo\n\nsingle"))
+        return 21;
+    if (ConsoleOutput::formatBatch({ xml }, false) != xml + '\n'
+        || ConsoleOutput::formatBatch({ xml }, true) != '\n' + xml + '\n')
+        return 22;
+
     // Do not service the GUI event loop during a burst larger than the pipe and pending queue.
     const QByteArray burst(512 * 1024, 'x');
     std::fwrite(burst.constData(), 1, size_t(burst.size()), stdout);
@@ -91,7 +101,8 @@ static int exercise()
     if (!next)
         return 7;
     output.clear();
-    QObject::connect(next.get(), &ConsoleOutput::lines, [&](const QString &text) { output += text; });
+    QObject::connect(next.get(), &ConsoleOutput::records,
+                     [&](const QStringList &batch) { output += batch.join('\n'); });
     std::fputs("second-session", stderr);
     if (!QTest::qWaitFor([&] { return output.contains("[stderr] second-session"); }) || output.contains("restored"))
         return 8;
