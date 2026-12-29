@@ -13,6 +13,7 @@
 #include "widgets/ChatMessageText.h"
 #include "widgets/ImageGridLayout.h"
 #include "widgets/EmojiSupport.h"
+#include "widgets/EditorSelectionCopy.h"
 #include "widgets/CodeBlockWidget.h"
 #include "widgets/LinkButton.h"
 #include "widgets/MediaViewer.h"
@@ -1097,6 +1098,57 @@ private slots:
         QVERIFY(
             chat.itemWidget(0)->findChild<ChatMessageText *>()->document()->toPlainText().contains("outgoing message"));
         QCOMPARE(retracted.size(), 0);
+    }
+
+    void editorSelectionCopy()
+    {
+        bool enabled = false;
+        auto *clipboard = QApplication::clipboard();
+        QPlainTextEdit log;
+        log.setReadOnly(true);
+        PsiTextView message;
+        message.setReadOnly(false);
+        auto exercise = [&](auto *editor) {
+            new EditorSelectionCopy(editor, [&enabled] { return enabled; });
+            editor->document()->setPlainText(QStringLiteral("alpha beta\ngamma"));
+            editor->show();
+            QCoreApplication::processEvents();
+            enabled = false;
+            clipboard->setText(QStringLiteral("previous"));
+            QTest::keySequence(editor, QKeySequence::SelectAll);
+            QVERIFY(editor->textCursor().hasSelection());
+            QCOMPARE(clipboard->text(), QStringLiteral("previous"));
+            enabled = true;
+            editor->selectAll();
+            QCoreApplication::processEvents();
+            QCOMPARE(clipboard->text(), QStringLiteral("previous"));
+            QTest::keySequence(editor, QKeySequence::SelectAll);
+            QCOMPARE(clipboard->text(), editor->document()->toPlainText());
+
+            QTextCursor start(editor->document()), end(start);
+            end.setPosition(5);
+            editor->setTextCursor(start);
+            const auto from = editor->cursorRect(start).center();
+            dragWidget(editor->viewport(), from, editor->cursorRect(end).center());
+            QTRY_COMPARE(clipboard->text(), QStringLiteral("alpha"));
+            QContextMenuEvent event(QContextMenuEvent::Mouse, from, editor->viewport()->mapToGlobal(from));
+            QApplication::sendEvent(editor->viewport(), &event);
+            auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            QVERIFY(menu);
+            QCOMPARE(clipboard->text(), QStringLiteral("alpha"));
+            auto *selectAll = menu->findChild<QAction *>(QStringLiteral("select-all"));
+            QVERIFY(selectAll);
+            selectAll->trigger();
+            menu->close();
+            QTRY_COMPARE(clipboard->text(), editor->document()->toPlainText());
+            editor->hide();
+        };
+        exercise(&log);
+        clipboard->setText(QStringLiteral("keep"));
+        log.appendPlainText(QStringLiteral("new record"));
+        QCoreApplication::processEvents();
+        QCOMPARE(clipboard->text(), QStringLiteral("keep"));
+        exercise(&message);
     }
 
     void autoCopySelectedText()

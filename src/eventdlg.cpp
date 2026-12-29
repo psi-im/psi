@@ -38,6 +38,7 @@
 #include "psievent.h"
 #include "psiiconset.h"
 #include "psioptions.h"
+#include "widgets/EditorSelectionCopy.h"
 #include "psirichtext.h"
 #include "psitextview.h"
 #include "psitooltip.h"
@@ -745,7 +746,9 @@ void EventDlg::init()
 
     // text area
     d->mle = new PsiTextView(this);
-    // d->mle->setDialog(this);
+    new EditorSelectionCopy(d->mle, [] {
+        return PsiOptions::instance()->getOption(QStringLiteral("options.ui.automatically-copy-selected-text")).toBool();
+    });
     d->mle->setReadOnly(false);
     d->mle->setUndoRedoEnabled(true);
     d->mle->setMinimumHeight(50);

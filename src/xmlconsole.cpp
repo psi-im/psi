@@ -24,6 +24,7 @@
 #include "consoleoutput.h"
 #include "iconset.h"
 #include "psioptions.h"
+#include "widgets/EditorSelectionCopy.h"
 #include "iris/xmpp_client.h"
 #include "psiaccount.h"
 #include "psicon.h"
@@ -151,6 +152,9 @@ XmlConsole::XmlConsole(PsiAccount *_pa) : QWidget()
     connect(ui_.pb_dumpRingbuf, SIGNAL(clicked()), SLOT(dumpRingbuf()));
 
     ui_.log->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    new EditorSelectionCopy(ui_.log, [] {
+        return PsiOptions::instance()->getOption(QStringLiteral("options.ui.automatically-copy-selected-text")).toBool();
+    });
     new ConsoleHighlighter(ui_.log);
     ui_.outputNotice->hide();
     connect(ui_.capture, &QCheckBox::toggled, this, &XmlConsole::setCapture);
