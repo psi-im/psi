@@ -580,6 +580,8 @@ QString PsiEncryptionController::groupchatAvailabilityError(const XMPP::Jid &roo
 #ifdef IRIS_ENABLE_OMEMO
     if (method == omemo_) {
         const auto protocol = roomProtocol(account_, room);
+        if (protocol == XMPP::OmemoProtocol::Legacy && !omemo_->property("legacyGroupchatSupported").toBool())
+            return tr("The installed Iris library does not support Legacy OMEMO in rooms");
         const auto state = omemo_->profileState(protocol);
         const auto name = omemoProtocolText(protocol);
         if (state == XMPP::OmemoEncryption::ProfileState::ServerUnsupported)
@@ -645,9 +647,14 @@ QMenu *PsiEncryptionController::populateMethodMenu(
     // A legacy-only server needs a way to choose Legacy before enabling OMEMO.
     bool preselect = false;
 #ifdef IRIS_ENABLE_OMEMO
-    preselect = groupchat && current.isEmpty() && omemo_
-        && !omemo_->readyProtocols().testFlag(roomProtocol(account_, jid))
-        && omemo_->readyProtocols().testFlag(XMPP::OmemoProtocol::Legacy);
+    if (groupchat && current.isEmpty() && omemo_) {
+        const auto ready = omemo_->readyProtocols();
+        const auto profile = roomProtocol(account_, jid);
+        const bool legacy = omemo_->property("legacyGroupchatSupported").toBool()
+            && ready.testFlag(XMPP::OmemoProtocol::Legacy);
+        const bool modern = ready.testFlag(XMPP::OmemoProtocol::Omemo2);
+        preselect = profile == XMPP::OmemoProtocol::Legacy ? (!legacy && modern) : (!modern && legacy);
+    }
 #endif
     if (current.isEmpty() && !preselect)
         return nullptr;
@@ -762,7 +769,8 @@ QMenu *PsiEncryptionController::populateMethodMenu(
         };
         add(Profile::Default, tr("Default (OMEMO 2)"), QStringLiteral("default"));
         add(Profile::Modern, QStringLiteral("OMEMO 2"), QStringLiteral("omemo2"));
-        add(Profile::Legacy, tr("Legacy OMEMO"), QStringLiteral("legacy"));
+        if (omemo_->property("legacyGroupchatSupported").toBool())
+            add(Profile::Legacy, tr("Legacy OMEMO"), QStringLiteral("legacy"));
     }
     if (current == XMPP::OmemoEncryption::methodId() && omemo_) {
         auto *diagnostics = extra->addAction(tr("Diagnostics…"));

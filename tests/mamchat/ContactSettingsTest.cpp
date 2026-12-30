@@ -66,6 +66,26 @@ private slots:
         QCOMPARE(s.value("b", "key", room).toInt(), 42);
     }
 
+    void overridesAndNotifications()
+    {
+        QTemporaryDir dir;
+        ContactSettings s(dir.path(), "account");
+        QSignalSpy changes(&s, &ContactSettings::changed);
+        QVERIFY(s.set("a", "test", room, 42, Life::Session));
+        QVERIFY(s.set("a", "test", room, 42, Life::Session));
+        QCOMPARE(changes.size(), 1);
+        QVERIFY(s.set("a", "test", room, {}));
+        QVERIFY(s.flush());
+        QVERIFY(QDir(dir.path()).entryList(QDir::Files).isEmpty());
+        QVERIFY(s.set("a", "test", room, 42, Life::Persistent));
+        QVERIFY(s.flush());
+        QVERIFY(s.set("a", "test", room, 43, Life::Session));
+        QVERIFY(s.flush());
+        ContactSettings copy(dir.path(), "account");
+        QVERIFY(!copy.value("a", "test", room).isValid());
+        QCOMPARE(s.value("a", "test", room).toInt(), 43);
+    }
+
     void retryAndCoalesce()
     {
         QTemporaryDir dir;

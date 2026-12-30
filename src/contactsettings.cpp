@@ -2,6 +2,9 @@
 #include "contactsettings.h"
 
 #include <QDataStream>
+#include <QDebug>
+#include <QFile>
+#include <QIODevice>
 #include <QDir>
 #include <QSqlDatabase>
 #include <QSqlError>
@@ -155,6 +158,9 @@ bool ContactSettings::set(const QString &owner, const QString &key, const QStrin
     const auto old = values.value(bare);
     if (!old.value.isValid() && !value.isValid())
         return true;
+    if (old.lifetime == lifetime && old.expires == expires && old.value.userType() == value.userType()
+        && old.value == value)
+        return true;
     const Entry entry { value, lifetime, expires };
     rosterEntries_ -= old.lifetime == Life::Roster;
     if (value.isValid()) {
@@ -167,7 +173,7 @@ bool ContactSettings::set(const QString &owner, const QString &key, const QStrin
         if (values.isEmpty())
             columns_.remove(column);
     }
-    if (lifetime != Life::Session || old.lifetime != Life::Session)
+    if ((value.isValid() && lifetime != Life::Session) || old.lifetime != Life::Session)
         record({ column, bare }, entry);
     else
         emit changed(owner, key, bare);
@@ -299,7 +305,8 @@ bool ContactSettings::flush()
 void ContactSettings::discardAccount()
 {
     timer_.stop();
-    worker_.waitForFinished();
+    if (!writing_.isEmpty())
+        worker_.waitForFinished();
     pending_.clear();
     writing_.clear();
     if (file_.isEmpty())

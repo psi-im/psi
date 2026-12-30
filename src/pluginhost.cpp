@@ -1011,9 +1011,10 @@ bool PluginHost::setContactOption(int account, const QString &jid, const QString
 
 void PluginHost::contactOptionChanged(int account, const QString &jid, const QString &key)
 {
-    if (enabled_)
-        if (auto *accessor = qobject_cast<ContactSettingsAccessor *>(plugin_))
-            accessor->contactOptionChanged(account, jid, key);
+    if (!enabled_)
+        return;
+    if (auto *accessor = qobject_cast<ContactSettingsAccessor *>(plugin_))
+        accessor->contactOptionChanged(account, jid, key);
 }
 
 void PluginHost::optionChanged(const QString &option)
