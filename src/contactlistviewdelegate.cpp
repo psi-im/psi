@@ -17,6 +17,7 @@
  *
  */
 
+#include "RosterAccountLayout.h"
 #include "activity.h"
 #include "avatars.h"
 #include "coloropt.h"
@@ -986,7 +987,7 @@ void ContactListViewDelegate::Private::drawAccount(QPainter *painter, const QMod
 {
     QStyleOptionViewItem o = opt;
     o.font                 = font_;
-    o.fontMetrics          = fontMetrics_;
+    o.fontMetrics          = QFontMetrics(o.font, painter->device());
     QPalette palette       = o.palette;
     palette.setColor(QPalette::Base, _accountHeaderBackgroundColor);
     palette.setColor(QPalette::Text, _accountHeaderForegroundColor);
@@ -1011,11 +1012,7 @@ void ContactListViewDelegate::Private::drawAccount(QPainter *painter, const QMod
     }
     QRect statusIconRect = relativeRect(o, pixmapSize, QRect());
     statusIconRect.moveTop(opt.rect.top() + (opt.rect.height() - statusIconRect.height()) / 2);
-    QString text = index.data(Qt::DisplayRole).toString();
-    QRect r = relativeRect(o, QSize(o.fontMetrics.horizontalAdvance(text), o.rect.height()), statusIconRect, 3);
     painter->drawPixmap(statusIconRect, statusPixmap);
-
-    drawText(painter, o, r, text);
 
     QPixmap sslPixmap = IconsetFactory::iconPtr(index.data(ContactListModel::UsingSSLRole).toBool() ? "psi/cryptoYes"
                                                                                                     : "psi/cryptoNo")
@@ -1026,15 +1023,22 @@ void ContactListViewDelegate::Private::drawAccount(QPainter *painter, const QMod
         sslPixmapSize = sslPixmapSize.scaled(opt.rect.size() * 0.7, Qt::KeepAspectRatio);
         sslPixmap     = sslPixmap.scaled(sslPixmapSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
     }
-    QRect sslRect = relativeRect(o, sslPixmapSize, r, 3);
-    sslRect.moveTop(opt.rect.top() + (opt.rect.height() - sslRect.height()) / 2);
-    painter->drawPixmap(sslRect, sslPixmap);
-    r = relativeRect(opt, QSize(), sslRect, 3);
-
-    text = QString("(%1/%2)")
-               .arg(index.data(ContactListModel::OnlineContactsRole).toInt())
-               .arg(index.data(ContactListModel::TotalContactsRole).toInt());
-    drawText(painter, o, r, text);
+    const auto count = QString("(%1/%2)")
+                           .arg(index.data(ContactListModel::OnlineContactsRole).toInt())
+                           .arg(index.data(ContactListModel::TotalContactsRole).toInt());
+    const auto area = relativeRect(o, QSize(), statusIconRect, 4);
+    const auto layout = RosterAccountLayout::calculate(area, o.direction, o.fontMetrics,
+                                                       index.data(Qt::DisplayRole).toString(), sslPixmapSize, count);
+    if (layout.name.isValid()) {
+        painter->save();
+        painter->setClipRect(layout.name, Qt::IntersectClip);
+        drawText(painter, o, layout.name, layout.label);
+        painter->restore();
+    }
+    if (layout.lock.isValid())
+        painter->drawPixmap(layout.lock, sslPixmap);
+    if (layout.count.isValid())
+        drawText(painter, o, layout.count, count);
 }
 
 void ContactListViewDelegate::Private::drawText(QPainter *painter, const QStyleOptionViewItem &opt, const QRect &rect,

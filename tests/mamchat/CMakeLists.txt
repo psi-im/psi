@@ -208,6 +208,11 @@ target_include_directories(mam_tray_action_test PRIVATE ${CMAKE_CURRENT_LIST_DIR
 target_link_libraries(mam_tray_action_test PRIVATE Qt${QT_DEFAULT_MAJOR_VERSION}::Widgets Qt${QT_DEFAULT_MAJOR_VERSION}::Test)
 add_test(NAME mam_tray_action COMMAND mam_tray_action_test)
 
+add_executable(mam_roster_account_layout_test RosterAccountLayoutTest.cpp)
+target_include_directories(mam_roster_account_layout_test PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../../src)
+target_link_libraries(mam_roster_account_layout_test PRIVATE Qt${QT_DEFAULT_MAJOR_VERSION}::Widgets Qt${QT_DEFAULT_MAJOR_VERSION}::Test)
+add_test(NAME mam_roster_account_layout COMMAND mam_roster_account_layout_test)
+
 add_executable(mam_chat_toolbar_icons_test ChatToolbarIconsTest.cpp)
 target_include_directories(mam_chat_toolbar_icons_test PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../../src)
 target_link_libraries(mam_chat_toolbar_icons_test PRIVATE Qt${QT_DEFAULT_MAJOR_VERSION}::Widgets Qt${QT_DEFAULT_MAJOR_VERSION}::Test)
