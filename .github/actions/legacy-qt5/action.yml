@@ -1,0 +1,17 @@
+name: Restore the Windows 7 Qt5 toolchain
+description: Select the same MinGW environment for SDK and application builds
+inputs:
+  arch:
+    required: true
+    description: x86 or x64
+outputs:
+  makensis:
+    description: Installer compiler in the restored MSYS2 environment
+    value: ${{ steps.toolchain.outputs.makensis }}
+runs:
+  using: composite
+  steps:
+    - id: toolchain
+      uses: Ri0n/ci-toolkit/actions/setup-legacy-qt5@e848340bb94e013b2095c1108015921619a14023
+      with:
+        arch: ${{ inputs.arch }}
