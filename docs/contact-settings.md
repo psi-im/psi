@@ -110,12 +110,20 @@ overrides. Explicitly removing the bookmark locally clears its override and
 history preference. If contact settings cannot be read, skip automatic joins
 because a local exclusion could be missing. Manual joins remain available.
 
+### Automatic resource selection
+
+For direct roster chats, toggling AutoJID stores an account-specific
+override until roster removal. Toggling back to the profile default removes
+it. The profile default still includes the editable comma-separated
+`options.ui.chat.default-jid-mode-ignorelist` for current and future accounts.
+Selecting a specific resource in a chat window remains temporary. Room
+occupants never share a preference under the room address.
+
 ## Other local data
 
 | Data | Existing owner and key | Recommendation |
 | --- | --- | --- |
 | Manual avatar | `AvatarCache::importManualAvatar` in `src/avatars.cpp`, bare JID shared across the profile | Keep image data in the avatar cache. Decide whether overrides should remain shared before moving any reference. |
-| Resource selection exceptions | `PsiChatDlg` reads the profile-wide comma-separated `options.ui.chat.default-jid-mode-ignorelist` | A bare-JID exception to automatic resource selection. Keep its profile-wide scope unless explicitly changing the behavior. |
 | Custom status icons | `PsiIconset` applies `options.iconsets.custom-status` regular expressions to bare JIDs | Keep matching rules separate from individual overrides. |
 | Roster snapshot and groups | `UserAccount::toOptions` in `src/psi_profiles.cpp`, `roster-cache` and `group-state` | Separate server snapshot and group UI state. |
 | Key bindings and trust | Account `pgp-key-bindings`, OMEMO device storage and OTR identity storage | Keep in identity-aware stores. A room nickname is not a durable identity. |

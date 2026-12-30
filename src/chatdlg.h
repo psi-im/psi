@@ -219,6 +219,8 @@ protected:
     virtual ChatEdit *chatEdit() const = 0;
 
 protected:
+    bool defaultAutoJid() const;
+    bool directRosterContact() const;
     bool autoSelectContact_;
 
 private:

@@ -10,6 +10,37 @@ class ContactSettingsTest : public QObject {
     Q_OBJECT
     const QString room = "room@conference.example.org";
 private slots:
+    void automaticResourceSelection()
+    {
+        QTemporaryDir dir;
+        const QString a = "a@example.org", b = "b@example.org";
+        {
+            ContactSettings s(dir.path(), "a");
+            QVERIFY(s.autoJid(a, true));
+            QVERIFY(!s.autoJid(a, false));
+            s.setAutoJid(a, false, true);
+            s.setAutoJid(b, true, false);
+            QVERIFY(s.hasRosterSettings());
+            QVERIFY(s.flush());
+        }
+        {
+            ContactSettings s(dir.path(), "a"), other(dir.path(), "b");
+            QVERIFY(!s.autoJid(a, true));
+            QVERIFY(other.autoJid(a, true));
+            QVERIFY(s.autoJid(b, false));
+            s.reconcileRoster({ a });
+            QVERIFY(!s.autoJid(b, false));
+            s.setAutoJid(a, true, true);
+            QVERIFY(!s.hasRosterSettings());
+            QVERIFY(!s.autoJid(a, false));
+            s.setAutoJid(b, true, false);
+            s.rosterRemoved(b);
+            QVERIFY(s.flush());
+        }
+        ContactSettings s(dir.path(), "a");
+        QVERIFY(!s.hasRosterSettings());
+    }
+
     void localBookmarks()
     {
         QTemporaryDir dir;

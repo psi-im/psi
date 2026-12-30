@@ -48,6 +48,9 @@ public:
     bool pgpEnabled(const QString &bare, bool defaultOn) const;
     bool omemoEnabled(const QString &bare, bool defaultOn) const;
 
+    bool autoJid(const QString &bare, bool inherited) const { return autoJid_.value(bare, inherited); }
+    void setAutoJid(const QString &bare, bool enabled, bool inherited);
+
     RttSharing rttSharing(const QString &bare) const { return rtt_.value(bare, RttSharing::Off); }
     void setRttSharing(const QString &bare, RttSharing sharing);
 
@@ -60,7 +63,7 @@ public:
              Lifetime lifetime = Lifetime::Roster, qint64 expires = 0);
     void rosterRemoved(const QString &bare);
     void reconcileRoster(const QSet<QString> &members);
-    bool hasRosterSettings() const { return rosterEntries_ != 0 || !rtt_.isEmpty() || !visible_.isEmpty(); }
+    bool hasRosterSettings() const { return rosterEntries_ != 0 || !rtt_.isEmpty() || !visible_.isEmpty() || !autoJid_.isEmpty(); }
     bool flush();
     void discardAccount();
 
@@ -80,6 +83,7 @@ private:
     using Batch = QMap<Row, Entry>;
     static QString save(const QString &file, const Batch &batch);
     void load();
+    void clearAutoJid(const QString &bare);
     void startWrite();
     void completeWrite();
     void prune(const QSet<QString> *members);
@@ -96,6 +100,7 @@ private:
     QHash<QString, QString> methods_;
     QHash<QString, quint8> pgp_, omemo_;
     QString file_;
+    QHash<QString, bool> autoJid_;
     QHash<QString, RttSharing> rtt_;
     QHash<QString, RoomProfile> profiles_;
     QHash<Column, QHash<QString, Entry>> columns_;

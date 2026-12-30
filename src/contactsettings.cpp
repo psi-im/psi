@@ -25,6 +25,7 @@ const QString omemoKey = QStringLiteral("legacy.omemo");
 const QString accountMarker = QStringLiteral("import.accounts-v1");
 const QString omemoMarker = QStringLiteral("import.omemo-v1");
 enum LegacyFlag { On = 1, Off = 2 };
+const QString autoJidKey = QStringLiteral("chat.auto-jid");
 const QString rttKey = QStringLiteral("rtt.sharing");
 const QString profileKey = QStringLiteral("omemo.room-profile");
 
@@ -152,6 +153,9 @@ void ContactSettings::load()
                 omemo_.insert(bare, quint8(code));
             else if (column.second == profileKey && (code == int(RoomProfile::Legacy) || code == int(RoomProfile::Modern)))
                 profiles_.insert(bare, RoomProfile(code));
+            else if (column.second == autoJidKey && entry.lifetime == Life::Roster
+                     && entry.value.userType() == QMetaType::Bool)
+                autoJid_.insert(bare, entry.value.toBool());
             else if (column.second == rttKey && entry.lifetime == Life::Roster && entry.value.userType() == QMetaType::Int
                      && !entry.expires && (code == int(RttSharing::Enabled) || code == int(RttSharing::EncryptedOnly)))
                 rtt_.insert(bare, RttSharing(code));
@@ -319,6 +323,26 @@ void ContactSettings::importOmemo(const QSet<QString> &enabled, const QSet<QStri
     omemoImported_ = true;
 }
 
+void ContactSettings::setAutoJid(const QString &bare, bool enabled, bool inherited)
+{
+    if (bare.isEmpty())
+        return;
+    if (enabled == inherited) {
+        clearAutoJid(bare);
+        return;
+    }
+    if (autoJid(bare, inherited) == enabled)
+        return;
+    autoJid_.insert(bare, enabled);
+    record({ { QStringLiteral(""), autoJidKey }, bare }, { enabled, Life::Roster });
+}
+
+void ContactSettings::clearAutoJid(const QString &bare)
+{
+    if (autoJid_.remove(bare))
+        record({ { QStringLiteral(""), autoJidKey }, bare }, {});
+}
+
 void ContactSettings::setRttSharing(const QString &bare, RttSharing sharing)
 {
     if (bare.isEmpty() || rttSharing(bare) == sharing)
@@ -396,6 +420,7 @@ bool ContactSettings::set(const QString &owner, const QString &key, const QStrin
 void ContactSettings::rosterRemoved(const QString &bare)
 {
     setAlwaysVisible(bare, false);
+    clearAutoJid(bare);
     setRttSharing(bare, RttSharing::Off);
     if (!rosterEntries_)
         return;
@@ -413,6 +438,10 @@ void ContactSettings::reconcileRoster(const QSet<QString> &members)
     for (const auto &bare : visible)
         if (!members.contains(bare))
             setAlwaysVisible(bare, false);
+    const auto autoPeers = autoJid_.keys();
+    for (const auto &bare : autoPeers)
+        if (!members.contains(bare))
+            clearAutoJid(bare);
     const auto saved = rtt_.keys();
     for (const auto &bare : saved)
         if (!members.contains(bare))
