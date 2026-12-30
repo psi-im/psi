@@ -112,7 +112,8 @@ void ContactSettings::load()
         QDataStream stream(query.value(5).toByteArray());
         stream.setVersion(QDataStream::Qt_5_15);
         stream >> entry.value;
-        if (stream.status() != QDataStream::Ok || !supported(entry.value)) {
+        if (stream.status() != QDataStream::Ok || !supported(entry.value)
+            || (column.first.isEmpty() && column.second == methodKey && entry.value.userType() != QMetaType::QString)) {
             if (column.first.isEmpty()) {
                 readFailed_ = true;
                 qWarning("Unreadable core contact preference");
@@ -150,6 +151,11 @@ void ContactSettings::load()
     if (query.lastError().isValid()) {
         readFailed_ = true;
         qWarning() << "Incomplete contact settings read" << query.lastError();
+    }
+    if (readFailed_) {
+        // A partial result cannot establish either encryption policy or RTT consent.
+        methods_.clear();
+        rtt_.clear();
     }
     if (expiry_.isActive())
         prune(nullptr);
@@ -217,8 +223,12 @@ bool ContactSettings::migrateAccount(const QMap<QString, QString> &methods, cons
 {
     // A crash between SQLite commit and the next accounts.xml save must not
     // resurrect a removed flag or overwrite a later choice on restart.
+    // A stale XML snapshot can contain an old plaintext choice. Do not
+    // trust it if the database may already have a newer selection.
+    if (readFailed_)
+        return false;
     if (accountImported_)
-        return !readFailed_;
+        return true;
     if (methods.isEmpty() && visible.isEmpty() && history.isEmpty() && pgpOn.isEmpty() && pgpOff.isEmpty())
         return true;
 
@@ -234,7 +244,7 @@ bool ContactSettings::migrateAccount(const QMap<QString, QString> &methods, cons
     for (const auto &jid : pgpOff)
         pgp_[jid] |= Off;
     importFlags(pgp_, pgpKey);
-    if (file_.isEmpty() || readFailed_)
+    if (file_.isEmpty())
         return false;
     // The marker and all imported preferences share one durable transaction.
     record({ { QStringLiteral(""), accountMarker }, QStringLiteral("-") }, { true, Life::Persistent });

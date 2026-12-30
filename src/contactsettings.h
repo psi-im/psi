@@ -26,6 +26,7 @@ public:
     // Account XML must remain available for retry until this returns true.
     bool migrateAccount(const QMap<QString, QString> &methods, const QStringList &visible,
                         const QStringList &history, const QStringList &pgpOn, const QStringList &pgpOff);
+    bool readFailed() const { return readFailed_; }
     bool needsOmemoImport() const { return !omemoImported_; }
     void importOmemo(const QSet<QString> &enabled, const QSet<QString> &disabled);
 

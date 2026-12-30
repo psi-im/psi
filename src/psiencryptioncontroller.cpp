@@ -53,6 +53,8 @@
 #include <utility>
 
 namespace {
+// Reuse the unavailable-method UI and send guards. Never persist this ID.
+constexpr auto UnreadablePolicy = "psi:unreadable-contact-settings";
 constexpr auto OpenPgpMethodId = "openpgp";
 #ifdef IRIS_ENABLE_OMEMO
 constexpr auto DisabledAccounts = "plugins.options.omemo.disabled-accounts";
@@ -515,6 +517,8 @@ bool PsiEncryptionController::hasMethod(const QString &methodId) const
 {
     if (methodId.isEmpty())
         return true;
+    if (methodId == QLatin1String(UnreadablePolicy))
+        return false;
     // OMEMO device/bundle discovery requires server PEP. Direct transports
     // still support separately registered encryption methods such as OTR.
     if (account_->isServerless() && methodId == QLatin1String("omemo"))
@@ -630,7 +634,9 @@ QMenu *PsiEncryptionController::populateMethodMenu(
     }
     if (!found) {
         const auto info = methodInfo(current);
-        auto *action = menu->addAction(tr("%1 (unavailable)").arg(info.name.isEmpty() ? current : info.name));
+        auto *action = menu->addAction(current == QLatin1String(UnreadablePolicy)
+                                           ? tr("Could not read encryption preferences")
+                                           : tr("%1 (unavailable)").arg(info.name.isEmpty() ? current : info.name));
         choices->addAction(action);
         action->setData(current);
         action->setCheckable(true);
@@ -864,7 +870,10 @@ QString PsiEncryptionController::explicitlySelectedMethod(const XMPP::Jid &jid) 
 {
     // Empty means either no explicit preference or explicitly unencrypted.
     // Both must keep a MUC on the original plaintext path.
-    return account_->contactSettings()->encryptionMethod(jid.bare()).value_or(QString());
+    const auto *settings = account_->contactSettings();
+    if (const auto method = settings->encryptionMethod(jid.bare()))
+        return *method;
+    return settings->readFailed() ? QString::fromLatin1(UnreadablePolicy) : QString();
 }
 
 bool PsiEncryptionController::fullContentAvailable(const XMPP::Jid &peer, const QString &methodId) const
@@ -913,6 +922,8 @@ QString PsiEncryptionController::selectedMethod(const XMPP::Jid &jid) const
     const auto *settings = account_->contactSettings();
     if (const auto explicitMethod = settings->encryptionMethod(bare))
         return *explicitMethod;
+    if (settings->readFailed())
+        return QString::fromLatin1(UnreadablePolicy);
 
     // Migration policy: retain the old OpenPGP/OMEMO per-contact defaults
     // until the user explicitly chooses a method in the unified selector.
@@ -1072,6 +1083,8 @@ QString PsiEncryptionController::checkMessageSend(const QString &methodId, const
     // Plaintext goes directly to the occupant JID without an encryption route.
     if (methodId.isEmpty())
         return {};
+    if (methodId == QLatin1String(UnreadablePolicy))
+        return tr("Could not read encryption preferences. Choose a method for this session or reopen the profile.");
     if (!hasMethod(methodId))
         return tr("The selected encryption method is unavailable.");
     // Compatibility for the previous plugin; registered OpenPGP goes through

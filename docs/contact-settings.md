@@ -81,6 +81,9 @@ The first account load imports the following preferences from accounts.xml.
 A single transaction commits the rows and the import marker. Only then may
 the next account save omit the old fields. An interrupted save can leave
 stale XML, which the marker prevents from overwriting newer choices.
+If an existing database cannot be read, the selector shows an unavailable
+policy until a choice is made for this session. Psi keeps the XML for retry
+and does not write to the unreadable database.
 
 - Always Visible uses a roster-scoped set. A cold or incomplete roster
   snapshot does not remove entries.

@@ -74,6 +74,21 @@ private slots:
         QVERIFY(!other.pgpEnabled(bob, false));
     }
 
+    void unreadableDatabaseRejectsStaleXml()
+    {
+        QTemporaryDir dir;
+        QFile db(dir.filePath("contacts-61.sqlite")); // hex ID of "a"
+        QVERIFY(db.open(QIODevice::WriteOnly));
+        QVERIFY(db.write("broken database") > 0);
+        db.close();
+        ContactSettings s(dir.path(), "a");
+        QVERIFY(s.readFailed());
+        QVERIFY(!s.migrateAccount({ { room, QString() } }, {}, {}, {}, {}));
+        QVERIFY(!s.encryptionMethod(room));
+        QVERIFY(s.setEncryptionMethod(room, "omemo"));
+        QCOMPARE(s.encryptionMethod(room).value(), QString("omemo"));
+    }
+
     void failedImportDoesNotCommitMarker()
     {
         QTemporaryDir dir;
