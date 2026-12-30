@@ -9840,6 +9840,9 @@ private slots:
         auto *button = chat.findChild<QToolButton *>(
             QStringLiteral("mattermostOverlayScrollToEndButton"));
         QVERIFY(guard && button);
+        auto *overlay = chat.findChild<QScrollBar *>(QStringLiteral("mattermostOverlayVerticalScrollBar"));
+        QVERIFY(overlay);
+        enterWidget(overlay);
         QTRY_VERIFY(guard->isVisible() && button->isVisible());
 
         auto *row = chat.itemWidget(0);
