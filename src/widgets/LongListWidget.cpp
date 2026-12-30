@@ -1379,42 +1379,53 @@ void LongListWidget::wheelEvent(QWheelEvent* event)
     if (event->phase() == Qt::ScrollBegin) {
         stopScrollAnimation();
         lastPixelTime = 0;
-        wheelRemainder = 0;
-    }
-    const bool normalize = normalizeWheelNotches();
-    const bool precise = normalize ? preciseWheelDelta(*event) : !event->pixelDelta().isNull();
-    int delta = 0;
-    if (!normalize) {
-        delta = event->pixelDelta().y();
-        if (!delta)
-            delta = qRound(event->angleDelta().y() / 120.0 * std::max(24, defaultHeight / 2) * wheelStepMultiplier());
-    } else if (precise) {
-        wheelRemainder = 0;
-        delta = event->pixelDelta().y();
-    } else if (const int angle = event->angleDelta().y()) {
-        if ((angle > 0) != (wheelRemainder > 0))
-            wheelRemainder = 0;
-        wheelRemainder += angle / 120.0 * std::max(24, defaultHeight / 2) * wheelStepMultiplier();
-        delta = int(wheelRemainder);
-        wheelRemainder -= delta;
-        if (!delta) {
-            event->accept();
-            return;
-        }
     }
 
-    if (delta) {
-        if (!precise && event->phase() == Qt::NoScrollPhase && wheelStepMultiplier() > 1) {
-            animateScrollStep(-delta);
-            event->accept();
-            return;
-        }
+    // Native pixel gestures already include the platform's acceleration and inertia.
+    if (preciseWheelDelta(*event)) {
         noteUserScrollStarted();
-        applyPixelScroll(-delta);
+        applyPixelScroll(-event->pixelDelta().y());
         event->accept();
         return;
     }
-    QAbstractScrollArea::wheelEvent(event);
+
+    const QPoint angle = event->angleDelta();
+    if (!angle.y() || std::abs(angle.x()) > std::abs(angle.y())) {
+        QAbstractScrollArea::wheelEvent(event);
+        return;
+    }
+
+    auto* bar = verticalScrollBar();
+    const int before = bar->value();
+    int delta;
+    {
+        // Let Qt handle wheel lines, modifiers, fractional detents and page limits.
+        // Commit only the resulting motion through the list's user-scroll path.
+        const QSignalBlocker blocker(bar);
+        const int step = bar->singleStep();
+        if (animateWheelSteps())
+            bar->setSingleStep(std::max(24, defaultHeight / 2));
+        QAbstractScrollArea::wheelEvent(event);
+        delta = bar->value() - before;
+        bar->setValue(before);
+        bar->setSingleStep(step);
+    }
+    if (!delta) {
+        // Qt cannot move at an edge, but an outward gesture can request history.
+        if (event->isAccepted())
+            return;
+        const int direction = (angle.y() > 0) == bar->invertedControls() ? -1 : 1;
+        if (before != (direction < 0 ? bar->minimum() : bar->maximum()))
+            return;
+        delta = direction;
+    }
+    if (animateWheelSteps() && event->phase() == Qt::NoScrollPhase) {
+        animateScrollStep(delta);
+    } else {
+        noteUserScrollStarted();
+        applyPixelScroll(delta);
+    }
+    event->accept();
 }
 
 void LongListWidget::scheduleSync(RequestReason reason)

@@ -6050,7 +6050,10 @@ bool MamChatWidget::eventFilter(QObject *target, QEvent *event)
         setHoveredRow(nullptr);
         setHoveredNoticeTimestamp(nullptr);
     }
-    if (target == verticalScrollBar()) {
+    // LongListWidget asks the signal-blocked bar to resolve viewport wheel
+    // deltas. Those gestures already reach userScrollStep, including at an edge.
+    // Only direct scrollbar input needs this fallback.
+    if (target == verticalScrollBar() && !target->signalsBlocked()) {
         // A scrollbar at zero cannot emit valueChanged; Qt may even omit
         // actionTriggered for an outward user action that clamps to zero.
         // Observe actual input, do not intercept it or react to geometry.

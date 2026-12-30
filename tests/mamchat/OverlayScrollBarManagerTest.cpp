@@ -2,7 +2,9 @@
 
 #include <QAbstractScrollArea>
 #include <QApplication>
+#include <QScopeGuard>
 #include <QCursor>
+#include <QEnterEvent>
 #include <QGraphicsOpacityEffect>
 #include <QScrollBar>
 #include <QToolButton>
@@ -21,17 +23,32 @@ void settleEvents(int rounds = 6)
     }
 }
 
+void revealOverlay(QAbstractScrollArea& area)
+{
+    auto* overlay = area.findChild<QScrollBar*>(QStringLiteral("mattermostOverlayVerticalScrollBar"));
+    QVERIFY(overlay);
+    QEnterEvent enter(QPointF(1, 1), QPointF(1, 1), overlay->mapToGlobal(QPoint(1, 1)));
+    QApplication::sendEvent(overlay, &enter);
+    auto* opacity = qobject_cast<QGraphicsOpacityEffect*>(overlay->graphicsEffect());
+    QVERIFY(opacity);
+    QTRY_VERIFY(opacity->opacity() > 0.9);
+}
+
 class WheelCountingArea : public QAbstractScrollArea
 {
 public:
     int wheels = 0;
     QPoint lastAngleDelta;
+    QPoint lastPixelDelta;
+    Qt::ScrollPhase lastPhase = Qt::NoScrollPhase;
 
 protected:
     void wheelEvent(QWheelEvent *event) override
     {
         ++wheels;
         lastAngleDelta = event->angleDelta();
+        lastPixelDelta = event->pixelDelta();
+        lastPhase = event->phase();
         event->accept();
     }
 };
@@ -203,7 +220,7 @@ private slots:
         auto *overlay = area.findChild<QScrollBar *>(QStringLiteral("mattermostOverlayVerticalScrollBar"));
         QVERIFY(overlay);
         QCursor::setPos(overlay->mapToGlobal(overlay->rect().center()));
-        QEvent enter(QEvent::Enter);
+        QEnterEvent enter(QPointF(1, 1), QPointF(1, 1), overlay->mapToGlobal(QPoint(1, 1)));
         QApplication::sendEvent(overlay, &enter);
         auto *opacity = qobject_cast<QGraphicsOpacityEffect *>(overlay->graphicsEffect());
         QVERIFY(opacity);
@@ -219,6 +236,73 @@ private slots:
         qApp->removeEventFilter(&filter);
     }
 
+    void existingOverlayTracksViewportPalette()
+    {
+        const auto original = QApplication::palette();
+        const auto restore = qScopeGuard([&] { QApplication::setPalette(original); });
+        QPalette dark = original;
+        dark.setColor(QPalette::Base, QColor("#192531"));
+        dark.setColor(QPalette::Window, QColor("#202e3d"));
+        QApplication::setPalette(dark);
+        QAbstractScrollArea area;
+        Mattermost::OverlayScrollBarManager::attach(area);
+        area.resize(320, 240);
+        area.verticalScrollBar()->setRange(0, 100);
+        area.verticalScrollBar()->setValue(25);
+        area.show();
+        settleEvents();
+        auto* overlay = area.findChild<QScrollBar*>(
+            QStringLiteral("mattermostOverlayVerticalScrollBar"));
+        QVERIFY(overlay);
+        const QString darkStyle = overlay->styleSheet();
+        QVERIFY(darkStyle.contains(QStringLiteral("255, 255, 255")));
+        QPalette light = dark;
+        light.setColor(QPalette::Base, QColor("#f0edf6"));
+        light.setColor(QPalette::Window, QColor("#e2deef"));
+        QApplication::setPalette(light);
+        QTRY_VERIFY(overlay->styleSheet() != darkStyle);
+        QVERIFY(overlay->styleSheet().contains(QStringLiteral("0, 0, 0")));
+        QCOMPARE(area.verticalScrollBar()->value(), 25);
+        // A viewport-local palette may change without an area palette event.
+        area.viewport()->setPalette(dark);
+        QTRY_COMPARE(overlay->styleSheet(), darkStyle);
+    }
+
+    void onlyBadgedActionSurvivesFade()
+    {
+        WheelCountingArea area;
+        area.resize(400, 320);
+        area.move(200, 200);
+        QCursor::setPos(50, 50);
+        area.verticalScrollBar()->setRange(0, 100);
+        area.verticalScrollBar()->setValue(50);
+        Mattermost::OverlayScrollBarManager::attach(area);
+        area.show();
+        settleEvents();
+        auto* top = area.findChild<QToolButton*>(QStringLiteral("mattermostOverlayScrollToStartButton"));
+        auto* bottom = area.findChild<QToolButton*>(QStringLiteral("mattermostOverlayScrollToEndButton"));
+        auto* guard = area.findChild<QWidget*>(QStringLiteral("mattermostOverlayScrollToEndGuard"));
+        auto* badge = area.findChild<QWidget*>(QStringLiteral("mattermostOverlayBottomBadge"));
+        QVERIFY(top && bottom && guard && badge);
+        QVERIFY(!top->isVisible() && !bottom->isVisible() && !guard->isVisible());
+        revealOverlay(area);
+        QVERIFY(top->isVisible() && bottom->isVisible() && guard->isVisible());
+        area.setProperty("mattermostOverlayBottomBadgeText", QStringLiteral("3"));
+        QTRY_VERIFY(!top->isVisible());
+        QVERIFY(bottom->isVisible() && guard->isVisible() && badge->isVisible());
+        area.setProperty("mattermostOverlayBottomBadgeText", QString());
+        QVERIFY(!bottom->isVisible() && !guard->isVisible() && !badge->isVisible());
+        area.setProperty("mattermostOverlayBottomBadgeText", QStringLiteral("1"));
+        QVERIFY(!top->isVisible() && bottom->isVisible() && badge->isVisible());
+        QWheelEvent wheel(QPointF(1, 1), QPointF(bottom->mapToGlobal(QPoint(1, 1))),
+                          QPoint(0, -7), QPoint(), Qt::NoButton, Qt::NoModifier, Qt::ScrollUpdate, false);
+        QApplication::sendEvent(bottom, &wheel);
+        QCOMPARE(area.wheels, 1);
+        QCOMPARE(area.lastPixelDelta, QPoint(0, -7));
+        QCOMPARE(area.lastPhase, Qt::ScrollUpdate);
+        QTRY_VERIFY(top->isVisible());
+    }
+
     void edgeButtonsTrackPositionAndTriggerRealSliderActions()
     {
         QAbstractScrollArea area;
@@ -228,6 +312,7 @@ private slots:
         area.verticalScrollBar()->setPageStep(20);
         area.show();
         settleEvents();
+        revealOverlay(area);
 
         auto* toStart = area.findChild<QToolButton*>(
             QStringLiteral("mattermostOverlayScrollToStartButton"));
@@ -268,6 +353,7 @@ private slots:
         Mattermost::OverlayScrollBarManager::attach(area);
         area.show();
         settleEvents();
+        revealOverlay(area);
 
         auto *button = area.findChild<QToolButton *>(
             QStringLiteral("mattermostOverlayScrollToEndButton"));
@@ -321,6 +407,7 @@ private slots:
             area, false);
         area.show();
         settleEvents();
+        revealOverlay(area);
 
         auto* toStart = area.findChild<QToolButton*>(
             QStringLiteral("mattermostOverlayScrollToStartButton"));
@@ -353,6 +440,7 @@ private slots:
         Mattermost::OverlayScrollBarManager::setScrollToStartButtonEnabled(area, false);
         area.show();
         settleEvents();
+        revealOverlay(area);
 
         auto* toStart = area.findChild<QToolButton*>(
             QStringLiteral("mattermostOverlayScrollToStartButton"));
