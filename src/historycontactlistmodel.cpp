@@ -145,8 +145,8 @@ void HistoryContactListModel::loadContacts(PsiCon *psi, const QString &acc_id)
     QList<PsiContact *> contactList;
     if (acc_id.isEmpty())
         contactList = psi->contactList()->contacts();
-    else
-        contactList = psi->contactList()->getAccount(acc_id)->contactList();
+    else if (auto *account = psi->contactList()->getAccount(acc_id))
+        contactList = account->contactList();
     QHash<QString, bool>       c_list;
     QHash<QString, TreeItem *> groups;
     // Roster contacts
@@ -171,7 +171,7 @@ void HistoryContactListModel::loadContacts(PsiCon *psi, const QString &acc_id)
         }
         if (!groupItem)
             groupItem = generalGroup;
-        QString tooltipStr = makeContactToolTip(psi, acc_id, contact->jid(), true);
+        QString tooltipStr = makeContactToolTip(psi, contact->account()->id(), contact->jid(), true);
         if (groupItem)
             groupItem->appendChild(new TreeItem(RosterContact, contact->name(), tooltipStr, cId));
         c_list[cId] = true;
@@ -184,7 +184,7 @@ void HistoryContactListModel::loadContacts(PsiCon *psi, const QString &acc_id)
             if (c_list.value(cId))
                 continue;
 
-            QString tooltipStr = makeContactToolTip(psi, acc_id, self->jid(), true);
+            QString tooltipStr = makeContactToolTip(psi, pa->id(), self->jid(), true);
             generalGroup->appendChild(new TreeItem(RosterContact, self->name(), tooltipStr, cId));
             c_list[cId] = true;
             if (!acc_id.isEmpty())
@@ -202,7 +202,7 @@ void HistoryContactListModel::loadContacts(PsiCon *psi, const QString &acc_id)
             notInList = new TreeItem(Group, tr("Not in list"), "not-in-list", 10);
             rootItem->appendChild(notInList);
         }
-        QString tooltipStr = makeContactToolTip(psi, acc_id, ci.jid, true);
+        QString tooltipStr = makeContactToolTip(psi, ci.accId, ci.jid, true);
         notInList->appendChild(new TreeItem(NotInRosterContact, ci.jid.bare(), tooltipStr, cId));
         c_list[cId] = true;
     }
@@ -242,7 +242,7 @@ void HistoryContactListModel::loadContacts(PsiCon *psi, const QString &acc_id)
                 rootItem->appendChild(confPrivate);
             }
             QString cId        = ci.accId + "|" + ci.jid.full();
-            QString tooltipStr = makeContactToolTip(psi, acc_id, ci.jid, false);
+            QString tooltipStr = makeContactToolTip(psi, ci.accId, ci.jid, false);
             confPrivate->appendChild(new TreeItem(NotInRosterContact, ci.jid.resource(), tooltipStr, cId));
         }
     }
@@ -280,7 +280,7 @@ QString HistoryContactListModel::makeContactToolTip(PsiCon *psi, const QString &
                                                     bool bare) const
 {
     PsiAccount *pa = psi->contactList()->getAccount(accId);
-    return QString("%1 [%2]").arg(JIDUtil::toString(jid, !bare), (pa) ? pa->name() : tr("deleted"));
+    return QString("%1 [%2]").arg(JIDUtil::toString(jid, !bare), pa ? pa->name() : tr("Archived account %1").arg(accId));
 }
 
 HistoryContactListModel::TreeItem::TreeItem(ItemType type, const QString &text, const QString &id, int pos) :

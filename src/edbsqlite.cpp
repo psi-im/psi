@@ -770,6 +770,11 @@ int EDBSqLite::erase(const QString &accId, const XMPP::Jid &jid)
     return r->id;
 }
 
+QStringList EDBSqLite::historyAccountIds() const
+{
+    return HistoryArchive::accountIds(QSqlDatabase::database("history"));
+}
+
 QList<EDB::ContactItem> EDBSqLite::contacts(const QString &accId, int type)
 {
     QList<ContactItem> contacts;

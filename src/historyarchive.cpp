@@ -647,6 +647,18 @@ QSqlRecord resolvedRecord(QSqlDatabase db, qint64 eventId, QSqlError *error, boo
     return record;
 }
 
+QStringList accountIds(QSqlDatabase db)
+{
+    // The original EDB stored account IDs on contacts, even when its
+    // accounts table was empty. An empty ID means "all" to the reader.
+    QSqlQuery query(db);
+    QStringList ids;
+    if (query.exec(QStringLiteral("SELECT DISTINCT acc_id FROM contacts WHERE acc_id<>'' ORDER BY acc_id")))
+        while (query.next())
+            ids.append(query.value(0).toString());
+    return ids;
+}
+
 RecentChats recentChats(QSqlDatabase db, QSqlError *error)
 {
     // One reverse history_contact_time index seek per contact. Do not scan

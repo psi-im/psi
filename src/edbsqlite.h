@@ -79,6 +79,7 @@ public:
     bool appendTemporaryNote(const QString &, const XMPP::Jid &, const QString &, int) override;
     int append(const QString &accId, const XMPP::Jid &jid, const PsiEvent::Ptr &e, int type) override;
     int erase(const QString &accId, const XMPP::Jid &jid) override;
+    QStringList historyAccountIds() const override;
     QList<ContactItem> contacts(const QString &accId, int type) override;
     quint64            eventsCount(const QString &accId, const XMPP::Jid &jid) override;
     QString            getStorageParam(const QString &key) override;

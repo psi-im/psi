@@ -14,6 +14,7 @@
 #include <optional>
 
 namespace HistoryArchive {
+QStringList accountIds(QSqlDatabase db);
 // Additive, atomic migration of the original EDB schema. Never reimports or
 // rewrites existing event payloads. Safe to call again after an interrupted start.
 bool needsMigration(QSqlDatabase db);
