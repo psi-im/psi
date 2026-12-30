@@ -79,8 +79,8 @@ jobs:
             -DENABLE_PLUGINS=OFF -DBUILD_PSIMEDIA=OFF \
             -DUSE_KEYCHAIN=OFF -DUSE_HUNSPELL=ON \
             -DBUILD_TESTING=ON
-      - name: Verify multimedia device pairing
-        run: ctest --test-dir build --output-on-failure --no-tests=error -R '^avcall_devicepairing_test$'
+      - name: Verify multimedia device pairing and lazy startup
+        run: ctest --test-dir build --output-on-failure --no-tests=error -R '^avcall_(devicepairing|mediaruntime)_test$'
       - name: Verify paused device playback with FFmpeg
         env:
           QT_MEDIA_BACKEND: ffmpeg

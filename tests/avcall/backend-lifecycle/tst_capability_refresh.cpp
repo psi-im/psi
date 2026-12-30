@@ -236,6 +236,30 @@ private slots:
         PsiMedia::setProvider(&provider_);
     }
 
+    void lazyProviderRetainsBackendOnlyForSessions()
+    {
+        int starts = 0;
+        std::weak_ptr<const void> lifetime;
+        auto lazy = makeLazyPsiMediaJingleProvider([&]() -> std::shared_ptr<const void> {
+            ++starts;
+            auto lease = std::make_shared<int>(0);
+            lifetime = lease;
+            return lease;
+        });
+        QCOMPARE(lazy->mediaTypes(), (QStringList { QStringLiteral("audio"), QStringLiteral("video") }));
+        lazy->secureRtpProfiles();
+        QCOMPARE(starts, 0);
+        auto session = lazy->createSession();
+        QVERIFY(session);
+        QCOMPARE(starts, 1);
+        QVERIFY(!lifetime.expired());
+        QVERIFY(session->createEndpoint(QStringLiteral("audio"), QStringLiteral("audio")));
+        session.reset();
+        QVERIFY(lifetime.expired());
+        auto failed = makeLazyPsiMediaJingleProvider([] { return std::shared_ptr<const void> {}; });
+        QVERIFY(!failed->createSession());
+    }
+
     void advertisedTransitionsStayInSync()
     {
         QCA::Initializer qca;

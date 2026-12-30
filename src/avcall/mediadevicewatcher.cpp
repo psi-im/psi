@@ -30,9 +30,6 @@
 MediaDeviceWatcher::MediaDeviceWatcher(QObject *parent) : QObject(parent)
 {
     connect(&_crypto, &MediaCryptoCapabilities::changed, this, &MediaDeviceWatcher::capabilitiesChanged);
-#ifdef PSI_ENABLE_AVCALL
-    _crypto.start([] { return XMPP::Dtls::supportedSRTPProfiles(); });
-#endif
     connect(&_features, &PsiMedia::Features::availibityChanged, this, [this] {
         _featuresReady = false;
         emit availibityChanged();
@@ -55,7 +52,42 @@ MediaDeviceWatcher *MediaDeviceWatcher::instance()
     return _instance;
 }
 
-void MediaDeviceWatcher::setup() { _features.setup(); }
+void MediaDeviceWatcher::setup()
+{
+#ifdef PSI_ENABLE_AVCALL
+    _crypto.start([] { return XMPP::Dtls::supportedSRTPProfiles(); });
+#endif
+    _features.setup();
+}
+
+void MediaDeviceWatcher::registerBackend(std::function<bool()> start, std::function<void()> stop)
+{
+    _runtime.enable(std::move(start), std::move(stop));
+    emit capabilitiesChanged();
+}
+
+void MediaDeviceWatcher::unregisterBackend()
+{
+    _runtime.disable();
+    emit capabilitiesChanged();
+}
+
+bool MediaDeviceWatcher::backendEnabled() const
+{
+#ifdef PSI_ENABLE_AVCALL
+    return _runtime.enabled() || (!_runtime.running() && PsiMedia::isSupported());
+#else
+    return false;
+#endif
+}
+
+MediaRuntime::Lease MediaDeviceWatcher::acquire()
+{
+    if (_runtime.enabled())
+        return _runtime.acquire();
+    // A third-party provider may already have been started by its own host.
+    return !_runtime.running() && PsiMedia::isSupported() ? std::make_shared<int>(0) : MediaRuntime::Lease {};
+}
 
 void MediaDeviceWatcher::logCapabilities()
 {

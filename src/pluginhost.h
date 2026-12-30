@@ -309,6 +309,10 @@ private:
     bool    valid_     = false;
     bool    connected_ = false;
     bool    enabled_   = false;
+    bool    lazyMedia_ = false;
+    bool    enableNow();
+    bool    disableNow();
+    bool    unloadLibrary();
     bool    keepResident_ = false; // Provides native chat renderers; never unloaded.
     bool    hasInfo_   = false;
     QString infoString_;

@@ -42,6 +42,7 @@
 #include <QTimer>
 #include <QVBoxLayout>
 #include <functional>
+#include <utility>
 #include <iris/jingle-session.h>
 #include <iris/xmpp-im/jingle-rtp.h>
 #include <iris/xmpp-im/jingle-sxe.h>
@@ -68,10 +69,12 @@ public:
             const QString peer = view->peer();
             q->setWindowTitle(peer.isEmpty() ? kind : tr("%1 — %2").arg(kind, peer));
         });
-        const auto inputConfig = MediaDeviceWatcher::instance()->configuration();
-        microphoneId           = inputConfig.audioInDeviceId;
-        cameraId               = inputConfig.videoInDeviceId;
-        updateInputDevices();
+        connect(&mediaTimeout, &QTimer::timeout, this, [this] {
+            mediaFailed(tr("Timed out while initializing audio and video."));
+        });
+        mediaTimeout.setSingleShot(true);
+        connect(MediaDeviceWatcher::instance(), &MediaDeviceWatcher::capabilitiesChanged, this,
+                &Private::resumeMedia, Qt::QueuedConnection);
         connect(MediaDeviceWatcher::instance(), &MediaDeviceWatcher::capabilitiesChanged, this,
                 &Private::updateInputDevices);
         connect(view, &CallView::microphoneDeviceSelected, this, [this](const QString &id) {
@@ -93,31 +96,21 @@ public:
         view->setVideoSupported(AvCallManager::isVideoSupported());
         updateSharingSupport();
 
-        if (AvCallManager::isSupported()) {
-            const auto &config = inputConfig;
-            AvCallManager::setAudioOutDevice(config.audioOutDeviceId);
-            AvCallManager::setAudioInDevice(config.audioInDeviceId);
-            AvCallManager::setVideoInDevice(config.videoInDeviceId);
-            AvCallManager::setBasePort(
-                PsiOptions::instance()->getOption("options.p2p.bytestreams.listen-port").toInt());
-            AvCallManager::setExternalAddress(
-                PsiOptions::instance()->getOption("options.p2p.bytestreams.external-address").toString());
-        }
         connect(view, &CallView::accepted, this, [this] { accept(); });
         connect(view, &CallView::ended, q, &QDialog::close);
         // Before calling, these buttons only choose the initial media. Joining
         // RTP is needed only for an already active whiteboard-only session.
         connect(view, &CallView::microphoneChanged, this, [this](bool enabled) {
-            if (active && !session && enabled && !joinMedia()) {
-                view->setMicrophoneChecked(false);
+            if (active && !session && enabled) {
+                upgradeMedia();
                 return;
             }
             if (session)
                 session->setMicrophoneEnabled(enabled);
         });
         connect(view, &CallView::cameraChanged, this, [this](bool enabled) {
-            if (active && !session && enabled && !joinMedia()) {
-                view->setCameraEnabled(false);
+            if (active && !session && enabled) {
+                upgradeMedia();
                 return;
             }
             if (session)
@@ -129,7 +122,7 @@ public:
             if (capture.selecting() || !capture.source().isEmpty())
                 capture.stop();
             else
-                capture.select(q);
+                withMedia([this] { capture.select(q); });
         });
         connect(&capture, &ScreenShareCapture::ready, this, [this](const QString &, const QString &label) {
             if (finished) {
@@ -154,6 +147,115 @@ public:
         connect(&capture, &ScreenShareCapture::selectingChanged, view, &CallView::setShareSelecting);
         connect(&capture, &ScreenShareCapture::failed, this, &Private::notifyError);
         connect(&timer, &QTimer::timeout, this, [this] { view->setDuration(elapsed.elapsed() / 1000); });
+    }
+
+    void prepareMedia()
+    {
+        if (mediaLease || !AvCallManager::isSupported())
+            return;
+        auto watcher = MediaDeviceWatcher::instance();
+        mediaLease = watcher->acquire();
+        if (!mediaLease)
+            return;
+        const auto config = watcher->configuration();
+        microphoneId = config.audioInDeviceId;
+        cameraId = config.videoInDeviceId;
+        AvCallManager::setAudioOutDevice(config.audioOutDeviceId);
+        AvCallManager::setAudioInDevice(microphoneId);
+        AvCallManager::setVideoInDevice(cameraId);
+        AvCallManager::setBasePort(PsiOptions::instance()->getOption("options.p2p.bytestreams.listen-port").toInt());
+        AvCallManager::setExternalAddress(PsiOptions::instance()->getOption("options.p2p.bytestreams.external-address").toString());
+        updateInputDevices();
+    }
+
+    void releaseMedia()
+    {
+        mediaTimeout.stop();
+        pendingMedia = {};
+        remoteMediaPending = false;
+        mediaLease.reset();
+    }
+
+    void rejectRemoteMedia()
+    {
+        if (!wbSession || session)
+            return;
+        const auto contents = wbSession->contentList().values();
+        for (auto content : contents) {
+            if (content->isRemote() && content->state() == Jingle::State::Created
+                && dynamic_cast<Jingle::RTP::Application *>(content))
+                content->remove(Jingle::Reason::UnsupportedApplications);
+        }
+    }
+
+    void mediaFailed(const QString &error)
+    {
+        releaseMedia();
+        view->setConnecting(false);
+        if (incoming && session && !active) {
+            finished = true;
+            stopRinging();
+            view->setFinished();
+            session->reject();
+        }
+        if (active && !session) {
+            rejectRemoteMedia();
+            view->setMicrophoneChecked(false);
+            view->setCameraEnabled(false);
+        }
+        notifyError(error);
+    }
+
+    void resumeMedia()
+    {
+        if (!pendingMedia || finished)
+            return;
+        auto watcher = MediaDeviceWatcher::instance();
+        if (!mediaLease || !watcher->backendEnabled() || !PsiMedia::isSupported()) {
+            mediaFailed(tr("PsiMedia could not start. Check GStreamer and its plugins."));
+            return;
+        }
+        if (!watcher->featuresReady() || !watcher->cryptoReady())
+            return;
+        mediaTimeout.stop();
+        const auto error = AvCallManager::unsupportedReason();
+        if (!error.isEmpty()) {
+            mediaFailed(error);
+            return;
+        }
+        auto resume = std::exchange(pendingMedia, {});
+        if (remoteMediaPending) {
+            remoteMediaPending = false;
+            if (!joinMedia())
+                rejectRemoteMedia();
+        }
+        if (!finished)
+            resume();
+    }
+
+    void withMedia(std::function<void()> ready)
+    {
+        if (finished || pendingMedia)
+            return;
+        prepareMedia();
+        pendingMedia = std::move(ready);
+        mediaTimeout.start(15000);
+        resumeMedia();
+    }
+
+    void upgradeMedia()
+    {
+        withMedia([this] {
+            if (!view->microphoneEnabled() && !view->cameraEnabled())
+                return;
+            if (!joinMedia()) {
+                view->setMicrophoneChecked(false);
+                view->setCameraEnabled(false);
+                return;
+            }
+            session->setMicrophoneEnabled(view->microphoneEnabled());
+            session->setCameraEnabled(view->cameraEnabled());
+        });
     }
 
     void updateInputDevices()
@@ -197,7 +299,7 @@ public:
     void updateSharingSupport()
     {
         const bool supported = active && session ? session->screenSharingSupported()
-                                                 : AvCallManager::isVideoSupported() && ScreenShareCapture::available();
+            : AvCallManager::isVideoSupported() && (!mediaLease || ScreenShareCapture::available());
         view->setSharingSupported(supported);
     }
 
@@ -292,6 +394,7 @@ public:
         connect(call, &AvCall::error, this, [this] {
             stopRinging();
             finished = true;
+            releaseMedia();
             active   = false;
             capture.stop();
             timer.stop();
@@ -306,6 +409,7 @@ public:
         connect(call, &AvCall::cancelled, this, [this] {
             stopRinging();
             finished = true;
+            releaseMedia();
             active   = false;
             capture.stop();
             timer.stop();
@@ -377,6 +481,8 @@ public:
         requiresEndToEnd = endToEndRequired(XMPP::Jid(view->peer()));
         joined           = true;
         if (view->whiteboardOnly()) {
+            if (capture.source().isEmpty() && !capture.selecting())
+                releaseMedia();
             acceptWhiteboard();
             return;
         }
@@ -386,10 +492,17 @@ public:
             whiteboardSenders = whiteboardWanted ? Jingle::Origin::Both : Jingle::Origin::None;
             view->setWhiteboardOnly(true);
             view->setMediaAvailable(mediaAvailable(XMPP::Jid(view->peer())));
+            if (capture.source().isEmpty() && !capture.selecting())
+                releaseMedia();
             acceptWhiteboard();
             return;
         }
         view->setConnecting(true);
+        withMedia([this] { acceptMedia(); });
+    }
+
+    void acceptMedia()
+    {
         if (!incoming) {
             const auto target
                 = outgoingTarget(XMPP::Jid(view->peer()), [this](const XMPP::Jid &full) { return callCapable(full); });
@@ -568,10 +681,9 @@ public:
             view->setConnecting(false);
             view->setActive(true);
 
-            if (mediaAvailable(wbSession->peer()) && joinMedia()) {
-                updateSharingSupport();
+            // A whiteboard alone must not start the media backend.
+            if (!capture.source().isEmpty())
                 startSelectedScreen();
-            }
             elapsed.start();
             timer.start(1000);
             updateWhiteboardSupport();
@@ -583,6 +695,7 @@ public:
             if (!proposalId.isEmpty())
                 account->wbManager()->finish(proposalId, wasActive);
             finished = true;
+            releaseMedia();
             active   = false;
             capture.stop();
             timer.stop();
@@ -615,8 +728,12 @@ public:
                     bindWhiteboard(app);
                 } else if (!app && jingle == wbSession && !session) {
                     // Media added by the peer to a whiteboard session: AvCall accepts it for receiving.
-                    if (!dynamic_cast<XMPP::Jingle::RTP::Application *>(content) || !joinMedia())
+                    if (!dynamic_cast<Jingle::RTP::Application *>(content)) {
                         content->remove(Jingle::Reason::UnsupportedApplications);
+                    } else {
+                        remoteMediaPending = true;
+                        withMedia([] { });
+                    }
                 }
             }
         });
@@ -696,6 +813,7 @@ public:
                 return;
             stopRinging();
             finished = true;
+            releaseMedia();
             capture.stop();
             view->setConnecting(false);
             view->setFinished();
@@ -853,6 +971,10 @@ public:
     PsiAccount        *account = nullptr;
     CallView          *view    = nullptr;
     QPointer<AvCall>   session;
+    MediaRuntime::Lease mediaLease;
+    QTimer mediaTimeout;
+    bool remoteMediaPending = false;
+    std::function<void()> pendingMedia;
     ScreenShareCapture capture;
     QTimer             timer;
     QElapsedTimer      elapsed;
@@ -905,6 +1027,8 @@ void CallDlg::acceptIncoming()
 }
 void CallDlg::setOutgoing(const XMPP::Jid &jid)
 {
+    if (d->account->callUsesMedia(jid))
+        d->prepareMedia();
     if (!jid.resource().isEmpty())
         d->account->client()->capsManager()->requestCaps(jid);
     d->view->setPeer(jid.full());
@@ -925,6 +1049,7 @@ void CallDlg::setOutgoingWhiteboard(const XMPP::Jid &jid)
 }
 void CallDlg::setIncoming(AvCall *session)
 {
+    d->prepareMedia();
     d->incoming = true;
     d->bind(session);
     d->view->setPeer(session->jid().full());

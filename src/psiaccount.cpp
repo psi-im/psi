@@ -2116,6 +2116,7 @@ void PsiAccount::updateFeatures()
         features << QLatin1String("urn:xmpp:jingle:transports:ice-udp:1");
         features << QLatin1String("urn:xmpp:jingle:transports:ice:0");
         features << QLatin1String("urn:xmpp:jingle:apps:rtp:1");
+        features << QLatin1String("urn:xmpp:jingle:apps:rtp:rtcp-fb:0");
         if (AvCallManager::isAudioSupported())
             features << QLatin1String("urn:xmpp:jingle:apps:rtp:audio");
         if (AvCallManager::isVideoSupported())

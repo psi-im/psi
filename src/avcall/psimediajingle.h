@@ -12,6 +12,7 @@
 
 #include <QStringList>
 
+#include <functional>
 #include <memory>
 
 class QString;
@@ -47,6 +48,11 @@ struct PsiMediaJingleCapabilities {
 
 std::shared_ptr<XMPP::Jingle::RTP::MediaProvider>
 makePsiMediaJingleProvider(const PsiMediaJingleCapabilities &capabilities);
+
+// Iris creates the RTP pad before delivering a direct incoming call to the UI.
+// Only creating a session may start the plugin. Disco queries must be passive.
+std::shared_ptr<XMPP::Jingle::RTP::MediaProvider>
+makeLazyPsiMediaJingleProvider(std::function<std::shared_ptr<const void>()> acquire);
 
 // Psi policy/control surface for the psimedia backend owned by an Iris-native
 // Jingle RTP session. Negotiation never enables capture by itself.

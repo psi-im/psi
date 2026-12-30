@@ -57,3 +57,7 @@ set_tests_properties(avcall_screenpicker PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM
 add_executable(avcall_devicepairing_test devicepairing.cpp)
 target_link_libraries(avcall_devicepairing_test PRIVATE Qt${QT_DEFAULT_MAJOR_VERSION}::Core)
 add_test(NAME avcall_devicepairing_test COMMAND avcall_devicepairing_test)
+
+add_executable(avcall_mediaruntime_test mediaruntime.cpp)
+target_link_libraries(avcall_mediaruntime_test PRIVATE Qt${QT_DEFAULT_MAJOR_VERSION}::Core)
+add_test(NAME avcall_mediaruntime_test COMMAND avcall_mediaruntime_test)
