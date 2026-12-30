@@ -9,6 +9,7 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QToolButton>
 #include <QToolTip>
 #include <QTreeView>
@@ -27,7 +28,7 @@ private slots:
         composer.show();
         ColorSchemeEditor editor(new QWidget, nullptr);
         editor.restore({ }, { }, "dark", { });
-        auto *scheme = editor.findChild<QComboBox *>("schemeSelector");
+        auto *scheme = editor.findChild<QComboBox *>("systemDarkScheme");
         scheme->setCurrentText("Forest");
         const auto forest = editor.colors()["dark"];
         palette.apply(forest);
@@ -136,23 +137,27 @@ private slots:
         ColorSchemeEditor editor(new QWidget, nullptr);
         QSignalSpy        changes(&editor, &ColorSchemeEditor::changed);
         editor.restore({ }, { }, "light", { }, light, "dark");
-        auto *mode    = editor.findChild<QComboBox *>("colorMode");
-        auto *desktop = editor.findChild<QComboBox *>("paletteSelector");
-        auto *scheme  = editor.findChild<QComboBox *>("schemeSelector");
+        auto *lightBox = editor.findChild<QComboBox *>("systemLightScheme");
+        auto *darkBox  = editor.findChild<QComboBox *>("systemDarkScheme");
+        QVERIFY(lightBox && darkBox);
         QCOMPARE(changes.count(), 0);
         QCOMPARE(editor.mode(), QString("dark"));
-        QVERIFY(desktop->isHidden());
-        scheme->setCurrentText("Forest");
-        mode->setCurrentIndex(mode->findData("light"));
-        scheme->setCurrentText("Lagoon");
-        mode->setCurrentIndex(mode->findData("dark"));
-        QCOMPARE(scheme->currentText(), QString("Forest"));
+        QVERIFY(!lightBox->isHidden() && !lightBox->isEnabled());
+        QVERIFY(!darkBox->isHidden() && darkBox->isEnabled());
+        darkBox->setCurrentText("Forest");
+        editor.findChild<QRadioButton *>("lightMode")->click();
+        QVERIFY(lightBox->isEnabled() && !darkBox->isEnabled());
+        lightBox->setCurrentText("Lagoon");
+        editor.findChild<QRadioButton *>("darkMode")->click();
+        QCOMPARE(darkBox->currentText(), QString("Forest"));
         palette.apply(editor.colors()["dark"], editor.mode());
         QCOMPARE(QApplication::palette().base().color(), QColor("#233830"));
         palette.clear();
-        mode->setCurrentIndex(mode->findData("auto"));
-        QVERIFY(!desktop->isHidden());
-        QCOMPARE(scheme->currentText(), QString("Lagoon"));
+        editor.findChild<QRadioButton *>("autoMode")->click();
+        QCOMPARE(editor.mode(), QString("auto"));
+        QVERIFY(lightBox->isEnabled() && darkBox->isEnabled());
+        QVERIFY(editor.findChild<QPushButton *>("lightEdit")->isChecked());
+        QCOMPARE(lightBox->currentText(), QString("Lagoon"));
         QCOMPARE(changes.count(), 5);
     }
 
@@ -165,7 +170,7 @@ private slots:
         editor.bind("contactlist.profile.header-background", QPalette::Base,
                     new QCheckBox("Profile background:", controls), new QToolButton(controls));
         editor.restore({ }, { }, "dark", { });
-        editor.findChild<QComboBox *>("schemeSelector")->setCurrentText("Forest");
+        editor.findChild<QComboBox *>("systemDarkScheme")->setCurrentText("Forest");
         editor.resize(500, 370);
         editor.show();
         QVERIFY(QTest::qWaitForWindowExposed(&editor));
@@ -191,21 +196,49 @@ private slots:
         const ColorSchemeEditor::Palettes initial { { "dark", { { "chat.text", Qt::white } } },
                                                     { "light", { { "chat.text", Qt::black } } } };
         editor.restore(initial, initial, "dark", { });
-        auto *desktop = editor.findChild<QComboBox *>("paletteSelector");
-        auto *scheme  = editor.findChild<QComboBox *>("schemeSelector");
-        QCOMPARE(scheme->count(), 6);
-        scheme->setCurrentText("Twilight");
+        auto *light = editor.findChild<QComboBox *>("systemLightScheme");
+        auto *dark  = editor.findChild<QComboBox *>("systemDarkScheme");
+        auto *edit  = editor.findChild<QPushButton *>("darkEdit");
+        QCOMPARE(dark->count(), 6);
+        QCOMPARE(light->count(), 6);
+        QVERIFY(edit->isChecked());
+        dark->setCurrentText("Twilight");
         QCOMPARE(editor.colors()["dark"]["chat.bubble-incoming"], QColor("#182533"));
         QCOMPARE(editor.colors()["dark"]["chat.bubble-outgoing"], QColor("#2b5278"));
-        desktop->setCurrentIndex(0);
-        QCOMPARE(scheme->count(), 6);
         QCOMPARE(editor.colors()["light"], initial["light"]);
-        scheme->setCurrentText("Lagoon");
-        desktop->setCurrentIndex(1);
-        QCOMPARE(scheme->currentText(), QString("Twilight"));
+        light->setCurrentText("Lagoon");
+        QVERIFY(!edit->isChecked());
+        QSignalSpy changes(&editor, &ColorSchemeEditor::changed);
+        edit->click();
+        QCOMPARE(changes.count(), 0);
+        QCOMPARE(editor.mode(), QString("auto"));
+        QCOMPARE(dark->currentText(), QString("Twilight"));
         QCOMPARE(editor.colors()["light"]["chat.background"], QColor("#e5f1ef"));
-        scheme->setCurrentIndex(1);
+        dark->setCurrentIndex(1);
         QCOMPARE(editor.colors()["dark"], initial["dark"]);
+    }
+
+    void editTargetKeepsIndependentDrafts()
+    {
+        auto *controls = new QWidget;
+        ColorSchemeEditor editor(controls, nullptr);
+        auto *check = new QCheckBox(controls);
+        editor.bind("chat.text", QPalette::Text, check, new QToolButton(controls));
+        const ColorSchemeEditor::Palettes initial { { "dark", { { "chat.text", Qt::white } } },
+                                                    { "light", { { "chat.text", Qt::black } } } };
+        editor.restore(initial, initial, "light", {});
+        auto *light = editor.findChild<QComboBox *>("systemLightScheme");
+        check->click();
+        QCOMPARE(light->currentText(), QString("Custom"));
+        light->setCurrentText("Lagoon");
+        editor.findChild<QPushButton *>("darkEdit")->click();
+        QVERIFY(check->isChecked());
+        QCOMPARE(editor.colors()["dark"], initial["dark"]);
+        light->setCurrentText("Custom");
+        QVERIFY(!check->isChecked());
+        QVERIFY(!editor.colors()["light"]["chat.text"].isValid());
+        QCOMPARE(editor.colors()["dark"], initial["dark"]);
+        QCOMPARE(editor.mode(), QString("auto"));
     }
 
     void userCopy()
@@ -224,8 +257,14 @@ private slots:
             }
         });
         editor.findChild<QPushButton *>("saveScheme")->click();
-        auto *scheme = editor.findChild<QComboBox *>("schemeSelector");
+        auto *scheme = editor.findChild<QComboBox *>("systemDarkScheme");
         QCOMPARE(scheme->currentText(), QString("Night"));
+        auto *light = editor.findChild<QComboBox *>("systemLightScheme");
+        QCOMPARE(light->findText("Night"), -1);
+        editor.findChild<QPushButton *>("lightEdit")->click();
+        QVERIFY(!editor.findChild<QPushButton *>("deleteScheme")->isEnabled());
+        editor.findChild<QPushButton *>("darkEdit")->click();
+        QVERIFY(editor.findChild<QPushButton *>("deleteScheme")->isEnabled());
         editor.restore(defaults, defaults, "dark", editor.savedSchemes());
         scheme->setCurrentText("Night");
         QCOMPARE(editor.colors(), initial);

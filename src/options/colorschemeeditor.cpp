@@ -4,9 +4,11 @@
 #include "psicolorscheme.h"
 #include "widgets/nativechat/themes/BubbleColors.h"
 #include <QApplication>
+#include <QButtonGroup>
 #include <QCheckBox>
 #include <QColorDialog>
 #include <QComboBox>
+#include <QGridLayout>
 #include <QHelpEvent>
 #include <QInputDialog>
 #include <QJsonDocument>
@@ -15,6 +17,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QScreen>
 #include <QSignalBlocker>
 #include <QTabWidget>
@@ -186,41 +189,74 @@ ColorSchemeEditor::ColorSchemeEditor(QWidget *controls, QWidget *parent) : QWidg
 {
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
+    auto *form = new QGridLayout;
+    layout->addLayout(form);
+    form->setColumnStretch(1, 1);
     auto *modeRow = new QHBoxLayout;
-    layout->addLayout(modeRow);
-    modeBox_ = new QComboBox(this);
-    modeBox_->setObjectName("colorMode");
-    modeBox_->setProperty("isOption", false);
-    modeBox_->addItem(tr("Auto (follow system)"), "auto");
-    modeBox_->addItem(tr("Always light"), "light");
-    modeBox_->addItem(tr("Always dark"), "dark");
-    auto *label = new QLabel(tr("Color mode"), this);
-    label->setBuddy(modeBox_);
-    modeRow->addWidget(label);
-    modeRow->addWidget(modeBox_, 1);
-    auto *row = new QHBoxLayout;
-    layout->addLayout(row);
-    desktopBox_ = new QComboBox(this);
-    desktopBox_->setObjectName("paletteSelector");
-    desktopBox_->addItem(tr("Light desktop"), "light");
-    desktopBox_->addItem(tr("Dark desktop"), "dark");
-    desktopBox_->setToolTip(tr("Choose which scheme to edit without changing the system mode."));
-    schemeBox_ = new QComboBox(this);
-    schemeBox_->setObjectName("schemeSelector");
-    schemeBox_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    schemeBox_->setMinimumContentsLength(9);
-    for (auto *box : { desktopBox_, schemeBox_ }) {
+    form->addWidget(new QLabel(tr("Color mode"), this), 0, 0);
+    form->addLayout(modeRow, 0, 1, 1, 2);
+    modes_ = new QButtonGroup(this);
+    auto addMode = [&](const QString &key, const QString &title) {
+        auto *button = new QRadioButton(title, this);
+        button->setObjectName(key + "Mode");
+        button->setProperty("isOption", false);
+        button->setProperty("choiceValue", key);
+        modes_->addButton(button);
+        modeRow->addWidget(button);
+        return button;
+    };
+    addMode("light", tr("Light"));
+    addMode("dark", tr("Dark"));
+    auto *automatic = addMode("auto", tr("Auto"));
+    automatic->setToolTip(tr("Auto (follow system)"));
+    automatic->setChecked(true);
+    modeRow->addStretch();
+
+    auto *editors = new QButtonGroup(this);
+    auto addScheme = [&](int line, const QString &key, const QString &title, const QString &name) {
+        auto *label = new QLabel(title, this);
+        auto *box   = new QComboBox(this);
+        box->setObjectName(name);
         box->setProperty("isOption", false);
-        row->addWidget(box, 1);
-    }
-    auto *save = new QPushButton(tr("Save as…"), this);
+        box->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        box->setMinimumContentsLength(9);
+        label->setBuddy(box);
+        auto *edit = new QPushButton(tr("Edit"), this);
+        edit->setObjectName(key + "Edit");
+        edit->setProperty("isOption", false);
+        edit->setAccessibleName(tr("Edit %1").arg(title));
+        edit->setCheckable(true);
+        edit->setAutoDefault(false);
+        edit->setToolTip(tr("Preview and edit this scheme without changing the color mode."));
+        editors->addButton(edit);
+        form->addWidget(label, line, 0);
+        form->addWidget(box, line, 1);
+        form->addWidget(edit, line, 2);
+        rows_.insert(key, { label, box, edit, {} });
+        connect(edit, &QPushButton::clicked, this, [this, key] { editScheme(key); });
+        connect(box, qOverload<int>(&QComboBox::currentIndexChanged), this, [this, key, box](int i) {
+            if (i < 0 || !box->isEnabled())
+                return;
+            current_[key] = rows_[key].choices.at(i);
+            editScheme(key);
+            emit changed();
+        });
+    };
+    addScheme(1, "light", tr("Light color scheme"), "systemLightScheme");
+    addScheme(2, "dark", tr("Dark color scheme"), "systemDarkScheme");
+
+    tabs_ = new QTabWidget(this);
+    layout->addWidget(tabs_, 1);
+    auto *actions = new QWidget(tabs_);
+    auto *row = new QHBoxLayout(actions);
+    row->setContentsMargins(0, 0, 0, 0);
+    auto *save = new QPushButton(tr("Save as…"), actions);
     save->setObjectName("saveScheme");
-    remove_ = new QPushButton(tr("Delete"), this);
+    remove_ = new QPushButton(tr("Delete"), actions);
     remove_->setObjectName("deleteScheme");
     row->addWidget(save);
     row->addWidget(remove_);
-    tabs_ = new QTabWidget(this);
-    layout->addWidget(tabs_, 1);
+    tabs_->setCornerWidget(actions);
     preview_ = new SchemePreview(tabs_);
     preview_->setObjectName("schemePreview");
     preview_->setCursor(Qt::PointingHandCursor);
@@ -230,21 +266,13 @@ ColorSchemeEditor::ColorSchemeEditor(QWidget *controls, QWidget *parent) : QWidg
     tabs_->addTab(controls, tr("All colors"));
     connect(save, &QPushButton::clicked, this, &ColorSchemeEditor::saveCopy);
     connect(remove_, &QPushButton::clicked, this, &ColorSchemeEditor::removeCopy);
-    connect(modeBox_, qOverload<int>(&QComboBox::currentIndexChanged), this, [this] {
-        updateMode(DesktopColorPalette::name(desktopPalette_));
-        emit changed();
-    });
-    connect(desktopBox_, qOverload<int>(&QComboBox::currentIndexChanged), this, [this] {
-        desktop_ = desktopBox_->currentData().toString();
-        loadSchemes();
-    });
-    connect(schemeBox_, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int i) {
-        if (i < 0)
-            return;
-        current_[desktop_] = choices_.at(i);
-        refresh();
-        emit changed();
-    });
+    connect(modes_, qOverload<QAbstractButton *, bool>(&QButtonGroup::buttonToggled), this,
+            [this](QAbstractButton *, bool checked) {
+                if (checked) {
+                    updateMode(DesktopColorPalette::name(desktopPalette_));
+                    emit changed();
+                }
+            });
 }
 
 void ColorSchemeEditor::bind(const QString &key, QPalette::ColorRole role, QCheckBox *check, QToolButton *button)
@@ -266,21 +294,38 @@ void ColorSchemeEditor::restore(const Palettes &current, const Palettes &default
     current_ = drafts_ = current;
     defaults_          = defaults;
     saved_             = QJsonDocument::fromJson(saved.toUtf8()).object();
-    const QSignalBlocker block(modeBox_);
-    modeBox_->setCurrentIndex(qMax(0, modeBox_->findData(mode)));
-    updateMode(desktop);
+    const QSignalBlocker block(modes_);
+    const auto selected = DesktopColorPalette::forced(mode) ? mode : QStringLiteral("auto");
+    for (auto *button : modes_->buttons())
+        if (button->property("choiceValue").toString() == selected)
+            button->setChecked(true);
+    loadSchemes("light");
+    loadSchemes("dark");
+    updateMode(rows_.contains(desktop) ? desktop : DesktopColorPalette::name(desktopPalette_));
 }
 
-QString ColorSchemeEditor::mode() const { return modeBox_->currentData().toString(); }
+QString ColorSchemeEditor::mode() const { return modes_->checkedButton()->property("choiceValue").toString(); }
 
 void ColorSchemeEditor::updateMode(const QString &desktop)
 {
-    const bool forced = DesktopColorPalette::forced(mode());
-    desktopBox_->setVisible(!forced);
-    desktop_ = forced ? mode() : desktop;
-    const QSignalBlocker block(desktopBox_);
-    desktopBox_->setCurrentIndex(desktopBox_->findData(desktop_));
-    loadSchemes();
+    const auto selected = mode();
+    const bool forced   = DesktopColorPalette::forced(selected);
+    for (auto it = rows_.begin(); it != rows_.end(); ++it) {
+        const bool enabled = !forced || it.key() == selected;
+        it->label->setEnabled(enabled);
+        it->box->setEnabled(enabled);
+        it->edit->setEnabled(enabled);
+    }
+    editScheme(forced ? selected : desktop);
+}
+
+void ColorSchemeEditor::editScheme(const QString &desktop)
+{
+    desktop_ = desktop;
+    rows_[desktop_].edit->setChecked(true);
+    for (auto it = rows_.begin(); it != rows_.end(); ++it)
+        it->edit->setText(it.key() == desktop_ ? tr("Editing") : tr("Edit"));
+    refresh();
 }
 
 QString ColorSchemeEditor::savedSchemes() const
@@ -288,22 +333,23 @@ QString ColorSchemeEditor::savedSchemes() const
     return saved_.isEmpty() ? QString() : QString::fromUtf8(QJsonDocument(saved_).toJson(QJsonDocument::Compact));
 }
 
-void ColorSchemeEditor::loadSchemes()
+void ColorSchemeEditor::loadSchemes(const QString &desktop)
 {
-    const QSignalBlocker block(schemeBox_);
-    schemeBox_->clear();
-    choices_.clear();
+    auto                &row = rows_[desktop];
+    const QSignalBlocker block(row.box);
+    row.box->clear();
+    row.choices.clear();
     auto add = [&](const QString &name, const Colors &values, const QString &id = QString()) {
-        choices_.append(values);
-        schemeBox_->addItem(name, id);
+        row.choices.append(values);
+        row.box->addItem(name, id);
     };
-    const auto &base = defaults_[desktop_];
-    add(tr("Custom"), drafts_.value(desktop_));
+    const auto &base = defaults_[desktop];
+    add(tr("Custom"), drafts_.value(desktop));
     add(tr("Psi default"), base);
     for (const auto &preset : PsiColorScheme::presets)
-        if (preset.dark == (desktop_ == "dark"))
+        if (preset.dark == (desktop == "dark"))
             add(QString::fromLatin1(preset.name), preset.apply(base));
-    const auto copies = saved_.value(desktop_).toObject();
+    const auto copies = saved_.value(desktop).toObject();
     for (auto it = copies.begin(); it != copies.end(); ++it) {
         Colors     colors = base;
         const auto entry  = it.value().toObject();
@@ -314,22 +360,29 @@ void ColorSchemeEditor::loadSchemes()
             PsiColorScheme::upgrade(colors);
         add(it.key(), colors, it.key());
     }
-    refresh();
+    syncScheme(desktop);
+}
+
+void ColorSchemeEditor::syncScheme(const QString &desktop)
+{
+    auto                &row    = rows_[desktop];
+    const auto          &values = current_.value(desktop);
+    const QSignalBlocker block(row.box);
+    int                  index = row.box->currentIndex();
+    if (index <= 0 || row.choices.at(index) != values)
+        index = row.choices.indexOf(values, 1);
+    if (index < 0) {
+        index          = 0;
+        row.choices[0] = drafts_[desktop] = values;
+    }
+    row.box->setCurrentIndex(index);
 }
 
 void ColorSchemeEditor::refresh()
 {
-    const auto          &values = current_[desktop_];
-    const QSignalBlocker block(schemeBox_);
-    int                  index = schemeBox_->currentIndex();
-    if (index <= 0 || choices_.at(index) != values)
-        index = choices_.indexOf(values, 1);
-    if (index < 0) {
-        index       = 0;
-        choices_[0] = drafts_[desktop_] = values;
-    }
-    schemeBox_->setCurrentIndex(index);
-    remove_->setEnabled(!schemeBox_->currentData().toString().isEmpty());
+    syncScheme(desktop_);
+    const auto &values = current_.value(desktop_);
+    remove_->setEnabled(!rows_[desktop_].box->currentData().toString().isEmpty());
     resolved_ = resolve(values);
     for (auto it = controls_.cbegin(); it != controls_.cend(); ++it) {
         const QSignalBlocker guard(it->check);
@@ -403,12 +456,13 @@ void ColorSchemeEditor::choose(const QString &key)
 
 void ColorSchemeEditor::saveCopy()
 {
+    auto         *schemeBox = rows_[desktop_].box;
     auto          copies = saved_.value(desktop_).toObject();
     const QString name   = QInputDialog::getText(this, tr("Save color scheme"), tr("Name")).trimmed();
     if (name.isEmpty())
         return;
-    for (int i = 0; i < schemeBox_->count(); ++i)
-        if (schemeBox_->itemText(i).compare(name, Qt::CaseInsensitive) == 0) {
+    for (int i = 0; i < schemeBox->count(); ++i)
+        if (schemeBox->itemText(i).compare(name, Qt::CaseInsensitive) == 0) {
             QMessageBox::warning(this, tr("Save color scheme"), tr("That name is already in use."));
             return;
         }
@@ -418,16 +472,16 @@ void ColorSchemeEditor::saveCopy()
         entry.insert(it.key(), it.value().isValid() ? it.value().name() : QString());
     copies.insert(name, entry);
     saved_.insert(desktop_, copies);
-    loadSchemes();
-    const QSignalBlocker block(schemeBox_);
-    schemeBox_->setCurrentIndex(schemeBox_->findData(name));
+    loadSchemes(desktop_);
+    const QSignalBlocker block(schemeBox);
+    schemeBox->setCurrentIndex(schemeBox->findData(name));
     remove_->setEnabled(true);
     emit changed();
 }
 
 void ColorSchemeEditor::removeCopy()
 {
-    const QString name = schemeBox_->currentData().toString();
+    const QString name = rows_[desktop_].box->currentData().toString();
     if (name.isEmpty()
         || QMessageBox::question(this, tr("Delete color scheme"), tr("Delete “%1”?").arg(name)) != QMessageBox::Yes)
         return;
@@ -437,6 +491,7 @@ void ColorSchemeEditor::removeCopy()
         saved_.remove(desktop_);
     else
         saved_.insert(desktop_, copies);
-    loadSchemes();
+    loadSchemes(desktop_);
+    refresh();
     emit changed();
 }
