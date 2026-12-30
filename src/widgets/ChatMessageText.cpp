@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "ChatMessageText.h"
+#include "ChatInteraction.h"
 #include "ChatSelectionCopy.h"
 #include "ImageGridLayout.h"
 #include "psirichtext.h"
@@ -701,7 +702,9 @@ void ChatMessageText::mouseReleaseEvent(QMouseEvent *event)
         return;
     if (!pressedLink.isEmpty()) {
         if ((textInteractionFlags() & Qt::LinksAccessibleByMouse) && anchorAt(event->pos()) == pressedLink) {
-            if (!linkHandler_ || !linkHandler_(pressedLink))
+            // Internal actions such as inserting a room nickname stay available.
+            if ((!linkHandler_ || !linkHandler_(pressedLink))
+                && ChatInteraction::enabled(this, ChatInteraction::OpenLinksOnClick, true))
                 URLObject::getInstance()->popupAction(pressedLink);
             event->accept();
         }

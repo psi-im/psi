@@ -22,6 +22,7 @@
 #include "widgets/nativechat/themes/BuiltinThemes.h"
 #include "widgets/OverlayScrollBarManager.h"
 #include "widgets/psirichtext.h"
+#include "widgets/ChatInteraction.h"
 #include "widgets/urlobject.h"
 #include <QContextMenuEvent>
 #include <QHelpEvent>
@@ -4945,6 +4946,37 @@ private slots:
         QVERIFY(body);
         QCOMPARE(body->toPlainText(), QString("Message retracted"));
         QVERIFY(chat.itemWidget(0)->findChild<QWidget *>("mamEditedIndicator"));
+    }
+
+    void chatLinkClicksFollowLiveTimelineSetting()
+    {
+        QWidget timeline;
+        QWidget preview(&timeline);
+        ChatMessageText body(&preview);
+        timeline.resize(450, 80);
+        preview.resize(timeline.size());
+        body.resize(preview.size());
+        const QString href = QStringLiteral("https://example.org/path");
+        body.setRichText(QStringLiteral("<a href='https://example.org/path'>click here</a>"));
+        timeline.show();
+        QTRY_VERIFY(body.viewport()->isVisible());
+        QTextCursor cursor(body.document());
+        cursor.setPosition(3);
+        const auto point = body.cursorRect(cursor).center();
+        QCOMPARE(body.anchorAt(point), href);
+        QSignalSpy opened(URLObject::getInstance(), &URLObject::openURL);
+
+        QTest::mousePress(body.viewport(), Qt::LeftButton, Qt::NoModifier, point);
+        timeline.setProperty(ChatInteraction::OpenLinksOnClick, false);
+        QTest::mouseRelease(body.viewport(), Qt::LeftButton, Qt::NoModifier, point);
+        QTest::mouseClick(body.viewport(), Qt::LeftButton, Qt::NoModifier, point);
+        QCOMPARE(opened.size(), 0);
+        QCOMPARE(body.anchorAt(point), href);
+
+        timeline.setProperty(ChatInteraction::OpenLinksOnClick, true);
+        QTest::mouseClick(body.viewport(), Qt::LeftButton, Qt::NoModifier, point);
+        QCOMPARE(opened.size(), 1);
+        QCOMPARE(opened.takeFirst().first().toString(), href);
     }
 
     void directLinkClickOpensOnceWithoutStealingDragSelection()

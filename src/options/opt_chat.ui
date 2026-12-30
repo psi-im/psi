@@ -78,6 +78,12 @@
     </layout>
    </item>
    <item>
+    <widget class="QCheckBox" name="ck_openLinksOnClick">
+     <property name="text"><string>Open links in messages with a single click</string></property>
+     <property name="toolTip"><string>Turn this off to prevent accidental clicks in chats, group chats and history. You can still open or copy links from the context menu. Link previews are controlled separately.</string></property>
+    </widget>
+   </item>
+   <item>
     <widget class="QCheckBox" name="ck_smoothScrolling">
      <property name="text"><string>Smooth scrolling in chats and history</string></property>
     </widget>
