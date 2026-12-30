@@ -59,6 +59,9 @@ QWidget *OptionsTabEvents::widget()
     d->cb_bounce->setItemData(1, "once");
     d->cb_bounce->setItemData(2, "forever");
 
+#if !defined(Q_OS_MACOS) || !defined(GROUPCHAT)
+    d->ck_dockAllGroupchat->hide();
+#endif
 #ifndef Q_OS_MACOS
     d->cb_bounce->hide();
     d->lb_bounce->hide();
@@ -94,6 +97,8 @@ void OptionsTabEvents::applyOptions()
                                       d->ck_autoAuth->isChecked());
     PsiOptions::instance()->setOption("options.ui.notifications.successful-subscription",
                                       d->ck_notifyAuth->isChecked());
+    PsiOptions::instance()->setOption("options.ui.notifications.dock-all-groupchat-messages",
+                                      d->ck_dockAllGroupchat->isChecked());
     PsiOptions::instance()->setOption("options.ui.notifications.bounce-dock",
                                       d->cb_bounce->itemData(d->cb_bounce->currentIndex()));
 }
@@ -124,6 +129,8 @@ void OptionsTabEvents::restoreOptions()
         PsiOptions::instance()->getOption("options.subscriptions.automatically-allow-authorization").toBool());
     d->ck_notifyAuth->setChecked(
         PsiOptions::instance()->getOption("options.ui.notifications.successful-subscription").toBool());
+    d->ck_dockAllGroupchat->setChecked(
+        PsiOptions::instance()->getOption("options.ui.notifications.dock-all-groupchat-messages").toBool());
     d->cb_bounce->setCurrentIndex(
         d->cb_bounce->findData(PsiOptions::instance()->getOption("options.ui.notifications.bounce-dock").toString()));
 }

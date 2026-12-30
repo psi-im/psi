@@ -28,6 +28,7 @@
 #include <QDateTime>
 #include <QDomDocument>
 #include <QDomElement>
+#include <QHash>
 #include <QList>
 #include <QObject>
 #include <QPointer>
@@ -414,6 +415,7 @@ public:
     int           nextId() const;
     int           count() const;
     int           contactCount() const;
+    QHash<QString, int> groupChatCounts() const;
     int           count(const XMPP::Jid &, bool compareRes = true) const;
     void          enqueue(const PsiEvent::Ptr &);
     void          dequeue(const PsiEvent::Ptr &);

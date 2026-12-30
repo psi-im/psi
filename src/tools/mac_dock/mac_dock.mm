@@ -1,7 +1,5 @@
 #include "mac_dock.h"
 
-#include "privateqt_mac.h"
-
 #include <Cocoa/Cocoa.h>
 
 static NSInteger requestType = 0;
@@ -18,5 +16,5 @@ void MacDock::stopBounce()
 
 void MacDock::overlay(const QString &text)
 {
-    [[NSApp dockTile] setBadgeLabel:(NSString *)QtCFString::toCFStringRef(text)];
+    [[NSApp dockTile] setBadgeLabel:text.isEmpty() ? nil : text.toNSString()];
 }
