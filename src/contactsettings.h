@@ -10,6 +10,8 @@
 #include <QTimer>
 #include <QVariant>
 
+#include <optional>
+
 // Account-owned, GUI-thread only. Readers never touch a database or take a lock.
 class ContactSettings final : public QObject {
     Q_OBJECT
@@ -20,6 +22,21 @@ public:
 
     ContactSettings(const QString &directory, const QString &accountId, QObject *parent = nullptr);
     ~ContactSettings() override;
+
+    // Account XML must remain available for retry until this returns true.
+    bool migrateAccount(const QMap<QString, QString> &methods, const QStringList &visible,
+                        const QStringList &history, const QStringList &pgpOn, const QStringList &pgpOff);
+    bool needsOmemoImport() const { return !omemoImported_; }
+    void importOmemo(const QSet<QString> &enabled, const QSet<QString> &disabled);
+
+    bool alwaysVisible(const QString &bare) const { return visible_.contains(bare); }
+    void setAlwaysVisible(const QString &bare, bool visible);
+    bool historyEnabled(const QString &room) const { return history_.contains(room); }
+    void setHistoryEnabled(const QString &room, bool enabled);
+    std::optional<QString> encryptionMethod(const QString &bare) const;
+    bool setEncryptionMethod(const QString &bare, const QString &method);
+    bool pgpEnabled(const QString &bare, bool defaultOn) const;
+    bool omemoEnabled(const QString &bare, bool defaultOn) const;
 
     RttSharing rttSharing(const QString &bare) const { return rtt_.value(bare, RttSharing::Off); }
     void setRttSharing(const QString &bare, RttSharing sharing);
@@ -33,7 +50,7 @@ public:
              Lifetime lifetime = Lifetime::Roster, qint64 expires = 0);
     void rosterRemoved(const QString &bare);
     void reconcileRoster(const QSet<QString> &members);
-    bool hasRosterSettings() const { return rosterEntries_ != 0 || !rtt_.isEmpty(); }
+    bool hasRosterSettings() const { return rosterEntries_ != 0 || !rtt_.isEmpty() || !visible_.isEmpty(); }
     bool flush();
     void discardAccount();
 
@@ -58,6 +75,14 @@ private:
     void prune(const QSet<QString> *members);
     void record(const Row &row, const Entry &entry);
 
+    void setFlag(QSet<QString> &column, const QString &key, const QString &bare, bool enabled, Lifetime life);
+    void importFlags(const QHash<QString, quint8> &flags, const QString &key);
+    bool accountImported_ = false;
+    bool omemoImported_ = false;
+    bool readFailed_ = false;
+    QSet<QString> visible_, history_;
+    QHash<QString, QString> methods_;
+    QHash<QString, quint8> pgp_, omemo_;
     QString file_;
     QHash<QString, RttSharing> rtt_;
     QHash<QString, RoomProfile> profiles_;

@@ -5,6 +5,7 @@
  */
 #include "bookmarkmanager.h"
 
+#include "contactsettings.h"
 #include "iris/xmpp_bookmarkmanager.h"
 #include "psiaccount.h"
 
@@ -163,8 +164,8 @@ void BookmarkManager::updateLocalPreferences(const QList<ConferenceBookmark> &ba
 
     auto local = d->account->localMucBookmarks();
     auto ignored = d->account->ignoreMucBookmarks();
-    auto historyRooms = d->account->mucHistoryRooms();
-    const auto oldHistoryRooms = historyRooms;
+    auto *settings = d->account->contactSettings();
+    bool historyChanged = false;
     bool changed = false;
     const auto update = [&local, &ignored, &changed](const QString &id,
                                                      const ConferenceBookmark *room) {
@@ -197,24 +198,22 @@ void BookmarkManager::updateLocalPreferences(const QList<ConferenceBookmark> &ba
         if (prev == old.cend() || !(prev.value() == room))
             update(id, &room);
         if (prev == old.cend() || prev.value().storeHistory() != room.storeHistory()) {
-            historyRooms.removeAll(id);
-            if (room.storeHistory())
-                historyRooms.append(id);
+            historyChanged |= settings->historyEnabled(id) != room.storeHistory();
+            settings->setHistoryEnabled(id, room.storeHistory());
         }
     }
     for (const auto &room : baseline) {
         if (!requested.contains(room.jid().bare())) {
             update(room.jid().bare(), nullptr);
-            historyRooms.removeAll(room.jid().bare());
+            historyChanged |= settings->historyEnabled(room.jid().bare());
+            settings->setHistoryEnabled(room.jid().bare(), false);
         }
     }
     if (changed) {
         d->account->setLocalMucBookmarks(local);
         d->account->setIgnoreMucBookmarks(ignored);
     }
-    if (historyRooms != oldHistoryRooms)
-        d->account->setMucHistoryRooms(historyRooms);
-    if (changed || historyRooms != oldHistoryRooms)
+    if (changed || historyChanged)
         syncConferences();
 }
 

@@ -83,9 +83,8 @@ public:
     };
     QMap<QString, GroupData> groupState;
 
-    // Selected end-to-end encryption method per bare JID. An empty value is
-    // an explicit plaintext choice; absence means that legacy/default policy
-    // may still apply during migration.
+    // XML migration inputs only. PsiAccount clears these after a durable import.
+    // An empty method explicitly selects plaintext. Keep unknown method IDs.
     QMap<QString, QString> encryptionMethods;
 
     QString pgpSecretKey;

@@ -72,17 +72,30 @@ turning it on there grants fresh consent. The RTT controller still verifies
 capabilities, connection, destination and full-content protection on delivery.
 Only the policy is stored. Drafts and incoming packets stay out of this store.
 
-## Existing local data and migration boundaries
+## Upgrading existing profiles
 
-This inventory describes the Psi core and the plugin sources pinned at 1.6.11.
-It does not migrate the following data.
+Back up the entire profile with Psi closed. Include the contacts-*.sqlite
+files when moving a profile. Older releases cannot read these overrides.
+
+The first account load imports the following preferences from accounts.xml.
+A single transaction commits the rows and the import marker. Only then may
+the next account save omit the old fields. An interrupted save can leave
+stale XML, which the marker prevents from overwriting newer choices.
+
+- Always Visible uses a roster-scoped set. A cold or incomplete roster
+  snapshot does not remove entries.
+- Encryption methods persist across roster removal. An explicit empty method
+  means plaintext. Keep unknown plugin IDs even while the plugin is missing.
+  Only absent choices consult the legacy PGP and OMEMO lists and defaults.
+  OMEMO imports its two buddy lists separately when its database opens.
+  The old tables remain intact. Keys and device trust stay in their own stores.
+- Room history logging survives leaving a room. Removing the bookmark
+  still clears the flag. This preference does not move or delete messages.
+
+## Other local data
 
 | Data | Existing owner and key | Recommendation |
 | --- | --- | --- |
-| Always visible | `PsiAccount::Private::updateContacts`, `accounts.xml` / `always-visible-contacts`, per account and bare JID | Good first roster-scoped migration. The list currently gets searched for each contact. |
-| Selected encryption method | `PsiEncryptionController::selectedMethods_`, `accounts.xml` / `encryption-methods` | Persistent. Preserve the difference between absent and explicitly empty (plaintext). |
-| Compatibility encryption flags | `syncLegacySelection`, account PGP enabled/disabled lists and `PsiOmemoStorage` tables `enabled_buddies` and `disabled_buddies` | The selector still writes legacy flags. Migrate the selector and its fallback policy together. Never infer a choice from an absent key alone. |
-| Local room history | `BookmarkManager`, account `muc-history-rooms` | A per-room flag. Preserve the current bookmark removal semantics. |
 | Local autojoin and exceptions | Account `muc-bookmarks` and `muc-bookmarks-ignore` | Coordinate with server bookmarks. A local entry may contain a nick in the resource. |
 | Manual avatar | `AvatarCache::importManualAvatar` in `src/avatars.cpp`, bare JID shared across the profile | Keep image data in the avatar cache. Decide whether overrides should remain shared before moving any reference. |
 | Resource selection exceptions | `PsiChatDlg` reads the profile-wide comma-separated `options.ui.chat.default-jid-mode-ignorelist` | A bare-JID exception to automatic resource selection. Keep its profile-wide scope unless explicitly changing the behavior. |

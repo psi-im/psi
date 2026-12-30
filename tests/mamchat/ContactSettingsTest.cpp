@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "contactsettings.h"
+#include <QSqlDatabase>
+#include <QSqlQuery>
 #include <QtTest>
 
 using Profile = ContactSettings::RoomProfile;
@@ -8,6 +10,112 @@ class ContactSettingsTest : public QObject {
     Q_OBJECT
     const QString room = "room@conference.example.org";
 private slots:
+    void migrateAndReopen()
+    {
+        QTemporaryDir dir;
+        const QString bob = "bob@example.org", carol = "carol@example.org", dave = "dave@example.org";
+        const QMap<QString, QString> methods { { bob, QString() }, { room, "omemo" }, { carol, "missing-plugin" } };
+        const auto migrate = [&](ContactSettings &s) {
+            return s.migrateAccount(methods, { bob, carol, bob }, { room }, { bob, dave }, { dave });
+        };
+        {
+            ContactSettings s(dir.path(), "alice");
+            s.setRoomProfile(room, Profile::Legacy);
+            s.setRttSharing(bob, ContactSettings::RttSharing::Enabled);
+            QVERIFY(s.flush());
+        }
+        {
+            ContactSettings s(dir.path(), "alice");
+            QVERIFY(migrate(s));
+            QVERIFY(s.alwaysVisible(bob));
+            QVERIFY(s.alwaysVisible(carol));
+            QVERIFY(s.historyEnabled(room));
+            QCOMPARE(s.roomProfile(room), Profile::Legacy);
+            QCOMPARE(s.rttSharing(bob), ContactSettings::RttSharing::Enabled);
+            s.importOmemo({ bob, dave }, { carol, dave });
+            QVERIFY(s.flush());
+        }
+        {
+            ContactSettings s(dir.path(), "alice");
+            QVERIFY(!s.needsOmemoImport());
+            QVERIFY(s.encryptionMethod(bob).has_value());
+            QVERIFY(s.encryptionMethod(bob)->isEmpty());
+            QVERIFY(!s.encryptionMethod(dave));
+            QCOMPARE(s.encryptionMethod(carol).value(), QString("missing-plugin"));
+            QCOMPARE(s.encryptionMethod(room).value(), QString("omemo"));
+            // Even conflicting historical lists retain their exact precedence.
+            QVERIFY(s.pgpEnabled(dave, false));
+            QVERIFY(!s.pgpEnabled(dave, true));
+            QVERIFY(s.omemoEnabled(dave, true));
+            QVERIFY(s.omemoEnabled(dave, false));
+            QVERIFY(!s.omemoEnabled(carol, true));
+            QVERIFY(s.omemoEnabled("unlisted", true));
+            QVERIFY(!s.omemoEnabled("unlisted", false));
+            s.rosterRemoved(bob);
+            s.reconcileRoster({});
+            QVERIFY(!s.alwaysVisible(bob));
+            QVERIFY(!s.alwaysVisible(carol));
+            QVERIFY(s.encryptionMethod(bob).has_value());
+            QVERIFY(s.historyEnabled(room));
+            s.setHistoryEnabled(room, false);
+            QVERIFY(s.setEncryptionMethod(room, QString()));
+            QVERIFY(!s.setEncryptionMethod(room, QString()));
+            QVERIFY(s.flush());
+        }
+        // Crash after SQLite commit but before accounts.xml was rewritten.
+        ContactSettings s(dir.path(), "alice");
+        QVERIFY(migrate(s));
+        QVERIFY(!s.alwaysVisible(bob));
+        QVERIFY(!s.alwaysVisible(carol));
+        QVERIFY(!s.historyEnabled(room));
+        QVERIFY(s.encryptionMethod(room).value().isEmpty());
+        ContactSettings other(dir.path(), "other");
+        QVERIFY(!other.encryptionMethod(room));
+        QVERIFY(!other.pgpEnabled(bob, false));
+    }
+
+    void failedImportDoesNotCommitMarker()
+    {
+        QTemporaryDir dir;
+        const QString peer = "user@example.org";
+        const auto migrate = [&](ContactSettings &s) {
+            return s.migrateAccount({ { peer, "omemo" } }, { peer }, {}, {}, {});
+        };
+        {
+            ContactSettings seed(dir.path(), "account");
+            seed.setRoomProfile(room, Profile::Modern);
+            QVERIFY(seed.flush());
+        }
+        const auto path = dir.filePath(QDir(dir.path()).entryList({ "*.sqlite" }, QDir::Files).first());
+        const auto connection = QStringLiteral("reject-contact-migration");
+        {
+            auto db = QSqlDatabase::addDatabase("QSQLITE", connection);
+            db.setDatabaseName(path);
+            QVERIFY(db.open());
+            QSqlQuery q(db);
+            QVERIFY(q.exec("CREATE TRIGGER reject_visible BEFORE INSERT ON prefs WHEN NEW.name='roster.always-visible' "
+                           "BEGIN SELECT RAISE(ABORT,'simulate full disk'); END"));
+            {
+                ContactSettings s(dir.path(), "account");
+                QVERIFY(!migrate(s)); // The caller must retain XML.
+                QVERIFY(s.alwaysVisible(peer));
+                QCOMPARE(s.encryptionMethod(peer).value(), QString("omemo"));
+            }
+            QVERIFY(q.exec("SELECT COUNT(*) FROM prefs"));
+            QVERIFY(q.next());
+            QCOMPARE(q.value(0).toInt(), 1);
+            q.finish();
+            QVERIFY(q.exec("DROP TRIGGER reject_visible"));
+        }
+        QSqlDatabase::removeDatabase(connection);
+        ContactSettings retry(dir.path(), "account");
+        QVERIFY(migrate(retry));
+        ContactSettings reopened(dir.path(), "account");
+        QVERIFY(reopened.alwaysVisible(peer));
+        QCOMPARE(reopened.encryptionMethod(peer).value(), QString("omemo"));
+        QCOMPARE(reopened.roomProfile(room), Profile::Modern);
+    }
+
     void accountAndRoomIsolation()
     {
         QTemporaryDir dir;
