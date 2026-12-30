@@ -46,8 +46,8 @@ QWidget *OptionsTabAdvanced::widget()
     d->ck_requestReceipts->setToolTip(tr("Request receipts from contacts on each message."));
     d->ck_sendReceipts->setToolTip(tr("Send receipts to contacts by request."));
     d->ck_rc->setToolTip(tr("Enables remote controlling your client from other locations"));
-    d->ck_autocopy->setToolTip(tr("Check this option if you want the selected text in incoming messages and chat log "
-                                  "to be automatically copied to clipboard"));
+    d->ck_autocopy->setToolTip(tr("Automatically copy selected text from chats, messages and the XMPP console "
+                                  "to the clipboard. Console logs may contain sensitive information."));
     d->ck_singleclick->setToolTip(tr("Normally, a double-click on a contact will invoke the default action."
                                      "  Check this option if you'd rather invoke with a single-click."));
     d->ck_jidComplete->setToolTip(tr("Enables as-you-type JID autocompletion in message dialog."));
