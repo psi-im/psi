@@ -116,7 +116,10 @@ public:
     };
 
     // A partition has its own items, payload directory and limits in the profile's database.
-    FileCache(const QString &partition, const QString &cacheDir, QObject *parent = nullptr);
+    // Restore pins from partition-specific references before age checks,
+    // including records written before deduplicated payloads were pinned.
+    using PinPolicy = bool (*)(const QVariantMap &);
+    FileCache(const QString &partition, const QString &cacheDir, QObject *parent = nullptr, PinPolicy pins = nullptr);
     ~FileCache();
 
     // Takes over the items of a directory from before caches moved under the profile,
@@ -225,6 +228,7 @@ protected:
 private:
     QString                            _partition;
     QString                            _cacheDir;
+    PinPolicy                          _pins;
     FileCacheMemory                    _memory;
     unsigned int                       _fileCacheSize;
     unsigned int                       _defaultMaxAge;

@@ -5277,7 +5277,8 @@ void PsiAccount::actionSendUrl(const Jid &j)
 
 void PsiAccount::actionRemove(const Jid &j)
 {
-    avatarFactory()->removeManualAvatar(j);
+    // Custom pictures belong to the profile. Removing one roster entry
+    // must not clear another account's picture, even on a rejected request.
     dj_remove(j);
 }
 

@@ -1051,6 +1051,47 @@ private slots:
         QVERIFY(cache->get(hashOf(newest)));
     }
 
+    void restoreLegacyPicturePinBeforeExpiry()
+    {
+        const QByteArray bytes("previously shared picture");
+        const auto hash = hashOf(bytes);
+        {
+            auto cache = open();
+            QVERIFY(cache->append(hash, bytes, { { "custom", true } }, 60));
+            cache->sync();
+        }
+        QSqlQuery query(FileDatabase::connection());
+        QVERIFY(query.exec("UPDATE files SET created=1"));
+        query.finish();
+        FileCache cache(partitionName, dir->path(), nullptr,
+                        [](const QVariantMap &metadata) { return metadata.value("custom").toBool(); });
+        QVERIFY(cache.get(hash));
+        QCOMPARE(cache.getData(hash), bytes);
+    }
+
+    void persistentPictureSurvivesAgeLimitUntilUnpinned()
+    {
+        const QByteArray bytes("assigned picture");
+        const auto hash = hashOf(bytes);
+        {
+            auto cache = open();
+            auto *item = cache->append(hash, bytes, {}, 60);
+            QVERIFY(item);
+            item->setUndeletable();
+            cache->sync();
+        }
+        QSqlQuery query(FileDatabase::connection());
+        QVERIFY(query.exec("UPDATE files SET created=1"));
+        query.finish();
+        auto cache = open();
+        auto *item = cache->get(hash);
+        QVERIFY(item);
+        QCOMPARE(item->data(), bytes);
+        item->setUndeletable(false);
+        cache->sync();
+        QVERIFY(!cache->get(hash));
+    }
+
     void undeletableItemSurvivesEvictionAndRestart()
     {
         const QByteArray keep(100, 'a'), other(100, 'b'), newest(100, 'c');
