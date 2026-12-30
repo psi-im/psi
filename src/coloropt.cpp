@@ -162,10 +162,8 @@ QColor ColorOpt::adaptBackground(const QColor &background, const QPalette &palet
 
 static QString preferredColorMode()
 {
-#ifdef Q_OS_WIN
     if (auto *app = qobject_cast<PsiApplication *>(qApp))
         return app->preferredColorMode();
-#endif
     return {};
 }
 

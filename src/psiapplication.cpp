@@ -22,7 +22,7 @@
 #ifdef Q_OS_MACOS
 #include "CocoaUtilities/CocoaTrayClick.h"
 #endif
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) && QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
 #include <qt_windows.h>
 #endif
 
@@ -36,7 +36,7 @@
 #include <QSessionManager>
 #include <QTimer>
 
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) && QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
 static QString windowsAppMode()
 {
     // Do not substitute a normal app theme for a high-contrast system palette.
@@ -77,7 +77,7 @@ bool PsiApplication::nativeEventFilter(const QByteArray &type, void *message, qi
 PsiApplication::PsiApplication(int &argc, char **argv, bool GUIenabled) : QApplication(argc, argv, GUIenabled)
 {
     init(GUIenabled);
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) && QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
     preferredColorMode_ = windowsAppMode();
     installNativeEventFilter(this);
 #endif
@@ -98,9 +98,24 @@ PsiApplication::PsiApplication(int &argc, char **argv, bool GUIenabled) : QAppli
 
 PsiApplication::~PsiApplication()
 {
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) && QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
     removeNativeEventFilter(this);
 #endif
+}
+
+QString PsiApplication::preferredColorMode() const
+{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+    // Read the current hint after the queued notification, even if Qt kept our custom palette.
+    const auto scheme = QGuiApplication::styleHints()->colorScheme();
+    if (scheme == Qt::ColorScheme::Dark)
+        return QStringLiteral("dark");
+    if (scheme == Qt::ColorScheme::Light)
+        return QStringLiteral("light");
+#elif defined(Q_OS_WIN)
+    return preferredColorMode_;
+#endif
+    return {};
 }
 
 bool PsiApplication::event(QEvent *event)
@@ -122,7 +137,7 @@ void PsiApplication::schedulePaletteNotification(bool afterSystemThemeChange)
         paletteChangeScheduled_ = true;
         QTimer::singleShot(0, this, [this] {
             paletteChangeScheduled_ = false;
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) && QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
             preferredColorMode_ = windowsAppMode();
 #endif
             emit applicationPaletteChanged();
