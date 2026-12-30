@@ -12,6 +12,10 @@ runs:
   using: composite
   steps:
     - id: toolchain
-      uses: Ri0n/ci-toolkit/actions/setup-legacy-qt5@783a564354e36d4863674f682d4919e43b8a353d
+      uses: Ri0n/ci-toolkit/actions/setup-legacy-qt5@4f6783e10077dc3595c7a4d3de017b6e2be91a0b
       with:
         arch: ${{ inputs.arch }}
+        image: >-
+          ${{ inputs.arch == 'x86'
+              && 'ghcr.io/ri0n/legacy-qt5-x86@sha256:4fc248bb0c4a84a8358e7fb110f96556330930e5d52e3b9aee1418128461066b'
+              || 'ghcr.io/ri0n/legacy-qt5-x64@sha256:8e8c1a9506c2f23a0aca288911c114221ade6ae6eeb1e6e94fff149c4e887036' }}
