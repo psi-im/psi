@@ -12,6 +12,6 @@ runs:
   using: composite
   steps:
     - id: toolchain
-      uses: Ri0n/ci-toolkit/actions/setup-legacy-qt5@e848340bb94e013b2095c1108015921619a14023
+      uses: Ri0n/ci-toolkit/actions/setup-legacy-qt5@783a564354e36d4863674f682d4919e43b8a353d
       with:
         arch: ${{ inputs.arch }}

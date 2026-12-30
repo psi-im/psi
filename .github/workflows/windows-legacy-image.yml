@@ -31,7 +31,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Ri0n/ci-toolkit
-          ref: e848340bb94e013b2095c1108015921619a14023
+          ref: 783a564354e36d4863674f682d4919e43b8a353d
           path: toolkit
           persist-credentials: false
 
