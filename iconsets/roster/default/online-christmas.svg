@@ -1,9 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
-<defs>
-<linearGradient id="red" x2="0" y2="1"><stop stop-color="#ff8374"/><stop offset="1" stop-color="#dc0707"/></linearGradient>
-<linearGradient id="gray" x2="0" y2="1"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#afb9c8"/></linearGradient>
-</defs>
-<g transform="translate(0 4) scale(0.83)"><g transform="scale(.29284 .2942)">
+  <defs>
+    <linearGradient id="velvet" x1="0" y1=".7" x2="1" y2=".25">
+      <stop stop-color="#880e19"/>
+      <stop offset=".4" stop-color="#bf101e"/>
+      <stop offset=".77" stop-color="#f43843"/>
+      <stop offset="1" stop-color="#bd0b18"/>
+    </linearGradient>
+    <radialGradient id="fur" cx=".51" cy=".3" r=".68">
+      <stop stop-color="#fff"/>
+      <stop offset=".57" stop-color="#ebeef6"/>
+      <stop offset="1" stop-color="#a1a8bd"/>
+    </radialGradient>
+  </defs>
+  <g transform="translate(0 2.85) scale(.25477 .25595)">
   <defs>
     <linearGradient gradientTransform="matrix(0.35266,0,0,-0.36597,-15.89754,282.70473)" xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#linearGradient1152" id="linearGradient1154" x1="249.83224" y1="500.38754" x2="339.47513" y2="399.39969" gradientUnits="userSpaceOnUse"/>
     <linearGradient id="linearGradient1152">
@@ -26,5 +35,12 @@
     <path d="m 131.15504,117.20081 c -1.50999,-4.13093 -5.37082,-3.8222 -9.05488,-4.62087 -4.06223,-0.65546 -8.14609,-1.20475 -12.25123,-1.51649 -2.54072,-5.8735 -4.58354,-11.99639 -8.36382,-17.20734 -2.48015,-3.2884 -6.82326,-1.83582 -8.79739,1.64884 -3.33553,5.09419 -6.28455,12.34769 -8.64212,17.93881 -6.53592,0.66198 -14.34469,1.19324 -20.61836,3.20573 -3.60366,1.46604 -5.02797,5.45274 -2.60394,8.32433 3.76864,4.88563 8.40753,9.06235 13.16402,12.99431 -1.44376,6.27525 -3.01465,12.26555 -2.88872,18.73302 0.35929,4.24499 5.48921,6.44133 9.16384,4.62368 5.82985,-3.31321 10.73716,-6.45936 15.68667,-9.58901 5.45257,3.3488 7.07827,4.89197 13.11699,8.13239 5.93,3.09628 10.75495,0.25107 9.52711,-7.12931 -1.6275,-8.0862 -2.3895,-10.28404 -3.77401,-15.91349 4.94271,-4.16058 11.36092,-9.03076 15.05539,-14.34558 0.91105,-1.55861 2.04413,-3.58982 1.28049,-5.27902 z" fill="url(#linearGradient1092-3)" fill-opacity="1" stroke="none" stroke-width="2.5875" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="4" stroke-dasharray="none" stroke-opacity="1"/>
     <path d="m 122.10016,112.57995 c -4.06223,-0.65546 -8.14609,-1.20475 -12.25123,-1.51649 -2.54072,-5.8735 -4.58354,-11.9964 -8.36382,-17.20735 -2.48015,-3.2884 -6.82326,-1.83581 -8.79739,1.64884 -3.33553,5.0942 -6.28455,12.3477 -8.64212,17.93881 -6.53592,0.66198 -14.34469,1.19324 -20.61836,3.20573 -3.60366,1.46604 -5.02797,5.45274 -2.60394,8.32433 3.76864,4.88564 3.91433,5.23739 8.67082,9.16934 19.82395,-1.88927 44.87821,-7.08676 59.19197,-18.98461 0,0 -1.01841,-1.42596 -6.58593,-2.5786 z" fill="url(#linearGradient1154)" fill-opacity="1" stroke="none" stroke-width="2.5875" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="4" stroke-dasharray="none" stroke-opacity="1"/>
   </g>
-</g></g><path d="M3 5Q13 -2 22 4Q24 9 20 15L8 8Z" fill="url(#red)" stroke="#950706" stroke-width="1" stroke-linejoin="round"/><path d="M3 3Q13 4 21 11L19 16Q11 10 2 9Z" fill="url(#gray)" stroke="#465566" stroke-width="1" stroke-linejoin="round"/><circle cx="3.5" cy="4.5" r="3" fill="url(#gray)" stroke="#465566"/>
+  </g>
+  <path d="M5 5C7.5 1.1 12.3.35 16.5.45C24 .55 24.9 6.8 21.6 17.6L19.3 18.2Q19.5 13.2 16.6 10L12.7 9Z"
+        fill="url(#velvet)" stroke="#8b1523" stroke-width=".75"/>
+  <path d="M6 4Q10 1.1 16.6 5.7L15.9 2.6Q18.6 5.1 19 10Z" fill="#760a16" opacity=".7"/>
+  <path d="M16 .9Q23 .9 22.6 8Q21.4 3.3 16 .9Z" fill="#ff8b91" opacity=".68"/>
+  <path d="M3.3 6.9Q2.4 4.9 4 2.3C4.9.7 8.1 1.9 10.6 2.8C14.4 4.1 19.5 6.3 19.7 8.3Q20.1 11 18.4 13.1C17.4 14.1 15.3 11.6 10.4 9.6Q7.8 8.4 4 7.9Z"
+        fill="url(#fur)" stroke="#85879e" stroke-width=".65"/>
+  <circle cx="20.35" cy="18.25" r="3.3" fill="url(#fur)" stroke="#868aa1" stroke-width=".65"/>
 </svg>
