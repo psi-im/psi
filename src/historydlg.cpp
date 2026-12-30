@@ -478,7 +478,7 @@ void DisplayProxy::displayResult(const EDBResult &rows, int dir)
         const Jid peer = aggregate ? remote.withResource({}) : jid_;
         auto view = nativeLocalHistoryMessage(item, pa, peer, room, room ? ownNick_ : pa ? pa->nick() : QString(),
                                               [this, pa, peer](bool local) {
-                                                  return local ? (pa ? pa->nick() : tr("deleted")) : getNick(pa, peer);
+                                                  return local ? (pa ? pa->nick() : tr("Me")) : getNick(pa, peer);
                                               }, false);
         if (!view)
             return;
@@ -493,7 +493,7 @@ void DisplayProxy::displayResult(const EDBResult &rows, int dir)
             view->setReactionTargetId({});
             view->setRetractionTargetId({});
             view->setReply({});
-            const QString accountName = pa ? pa->name() : tr("deleted");
+            const QString accountName = pa ? pa->name() : tr("Archived account");
             view->setNick(QStringLiteral("%1 [%2 / %3]").arg(view->nick(), peer.full(), accountName));
             view->setUserId(accountName + QLatin1Char('|') + peer.full() + QLatin1Char('|') + view->userId());
         }
@@ -995,17 +995,7 @@ void HistoryDlg::exportHistory()
     }
     QTextStream stream(&f);
 
-    EDB    *edb = nullptr;
-    QString us;
-    // PsiAccount *pa = nullptr;
-    if (d->pa) {
-        edb = d->pa->edb();
-        us  = d->pa->nick();
-    } else {
-        edb = d->psi->edb();
-        us  = tr("Me");
-    }
-
+    EDB *edb = d->pa ? d->pa->edb() : d->psi->edb();
     EDBHandle *h;
     int        start = 0;
     startRequest();
@@ -1052,7 +1042,7 @@ void HistoryDlg::exportHistory()
                 else if (e->account())
                     nick = e->account()->nick();
                 else
-                    nick = tr("deleted");
+                    nick = tr("Me");
             } else {
                 if (!them.isEmpty())
                     nick = them;
