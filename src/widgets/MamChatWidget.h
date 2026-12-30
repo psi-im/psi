@@ -251,8 +251,7 @@ protected:
     void     changeEvent(QEvent *event) override;
     void     paintEvent(QPaintEvent *event) override;
     QColor   hoverHighlightOverlayColor() const override;
-    int      wheelStepMultiplier() const override { return 3; }
-    bool     normalizeWheelNotches() const override { return true; }
+    bool animateWheelSteps() const override { return true; }
 
 private:
     bool localDeletionEnabled_ = false;
