@@ -102,6 +102,46 @@ struct HistoryDatabase {
 class HistorySqlReadWorkerTest final : public QObject {
     Q_OBJECT
 private slots:
+    void onlyTemporaryNotesExpire()
+    {
+        HistoryDatabase fixture;
+        HistoryWriteRequest append;
+        append.account = fixture.key.account;
+        append.contactPeer = fixture.key.peer;
+        append.jidType = 1;
+        auto &event = append.encoded;
+        event.valid = event.isMessage = true;
+        event.type = 1;
+        event.body = event.matchBody = "ordinary";
+        event.timestamp = QDateTime::currentDateTimeUtc().addDays(-10);
+        fixture.worker.write(append);
+        event.isMessage = false;
+        event.type = HistoryEventFactory::TemporaryNote;
+        event.body = "expired";
+        event.expiresAt = QDateTime::currentMSecsSinceEpoch() - 1;
+        fixture.worker.write(append);
+        event.body = "fresh";
+        event.expiresAt += 86400000;
+        fixture.worker.write(append);
+        QSqlQuery query(fixture.db);
+        QSignalSpy written(&fixture.worker, &HistorySqlReadWorker::writeCompleted);
+        QTRY_COMPARE(written.size(), 3);
+        QVERIFY(query.exec("SELECT count(*) FROM history_note_expiry"));
+        QVERIFY(query.next());
+        QCOMPARE(query.value(0).toInt(), 2);
+        query.finish();
+        fixture.worker.expireNotes();
+        QVERIFY(query.exec("SELECT m_text FROM events ORDER BY id"));
+        QVERIFY(query.next());
+        QCOMPARE(query.value(0).toString(), QString("ordinary"));
+        QVERIFY(query.next());
+        QCOMPARE(query.value(0).toString(), QString("fresh"));
+        QVERIFY(!query.next());
+        QVERIFY(query.exec("SELECT count(*) FROM history_note_expiry"));
+        QVERIFY(query.next());
+        QCOMPARE(query.value(0).toInt(), 1);
+    }
+
     void mediaQueryPreparationKeepsTheOriginalSqlError_data()
     {
         QTest::addColumn<int>("projection");

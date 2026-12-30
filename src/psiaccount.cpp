@@ -24,6 +24,7 @@
  */
 
 #include "contactsettings.h"
+#include "historyhints.h"
 #include "psiaccount.h"
 #include "Certificates/CertificateDisplayDialog.h"
 #include "Certificates/CertificateHelpers.h"
@@ -878,6 +879,15 @@ public slots:
 #endif
         if (encryptionController)
             encryptionController->appendPlaintextDiscovery(s);
+        if (!s.isNull() && s.tagName() == QLatin1String("message")) {
+            const auto type = s.attribute(QStringLiteral("type"));
+            if (type.isEmpty() || type == QLatin1String("normal") || type == QLatin1String("chat")) {
+                const Jid to(s.attribute(QStringLiteral("to")));
+                if (to.isValid() && contactSettings->history(to.bare()) == ContactSettings::History::Never
+                    && !account->isRoomPrivatePeer(to))
+                    HistoryHints::avoidArchiving(s);
+            }
+        }
         // Record the final wire ID before the transport can return a copy.
         if (SelfChatEcho::isDirectMessage(s))
             selfChatEcho.remember(client->jid(), Jid(s.attribute(QStringLiteral("to"))), s.attribute(QStringLiteral("id")));
@@ -7024,7 +7034,7 @@ void PsiAccount::logEvent(const Jid &j, const PsiEvent::Ptr &e, int type, const 
             return;
         }
     }
-    if (!d->acc.opt_log) {
+    if (!(type == EDB::Contact ? directHistoryEnabled(j) : d->acc.opt_log)) {
         notStored();
         return;
     }
@@ -7096,6 +7106,11 @@ void PsiAccount::groupChatLeave(const QString &host, const QString &room)
         d->userList.removeAll(u);
         delete u;
     }
+}
+
+bool PsiAccount::directHistoryEnabled(const Jid &peer) const
+{
+    return d->contactSettings->logDirect(peer.bare(), d->acc.opt_log);
 }
 
 bool PsiAccount::mucHistoryEnabled(const Jid &room) const

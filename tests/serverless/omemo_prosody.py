@@ -345,7 +345,17 @@ def run(args, base):
                 # Keep the initial autologin settings independent of shutdown.
                 (base / (role + ".xml")).write_bytes(path.read_bytes())
             (home / "psirc").write_text("[General]\nlast_profile=default\nauto_open=true\nlast_lang=en\n")
-            if session_only:
+            # Alice overrides the opposite account policy for Bob. Bob inherits.
+            if history and role == "alice":
+                path = home / "profiles/default" / ("contacts-" + b"mam-runtime".hex() + ".sqlite")
+                with sqlite3.connect(path) as db:
+                    db.execute("CREATE TABLE prefs(owner TEXT,name TEXT,jid TEXT,life INTEGER,expires INTEGER,"
+                               "data BLOB,PRIMARY KEY(owner,name,jid)) WITHOUT ROWID")
+                    # QDataStream Qt_5_15 QVariant(bool), persistent scope.
+                    value = struct.pack(">IB?", 1, 0, not session_only)
+                    db.execute("INSERT INTO prefs VALUES('', 'chat.store-history', 'user02@localhost', 2, 0, ?)",
+                               (value,))
+            if history and (session_only == (role == "bob")):
                 account_path = home / "profiles/default/accounts.xml"
                 account_xml = account_path.read_text()
                 assert '<log type="bool">true</log>' in account_xml

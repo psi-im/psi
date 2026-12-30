@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "contactsettings.h"
+#include "historyhints.h"
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QtTest>
@@ -10,6 +11,59 @@ class ContactSettingsTest : public QObject {
     Q_OBJECT
     const QString room = "room@conference.example.org";
 private slots:
+    void directHistory()
+    {
+        QTemporaryDir dir;
+        using Policy = ContactSettings::History;
+        const QString peer = "bob@example.org";
+        {
+            ContactSettings s(dir.path(), "a");
+            QVERIFY(s.logDirect(peer, true));
+            QVERIFY(!s.logDirect(peer, false));
+            s.setHistory(peer, Policy::Never);
+            s.setHistory("other", Policy::Always);
+            s.rosterRemoved(peer);
+            s.reconcileRoster({});
+            QVERIFY(s.flush());
+        }
+        {
+            ContactSettings s(dir.path(), "a"), other(dir.path(), "b");
+            QVERIFY(!s.logDirect(peer, true));
+            QVERIFY(s.logDirect("other", false));
+            QVERIFY(other.logDirect(peer, true));
+            s.setHistory(peer, Policy::Default);
+            QVERIFY(s.flush());
+        }
+        ContactSettings s(dir.path(), "a");
+        QCOMPARE(s.history(peer), Policy::Default);
+    }
+
+    void outgoingHistoryHints()
+    {
+        QDomDocument doc;
+        auto stanza = doc.createElement("message");
+        doc.appendChild(stanza);
+        const QString ns = "urn:xmpp:hints";
+        stanza.appendChild(doc.createElementNS(ns, "store"));
+        stanza.appendChild(doc.createElementNS("other", "store"));
+        stanza.appendChild(doc.createElementNS(ns, "no-copy"));
+        stanza.appendChild(doc.createElementNS("urn:xmpp:omemo:2", "encrypted"));
+        HistoryHints::avoidArchiving(stanza);
+        HistoryHints::avoidArchiving(stanza);
+        QCOMPARE(doc.elementsByTagNameNS(ns, "store").count(), 0);
+        QCOMPARE(doc.elementsByTagNameNS(ns, "no-permanent-store").count(), 1);
+        QCOMPARE(doc.elementsByTagNameNS(ns, "no-copy").count(), 1);
+        QCOMPARE(doc.elementsByTagNameNS("other", "store").count(), 1);
+        QCOMPARE(doc.elementsByTagNameNS("urn:xmpp:omemo:2", "encrypted").count(), 1);
+        auto stronger = doc.createElement("message");
+        auto hint = doc.createElement("no-store");
+        hint.setAttribute("xmlns", ns);
+        stronger.appendChild(hint);
+        HistoryHints::avoidArchiving(stronger);
+        QCOMPARE(stronger.childNodes().count(), 1);
+        QCOMPARE(stronger.firstChildElement().tagName(), QString("no-store"));
+    }
+
     void automaticResourceSelection()
     {
         QTemporaryDir dir;

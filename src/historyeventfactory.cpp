@@ -80,7 +80,7 @@ PsiEvent::Ptr HistoryEventFactory::decode(PsiCon *psi, const QSqlRecord &record)
 
     int type = record.value("type").toInt();
 
-    if (type == 0 || type == 1 || type == 4 || type == 5 || type == 9) {
+    if (type == 0 || type == 1 || type == 4 || type == 5 || type == 9 || type == TemporaryNote) {
         Message m;
         m.setTimeStamp(record.value("date").toDateTime());
         if (type == 1)

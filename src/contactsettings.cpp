@@ -18,6 +18,7 @@ using Life = ContactSettings::Lifetime;
 const QString visibleKey = QStringLiteral("roster.always-visible");
 const QString bookmarkKey = QStringLiteral("muc.autojoin");
 const QString bookmarkMarker = QStringLiteral("import.bookmarks-v1");
+const QString directHistoryKey = QStringLiteral("chat.store-history");
 const QString historyKey = QStringLiteral("muc.store-history");
 const QString methodKey = QStringLiteral("encryption.method");
 const QString pgpKey = QStringLiteral("legacy.pgp");
@@ -143,6 +144,8 @@ void ContactSettings::load()
                 omemoImported_ = entry.value.toBool();
             else if (column.second == visibleKey)
                 visible_.insert(bare);
+            else if (column.second == directHistoryKey && entry.value.userType() == QMetaType::Bool)
+                directHistory_.insert(bare, entry.value.toBool() ? History::Always : History::Never);
             else if (column.second == historyKey)
                 history_.insert(bare);
             else if (column.second == methodKey)
@@ -234,6 +237,21 @@ bool ContactSettings::migrateBookmarks(const QHash<QString, QString> &local, con
 void ContactSettings::setAlwaysVisible(const QString &bare, bool visible)
 {
     setFlag(visible_, visibleKey, bare, visible, Life::Roster);
+}
+
+void ContactSettings::setHistory(const QString &bare, History policy)
+{
+    if (bare.isEmpty() || history(bare) == policy)
+        return;
+    // A removal, temporary absence or re-add must not silently resume logging.
+    Entry entry;
+    if (policy == History::Default)
+        directHistory_.remove(bare);
+    else {
+        directHistory_.insert(bare, policy);
+        entry = { policy == History::Always, Life::Persistent };
+    }
+    record({ { QStringLiteral(""), directHistoryKey }, bare }, entry);
 }
 
 void ContactSettings::setHistoryEnabled(const QString &room, bool enabled)

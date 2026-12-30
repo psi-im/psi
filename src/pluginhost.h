@@ -21,6 +21,7 @@
 #include "iconset.h"
 #include "iqfilteringhost.h"
 #include "contactsettingsaccessor.h"
+#include "historyaccessor.h"
 #include "optionaccessinghost.h"
 #include "pluginaccessinghost.h"
 #include "popupaccessinghost.h"
@@ -52,6 +53,7 @@ class PluginHost : public QObject,
                    public StanzaSendingHost,
                    public IqFilteringHost,
                    public ContactSettingsAccessingHost,
+                   public HistoryAccessingHost,
                    public OptionAccessingHost,
                    public ShortcutAccessingHost,
                    public IconFactoryAccessingHost,
@@ -70,7 +72,7 @@ class PluginHost : public QObject,
                    public PluginAccessingHost,
                    public PsiMediaHost {
     Q_OBJECT
-    Q_INTERFACES(StanzaSendingHost IqFilteringHost ContactSettingsAccessingHost OptionAccessingHost ShortcutAccessingHost IconFactoryAccessingHost
+    Q_INTERFACES(StanzaSendingHost IqFilteringHost HistoryAccessingHost ContactSettingsAccessingHost OptionAccessingHost ShortcutAccessingHost IconFactoryAccessingHost
                      ActiveTabAccessingHost ApplicationInfoAccessingHost AccountInfoAccessingHost PopupAccessingHost
                          ContactStateAccessingHost PsiAccountControllingHost EventCreatingHost ContactInfoAccessingHost
                              ContactCapabilitiesAccessingHost DirectMessageAccessingHost SoundAccessingHost EncryptionMethodAccessingHost
@@ -139,6 +141,7 @@ public:
     void removeIqNamespaceFilter(const QString &ns, IqNamespaceFilter *filter) override;
     void removeIqNamespaceFilter(const QRegularExpression &ns, IqNamespaceFilter *filter) override;
 
+    bool appendTemporaryNote(int account, const QString &bare, const QString &text, int lifetimeSeconds) override;
     QVariant contactOption(int account, const QString &jid, const QString &key) const override;
     bool setContactOption(int account, const QString &jid, const QString &key, const QVariant &value,
                           ContactSettingsAccessingHost::Lifetime lifetime, qint64 expires) override;

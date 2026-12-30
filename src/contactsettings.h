@@ -30,6 +30,15 @@ public:
     bool needsOmemoImport() const { return !omemoImported_; }
     void importOmemo(const QSet<QString> &enabled, const QSet<QString> &disabled);
 
+    enum class History { Default, Always, Never };
+    History history(const QString &bare) const { return directHistory_.value(bare, History::Default); }
+    void setHistory(const QString &bare, History policy);
+    bool logDirect(const QString &bare, bool accountDefault) const
+    {
+        const auto policy = history(bare);
+        return policy == History::Default ? accountDefault : policy == History::Always;
+    }
+
     enum class AutoJoin { Server, OnlyHere, ExceptHere };
     struct Bookmark {
         AutoJoin policy = AutoJoin::Server;
@@ -91,6 +100,7 @@ private:
 
     void setFlag(QSet<QString> &column, const QString &key, const QString &bare, bool enabled, Lifetime life);
     void importFlags(const QHash<QString, quint8> &flags, const QString &key);
+    QHash<QString, History> directHistory_;
     QHash<QString, Bookmark> bookmarks_;
     bool bookmarksImported_ = false;
     bool accountImported_ = false;

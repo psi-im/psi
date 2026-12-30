@@ -76,6 +76,7 @@ public:
     int features() const override;
     int get(const QString &accId, const XMPP::Jid &jid, const QDateTime date, int direction, int start, int len) override;
     int find(const QString &accId, const QString &str, const XMPP::Jid &jid, const QDateTime date, int direction) override;
+    bool appendTemporaryNote(const QString &, const XMPP::Jid &, const QString &, int) override;
     int append(const QString &accId, const XMPP::Jid &jid, const PsiEvent::Ptr &e, int type) override;
     int erase(const QString &accId, const XMPP::Jid &jid) override;
     QList<ContactItem> contacts(const QString &accId, int type) override;
@@ -158,6 +159,7 @@ private:
     QHash<int, item_query_req *> pendingReads_;
     enum class WriteEffect { None, MediaAppend, Erase };
     QHash<int, WriteEffect> pendingWrites_;
+    int enqueueAppend(item_query_req *);
     void enqueueRequest(item_query_req *);
     void scheduleRequestDispatch();
     bool requestDispatchScheduled_ = false;

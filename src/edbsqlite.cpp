@@ -707,6 +707,25 @@ int EDBSqLite::find(const QString &accId, const QString &str, const XMPP::Jid &j
     return r->id;
 }
 
+bool EDBSqLite::appendTemporaryNote(const QString &account, const XMPP::Jid &peer, const QString &text, int seconds)
+{
+    if (!active_ || !historyReadThread_ || seconds <= 0 || seconds > 7 * 86400 || text.isEmpty())
+        return false;
+    auto *r = new item_query_req;
+    r->accId = account;
+    r->j = peer;
+    r->jidType = EDB::Contact;
+    r->type = item_query_req::Type_append;
+    r->id = genUniqueId();
+    r->encoded.valid = true;
+    r->encoded.type = HistoryEventFactory::TemporaryNote;
+    r->encoded.timestamp = QDateTime::currentDateTimeUtc();
+    r->encoded.expiresAt = r->encoded.timestamp.addSecs(seconds).toMSecsSinceEpoch();
+    r->encoded.body = text;
+    enqueueAppend(r);
+    return true;
+}
+
 int EDBSqLite::append(const QString &accId, const XMPP::Jid &jid, const PsiEvent::Ptr &e, int type)
 {
     item_query_req *r = new item_query_req;
@@ -726,6 +745,11 @@ int EDBSqLite::append(const QString &accId, const XMPP::Jid &jid, const PsiEvent
     }
     r->hasFileShares = e->type() == PsiEvent::Message
         && MessageFileShares::hasFileShares(e.staticCast<MessageEvent>()->message().displayMessage());
+    return enqueueAppend(r);
+}
+
+int EDBSqLite::enqueueAppend(item_query_req *r)
+{
 #ifdef PSI_RC_MUC_RUNTIME_TEST
     ++appendsSubmitted_;
     peakPendingAppends_ = qMax(peakPendingAppends_, appendsSubmitted_ - appendsDelivered_);

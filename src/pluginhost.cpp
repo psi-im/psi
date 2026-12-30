@@ -20,6 +20,7 @@
 #include "contactstateaccessor.h"
 #include "encryptionmethodaccessor.h"
 #include "eventcreator.h"
+#include "eventdb.h"
 #include "chateditproxy.h"
 #include "msgmle.h"
 #include "eventfilter.h"
@@ -413,6 +414,9 @@ bool PluginHost::enable()
 #endif
                 f->setIqFilteringHost(this);
             }
+
+            if (auto *history = qobject_cast<HistoryAccessor *>(plugin_))
+                history->setHistoryAccessingHost(this);
 
             if (auto *accessor = qobject_cast<ContactSettingsAccessor *>(plugin_))
                 accessor->setContactSettingsAccessingHost(this);
@@ -990,6 +994,17 @@ void PluginHost::removeSettingPage(OAH_PluginOptionsTab *tab)
  * \param value Return value
  */
 QVariant PluginHost::getGlobalOption(const QString &option) { return PsiOptions::instance()->getOption(option); }
+
+bool PluginHost::appendTemporaryNote(int account, const QString &bare, const QString &text, int lifetimeSeconds)
+{
+    auto *pa = manager_->accountIds_.account(account);
+    const XMPP::Jid peer(bare);
+    if (!enabled_ || !pa || !pa->edb() || !peer.isValid() || peer.isEmpty() || !peer.isBare()
+        || !pa->directHistoryEnabled(peer) || text.isEmpty() || lifetimeSeconds <= 0 || lifetimeSeconds > 7 * 86400)
+        return false;
+    return pa->edb()->appendTemporaryNote(pa->id(), peer, QStringLiteral("[%1] %2").arg(name_, text.left(4096)),
+                                           lifetimeSeconds);
+}
 
 QVariant PluginHost::contactOption(int account, const QString &jid, const QString &key) const
 {

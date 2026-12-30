@@ -26,7 +26,7 @@ HistorySync::Context accountContext(PsiAccount *account, const QString &peer, bo
     context.connected = [account] { return !account->isServerless() && account->isConnected(); };
     context.logging = [account, peer, room] {
         return (account->edb()->features() & EDB::ArchiveCache)
-            && (room ? account->mucHistoryLoggingEnabled(XMPP::Jid(peer)) : account->userAccount().opt_log);
+            && (room ? account->mucHistoryLoggingEnabled(XMPP::Jid(peer)) : account->directHistoryEnabled(XMPP::Jid(peer)));
     };
     context.suppressionAsync = [account](const HistoryArchive::Key &key, HistoryArchive::Entry entry, QObject *receiver,
                                          std::function<void(bool, bool)> finished) {

@@ -119,6 +119,23 @@ it. The profile default still includes the editable comma-separated
 Selecting a specific resource in a chat window remains temporary. Room
 occupants never share a preference under the room address.
 
+### Direct message history
+
+Open **Save chat history** in the contact menu. **Use account setting** removes
+the override. **Always** enables local logging even on an account with logging
+off. **Never** disables future local writes, including MAM page persistence,
+and asks the server to avoid archiving outgoing messages using XEP-0334.
+The hint permits offline delivery and cannot force remote archiving policy.
+Stronger no-store hints still apply. Prior history stays intact. Overrides
+survive removing the contact. Rooms and private occupants retain their own
+policies.
+
+Plugins can implement HistoryAccessor to enqueue a short local text note
+for a bare JID. The host enforces the effective history policy, labels the
+source, limits the text to 4096 UTF-16 code units and caps retention at seven
+days. The history worker commits the deadline with the note, then purges due
+notes at startup and once per minute. Notes do not acquire MAM identities.
+
 ## Other local data
 
 | Data | Existing owner and key | Recommendation |
