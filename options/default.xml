@@ -382,6 +382,7 @@ QLineEdit#le_status_text {
             <systemtray comment="Options related to the system tray">
                 <show-details type="bool">true</show-details>
                 <enable type="bool">true</enable>
+                <open-event-on-single-click type="bool">false</open-event-on-single-click>
                 <use-double-click type="bool">false</use-double-click>
             </systemtray>
             <flash-windows comment="Allow windows to flash upon activity" type="bool">true</flash-windows>

@@ -60,6 +60,13 @@
        </widget>
       </item>
       <item>
+       <widget class="QCheckBox" name="ck_dockOpenEvent">
+        <property name="text">
+         <string>Open the next pending event on a single click</string>
+        </property>
+       </widget>
+      </item>
+      <item>
        <widget class="QCheckBox" name="ck_dockDetails">
         <property name="text">
          <string>Show account and event details in tray tooltip</string>
@@ -286,6 +293,7 @@
  <tabstops>
   <tabstop>ck_docklet</tabstop>
   <tabstop>ck_dockDCstyle</tabstop>
+  <tabstop>ck_dockOpenEvent</tabstop>
   <tabstop>ck_dockDetails</tabstop>
   <tabstop>ck_dockHideMW</tabstop>
   <tabstop>ck_dockToolMW</tabstop>
