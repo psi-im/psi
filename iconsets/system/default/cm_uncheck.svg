@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.0" height="16" width="16" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="linearGradient3310">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="1"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="linearGradient7422">
+      <stop offset="0" stop-color="#b4b4b6" stop-opacity="1"/>
+      <stop offset="0.5" stop-color="#9c9ca1" stop-opacity="1"/>
+      <stop offset="1" stop-color="#cdcdd1" stop-opacity="1"/>
+    </linearGradient>
+    <linearGradient id="linearGradient2431">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="1"/>
+      <stop offset="0.42597079" stop-color="#ffffff" stop-opacity="1"/>
+      <stop offset="0.5892781" stop-color="#f1f1f1" stop-opacity="1"/>
+      <stop offset="0.80219781" stop-color="#eaeaea" stop-opacity="1"/>
+      <stop offset="1" stop-color="#dfdfdf" stop-opacity="1"/>
+    </linearGradient>
+    <linearGradient y2="549.06134" x2="399.77466" y1="1164.6696" x1="399.77466" gradientTransform="matrix(9.7165588e-2,0,0,0.15614,1.69383,-69.80424)" gradientUnits="userSpaceOnUse" id="linearGradient3300" xlink:href="#linearGradient7422"/>
+    <linearGradient y2="27.999992" x2="124.09152" y1="99.999985" x1="42.728634" gradientTransform="matrix(0.83333,0,0,1.11111,2.66667,-7.11111)" gradientUnits="userSpaceOnUse" id="linearGradient3302" xlink:href="#linearGradient2431"/>
+    <linearGradient y2="32" x2="74.330322" y1="-5.8302126" x1="102.31124" gradientTransform="matrix(1.99837,0,0,2.5,-115.72536,-16)" gradientUnits="userSpaceOnUse" id="linearGradient3304" xlink:href="#linearGradient3310"/>
+  </defs>
+  <g>
+    <rect rx="2.8571429" ry="2.7692308" y="16" x="8" height="96" width="96" fill="url(#linearGradient3300)" fill-opacity="1" fill-rule="nonzero" stroke="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="4" stroke-dasharray="none" stroke-opacity="1"/>
+    <rect width="80" height="80" x="16" y="24" rx="1.4999998" ry="1.4444445" fill="url(#linearGradient3302)" fill-opacity="1" fill-rule="evenodd" stroke="none" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="4" stroke-dasharray="none" stroke-opacity="1"/>
+    <path d="M 67.12571,24 C 45.77597,47.57021 25.76256,73.06404 13.29456,104 H 67.68776 C 70.73421,74.38255 80.24441,47.62712 93.35436,24 Z" fill="url(#linearGradient3304)" fill-opacity="1" fill-rule="evenodd" stroke="none" stroke-width="1px" stroke-linecap="butt" stroke-linejoin="miter" stroke-opacity="1"/>
+  </g>
+</svg>

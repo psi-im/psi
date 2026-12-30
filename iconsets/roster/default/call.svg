@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
+<defs>
+<linearGradient id="gold" x2="0" y2="1"><stop stop-color="#fff598"/><stop offset="1" stop-color="#ff9906"/></linearGradient>
+</defs>
+<path d="M2 18Q6 15 6 9C6 1 18 1 18 9Q18 15 22 18Z" fill="url(#gold)" stroke="#aa4c01" stroke-width="1" stroke-linejoin="round"/><circle cx="12" cy="20" r="2.5" fill="url(#gold)" stroke="#aa4c01"/>
+</svg>

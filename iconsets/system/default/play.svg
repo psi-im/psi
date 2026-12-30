@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="16" height="16" version="1.0" viewBox="0 0 128 128">
+  <defs>
+    <radialGradient gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.6667,0,0,0.7574,20.7214,14.064)" r="40.0294" cy="59.1865" cx="53.1978" id="radialGradient3163">
+      <stop offset="0" stop-color="#000000" stop-opacity="1"/>
+      <stop offset="1" stop-color="#666666" stop-opacity="1"/>
+    </radialGradient>
+    <linearGradient id="XMLID_9_" gradientUnits="userSpaceOnUse" x1="11.9487" y1="34" x2="104.0518" y2="34" gradientTransform="translate(559.14286,-264.28571)">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.80000001" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="XMLID_7_" cx="58" cy="58" r="48" gradientUnits="userSpaceOnUse" gradientTransform="translate(559.14286,-264.28571)">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.574" stop-color="#FFFFFF"/>
+      <stop offset="0.6842" stop-color="#FBFBFB"/>
+      <stop offset="0.8001" stop-color="#EEEEEE"/>
+      <stop offset="0.9" stop-color="#DDDDDD"/>
+      <stop offset="1" stop-color="#BBBBBB"/>
+    </radialGradient>
+    <linearGradient id="XMLID_6_" gradientUnits="userSpaceOnUse" x1="58.0005" y1="116" x2="58.0005" y2="4.882812e-04">
+      <stop offset="0" stop-color="#555555"/>
+      <stop offset="0.2736" stop-color="#595959"/>
+      <stop offset="0.562" stop-color="#666666"/>
+      <stop offset="0.8561" stop-color="#7B7B7B"/>
+      <stop offset="1" stop-color="#888888"/>
+    </linearGradient>
+    <linearGradient xlink:href="#XMLID_9_" id="linearGradient3242" gradientUnits="userSpaceOnUse" gradientTransform="translate(6,6)" x1="11.9487" y1="34" x2="104.0518" y2="34"/>
+    <radialGradient xlink:href="#XMLID_7_" id="radialGradient3246" gradientUnits="userSpaceOnUse" gradientTransform="matrix(1.08333,0,0,1.08333,1.16667,1.16667)" cx="58" cy="58" r="48"/>
+    <linearGradient xlink:href="#XMLID_6_" id="linearGradient3251" gradientUnits="userSpaceOnUse" x1="58.0005" y1="116" x2="58.0005" y2="4.882812e-04"/>
+    <radialGradient xlink:href="#radialGradient3163" id="radialGradient3253" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.6667,0,0,0.7574,20.7214,14.064)" cx="53.1978" cy="59.186501" r="40.0294"/>
+  </defs>
+  <g>
+    <circle cx="58" cy="58" r="58" transform="matrix(1.10345,0,0,1.10345,0,-2.8e-6)" fill="url(#linearGradient3251)"/>
+    <g transform="matrix(1.08333,0,0,1.08333,1.16667,1.16667)" opacity="0.8">
+      <path d="M 10,58 C 10,84.467 31.533,106 58,106 C 84.467,106 106,84.467 106,58 C 106,31.533 84.467,10 58,10 C 31.533,10 10,31.533 10,58 z "/>
+    </g>
+    <path d="M 12,64 C 12,92.67258 35.32741,116 64,116 C 92.67258,116 116,92.67258 116,64 C 116,35.32742 92.67258,12 64,12 C 35.32741,12 12,35.32742 12,64 z " fill="url(#radialGradient3246)"/>
+    <polygon points="42,26 90,58 42,90 42,26 " transform="translate(6,6)" fill="url(#radialGradient3253)" fill-opacity="1.0"/>
+    <path d="M 64,64 C 81.789,64 97.96701,58.87 110.05199,50.491 C 104.19999,30.582 85.776,16 64,16 C 42.223,16 23.799,30.583 17.949,50.491 C 30.032,58.87 46.21,64 64,64 z " opacity="0.5" fill="url(#linearGradient3242)"/>
+  </g>
+</svg>

@@ -59,6 +59,33 @@ class EmojiSupportTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void bundledIcons()
+    {
+        for (const auto &kind : { QStringLiteral("system"), QStringLiteral("roster") }) {
+            Iconset pack;
+            const auto dir = QFINDTESTDATA("../../iconsets") + '/' + kind + "/default";
+            QVERIFY2(pack.load(dir), qPrintable(dir));
+            QVERIFY(pack.count() >= (kind == "system" ? 159 : 22));
+            for (const auto *icon : pack) {
+                const auto name = icon->name().toUtf8();
+                if (icon->isAnimated()) {
+                    QVERIFY2(!icon->frameImpix().isNull(), name.constData());
+                    continue;
+                }
+                QVERIFY2(icon->isScalable(), name.constData());
+                QVERIFY2(!icon->impix().isNull(), name.constData());
+                QCOMPARE(icon->frameImpix().size(), icon->image().size());
+                const auto rendered = icon->icon().pixmap(48, 48).toImage();
+                QVERIFY2(!rendered.isNull(), name.constData());
+                bool visible = false;
+                for (int y = 0; y < rendered.height() && !visible; ++y)
+                    for (int x = 0; x < rendered.width() && !visible; ++x)
+                        visible = qAlpha(rendered.pixel(x, y)) > 0;
+                QVERIFY2(visible, name.constData());
+            }
+        }
+    }
+
     void sharedIconClock()
     {
         QImage strip(32, 16, QImage::Format_RGB32);

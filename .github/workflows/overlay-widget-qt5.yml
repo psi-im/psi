@@ -3,6 +3,13 @@ name: Qt5 widget regressions
 on:
   pull_request:
     paths:
+      - 'iconsets/system/default/**'
+      - 'iconsets/roster/default/**'
+      - 'iconsets.qrc.in'
+      - 'icondef.xml.in'
+      - 'src/tools/iconset/**'
+      - 'src/svgiconengine.*'
+      - 'tests/mamchat/EmojiSupportTest.cpp'
       - 'src/widgets/OverlayScrollBarManager.*'
       - 'src/widgets/ThinSplitter.*'
       - 'src/ChatToolbarIcons.h'

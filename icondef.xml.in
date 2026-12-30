@@ -1,10 +1,11 @@
 <?xml version='1.0' encoding='UTF-8'?>
 <icondef>
     <meta>
-        <name>Crystal - System (default)</name>
+        <name>Oxygen and Psi (default)</name>
         <version>1.0</version>
-        <description>Crystal System Iconset</description>
-        <creation>2005-11-23</creation>
+        <description>Scalable system icons for Psi</description>
+        <author>Oxygen Team (KDE Oxygen icons)</author>
+        <author>Rischio Cinico (Oxygen SVG iconset for Psi)</author>
         <home>https://psi-im.org/</home>
         <author email='jmkim@uci.edu'>Jason Kim (Logo and misc. icons)</author>
         <author www='http://www.everaldo.com'>Everaldo Coelho (Crystal icons)</author>
@@ -12,302 +13,302 @@
 
     <icon>
         <x xmlns='name'>psi/appearance</x>
-        <object mime='image/png'>appearance.png</object>
+        <object mime='image/svg+xml'>appearance.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/account</x>
-        <object mime='image/png'>account.png</object>
+        <object mime='image/svg+xml'>account.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/action_direct_presence</x>
-        <object mime='image/png'>action_direct_presence.png</object>
+        <object mime='image/svg+xml'>action_direct_presence.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/statusmsg</x>
-        <object mime='image/png'>info.png</object>
+        <object mime='image/svg+xml'>info.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/addContact</x>
-        <object mime='image/png'>add.png</object>
+        <object mime='image/svg+xml'>add.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/add</x>
-        <object mime='image/png'>addx.png</object>
+        <object mime='image/svg+xml'>addx.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/arrowUp</x>
-        <object mime='image/png'>arrow_up.png</object>
+        <object mime='image/svg+xml'>arrow_up.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/arrowDown</x>
-        <object mime='image/png'>arrow_down.png</object>
+        <object mime='image/svg+xml'>arrow_down.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/arrowLeft</x>
-        <object mime='image/png'>arrow_left.png</object>
+        <object mime='image/svg+xml'>arrow_left.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/arrowRight</x>
-        <object mime='image/png'>arrow_right.png</object>
+        <object mime='image/svg+xml'>arrow_right.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/profile</x>
-        <object mime='image/png'>changeacc.png</object>
+        <object mime='image/svg+xml'>changeacc.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/clearChat</x>
-        <object mime='image/png'>chatclear.png</object>
+        <object mime='image/svg+xml'>chatclear.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/compact</x>
-        <object mime='image/png'>ok.png</object>
+        <object mime='image/svg+xml'>ok.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/default_avatar</x>
-        <object mime='image/png'>default_avatar.png</object>
+        <object mime='image/svg+xml'>default_avatar.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/disco</x>
-        <object mime='image/png'>disco.png</object>
+        <object mime='image/svg+xml'>disco.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/events</x>
-        <object mime='image/png'>events.png</object>
+        <object mime='image/svg+xml'>events.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/groupChat</x>
-        <object mime='image/png'>groupchat.png</object>
+        <object mime='image/svg+xml'>groupchat.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/help</x>
-        <object mime='image/png'>help.png</object>
+        <object mime='image/svg+xml'>help.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/history</x>
-        <object mime='image/png'>history.png</object>
+        <object mime='image/svg+xml'>history.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/manageContact</x>
-        <object mime='image/png'>manage_contact.png</object>
+        <object mime='image/svg+xml'>manage_contact.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/notification_chat_delivery_ok</x>
-        <object mime='image/png'>notification_chat_delivery_ok.png</object>
+        <object mime='image/svg+xml'>notification_chat_delivery_ok.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/notification_chat_info</x>
-        <object mime='image/png'>notification_chat_info.png</object>
+        <object mime='image/svg+xml'>notification_chat_info.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/notification_chat_receive</x>
-        <object mime='image/png'>notification_chat_receive.png</object>
+        <object mime='image/svg+xml'>notification_chat_receive.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/notification_chat_send</x>
-        <object mime='image/png'>notification_chat_send.png</object>
+        <object mime='image/svg+xml'>notification_chat_send.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/notification_chat_time</x>
-        <object mime='image/png'>notification_chat_time.png</object>
+        <object mime='image/svg+xml'>notification_chat_time.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/notification_chat_delivery_ok_encrypted</x>
-        <object mime='image/png'>notification_chat_delivery_ok_encrypted.png</object>
+        <object mime='image/svg+xml'>notification_chat_delivery_ok_encrypted.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/notification_chat_receive_encrypted</x>
-        <object mime='image/png'>notification_chat_receive_encrypted.png</object>
+        <object mime='image/svg+xml'>notification_chat_receive_encrypted.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/notification_chat_send_encrypted</x>
-        <object mime='image/png'>notification_chat_send_encrypted.png</object>
+        <object mime='image/svg+xml'>notification_chat_send_encrypted.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/action_muc_hide</x>
-        <object mime='image/png'>action_muc_hide.png</object>
+        <object mime='image/svg+xml'>action_muc_hide.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/action_muc_leave</x>
-        <object mime='image/png'>action_muc_leave.png</object>
+        <object mime='image/svg+xml'>action_muc_leave.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/action_muc_show</x>
-        <object mime='image/png'>action_muc_show.png</object>
+        <object mime='image/svg+xml'>action_muc_show.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/action_templates</x>
-        <object mime='image/png'>action_templates.png</object>
+        <object mime='image/svg+xml'>action_templates.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/action_templates_edit</x>
-        <object mime='image/png'>action_templates_edit.png</object>
+        <object mime='image/svg+xml'>action_templates_edit.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/shortcuts</x>
-        <object mime='image/png'>shortcuts.png</object>
+        <object mime='image/svg+xml'>shortcuts.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/vCard</x>
-        <object mime='image/png'>vcard.png</object>
+        <object mime='image/svg+xml'>vcard.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/jabber</x>
-        <object mime='image/png'>jabber.png</object>
+        <object mime='image/svg+xml'>jabber.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/options</x>
-        <object mime='image/png'>options.png</object>
+        <object mime='image/svg+xml'>options.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/roster_icon</x>
-        <object mime='image/png'>roster_icon.png</object>
+        <object mime='image/svg+xml'>roster_icon.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/toolbars</x>
-        <object mime='image/png'>configure_toolbars.png</object>
+        <object mime='image/svg+xml'>configure_toolbars.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/configure-room</x>
-        <object mime='image/png'>configure-room.png</object>
+        <object mime='image/svg+xml'>configure-room.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/keys64</x>
-        <object mime='image/png'>keys_64.png</object>
+        <object mime='image/svg+xml'>keys_64.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/pgp</x>
-        <object mime='image/png'>pgp.png</object>
+        <object mime='image/svg+xml'>pgp.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/gpg-yes</x>
-        <object mime='image/png'>key.png</object>
+        <object mime='image/svg+xml'>key.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/gpg-no</x>
-        <object mime='image/png'>key.png</object>
+        <object mime='image/svg+xml'>key_disabled.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/keyBad</x>
-        <object mime='image/png'>key_bad.png</object>
+        <object mime='image/svg+xml'>key_bad.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/keyUnknown</x>
-        <object mime='image/png'>key_unknown.png</object>
+        <object mime='image/svg+xml'>key_unknown.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/playSounds</x>
-        <object mime='image/png'>play_sounds.png</object>
+        <object mime='image/svg+xml'>play_sounds.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/voice</x>
-        <object mime='image/png'>play_sounds.png</object>
+        <object mime='image/svg+xml'>voice.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/main</x>
-        <object mime='image/png'>@PSILOGO_PREFIX@@MAIN_ICON@</object>
+        <object mime='image/svg+xml'>@PSILOGO_PREFIX@logo_16.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/quit</x>
-        <object mime='image/png'>quit.png</object>
+        <object mime='image/svg+xml'>quit.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/register</x>
-        <object mime='image/png'>register.png</object>
+        <object mime='image/svg+xml'>register.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/reload</x>
-        <object mime='image/png'>reload.png</object>
+        <object mime='image/svg+xml'>reload.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/stop</x>
-        <object mime='image/png'>stop.png</object>
+        <object mime='image/svg+xml'>stop.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/remove</x>
-        <object mime='image/png'>remove.png</object>
+        <object mime='image/svg+xml'>remove.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/search</x>
-        <object mime='image/png'>search.png</object>
+        <object mime='image/svg+xml'>search.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/status</x>
-        <object mime='image/png'>status.png</object>
+        <object mime='image/svg+xml'>status.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/sendMessage</x>
-        <object mime='image/png'>send.png</object>
+        <object mime='image/svg+xml'>send.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/start-chat</x>
-        <object mime='image/png'>start-chat.png</object>
+        <object mime='image/svg+xml'>start-chat.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/cryptoYes</x>
-        <object mime='image/png'>ssl_yes.png</object>
+        <object mime='image/svg+xml'>ssl_yes.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/cryptoNo</x>
-        <object mime='image/png'>ssl_no.png</object>
+        <object mime='image/svg+xml'>ssl_no.svg</object>
     </icon>
 
     <icon>
@@ -317,7 +318,7 @@
 
     <icon>
         <x xmlns='name'>psi/time</x>
-        <object mime='image/png'>time.png</object>
+        <object mime='image/svg+xml'>time.svg</object>
     </icon>
 
     <icon>
@@ -327,218 +328,218 @@
 
     <icon>
         <x xmlns='name'>psi/www</x>
-        <object mime='image/png'>url.png</object>
+        <object mime='image/svg+xml'>url.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/xml</x>
-        <object mime='image/png'>xml.png</object>
+        <object mime='image/svg+xml'>xml.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/logo_16</x>
-        <object mime='image/png'>@PSILOGO_PREFIX@logo_16.png</object>
+        <object mime='image/svg+xml'>@PSILOGO_PREFIX@logo_16.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/logo_32</x>
-        <object mime='image/png'>@PSILOGO_PREFIX@logo_32.png</object>
+        <object mime='image/svg+xml'>@PSILOGO_PREFIX@logo_32.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/logo_48</x>
-        <object mime='image/png'>@PSILOGO_PREFIX@logo_48.png</object>
+        <object mime='image/svg+xml'>@PSILOGO_PREFIX@logo_48.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/logo_64</x>
-        <object mime='image/png'>@PSILOGO_PREFIX@logo_64.png</object>
+        <object mime='image/svg+xml'>@PSILOGO_PREFIX@logo_64.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/logo_128</x>
-        <object mime='image/png'>@PSILOGO_PREFIX@logo_128.png</object>
+        <object mime='image/svg+xml'>@PSILOGO_PREFIX@logo_128.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/logo</x>
-        <object mime='image/png'>@PSILOGO_PREFIX@psilogo.png</object>
+        <object mime='image/svg+xml'>@PSILOGO_PREFIX@psilogo.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/gst_logo</x>
-        <object mime='image/png'>gstreamer-logo-50.png</object>
+        <object mime='image/svg+xml'>gstreamer-logo-50.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/smile</x>
-        <object mime='image/png'>smile.png</object>
+        <object mime='image/svg+xml'>smile.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/email</x>
-        <object mime='image/png'>send.png</object> <!-- TODO: grab small KMail icon -->
+        <object mime='image/svg+xml'>email.svg</object> <!-- TODO: grab small KMail icon -->
     </icon>
 
     <icon>
         <x xmlns='name'>psi/ok</x>
-        <object mime='image/png'>ok.png</object>
+        <object mime='image/svg+xml'>ok.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/done</x>
-        <object mime='image/png'>close.png</object> <!-- TODO: change icon -->
+        <object mime='image/svg+xml'>done.svg</object> <!-- TODO: change icon -->
     </icon>
 
     <icon>
         <x xmlns='name'>psi/closetab</x>
-        <object mime='image/png'>closetab.png</object>
+        <object mime='image/svg+xml'>closetab.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/cancel</x>
-        <object mime='image/png'>cancel.png</object>
+        <object mime='image/svg+xml'>cancel.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/close</x>
-        <object mime='image/png'>close.png</object>
+        <object mime='image/svg+xml'>close.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/apply</x>
-        <object mime='image/png'>ok.png</object>
+        <object mime='image/svg+xml'>apply.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/info</x>
-        <object mime='image/png'>info.png</object>
+        <object mime='image/svg+xml'>info.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/browse</x>
-        <object mime='image/png'>browse.png</object>
+        <object mime='image/svg+xml'>browse.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/play</x>
-        <object mime='image/png'>play.png</object>
+        <object mime='image/svg+xml'>play.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/eye</x>
-        <object mime='image/png'>eye_blue.png</object>
+        <object mime='image/svg+xml'>eye_blue.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/upload</x>
-        <object mime='image/png'>upload.png</object>
+        <object mime='image/svg+xml'>upload.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/share_file</x>
-        <object mime='image/png'>share_file.png</object>
+        <object mime='image/svg+xml'>share_file.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/download</x>
-        <object mime='image/png'>download.png</object>
+        <object mime='image/svg+xml'>download.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/filemanager</x>
-        <object mime='image/png'>filemanager.png</object>
+        <object mime='image/svg+xml'>filemanager.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/command</x>
-        <object mime='image/png'>command.png</object>
+        <object mime='image/svg+xml'>command.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/action_button_send</x>
-        <object mime='image/png'>action_button_send.png</object>
+        <object mime='image/svg+xml'>action_button_send.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/autojid</x>
-        <object mime='image/png'>autojid.png</object>
+        <object mime='image/svg+xml'>autojid.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/ignore_global_actions</x>
-        <object mime='image/png'>ignore_global_actions.png</object>
+        <object mime='image/svg+xml'>ignore_global_actions.svg</object>
     </icon>
 
     <!-- FIXME -->
     <icon>
         <x xmlns='name'>psi/roster</x>
-        <object mime='image/png'>url.png</object>
+        <object mime='image/svg+xml'>roster.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/plugins</x>
-        <object mime='image/png'>plugins.png</object>
+        <object mime='image/svg+xml'>plugins.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/advanced</x>
-        <object mime='image/png'>advanced.png</object>
+        <object mime='image/svg+xml'>advanced.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/advanced-plus</x>
-        <object mime='image/png'>advanced-plus.png</object>
+        <object mime='image/svg+xml'>advanced-plus.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/avcall</x>
-        <object mime='image/png'>avcall.png</object>
+        <object mime='image/svg+xml'>avcall.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/bookmarks</x>
-        <object mime='image/png'>bookmarks.png</object>
+        <object mime='image/svg+xml'>bookmarks.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/show_self</x>
-        <object mime='image/png'>self.png</object>
+        <object mime='image/svg+xml'>self.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/show_offline</x>
-        <object mime='image/png'>show_offline.png</object>
+        <object mime='image/svg+xml'>show_offline.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/show_away</x>
-        <object mime='image/png'>show_away.png</object>
+        <object mime='image/svg+xml'>show_away.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/show_hidden</x>
-        <object mime='image/png'>show_hidden.png</object>
+        <object mime='image/svg+xml'>show_hidden.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/publishTune</x>
-        <object mime='image/png'>publish_tune.png</object>
+        <object mime='image/svg+xml'>publish_tune.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/save</x>
-        <object mime='image/png'>filemanager.png</object>
+        <object mime='image/svg+xml'>save.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/export</x>
-        <object mime='image/png'>export.png</object>
+        <object mime='image/svg+xml'>export.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/import</x>
-        <object mime='image/png'>import.png</object>
+        <object mime='image/svg+xml'>import.svg</object>
     </icon>
 
     <icon>
@@ -549,179 +550,179 @@
 
     <icon>
         <x xmlns='name'>psi/text</x>
-        <object mime='image/png'>text.png</object>
+        <object mime='image/svg+xml'>text.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/enable-groups</x>
-        <object mime='image/png'>enable-groups.png</object>
+        <object mime='image/svg+xml'>enable-groups.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/bookmark_add</x>
-        <object mime='image/png'>bookmark_add.png</object>
+        <object mime='image/svg+xml'>bookmark_add.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/bookmark_remove</x>
-        <object mime='image/png'>bookmark_remove.png</object>
+        <object mime='image/svg+xml'>bookmark_remove.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>pep/geolocation</x>
-        <object mime='image/png'>geolocation.png</object>
+        <object mime='image/svg+xml'>geolocation.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>pep/activities</x>
-        <object mime='image/png'>activity.png</object>
+        <object mime='image/svg+xml'>activity.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>pep/mood</x>
-        <object mime='image/png'>mood.png</object>
+        <object mime='image/svg+xml'>mood.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>pep/tune</x>
-        <object mime='image/png'>tune.png</object>
+        <object mime='image/svg+xml'>tune.svg</object>
     </icon>
 
     <!-- Whiteboarding -->
     <icon>
         <x xmlns='name'>psi/whiteboard</x>
-        <object mime='image/png'>whiteboarding/whiteboard.png</object>
+        <object mime='image/svg+xml'>whiteboarding/whiteboard.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/saveBoard</x>
-        <object mime='image/png'>whiteboarding/save.png</object>
+        <object mime='image/svg+xml'>whiteboarding/save.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/select</x>
-        <object mime='image/png'>whiteboarding/select.png</object>
+        <object mime='image/svg+xml'>whiteboarding/select.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/translate</x>
-        <object mime='image/png'>whiteboarding/translate.png</object>
+        <object mime='image/svg+xml'>whiteboarding/translate.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/rotate</x>
-        <object mime='image/png'>whiteboarding/rotate.png</object>
+        <object mime='image/svg+xml'>whiteboarding/rotate.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/scale</x>
-        <object mime='image/png'>whiteboarding/scale.png</object>
+        <object mime='image/svg+xml'>whiteboarding/scale.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/scroll</x>
-        <object mime='image/png'>whiteboarding/scroll.png</object>
+        <object mime='image/svg+xml'>whiteboarding/scroll.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/erase</x>
-        <object mime='image/png'>whiteboarding/erase.png</object>
+        <object mime='image/svg+xml'>whiteboarding/erase.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/drawPaths</x>
-        <object mime='image/png'>whiteboarding/draw_paths.png</object>
+        <object mime='image/svg+xml'>whiteboarding/draw_paths.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/drawLines</x>
-        <object mime='image/png'>whiteboarding/draw_lines.png</object>
+        <object mime='image/svg+xml'>whiteboarding/draw_lines.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/drawEllipses</x>
-        <object mime='image/png'>whiteboarding/draw_ellipses.png</object>
+        <object mime='image/svg+xml'>whiteboarding/draw_ellipses.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/drawCircles</x>
-        <object mime='image/png'>whiteboarding/draw_circles.png</object>
+        <object mime='image/svg+xml'>whiteboarding/draw_circles.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/drawRectangles</x>
-        <object mime='image/png'>whiteboarding/draw_rectangles.png</object>
+        <object mime='image/svg+xml'>whiteboarding/draw_rectangles.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/addText</x>
-        <object mime='image/png'>whiteboarding/add_text.png</object>
+        <object mime='image/svg+xml'>whiteboarding/add_text.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/addImage</x>
-        <object mime='image/png'>whiteboarding/add_image.png</object>
+        <object mime='image/svg+xml'>whiteboarding/add_image.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/bringForwards</x>
-        <object mime='image/png'>whiteboarding/bring_forwards.png</object>
+        <object mime='image/svg+xml'>whiteboarding/bring_forwards.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/bringToFront</x>
-        <object mime='image/png'>whiteboarding/bring_to_front.png</object>
+        <object mime='image/svg+xml'>whiteboarding/bring_to_front.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/sendBackwards</x>
-        <object mime='image/png'>whiteboarding/send_backwards.png</object>
+        <object mime='image/svg+xml'>whiteboarding/send_backwards.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/sendToBack</x>
-        <object mime='image/png'>whiteboarding/send_to_back.png</object>
+        <object mime='image/svg+xml'>whiteboarding/send_to_back.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/group</x>
-        <object mime='image/png'>whiteboarding/group.png</object>
+        <object mime='image/svg+xml'>whiteboarding/group.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/ungroup</x>
-        <object mime='image/png'>whiteboarding/ungroup.png</object>
+        <object mime='image/svg+xml'>whiteboarding/ungroup.svg</object>
     </icon>
     <!-- End whiteboarding -->
 
     <icon>
         <x xmlns='name'>psi/action_contacts_manager</x>
-        <object mime='image/png'>action_contacts_manager.png</object>
+        <object mime='image/svg+xml'>action_contacts_manager.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/cm_check</x>
-        <object mime='image/png'>cm_check.png</object>
+        <object mime='image/svg+xml'>cm_check.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/cm_invertcheck</x>
-        <object mime='image/png'>cm_invertcheck.png</object>
+        <object mime='image/svg+xml'>cm_invertcheck.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/cm_uncheck</x>
-        <object mime='image/png'>cm_uncheck.png</object>
+        <object mime='image/svg+xml'>cm_uncheck.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/cm_export</x>
-        <object mime='image/png'>cm_export.png</object>
+        <object mime='image/svg+xml'>cm_export.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/cm_import</x>
-        <object mime='image/png'>cm_import.png</object>
+        <object mime='image/svg+xml'>cm_import.svg</object>
     </icon>
 
     <icon>
@@ -730,25 +731,25 @@
     </icon>
     <icon>
         <x xmlns='name'>psi/mic</x>
-        <object mime='image/png'>mic.png</object>
+        <object mime='image/svg+xml'>mic.svg</object>
     </icon>
     <icon>
         <x xmlns='name'>psi/pin</x>
-        <object mime='image/png'>pin.png</object>
+        <object mime='image/svg+xml'>pin.svg</object>
     </icon>
     <icon>
         <x xmlns='name'>psi/action_paste_and_send</x>
-        <object mime='image/png'>action_paste_and_send.png</object>
+        <object mime='image/svg+xml'>action_paste_and_send.svg</object>
     </icon>
     <icon>
         <x xmlns='name'>psi/mic_rec</x>
-        <object mime='image/png'>mic_rec.png</object>
+        <object mime='image/svg+xml'>mic_rec.svg</object>
     </icon>
 
     <!-- conferenceloggerplugin icon -->
     <icon>
         <x xmlns='name'>loggerplugin/openlog</x>
-        <object mime='image/png'>history.png</object>
+        <object mime='image/svg+xml'>history.svg</object>
     </icon>
     <!-- End conferenceloggerplugin icon -->
 
@@ -756,59 +757,59 @@
 
     <icon>
         <x xmlns='name'>psi/action_vcard_restore</x>
-        <object mime='image/png'>psiplus/action_vcard_restore.png</object>
+        <object mime='image/svg+xml'>psiplus/action_vcard_restore.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/action_vcard_save_as</x>
-        <object mime='image/png'>psiplus/action_vcard_save_as.png</object>
+        <object mime='image/svg+xml'>psiplus/action_vcard_save_as.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/psiplus_logo</x>
-        <object mime='image/png'>psiplus/psiplus_logo.png</object>
+        <object mime='image/svg+xml'>psiplus/psiplus_logo.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/doubleNextArrow</x>
-        <object mime='image/png'>psiplus/doublenextarrow.png</object>
+        <object mime='image/svg+xml'>psiplus/doublenextarrow.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/doubleBackArrow</x>
-        <object mime='image/png'>psiplus/doublebackarrow.png</object>
+        <object mime='image/svg+xml'>psiplus/doublebackarrow.svg</object>
     </icon>
     <!-- End psi Plus icons -->
 
     <!-- Icons for screenshot-plugin -->
     <icon>
         <x xmlns='name'>psi/crop</x>
-        <object mime='image/png'>crop.png</object>
+        <object mime='image/svg+xml'>crop.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/draw</x>
-        <object mime='image/png'>draw.png</object>
+        <object mime='image/svg+xml'>draw.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/frame</x>
-        <object mime='image/png'>frame.png</object>
+        <object mime='image/svg+xml'>frame.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/palette</x>
-        <object mime='image/png'>palette.png</object>
+        <object mime='image/svg+xml'>palette.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/undo</x>
-        <object mime='image/png'>undo.png</object>
+        <object mime='image/svg+xml'>undo.svg</object>
     </icon>
 
     <icon>
         <x xmlns='name'>psi/print</x>
-        <object mime='image/png'>print.png</object>
+        <object mime='image/svg+xml'>print.svg</object>
     </icon>
     <!-- End icons for screenshot-plugin -->
 
