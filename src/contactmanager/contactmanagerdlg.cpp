@@ -24,15 +24,19 @@
 #include "iris/xmpp_tasks.h"
 #include "psiaccount.h"
 #include "psiiconset.h"
+#include "rostercsv.h"
 #include "userlist.h"
 #include "vcardfactory.h"
 
 #include <QCheckBox>
+#include <QDomDocument>
 #include <QFile>
 #include <QFileDialog>
 #include <QItemSelectionModel>
 #include <QMessageBox>
 #include <QScrollArea>
+#include <QSaveFile>
+#include <QSet>
 
 ContactManagerDlg::ContactManagerDlg(PsiAccount *pa) : QDialog(nullptr, Qt::Window), pa_(pa), um(nullptr)
 {
@@ -184,88 +188,111 @@ void ContactManagerDlg::showParamField(int index)
 
 void ContactManagerDlg::exportRoster(const ContactManagerModel::UserList &users)
 {
-    QString fileName = QFileDialog::getSaveFileName(this, tr("Roster file"), QDir::homePath());
-    if (!fileName.isEmpty()) {
+    const auto xmlFilter = tr("XML roster (*.xml)");
+    const auto csvFilter = tr("CSV roster (*.csv)");
+    QFileDialog dialog(this, tr("Export roster"), QDir::homePath());
+    dialog.setAcceptMode(QFileDialog::AcceptSave);
+    dialog.setNameFilters({ xmlFilter, csvFilter });
+    dialog.setDefaultSuffix("xml");
+    connect(&dialog, &QFileDialog::filterSelected, &dialog, [&dialog, csvFilter](const QString &filter) {
+        dialog.setDefaultSuffix(filter == csvFilter ? "csv" : "xml");
+    });
+    if (dialog.exec() != QDialog::Accepted || dialog.selectedFiles().isEmpty())
+        return;
+    const QString fileName = dialog.selectedFiles().first();
+    QByteArray data;
+    if (fileName.endsWith(".csv", Qt::CaseInsensitive)
+        || (dialog.selectedNameFilter() == csvFilter && !fileName.endsWith(".xml", Qt::CaseInsensitive))) {
+        QList<RosterCsv::Contact> contacts;
+        for (const auto &u : users)
+            contacts.append(RosterCsv::Contact { u.jid().bare(), u.name(), u.groups() });
+        data = RosterCsv::encode(contacts);
+    } else {
         QDomDocument doc;
-        QString      nick;
-        QDomElement  root = doc.createElement("roster");
+        QDomElement root = doc.createElement("roster");
         doc.appendChild(root);
-        for (const auto &u : std::as_const(users)) {
+        for (const auto &u : users) {
             QDomElement contact = root.appendChild(doc.createElement("contact")).toElement();
             contact.setAttribute("jid", u.jid().bare());
-            for (const QString &group : u.groups()) {
+            for (const QString &group : u.groups())
                 contact.appendChild(doc.createElement("group")).appendChild(doc.createTextNode(group));
-            }
-            nick = u.name();
-            if (!nick.isEmpty()) {
-                contact.appendChild(doc.createElement("nick")).appendChild(doc.createTextNode(nick));
-            }
+            if (!u.name().isEmpty())
+                contact.appendChild(doc.createElement("nick")).appendChild(doc.createTextNode(u.name()));
         }
-        QFile file(fileName);
-        if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-            QMessageBox::critical(this, tr("Save error!"), tr("Can't open file %1 for writing").arg(fileName));
-            return;
-        }
-        file.write(doc.toString().toLocal8Bit());
-        file.close();
+        data = doc.toByteArray();
     }
+    QSaveFile file(fileName);
+    if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit())
+        QMessageBox::critical(this, tr("Save error!"), tr("Can't write file %1").arg(fileName));
 }
 
 void ContactManagerDlg::importRoster()
 {
-    QString fileName = QFileDialog::getOpenFileName(this, tr("Roster file"), QDir::homePath());
-    if (!fileName.isEmpty()) {
-        QFile file(fileName);
-        if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-            QMessageBox::critical(this, tr("Open error!"), tr("Can't open file %1 for reading").arg(fileName));
+    const auto fileName = QFileDialog::getOpenFileName(this, tr("Import roster"), QDir::homePath(),
+                                                       tr("Roster files (*.xml *.csv);;All files (*)"));
+    if (fileName.isEmpty())
+        return;
+    QFile file(fileName);
+    if (!file.open(QIODevice::ReadOnly)) {
+        QMessageBox::critical(this, tr("Open error!"), tr("Can't open file %1 for reading").arg(fileName));
+        return;
+    }
+    const auto data = file.readAll();
+    if (file.error() != QFileDevice::NoError) {
+        QMessageBox::critical(this, tr("Open error!"), file.errorString());
+        return;
+    }
+    QList<RosterCsv::Contact> contacts;
+    QDomDocument doc;
+    if (!fileName.endsWith(".csv", Qt::CaseInsensitive) && doc.setContent(data)) {
+        const auto nodes = doc.documentElement().elementsByTagName("contact");
+        for (int i = 0; i < nodes.size(); ++i) {
+            const auto node = nodes.item(i).toElement();
+            RosterCsv::Contact contact { node.attribute("jid"), node.firstChildElement("nick").text(), {} };
+            for (auto group = node.firstChildElement("group"); !group.isNull(); group = group.nextSiblingElement("group"))
+                contact.groups.append(group.text());
+            contacts.append(contact);
+        }
+    } else {
+        auto decoded = RosterCsv::decode(data);
+        if (!decoded) {
+            QMessageBox::critical(this, tr("Open error!"),
+                                  tr("Invalid roster. Use XML or comma-separated UTF-8 CSV with a JID column "
+                                     "and optional Name, Group 1, Group 2, ... columns."));
             return;
         }
-        QDomDocument doc;
-        if (!doc.setContent(&file)) {
-            QMessageBox::critical(this, tr("Open error!"), tr("File %1 is not xml file").arg(fileName));
-            return;
-        }
-        QDomNodeList domContacts = doc.documentElement().elementsByTagName("contact");
-        if (domContacts.isEmpty()) {
-            QMessageBox::warning(this, tr("Nothing to do.."), tr("No contacts found in file %1").arg(fileName));
-        }
-
-        QHash<QString, QString>     nicks;
-        QHash<QString, QStringList> groups;
-        [[maybe_unused]] QString    jid, nick;
-        QStringList                 jids;
-        QStringList                 labelContent;
-        for (int i = 0; i < static_cast<int>(domContacts.length()); i++) {
-            QDomElement contact = domContacts.item(i).toElement();
-            jid                 = contact.attribute("jid");
-            jids.append(jid);
-            QDomNodeList props = contact.childNodes();
-            for (int j = 0; j < static_cast<int>(props.length()); j++) {
-                if (!props.item(j).isElement()) {
-                    continue;
-                }
-                QDomElement el = props.item(j).toElement();
-                if (el.tagName() == "nick") {
-                    nicks[jid] = el.text();
-                }
-                if (el.tagName() == "group") {
-                    groups[jid].append(el.text());
-                }
+        contacts = std::move(*decoded);
+        QSet<QString> seen;
+        for (int i = 0; i < contacts.size(); ++i) {
+            auto &contact = contacts[i];
+            const Jid address(contact.jid);
+            if (!address.isBare() || seen.contains(address.bare())) {
+                QMessageBox::warning(this, tr("Import error"),
+                                     tr("Invalid or duplicate bare JID in CSV record %1.").arg(i + 2));
+                return;
             }
-            labelContent.append(QString("%1 (%2)").arg(jid, nicks[jid]));
+            contact.jid = address.bare();
+            seen.insert(contact.jid);
         }
+    }
+    if (contacts.isEmpty()) {
+        QMessageBox::warning(this, tr("Nothing to do.."), tr("No contacts found in file %1").arg(fileName));
+        return;
+    }
+    QStringList details;
+    for (const auto &contact : std::as_const(contacts))
+        details.append(QString("%1 (%2) %3").arg(contact.jid, contact.name, contact.groups.join(", ")));
 
-        QMessageBox confirmDlg(QMessageBox::Question, tr("Confirm contacts importing"),
-                               tr("Do you really want to import these contacts?"),
-                               QMessageBox::Cancel | QMessageBox::Yes);
-        confirmDlg.setDetailedText(labelContent.join("\n"));
-        if (confirmDlg.exec() == QMessageBox::Yes) {
-            for (const QString &jid : jids) {
-                JT_Roster *r = new JT_Roster(pa_->client()->rootTask());
-                r->set(Jid(jid), nicks[jid], groups[jid]);
-                r->go(true);
-            }
-        }
-        file.close();
+    QMessageBox confirmDlg(QMessageBox::Question, tr("Confirm contacts importing"),
+                           tr("Do you really want to import these contacts?"),
+                           QMessageBox::Cancel | QMessageBox::Yes, this);
+    confirmDlg.setDetailedText(details.join("\n"));
+    confirmDlg.setDefaultButton(QMessageBox::Cancel);
+    if (confirmDlg.exec() != QMessageBox::Yes)
+        return;
+    for (const auto &contact : std::as_const(contacts)) {
+        JT_Roster *r = new JT_Roster(pa_->client()->rootTask());
+        r->set(Jid(contact.jid), contact.name, contact.groups);
+        r->go(true);
     }
 }

@@ -8,6 +8,12 @@ set(QT_DEFAULT_MAJOR_VERSION 6 CACHE STRING "Qt major version")
 find_package(Qt${QT_DEFAULT_MAJOR_VERSION} REQUIRED COMPONENTS Core Widgets Test Multimedia Network Sql Svg Xml)
 set(PSI_WIDGETS ${CMAKE_CURRENT_LIST_DIR}/../../src/widgets)
 
+add_executable(mam_roster_csv_test RosterCsvTest.cpp ../../src/contactmanager/rostercsv.cpp)
+target_include_directories(mam_roster_csv_test PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../../src)
+target_link_libraries(mam_roster_csv_test PRIVATE
+    Qt${QT_DEFAULT_MAJOR_VERSION}::Core Qt${QT_DEFAULT_MAJOR_VERSION}::Test)
+add_test(NAME mam_roster_csv COMMAND mam_roster_csv_test)
+
 add_executable(mam_color_scheme_editor_test ColorSchemeEditorTest.cpp
     ../../src/options/colorschemeeditor.cpp ../../src/options/colorschemeeditor.h)
 target_include_directories(mam_color_scheme_editor_test PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../../src)
