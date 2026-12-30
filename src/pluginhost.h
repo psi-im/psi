@@ -106,6 +106,7 @@ public:
     bool enable();
     bool disable();
     bool isEnabled() const;
+    QString enableError() const { return enableError_; }
 
     // for StanzaFilter and IqNamespaceFilter
     bool incomingXml(int account, const QDomElement &e);
@@ -311,6 +312,7 @@ private:
     bool    keepResident_ = false; // Provides native chat renderers; never unloaded.
     bool    hasInfo_   = false;
     QString infoString_;
+    QString enableError_;
 
     QMultiMap<QString, IqNamespaceFilter *>            iqNsFilters_;
     QMultiMap<QRegularExpression, IqNamespaceFilter *> iqNsxFilters_;

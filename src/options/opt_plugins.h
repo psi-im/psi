@@ -41,6 +41,7 @@ private slots:
     void savePluginSettingsDialogSize();
 
 private:
+    void updatePluginState(QTreeWidgetItem *item);
     inline QString formatVendorText(const QString &text, const bool removeEmail);
 };
 

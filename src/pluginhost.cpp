@@ -270,6 +270,7 @@ bool PluginHost::load()
 
         QObject *plugin = loader_->instance();
         if (!loader_->isLoaded()) {
+            enableError_ = loader_->errorString();
 #ifndef PLUGINS_NO_DEBUG
             qDebug() << "Error loading plugin:" << loader_->errorString();
 #endif
@@ -384,7 +385,13 @@ bool PluginHost::isLoaded() const { return plugin_ != nullptr; }
  */
 bool PluginHost::enable()
 {
-    if (!enabled_ && load()) {
+    enableError_.clear();
+    if (!enabled_ && !load()) {
+        if (enableError_.isEmpty())
+            enableError_ = tr("Could not load the plugin. Check that it is compatible with this version of Psi.");
+        return false;
+    }
+    if (!enabled_) {
         if (!connected_) {
 #ifndef PLUGINS_NO_DEBUG
             qDebug() << "connecting plugin " << name_;
@@ -552,6 +559,9 @@ bool PluginHost::enable()
             }
             emit enabled();
         } else {
+            enableError_ = shortName_ == QLatin1String("psimedia")
+                ? tr("PsiMedia initialization failed. Check the GStreamer installation and its plugins.")
+                : tr("Plugin initialization failed.");
             manager_->unregisterEncryptionMethods(this);
             delete enableHandler;
         }
