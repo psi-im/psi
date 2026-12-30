@@ -67,6 +67,8 @@ FileShareDlg::FileShareDlg(PsiAccount *acc, const XMPP::Jid &myJid, const XMPP::
 {
     setAttribute(Qt::WA_DeleteOnClose);
     ui->setupUi(this);
+    if (account && account->client() && !recipient_.resource().isEmpty())
+        account->client()->capsManager()->requestCaps(recipient_);
     ui->composer->setFileSharingEnabled(false);
     if (originComposer_) {
         // Prevent a second send from consuming the draft while this dialog owns it.

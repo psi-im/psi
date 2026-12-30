@@ -905,6 +905,8 @@ void CallDlg::acceptIncoming()
 }
 void CallDlg::setOutgoing(const XMPP::Jid &jid)
 {
+    if (!jid.resource().isEmpty())
+        d->account->client()->capsManager()->requestCaps(jid);
     d->view->setPeer(jid.full());
     d->view->setIncoming(false);
     d->updateAvailability();
@@ -915,6 +917,8 @@ void CallDlg::setOutgoingWhiteboard(const XMPP::Jid &jid)
     setWindowIcon(IconsetFactory::icon("psi/whiteboard").icon());
     d->view->setWhiteboardOnly(true);
     d->view->setWhiteboardEnabled(true);
+    if (!jid.resource().isEmpty())
+        d->account->client()->capsManager()->requestCaps(jid);
     d->view->setPeer(jid.full());
     d->view->setIncoming(false);
     d->updateAvailability();

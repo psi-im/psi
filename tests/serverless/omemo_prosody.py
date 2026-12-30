@@ -345,6 +345,7 @@ def run(args, base):
                     tabs.find(ns + "use-tabs").text = "true"
                     ET.SubElement(tabs, ns + "grouping", type="QString").text = "M"
                 muc = options.find(ns + "ui/" + ns + "muc")
+                ET.SubElement(muc, ns + "roster-width", type="int").text = "0"
                 ET.SubElement(muc, ns + "hide-when-closing", type="bool").text = "false"
                 ET.SubElement(muc, ns + "show-previews", type="bool").text = "true"
                 ET.SubElement(muc, ns + "auto-download-size", type="qlonglong").text = str(1024 * 1024)
@@ -386,6 +387,8 @@ def run(args, base):
                 env["QT_LOGGING_RULES"] += ";psi.media.source.info=true"
             if files:
                 env["PSI_UI_OMEMO_FILE"] = str(file_inputs[role])
+            if args.muc_jingle:
+                env["PSI_UI_HIDDEN_MUC_ROSTER"] = "1"
             if args.muc_jingle and role == "alice":
                 env["PSI_UI_CLIPBOARD_PNG"] = str(base / "clipboard.png")
                 if Path("/dev/shm").is_dir() and os.access("/dev/shm", os.W_OK):

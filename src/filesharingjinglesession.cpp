@@ -1,5 +1,4 @@
 #include "filesharingjinglesession.h"
-#include <QCache>
 #include <QDateTime>
 #include <QHash>
 #include <QPointer>
@@ -8,7 +7,6 @@
 #include <iris/jingle-ft.h>
 #include <iris/jingle-session.h>
 #include <iris/jingle-transport.h>
-#include <iris/xmpp_caps.h>
 #include <iris/xmpp_client.h>
 #include <iris/xmpp_jid.h>
 #include <utility>
@@ -25,7 +23,7 @@ public:
         QPointer<FT::Application> app;
         bool                      cancelled = false, verified = false, accepted = false, closing = false;
         bool                      retireScheduled = false, retireNow = false;
-        bool                      forcedIbb = false;
+        bool                      learnTransport = false;
         QString                   preferredTransportNs;
     };
     struct Peer {
@@ -38,51 +36,6 @@ public:
     QPointer<J::Manager>                  manager;
     QHash<QString, std::shared_ptr<Peer>> peers;
     bool                                  scheduled = false;
-
-    // The queue can disappear between ranges. Keep the wait budget outside
-    // Peer, but never cache data from disco here: only Iris verifies caps.
-    QHash<QString, XMPP::CapsSpec>  waiting;
-    QCache<QString, XMPP::CapsSpec> attempted { 64 };
-
-    void finishWait(const QString &address, const XMPP::CapsSpec &spec)
-    {
-        if (waiting.value(address) != spec)
-            return;
-        waiting.remove(address);
-        attempted.insert(address, new XMPP::CapsSpec(spec));
-        schedule();
-    }
-
-    bool waitForCaps(const XMPP::Jid &jid)
-    {
-        auto *caps = manager->client()->capsManager();
-        const auto spec = caps->capsSpec(jid);
-        if (!caps->isEnabled() || !spec.isValid() || XMPP::CapsRegistry::instance()->isRegistered(spec))
-            return false;
-        const auto address = jid.full();
-        if (const auto *previous = attempted.object(address); previous && *previous == spec)
-            return false;
-        if (waiting.value(address) != spec) {
-            waiting.insert(address, spec);
-            // Only the media queue times out. Keep the shared task alive so a
-            // late verified response can upgrade the next independent range.
-            QTimer::singleShot(5000, Qt::PreciseTimer, q, [this, address, spec] { finishWait(address, spec); });
-            caps->requestCaps(jid); // Also join an existing lookup for this spec.
-        }
-        return true;
-    }
-
-    // Older installed Iris SDKs notify successful lookups only. Their error
-    // path still has the same bounded wait.
-    template<typename Caps>
-    auto watchCompletion(Caps *caps, int) -> decltype(&Caps::capsRequestFinished, void())
-    {
-        QObject::connect(caps, &Caps::capsRequestFinished, q, [this](const XMPP::CapsSpec &spec) {
-            for (const auto &address : waiting.keys(spec))
-                finishWait(address, spec);
-        });
-    }
-    void watchCompletion(XMPP::CapsManager *, ...) { }
 
     // A verified range teaches the pool which transport actually worked for
     // this peer and file. A later independent session can try it first; Iris
@@ -239,8 +192,6 @@ public:
         }
         const auto previous = peer->current;
         const bool shared   = grouped(previous, peer->session);
-        if (!shared && manager && waitForCaps(peer->jid))
-            return;
         auto                                     part = peer->queue.takeFirst();
         const QPointer<FileSharingJingleSession> guard(q);
         if (!manager) {
@@ -307,42 +258,18 @@ public:
                     forgetTransport(peer->jid, part->file, preferredNs);
                 }
             }
-            if (!app->transport() && manager->client()->capsManager()->features(peer->jid).isEmpty()) {
-                // A player starting in the disk cache may not need a Jingle session
-                // until the first seek. In a MUC, the occupant can be online while
-                // its entity capabilities are still unresolved. NSTransportsList
-                // otherwise permanently discards every candidate because
-                // checkPeerCaps() returns false, and no session-initiate is sent.
-                // We can safely offer IBB without advertised DTLS support. ICE/SCTP
-                // must NOT be offered blindly here: Iris enables outgoing DTLS
-                // only when the peer's fingerprint capability is known, and SCTP
-                // cannot operate without DTLS. Once verified peer caps arrive,
-                // the normal selector can prefer ICE for subsequent ranges.
-                const auto transports = manager->availableTransports(
-                    J::TransportFeature::Reliable | J::TransportFeature::Ordered | J::TransportFeature::DataOriented);
-                // Jingle IBB's namespace is stable; its implementation header is
-                // private to Iris and is not installed in the external SDK.
-                const auto ibbNs = QStringLiteral("urn:xmpp:jingle:transports:ibb:1");
-                if (transports.contains(ibbNs)) {
-                    auto transport = session->newOutgoingTransport(ibbNs);
-                    if (transport && app->setTransport(transport)) {
-                        part->forcedIbb = true;
-                        qInfo("Jingle media peer caps unavailable; offering safe IBB fallback to %s",
-                              qPrintable(peer->jid.full()));
-                    } else {
-                        if (transport)
-                            transport->releaseIfUnused();
-                        qWarning("Jingle media could not prepare IBB fallback for %s", qPrintable(peer->jid.full()));
-                    }
-                } else {
-                    qWarning("Jingle media has unknown peer caps and no safe IBB fallback for %s",
-                             qPrintable(peer->jid.full()));
-                }
-            }
         }
+        // Learn only negotiated preferences. Caps may arrive while a
+        // fallback transfer is running, so snapshot them at offer time.
+        if (shared)
+            part->learnTransport = true;
+        else
+            QObject::connect(session, &J::Session::initiated, app, [part, session] {
+                part->learnTransport = !session->peerFeatures().isEmpty();
+            });
         QObject::connect(app, &FT::Application::payloadVerified, q, [this, peer, part] {
             part->verified = true;
-            if (!part->forcedIbb && part->app && part->app->transport())
+            if (part->learnTransport && part->app && part->app->transport())
                 rememberTransport(peer->jid, part->file, part->app->transport()->pad()->ns());
             schedule();
         });
@@ -402,16 +329,6 @@ FileSharingJingleSession::FileSharingJingleSession(J::Manager *manager, QObject 
 {
     d->q       = this;
     d->manager = manager;
-    if (!manager)
-        return;
-    auto *caps = manager->client()->capsManager();
-    d->watchCompletion(caps, 0);
-    connect(caps, &XMPP::CapsManager::capsChanged, this, [this](const XMPP::Jid &jid) {
-        const auto address = jid.full();
-        d->attempted.remove(address);
-        if (d->waiting.remove(address))
-            d->schedule();
-    });
 }
 
 FileSharingJingleSession::~FileSharingJingleSession()

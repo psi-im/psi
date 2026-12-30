@@ -39,7 +39,19 @@ static void queuedRanges(bool grouping, bool cancelLast = false, bool lateArriva
         advertised.setFeatures(Features(features));
         spec = CapsSpec(advertised);
         advertised.setNode(spec.flatten());
-        caps->observeCaps(bob.jid, spec);
+        // With the roster hidden there is no visible-row discovery. Feed
+        // the actual MUC presence through Iris and leave disco to Jingle.
+        bob.jid = Jid(QStringLiteral("files@rooms.example.test/Bob"));
+        QDomDocument doc;
+        auto presence = doc.createElement(QStringLiteral("presence"));
+        presence.setAttribute(QStringLiteral("from"), bob.jid.full());
+        presence.appendChild(spec.toXml(&doc));
+        presence.appendChild(doc.createElementNS(QStringLiteral("http://jabber.org/protocol/muc#user"),
+                                                 QStringLiteral("x")));
+        doc.appendChild(presence);
+        check(alice.client.rootTask()->take(presence), "MUC presence was not consumed");
+        check(caps->capsSpec(bob.jid) == spec && alice.stream.written.isEmpty(),
+              "MUC presence should only record the advertisement");
         check(caps->features(bob.jid).isEmpty(), "unexpected cached capabilities");
         if (discovery == Discovery::Pending)
             check(caps->requestCaps(bob.jid), "could not seed pending discovery");
@@ -187,9 +199,6 @@ static void queuedRanges(bool grouping, bool cancelLast = false, bool lateArriva
             rangeFile.setRange(FT::Range(quint64(i * 8192), 8192));
         cancel.append(pool.request(bob.jid, rangeFile, &consumers[i], [&, i](FT::Application *a) {
             check(a, "request setup failed");
-            if (expectIbb(i))
-                check(a->transport() && a->transport()->pad()->ns() == QLatin1String("urn:xmpp:jingle:transports:ibb:1"),
-                      "missing-capabilities request must use safe IBB fallback");
             requestParts.append(a);
             auto *session = a->pad()->session();
             if (testAffinity) {
@@ -207,6 +216,9 @@ static void queuedRanges(bool grouping, bool cancelLast = false, bool lateArriva
             if (!requestSessions.contains(session))
                 requestSessions.append(session);
             QObject::connect(a, &FT::Application::connectionReady, &consumers[i], [&, i, a] {
+                if (expectIbb(i))
+                    check(a->transport()->pad()->ns() == QLatin1String("urn:xmpp:jingle:transports:ibb:1"),
+                          "missing-capabilities request must use safe IBB fallback");
                 if (lookup && !expectIbb(i))
                     check(a->transport()->pad()->ns() == J::ICE::NS, "late caps did not restore ICE");
                 if (testAffinity)

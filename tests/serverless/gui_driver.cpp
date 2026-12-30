@@ -41,6 +41,7 @@
 #include <QTextDocument>
 #include <QTimer>
 #include <QTreeView>
+#include <QSplitter>
 #include <QtTest>
 
 class Driver : public QObject {
@@ -1461,6 +1462,15 @@ public:
                         }
                     }
                     return;
+                }
+                if (qEnvironmentVariableIsSet("PSI_UI_HIDDEN_MUC_ROSTER")) {
+                    auto *roster = room->findChild<QTreeView *>(QStringLiteral("lv_users"));
+                    auto *splitter = room->findChild<QSplitter *>(QStringLiteral("hsplitter"));
+                    if (!roster || !splitter || splitter->indexOf(roster) < 0
+                        || splitter->sizes().value(splitter->indexOf(roster), -1) != 0) {
+                        fail("MUC Jingle test requires a collapsed participant list");
+                        return;
+                    }
                 }
                 rosterChat = chat;
                 chat = room;
