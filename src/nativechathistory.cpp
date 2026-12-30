@@ -303,7 +303,7 @@ NativeHistoryPage nativeArchivePage(PsiAccount *account, HistorySync *task, cons
         view.setRevisionEventId(resolved.revisionEventId);
         view.setSessionOnlyHistory(historyId <= 0
             && (!(account->edb()->features() & EDB::ArchiveCache)
-                || !(room ? account->mucHistoryLoggingEnabled(peer) : account->userAccount().opt_log)
+                || !(room ? account->mucHistoryLoggingEnabled(peer) : account->directHistoryEnabled(peer))
                 || (archived.processingHints() & (XMPP::Message::NoStore | XMPP::Message::NoPermanentStore))));
         if (tombstone) {
             view.setModeratedRetraction();

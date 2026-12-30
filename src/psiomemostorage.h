@@ -60,13 +60,8 @@ public:
                                              XMPP::EncryptionTrustLevel level) override;
     bool removeTrust(const QString &methodId, const XMPP::Jid &owner, const QByteArray &keyId) override;
 
-    // Compatibility with the historical Psi OMEMO plugin database.  These are
-    // used only while migrating user policy/trust and keeping downgrade
-    // compatibility; Iris never depends on this API.
-    QSet<QString>              legacyEnabledJids() const;
-    QSet<QString>              legacyDisabledJids() const;
-    bool                       setLegacyEnabled(const QString &jid, bool enabled);
-    bool                       setLegacyDisabled(const QString &jid, bool disabled);
+    // Legacy policy is read-only. Device trust remains in OMEMO storage.
+    bool readLegacyPreferences(QSet<QString> &enabled, QSet<QString> &disabled) const;
     std::optional<LegacyTrust> legacyTrust(const QString &jid, uint32_t deviceId) const;
     bool                       setLegacyTrust(const QString &jid, uint32_t deviceId, LegacyTrust trust);
 

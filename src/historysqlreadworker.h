@@ -133,6 +133,7 @@ public slots:
     void read(HistoryReadRequest request);
     void write(HistoryWriteRequest request);
     void close();
+    void expireNotes();
 
 signals:
     void completed(HistoryReadResult result);

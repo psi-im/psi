@@ -773,44 +773,14 @@ bool PsiOmemoStorage::removeTrust(const QString &methodId, const XMPP::Jid &owne
     return q.exec();
 }
 
-QSet<QString> PsiOmemoStorage::legacyEnabledJids() const
-{
-    QSet<QString> out;
-    QSqlQuery     q(d->database());
-    if (q.exec(QStringLiteral("SELECT jid FROM enabled_buddies"))) {
-        while (q.next())
-            out.insert(bareJid(q.value(0).toString()));
-    }
-    return out;
-}
-
-QSet<QString> PsiOmemoStorage::legacyDisabledJids() const
-{
-    QSet<QString> out;
-    QSqlQuery     q(d->database());
-    if (q.exec(QStringLiteral("SELECT jid FROM disabled_buddies"))) {
-        while (q.next())
-            out.insert(bareJid(q.value(0).toString()));
-    }
-    return out;
-}
-
-bool PsiOmemoStorage::setLegacyEnabled(const QString &jid, bool enabled)
+bool PsiOmemoStorage::readLegacyPreferences(QSet<QString> &enabled, QSet<QString> &disabled) const
 {
     QSqlQuery q(d->database());
-    q.prepare(enabled ? QStringLiteral("INSERT OR REPLACE INTO enabled_buddies (jid) VALUES (?)")
-                      : QStringLiteral("DELETE FROM enabled_buddies WHERE jid = ?"));
-    q.addBindValue(bareJid(jid));
-    return q.exec();
-}
-
-bool PsiOmemoStorage::setLegacyDisabled(const QString &jid, bool disabled)
-{
-    QSqlQuery q(d->database());
-    q.prepare(disabled ? QStringLiteral("INSERT OR REPLACE INTO disabled_buddies (jid) VALUES (?)")
-                       : QStringLiteral("DELETE FROM disabled_buddies WHERE jid = ?"));
-    q.addBindValue(bareJid(jid));
-    return q.exec();
+    if (!q.exec(QStringLiteral("SELECT jid,1 FROM enabled_buddies UNION ALL SELECT jid,0 FROM disabled_buddies")))
+        return false;
+    while (q.next())
+        (q.value(1).toBool() ? enabled : disabled).insert(bareJid(q.value(0).toString()));
+    return !q.lastError().isValid();
 }
 
 std::optional<PsiOmemoStorage::LegacyTrust> PsiOmemoStorage::legacyTrust(const QString &jid, uint32_t deviceId) const

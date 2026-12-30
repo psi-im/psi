@@ -245,7 +245,6 @@ cd psi && ./psi-plus && cd .. #для Psi+
    - `extendedmenuplugin`
    - `extendedoptionsplugin`
    - `gomokugameplugin`
-   - `historykeeperplugin`
    - `imageplugin`
    - `imagepreviewplugin`
    - `jabberdiskplugin`

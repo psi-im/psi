@@ -135,6 +135,8 @@ public:
     virtual QString            getStorageParam(const QString &key)                     = 0;
     virtual void               setStorageParam(const QString &key, const QString &val) = 0;
 
+    virtual bool appendTemporaryNote(const QString &, const XMPP::Jid &, const QString &, int) { return false; }
+
     using RecentChatsCallback = std::function<void(HistoryArchive::RecentChats, bool)>;
     virtual void requestRecentChats(QObject *, RecentChatsCallback finished) { finished({}, false); }
     virtual EDBResult localHistoryPage(const QString &, const XMPP::Jid &, qint64, int) { return {}; }

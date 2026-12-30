@@ -202,6 +202,10 @@ def shared_room(args, base, clients, processes, env):
     with sqlite3.connect(source) as db, sqlite3.connect(target.with_name(source.name)) as dest:
         db.backup(dest)
 
+    contacts, = (base / "bob").rglob("contacts-*.sqlite")
+    with sqlite3.connect(contacts) as db, sqlite3.connect(target.with_name(contacts.name)) as dest:
+        db.backup(dest)
+
     # Use the exact same accounts on restart. Let Psi persist its own options.
     login = (home / account_file).read_bytes()
     legacy = "eu.siacs.conversations.axolotl"
@@ -321,6 +325,19 @@ def run(args, base):
                 tree = ET.parse(path)
                 account = tree.getroot().find(ns + "accounts/" + ns + "a0")
                 account.find(ns + "name").text = role
+                # Exercise the real account XML reader, including explicit plaintext.
+                methods = ET.SubElement(account, ns + "encryption-methods")
+                for i, (jid, method) in enumerate((("migration@localhost", "absent-plugin"),
+                                                    ("plain@localhost", ""))):
+                    entry = ET.SubElement(methods, ns + f"m{i}")
+                    ET.SubElement(entry, ns + "key", type="QString").text = jid
+                    ET.SubElement(entry, ns + "method", type="QString").text = method
+                for key, jid in (("pgp-enabled-chats", "plain@localhost"),
+                                 ("muc-bookmarks", "local@rooms.localhost/Nick/One"),
+                                 ("muc-bookmarks-ignore", "ignored@rooms.localhost"),
+                                 ("muc-history-rooms", "archived@rooms.localhost")):
+                    group = ET.SubElement(account, ns + key, type="QStringList")
+                    ET.SubElement(group, ns + "item").text = jid
                 if role == "bob":
                     account.find(ns + "id").text = "mam-bob"
                 ET.register_namespace("", "http://psi-im.org/options")
@@ -328,7 +345,17 @@ def run(args, base):
                 # Keep the initial autologin settings independent of shutdown.
                 (base / (role + ".xml")).write_bytes(path.read_bytes())
             (home / "psirc").write_text("[General]\nlast_profile=default\nauto_open=true\nlast_lang=en\n")
-            if session_only:
+            # Alice overrides the opposite account policy for Bob. Bob inherits.
+            if history and role == "alice":
+                path = home / "profiles/default" / ("contacts-" + b"mam-runtime".hex() + ".sqlite")
+                with sqlite3.connect(path) as db:
+                    db.execute("CREATE TABLE prefs(owner TEXT,name TEXT,jid TEXT,life INTEGER,expires INTEGER,"
+                               "data BLOB,PRIMARY KEY(owner,name,jid)) WITHOUT ROWID")
+                    # QDataStream Qt_5_15 QVariant(bool), persistent scope.
+                    value = struct.pack(">IB?", 1, 0, not session_only)
+                    db.execute("INSERT INTO prefs VALUES('', 'chat.store-history', 'user02@localhost', 2, 0, ?)",
+                               (value,))
+            if history and (session_only == (role == "bob")):
                 account_path = home / "profiles/default/accounts.xml"
                 account_xml = account_path.read_text()
                 assert '<log type="bool">true</log>' in account_xml
@@ -896,6 +923,17 @@ def run(args, base):
                         raise RuntimeError(f"{role}: missing or cross-contact RTT preference: {rows}")
             print(f"RTT_ROSTER_PERSISTENCE_PASS profile={args.profile}", flush=True)
         if args.shared_muc:
+            expected = {("encryption.method", "migration@localhost"), ("encryption.method", "plain@localhost"),
+                        ("legacy.pgp", "plain@localhost"), ("muc.store-history", "archived@rooms.localhost"),
+                        ("muc.autojoin", "local@rooms.localhost"), ("muc.autojoin", "ignored@rooms.localhost"),
+                        ("import.bookmarks-v1", "-"), ("import.accounts-v1", "-")}
+            for role in roles:
+                database, = (base / role).rglob("contacts-*.sqlite")
+                with sqlite3.connect(f"file:{database.resolve()}?mode=ro", uri=True) as db:
+                    missing = expected - set(db.execute("SELECT name,jid FROM prefs WHERE owner=''"))
+                    if missing:
+                        raise RuntimeError(f"{role}: incomplete contact settings migration: {missing}")
+            print("CONTACT_SETTINGS_MIGRATION_PASS", flush=True)
             shared_room(args, base, clients, processes, shared_env)
         if session_only:
             # Verify the actual DB after shutdown's final write barrier, not

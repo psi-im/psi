@@ -113,7 +113,10 @@ void UserAccount::reset()
 
     stunHost = stunHosts[0];
 
+    alwaysVisibleContacts.clear();
     encryptionMethods.clear();
+    localMucBookmarks.clear();
+    ignoreMucBookmarks.clear();
     mucHistoryRooms.clear();
     pgpKnownKeys.clear();
     pgpEnabledChats.clear();
@@ -272,8 +275,8 @@ void UserAccount::fromOptions(OptionsTree *o, QString base)
     }
 
     pgpKnownKeys.fromOptions(o, base + ".pgp-key-bindings");
-    pgpEnabledChats  = o->getOption(base + ".pgp-enabled-chats").toStringList();
-    pgpDisabledChats = o->getOption(base + ".pgp-disabled-chats").toStringList();
+    pgpEnabledChats  = o->getOption(base + ".pgp-enabled-chats", QStringList()).toStringList();
+    pgpDisabledChats = o->getOption(base + ".pgp-disabled-chats", QStringList()).toStringList();
 
     dtProxy = o->getOption(base + ".bytestreams-proxy").toString();
     ibbOnly = o->getOption(base + ".ibb-only").toBool();
@@ -299,10 +302,10 @@ void UserAccount::fromOptions(OptionsTree *o, QString base)
         tlsOverrideDomain = o->getOption(base + ".tls.override-domain").toString();
     }
 
-    alwaysVisibleContacts = o->getOption(base + ".always-visible-contacts").toStringList();
-    localMucBookmarks     = o->getOption(base + ".muc-bookmarks").toStringList();
-    ignoreMucBookmarks    = o->getOption(base + ".muc-bookmarks-ignore").toStringList();
-    mucHistoryRooms       = o->getOption(base + ".muc-history-rooms").toStringList();
+    alwaysVisibleContacts = o->getOption(base + ".always-visible-contacts", QStringList()).toStringList();
+    localMucBookmarks     = o->getOption(base + ".muc-bookmarks", QStringList()).toStringList();
+    ignoreMucBookmarks    = o->getOption(base + ".muc-bookmarks-ignore", QStringList()).toStringList();
+    mucHistoryRooms       = o->getOption(base + ".muc-history-rooms", QStringList()).toStringList();
 }
 
 void UserAccount::toOptions(OptionsTree *o, QString base)
@@ -454,8 +457,10 @@ void UserAccount::toOptions(OptionsTree *o, QString base)
     }
 
     pgpKnownKeys.toOptions(o, base + ".pgp-key-bindings");
-    o->setOption(base + ".pgp-enabled-chats", pgpEnabledChats);
-    o->setOption(base + ".pgp-disabled-chats", pgpDisabledChats);
+    if (!pgpEnabledChats.isEmpty())
+        o->setOption(base + ".pgp-enabled-chats", pgpEnabledChats);
+    if (!pgpDisabledChats.isEmpty())
+        o->setOption(base + ".pgp-disabled-chats", pgpDisabledChats);
 
     o->setOption(base + ".bytestreams-proxy", dtProxy.full());
     o->setOption(base + ".ibb-only", ibbOnly);
@@ -470,10 +475,14 @@ void UserAccount::toOptions(OptionsTree *o, QString base)
     o->setOption(base + ".tls.override-domain", tlsOverrideDomain);
     saveLastStatus(o, base);
 
-    o->setOption(base + ".always-visible-contacts", alwaysVisibleContacts);
-    o->setOption(base + ".muc-bookmarks", localMucBookmarks);
-    o->setOption(base + ".muc-bookmarks-ignore", ignoreMucBookmarks);
-    o->setOption(base + ".muc-history-rooms", mucHistoryRooms);
+    if (!alwaysVisibleContacts.isEmpty())
+        o->setOption(base + ".always-visible-contacts", alwaysVisibleContacts);
+    if (!localMucBookmarks.isEmpty())
+        o->setOption(base + ".muc-bookmarks", localMucBookmarks);
+    if (!ignoreMucBookmarks.isEmpty())
+        o->setOption(base + ".muc-bookmarks-ignore", ignoreMucBookmarks);
+    if (!mucHistoryRooms.isEmpty())
+        o->setOption(base + ".muc-history-rooms", mucHistoryRooms);
 }
 
 int UserAccount::defaultPriority(const XMPP::Status &s)

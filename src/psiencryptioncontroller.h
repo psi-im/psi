@@ -60,8 +60,8 @@ public:
         bool                                     pluginProvided = false;
     };
 
-    PsiEncryptionController(PsiAccount *account, XMPP::Client *client, const QMap<QString, QString> &selectedMethods,
-                            const QString &profileDataPath, const QString &accountId, QObject *parent = nullptr);
+    PsiEncryptionController(PsiAccount *account, XMPP::Client *client, const QString &profileDataPath,
+                            const QString &accountId, QObject *parent = nullptr);
     ~PsiEncryptionController() override;
 
     XMPP::Client *client() const;
@@ -106,9 +106,6 @@ public:
     bool    setSelectedMethod(const XMPP::Jid &jid, const QString &methodId);
     void    adoptIncomingMethod(const XMPP::Jid &peer, const QString &methodId,
                                 XMPP::EncryptionMethod::Capabilities required);
-
-    QMap<QString, QString> selectedMethods() const;
-    void                   setSelectedMethods(const QMap<QString, QString> &methods);
 
     void accountDiscovered();
     XMPP::Jid prepareMessageRoute(const QString &methodId, const XMPP::Jid &address,
@@ -183,7 +180,6 @@ private:
     void peerUnavailable(const XMPP::Jid &peer);
 
     EncryptionMethodProvider *pluginProvider(const QString &methodId) const;
-    void                      syncLegacySelection(const QString &bareJid, const QString &methodId);
     void                      recoverDecryption(const QString &methodId, const XMPP::Jid &displayPeer,
                                                 const XMPP::EncryptionMetadata &metadata);
     void                      performDecryptionRecovery(const QString &methodId, const XMPP::Jid &displayPeer,
@@ -191,7 +187,6 @@ private:
 
     PsiAccount                                             *account_ = nullptr;
     XMPP::Client                                           *client_  = nullptr;
-    QMap<QString, QString>                                  selectedMethods_;
     QHash<EncryptionMethodProvider *, PluginRegistration *> pluginMethods_;
     QHash<QString, EncryptionMethodProvider *>              pluginMethodsById_;
     QHash<QString, qint64>                                  decryptionRecoveryAttempts_;
@@ -202,8 +197,6 @@ private:
     QPointer<TrustReviewDialog> trustReview_;
     std::unique_ptr<PsiOmemoStorage> omemoStorage_;
     XMPP::OmemoEncryption           *omemo_ = nullptr;
-    QSet<QString>                    legacyOmemoEnabled_;
-    QSet<QString>                    legacyOmemoDisabled_;
 #endif
 };
 

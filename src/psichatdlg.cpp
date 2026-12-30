@@ -35,6 +35,7 @@
 #include "avcall/mediadevicewatcher.h"
 #include "chatmediaviewersource.h"
 #include "coloropt.h"
+#include "contactsettings.h"
 #include "eventdb.h"
 #include "fancylabel.h"
 #include "filesharingmanager.h"
@@ -799,17 +800,8 @@ void PsiChatDlg::initUi()
     ui_.le_jid->setLineEdit(le_autojid);
     ui_.le_jid->lineEdit()->setReadOnly(true);
     if (autoSelectContact_) {
-        QStringList excl = PsiOptions::instance()
-                               ->getOption("options.ui.chat.default-jid-mode-ignorelist")
-                               .toString()
-                               .toLower()
-                               .split(",", Qt::SkipEmptyParts);
-        if (excl.indexOf(jid().bare()) == -1) {
-            ui_.le_jid->insertItem(0, "auto", jid().full());
-            ui_.le_jid->setCurrentIndex(0);
-        } else {
-            autoSelectContact_ = false;
-        }
+        ui_.le_jid->insertItem(0, "auto", jid().full());
+        ui_.le_jid->setCurrentIndex(0);
     }
     connect(ui_.le_jid, SIGNAL(activated(int)), this, SLOT(contactChanged()));
     if (!isRoomOccupantChat()) {
@@ -1932,6 +1924,9 @@ void PsiChatDlg::setJidComboItem(int pos, const QString &text, const Jid &jid, c
 void PsiChatDlg::doSwitchJidMode()
 {
     autoSelectContact_ = !autoSelectContact_;
+    // Selecting a particular resource in the combo remains temporary.
+    if (!isRoomOccupantChat() && directRosterContact())
+        account()->contactSettings()->setAutoJid(jid().bare(), autoSelectContact_, defaultAutoJid());
     updateAutojidIcon();
     if (autoSelectContact_) {
         const QList<UserListItem *> ul         = account()->findRelevant(jid().bare());

@@ -72,20 +72,75 @@ turning it on there grants fresh consent. The RTT controller still verifies
 capabilities, connection, destination and full-content protection on delivery.
 Only the policy is stored. Drafts and incoming packets stay out of this store.
 
-## Existing local data and migration boundaries
+## Upgrading existing profiles
 
-This inventory describes the Psi core and the plugin sources pinned at 1.6.11.
-It does not migrate the following data.
+Back up the entire profile with Psi closed. Include the contacts-*.sqlite
+files when moving a profile. Older releases cannot read these overrides.
+
+The first account load imports the following preferences from accounts.xml.
+A single transaction commits the rows and the import marker. Only then may
+the next account save omit the old fields. An interrupted save can leave
+stale XML, which the marker prevents from overwriting newer choices.
+If an existing database cannot be read, the selector shows an unavailable
+policy until a choice is made for this session. Psi keeps the XML for retry
+and does not write to the unreadable database.
+
+- Always Visible uses a roster-scoped set. A cold or incomplete roster
+  snapshot does not remove entries.
+- Encryption methods persist across roster removal. An explicit empty method
+  means plaintext. Keep unknown plugin IDs even while the plugin is missing.
+  Only absent choices consult the legacy PGP and OMEMO lists and defaults.
+  OMEMO imports its two buddy lists separately when its database opens.
+  The old tables remain intact. Keys and device trust stay in their own stores.
+- Room history logging survives leaving a room. Removing the bookmark
+  still clears the flag. This preference does not move or delete messages.
+
+### Device-local conference bookmarks
+
+Only the two local autojoin overrides move into contact settings. They have
+their own import marker so profiles upgraded before this change still import
+both lists. The key is the canonical bare room JID within one account.
+An absent row follows the server. A local-only entry keeps its optional
+nickname, including slashes, and takes precedence over an exclusion. As
+before, the current server bookmark supplies the actual join nickname and
+password. The stored local nickname is never copied over a server edit.
+
+Roster changes and temporary absence from the server list do not clear
+overrides. Explicitly removing the bookmark locally clears its override and
+history preference. If contact settings cannot be read, skip automatic joins
+because a local exclusion could be missing. Manual joins remain available.
+
+### Automatic resource selection
+
+For direct roster chats, toggling AutoJID stores an account-specific
+override until roster removal. Toggling back to the profile default removes
+it. The profile default still includes the editable comma-separated
+`options.ui.chat.default-jid-mode-ignorelist` for current and future accounts.
+Selecting a specific resource in a chat window remains temporary. Room
+occupants never share a preference under the room address.
+
+### Direct message history
+
+Open **Save chat history** in the contact menu. **Use account setting** removes
+the override. **Always** enables local logging even on an account with logging
+off. **Never** disables future local writes, including MAM page persistence,
+and asks the server to avoid archiving outgoing messages using XEP-0334.
+The hint permits offline delivery and cannot force remote archiving policy.
+Stronger no-store hints still apply. Prior history stays intact. Overrides
+survive removing the contact. Rooms and private occupants retain their own
+policies.
+
+Plugins can implement HistoryAccessor to enqueue a short local text note
+for a bare JID. The host enforces the effective history policy, labels the
+source, limits the text to 4096 UTF-16 code units and caps retention at seven
+days. The history worker commits the deadline with the note, then purges due
+notes at startup and once per minute. Notes do not acquire MAM identities.
+
+## Other local data
 
 | Data | Existing owner and key | Recommendation |
 | --- | --- | --- |
-| Always visible | `PsiAccount::Private::updateContacts`, `accounts.xml` / `always-visible-contacts`, per account and bare JID | Good first roster-scoped migration. The list currently gets searched for each contact. |
-| Selected encryption method | `PsiEncryptionController::selectedMethods_`, `accounts.xml` / `encryption-methods` | Persistent. Preserve the difference between absent and explicitly empty (plaintext). |
-| Compatibility encryption flags | `syncLegacySelection`, account PGP enabled/disabled lists and `PsiOmemoStorage` tables `enabled_buddies` and `disabled_buddies` | The selector still writes legacy flags. Migrate the selector and its fallback policy together. Never infer a choice from an absent key alone. |
-| Local room history | `BookmarkManager`, account `muc-history-rooms` | A per-room flag. Preserve the current bookmark removal semantics. |
-| Local autojoin and exceptions | Account `muc-bookmarks` and `muc-bookmarks-ignore` | Coordinate with server bookmarks. A local entry may contain a nick in the resource. |
 | Manual avatar | `AvatarCache::importManualAvatar` in `src/avatars.cpp`, bare JID shared across the profile | Keep image data in the avatar cache. Decide whether overrides should remain shared before moving any reference. |
-| Resource selection exceptions | `PsiChatDlg` reads the profile-wide comma-separated `options.ui.chat.default-jid-mode-ignorelist` | A bare-JID exception to automatic resource selection. Keep its profile-wide scope unless explicitly changing the behavior. |
 | Custom status icons | `PsiIconset` applies `options.iconsets.custom-status` regular expressions to bare JIDs | Keep matching rules separate from individual overrides. |
 | Roster snapshot and groups | `UserAccount::toOptions` in `src/psi_profiles.cpp`, `roster-cache` and `group-state` | Separate server snapshot and group UI state. |
 | Key bindings and trust | Account `pgp-key-bindings`, OMEMO device storage and OTR identity storage | Keep in identity-aware stores. A room nickname is not a durable identity. |

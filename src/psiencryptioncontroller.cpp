@@ -53,6 +53,8 @@
 #include <utility>
 
 namespace {
+// Reuse the unavailable-method UI and send guards. Never persist this ID.
+constexpr auto UnreadablePolicy = "psi:unreadable-contact-settings";
 constexpr auto OpenPgpMethodId = "openpgp";
 #ifdef IRIS_ENABLE_OMEMO
 constexpr auto DisabledAccounts = "plugins.options.omemo.disabled-accounts";
@@ -336,10 +338,9 @@ struct PsiEncryptionController::PluginRegistration {
 };
 
 PsiEncryptionController::PsiEncryptionController(PsiAccount *account, XMPP::Client *client,
-                                                 const QMap<QString, QString> &selectedMethods,
                                                  const QString &profileDataPath, const QString &accountId,
                                                  QObject *parent) :
-    QObject(parent), account_(account), client_(client), selectedMethods_(selectedMethods)
+    QObject(parent), account_(account), client_(client)
 {
     Q_ASSERT(account_);
     Q_ASSERT(client_);
@@ -419,8 +420,14 @@ PsiEncryptionController::PsiEncryptionController(PsiAccount *account, XMPP::Clie
 #ifdef IRIS_ENABLE_OMEMO
     omemoStorage_ = std::make_unique<PsiOmemoStorage>(profileDataPath, accountId);
     if (omemoStorage_->isOpen()) {
-        legacyOmemoEnabled_  = omemoStorage_->legacyEnabledJids();
-        legacyOmemoDisabled_ = omemoStorage_->legacyDisabledJids();
+        auto *settings = account_->contactSettings();
+        if (settings->needsOmemoImport()) {
+            QSet<QString> enabled, disabled;
+            if (omemoStorage_->readLegacyPreferences(enabled, disabled))
+                settings->importOmemo(enabled, disabled);
+            else
+                qWarning("Could not import legacy OMEMO preferences");
+        }
         omemoAccountId_ = accountId;
         omemoEnabled_ = !PsiOptions::instance()->getOption(DisabledAccounts, QStringList()).toStringList().contains(accountId);
         if (omemoEnabled_)
@@ -510,6 +517,8 @@ bool PsiEncryptionController::hasMethod(const QString &methodId) const
 {
     if (methodId.isEmpty())
         return true;
+    if (methodId == QLatin1String(UnreadablePolicy))
+        return false;
     // OMEMO device/bundle discovery requires server PEP. Direct transports
     // still support separately registered encryption methods such as OTR.
     if (account_->isServerless() && methodId == QLatin1String("omemo"))
@@ -625,7 +634,9 @@ QMenu *PsiEncryptionController::populateMethodMenu(
     }
     if (!found) {
         const auto info = methodInfo(current);
-        auto *action = menu->addAction(tr("%1 (unavailable)").arg(info.name.isEmpty() ? current : info.name));
+        auto *action = menu->addAction(current == QLatin1String(UnreadablePolicy)
+                                           ? tr("Could not read encryption preferences")
+                                           : tr("%1 (unavailable)").arg(info.name.isEmpty() ? current : info.name));
         choices->addAction(action);
         action->setData(current);
         action->setCheckable(true);
@@ -859,7 +870,10 @@ QString PsiEncryptionController::explicitlySelectedMethod(const XMPP::Jid &jid) 
 {
     // Empty means either no explicit preference or explicitly unencrypted.
     // Both must keep a MUC on the original plaintext path.
-    return selectedMethods_.value(jid.bare());
+    const auto *settings = account_->contactSettings();
+    if (const auto method = settings->encryptionMethod(jid.bare()))
+        return *method;
+    return settings->readFailed() ? QString::fromLatin1(UnreadablePolicy) : QString();
 }
 
 bool PsiEncryptionController::fullContentAvailable(const XMPP::Jid &peer, const QString &methodId) const
@@ -905,15 +919,18 @@ QString PsiEncryptionController::selectedMethod(const XMPP::Jid &jid) const
     if (bare.isEmpty())
         return {};
 
-    const auto explicitMethod = selectedMethods_.constFind(bare);
-    if (explicitMethod != selectedMethods_.cend())
+    const auto *settings = account_->contactSettings();
+    if (const auto explicitMethod = settings->encryptionMethod(bare))
         return *explicitMethod;
+    if (settings->readFailed())
+        return QString::fromLatin1(UnreadablePolicy);
 
     // Migration policy: retain the old OpenPGP/OMEMO per-contact defaults
     // until the user explicitly chooses a method in the unified selector.
     if (account_->hasPgp() && PsiOptions::instance()->getOption("plugins.auto-load.openpgp", false).toBool()) {
         const bool alwaysPgp = PsiOptions::instance()->getOption("options.pgp.always-enabled", false).toBool();
-        if (alwaysPgp || account_->isPgpEnabled(jid))
+        const bool defaultOn = PsiOptions::instance()->getOption("options.pgp.enabled-by-default", false).toBool();
+        if (alwaysPgp || settings->pgpEnabled(bare, defaultOn))
             return QString::fromLatin1(OpenPgpMethodId);
     }
 
@@ -923,8 +940,7 @@ QString PsiEncryptionController::selectedMethod(const XMPP::Jid &jid) const
             = PsiOptions::instance()->getOption("plugins.options.omemo.always-enabled", false).toBool();
         const bool enabledByDefault
             = PsiOptions::instance()->getOption("plugins.options.omemo.enabled-by-default", false).toBool();
-        if (alwaysEnabled || (enabledByDefault && !legacyOmemoDisabled_.contains(bare))
-            || legacyOmemoEnabled_.contains(bare)) {
+        if (alwaysEnabled || settings->omemoEnabled(bare, enabledByDefault)) {
             return XMPP::OmemoEncryption::methodId();
         }
     }
@@ -983,11 +999,8 @@ bool PsiEncryptionController::setSelectedMethod(const XMPP::Jid &jid, const QStr
         return false;
     if (!methodId.isEmpty() && !hasMethod(methodId))
         return false;
-    if (selectedMethods_.contains(bare) && selectedMethods_.value(bare) == methodId)
+    if (!account_->contactSettings()->setEncryptionMethod(bare, methodId))
         return true;
-
-    selectedMethods_.insert(bare, methodId); // empty means explicit plaintext
-    syncLegacySelection(bare, methodId);
     emit selectedMethodChanged(XMPP::Jid(bare), methodId);
     return true;
 }
@@ -999,22 +1012,12 @@ void PsiEncryptionController::adoptIncomingMethod(const XMPP::Jid &peer, const Q
     // direct chat may resume encryption even if plaintext was selected before.
     // Preserve explicit room preferences and an already selected direct method.
     using Method = XMPP::EncryptionMethod;
-    if (required.testFlag(Method::Groupchat) ? selectedMethods_.contains(peer.bare())
+    if (required.testFlag(Method::Groupchat) ? account_->contactSettings()->encryptionMethod(peer.bare()).has_value()
                                             : !selectedMethod(peer).isEmpty())
         return;
     auto *method = client_->encryptionManager()->method(methodId);
     if (method && (method->capabilities() & required) == required)
         setSelectedMethod(peer, methodId);
-}
-
-QMap<QString, QString> PsiEncryptionController::selectedMethods() const { return selectedMethods_; }
-
-void PsiEncryptionController::setSelectedMethods(const QMap<QString, QString> &methods)
-{
-    if (selectedMethods_ == methods)
-        return;
-    selectedMethods_ = methods;
-    emit methodsChanged();
 }
 
 void PsiEncryptionController::accountDiscovered()
@@ -1080,6 +1083,8 @@ QString PsiEncryptionController::checkMessageSend(const QString &methodId, const
     // Plaintext goes directly to the occupant JID without an encryption route.
     if (methodId.isEmpty())
         return {};
+    if (methodId == QLatin1String(UnreadablePolicy))
+        return tr("Could not read encryption preferences. Choose a method for this session or reopen the profile.");
     if (!hasMethod(methodId))
         return tr("The selected encryption method is unavailable.");
     // Compatibility for the previous plugin; registered OpenPGP goes through
@@ -1673,32 +1678,4 @@ void PsiEncryptionController::setUpOmemo(const QString &deviceLabel)
 EncryptionMethodProvider *PsiEncryptionController::pluginProvider(const QString &methodId) const
 {
     return pluginMethodsById_.value(methodId, nullptr);
-}
-
-void PsiEncryptionController::syncLegacySelection(const QString &bareJid, const QString &methodId)
-{
-    account_->setPgpEnabled(XMPP::Jid(bareJid), methodId == QLatin1String(OpenPgpMethodId));
-
-#ifdef IRIS_ENABLE_OMEMO
-    if (omemoStorage_ && omemoStorage_->isOpen()) {
-        const bool omemoSelected = methodId == XMPP::OmemoEncryption::methodId();
-        const bool enabledByDefault
-            = PsiOptions::instance()->getOption("plugins.options.omemo.enabled-by-default", false).toBool();
-        if (enabledByDefault) {
-            omemoStorage_->setLegacyDisabled(bareJid, !omemoSelected);
-            if (omemoSelected)
-                legacyOmemoDisabled_.remove(bareJid);
-            else
-                legacyOmemoDisabled_.insert(bareJid);
-        } else {
-            omemoStorage_->setLegacyEnabled(bareJid, omemoSelected);
-            if (omemoSelected)
-                legacyOmemoEnabled_.insert(bareJid);
-            else
-                legacyOmemoEnabled_.remove(bareJid);
-        }
-    }
-#else
-    Q_UNUSED(bareJid);
-#endif
 }

@@ -171,7 +171,7 @@ void PsiDisplayedSync::notePosition(const Jid &chat, bool room, const QString &s
     known = time;
 
     const Jid issuer(room ? chat.bare() : account_.jid().bare());
-    const bool logged = account_.userAccount().opt_log
+    const bool logged = (!room && chat.isBare() ? account_.directHistoryEnabled(chat) : account_.userAccount().opt_log)
         && (!room || (account_.mucHistoryLoggingEnabled(chat) && (account_.edb()->features() & EDB::ArchiveCache)))
         && (chat.isBare() || (PsiOptions::instance()->getOption("options.history.store-muc-private").toBool()
                              && (account_.edb()->features() & EDB::PrivateContacts)));

@@ -50,6 +50,27 @@ void checkDeviceTrust(PsiOmemoStorage &storage, EncryptionTrustLevel expected)
 class OmemoStorageTest : public QObject {
     Q_OBJECT
 private slots:
+    void legacyPolicyImport()
+    {
+        QTemporaryDir dir;
+        PsiOmemoStorage storage(dir.path(), Account);
+        QVERIFY(storage.isOpen());
+        const auto connection = QStringLiteral("seed-legacy-omemo-policy");
+        {
+            auto db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection);
+            db.setDatabaseName(dir.filePath(QStringLiteral("omemo-%1.sqlite").arg(Account)));
+            QVERIFY(db.open());
+            QSqlQuery query(db);
+            QVERIFY(query.exec(QStringLiteral("INSERT INTO enabled_buddies VALUES ('on@example.org/desktop')")));
+            QVERIFY(query.exec(QStringLiteral("INSERT INTO disabled_buddies VALUES ('off@example.org')")));
+        }
+        QSqlDatabase::removeDatabase(connection);
+        QSet<QString> enabled, disabled;
+        QVERIFY(storage.readLegacyPreferences(enabled, disabled));
+        QCOMPARE(enabled, QSet<QString> { QStringLiteral("on@example.org") });
+        QCOMPARE(disabled, QSet<QString> { QStringLiteral("off@example.org") });
+    }
+
     void diagnosticsKeepOnlyRecentWarnings()
     {
         PsiOmemo::Diagnostics log;

@@ -22,6 +22,8 @@
 #include "avcall/mediadevicewatcher.h"
 #include "bookmarkmanager.h"
 #include "contactlistmodel.h"
+#include "contactsettings.h"
+#include <QActionGroup>
 #include "groupchatdlg.h"
 #include "iconaction.h"
 #include "iconset.h"
@@ -231,6 +233,27 @@ PsiContactMenu::Private::Private(PsiContactMenu *menu, PsiContact *_contact) :
 
         menu_->addAction(vcardAction_);
         menu_->addAction(historyAction_);
+        if (!contact_->isPrivate()) {
+            using Policy = ContactSettings::History;
+            auto *history = menu_->addMenu(tr("Save chat history"));
+            auto *choices = new QActionGroup(history);
+            const auto add = [this, history, choices](const QString &text, Policy policy) {
+                auto *action = history->addAction(text);
+                action->setCheckable(true);
+                choices->addAction(action);
+                connect(history, &QMenu::aboutToShow, this, [this, action, policy] {
+                    if (contact_ && contact_->account())
+                        action->setChecked(contact_->account()->contactSettings()->history(contact_->jid().bare()) == policy);
+                });
+                connect(action, &QAction::triggered, this, [this, policy] {
+                    if (contact_ && contact_->account() && !contact_->isPrivate())
+                        contact_->account()->contactSettings()->setHistory(contact_->jid().bare(), policy);
+                });
+            };
+            add(tr("Use account setting"), Policy::Default);
+            add(tr("Always"), Policy::Always);
+            add(tr("Never (also request no server archiving)"), Policy::Never);
+        }
         menu_->addSeparator();
 
         menu_->addAction(renameAction_);

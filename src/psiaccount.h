@@ -217,8 +217,6 @@ public:
 
     bool notifyOnline() const;
 
-    void updateAlwaysVisibleContact(PsiContact *pc);
-
     void modify();
     void reconfigureFTManager();
     void changeVCard();
@@ -235,12 +233,7 @@ public:
     void        groupChatSetStatus(const QString &host, const QString &room, const Status &);
     void        groupChatChangeNick(const QString &host, const QString &room, const QString &nick, const Status &);
     void        groupChatLeave(const QString &host, const QString &room);
-    void        setLocalMucBookmarks(const QStringList &sl);
-    void        setIgnoreMucBookmarks(const QStringList &sl);
-    QStringList localMucBookmarks() const;
-    QStringList ignoreMucBookmarks() const;
-    QStringList mucHistoryRooms() const;
-    void        setMucHistoryRooms(const QStringList &rooms);
+    bool        directHistoryEnabled(const Jid &peer) const;
     bool        mucHistoryEnabled(const Jid &room) const;
     bool        mucHistoryLoggingEnabled(const Jid &room) const;
 
@@ -289,8 +282,6 @@ public:
 
     QStringList hiddenChats(const Jid &) const;
 
-    bool isPgpEnabled(const Jid &jid) const;
-    void setPgpEnabled(const Jid &jid, const bool value);
     int  sendPgpEncryptedMessage(const Message &, const MessageEvent::Ptr &delivery = {});
 
     // sucks sucks sucks sucks sucks sucks sucks

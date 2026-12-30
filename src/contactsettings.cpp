@@ -15,6 +15,18 @@
 
 namespace {
 using Life = ContactSettings::Lifetime;
+const QString visibleKey = QStringLiteral("roster.always-visible");
+const QString bookmarkKey = QStringLiteral("muc.autojoin");
+const QString bookmarkMarker = QStringLiteral("import.bookmarks-v1");
+const QString directHistoryKey = QStringLiteral("chat.store-history");
+const QString historyKey = QStringLiteral("muc.store-history");
+const QString methodKey = QStringLiteral("encryption.method");
+const QString pgpKey = QStringLiteral("legacy.pgp");
+const QString omemoKey = QStringLiteral("legacy.omemo");
+const QString accountMarker = QStringLiteral("import.accounts-v1");
+const QString omemoMarker = QStringLiteral("import.omemo-v1");
+enum LegacyFlag { On = 1, Off = 2 };
+const QString autoJidKey = QStringLiteral("chat.auto-jid");
 const QString rttKey = QStringLiteral("rtt.sharing");
 const QString profileKey = QStringLiteral("omemo.room-profile");
 
@@ -91,6 +103,7 @@ void ContactSettings::load()
     const auto error = connection.open(file_);
     QSqlQuery query(connection.db);
     if (!error.isEmpty() || !query.exec(QStringLiteral("SELECT owner,name,jid,life,expires,data FROM prefs"))) {
+        readFailed_ = true;
         qWarning() << "Cannot read contact settings" << error << query.lastError();
         return;
     }
@@ -103,12 +116,49 @@ void ContactSettings::load()
         QDataStream stream(query.value(5).toByteArray());
         stream.setVersion(QDataStream::Qt_5_15);
         stream >> entry.value;
-        if (stream.status() != QDataStream::Ok || !supported(entry.value))
+        if (stream.status() != QDataStream::Ok || !supported(entry.value)
+            || (column.first.isEmpty() && column.second == methodKey && entry.value.userType() != QMetaType::QString)) {
+            if (column.first.isEmpty()) {
+                readFailed_ = true;
+                qWarning("Unreadable core contact preference");
+            }
             continue;
+        }
         if (column.first.isEmpty()) {
             const int code = entry.value.toInt();
-            if (column.second == profileKey && (code == int(RoomProfile::Legacy) || code == int(RoomProfile::Modern)))
+            if (column.second == bookmarkMarker)
+                bookmarksImported_ = entry.value.toBool();
+            else if (column.second == bookmarkKey) {
+                // Empty list excludes this device. A single (possibly empty)
+                // nickname enables local autojoin. No row follows the server.
+                const auto names = entry.value.toStringList();
+                if (entry.value.userType() != QMetaType::QStringList || names.size() > 1)
+                    readFailed_ = true;
+                else if (names.isEmpty())
+                    bookmarks_.insert(bare, { AutoJoin::ExceptHere, {} });
+                else
+                    bookmarks_.insert(bare, { AutoJoin::OnlyHere, names.first() });
+            } else if (column.second == accountMarker)
+                accountImported_ = entry.value.toBool();
+            else if (column.second == omemoMarker)
+                omemoImported_ = entry.value.toBool();
+            else if (column.second == visibleKey)
+                visible_.insert(bare);
+            else if (column.second == directHistoryKey && entry.value.userType() == QMetaType::Bool)
+                directHistory_.insert(bare, entry.value.toBool() ? History::Always : History::Never);
+            else if (column.second == historyKey)
+                history_.insert(bare);
+            else if (column.second == methodKey)
+                methods_.insert(bare, entry.value.toString());
+            else if (column.second == pgpKey)
+                pgp_.insert(bare, quint8(code));
+            else if (column.second == omemoKey)
+                omemo_.insert(bare, quint8(code));
+            else if (column.second == profileKey && (code == int(RoomProfile::Legacy) || code == int(RoomProfile::Modern)))
                 profiles_.insert(bare, RoomProfile(code));
+            else if (column.second == autoJidKey && entry.lifetime == Life::Roster
+                     && entry.value.userType() == QMetaType::Bool)
+                autoJid_.insert(bare, entry.value.toBool());
             else if (column.second == rttKey && entry.lifetime == Life::Roster && entry.value.userType() == QMetaType::Int
                      && !entry.expires && (code == int(RttSharing::Enabled) || code == int(RttSharing::EncryptedOnly)))
                 rtt_.insert(bare, RttSharing(code));
@@ -119,8 +169,196 @@ void ContactSettings::load()
                 expiry_.start(60000);
         }
     }
+    if (query.lastError().isValid()) {
+        readFailed_ = true;
+        qWarning() << "Incomplete contact settings read" << query.lastError();
+    }
+    if (readFailed_) {
+        // A partial result cannot establish either encryption policy or RTT consent.
+        methods_.clear();
+        rtt_.clear();
+    }
     if (expiry_.isActive())
         prune(nullptr);
+}
+
+void ContactSettings::setFlag(QSet<QString> &column, const QString &key, const QString &bare, bool enabled,
+                              Lifetime life)
+{
+    if (bare.isEmpty() || column.contains(bare) == enabled)
+        return;
+    if (enabled)
+        column.insert(bare);
+    else
+        column.remove(bare);
+    record({ { QStringLiteral(""), key }, bare }, enabled ? Entry { true, life } : Entry {});
+}
+
+bool ContactSettings::setBookmark(const QString &room, AutoJoin policy, const QString &nick)
+{
+    const auto old = bookmark(room);
+    if (room.isEmpty() || (old.policy == policy && (policy != AutoJoin::OnlyHere || old.nick == nick)))
+        return false;
+    Entry entry;
+    if (policy == AutoJoin::Server) {
+        bookmarks_.remove(room);
+    } else {
+        QStringList names;
+        if (policy == AutoJoin::OnlyHere)
+            names.append(nick);
+        bookmarks_.insert(room, { policy, names.value(0) });
+        entry = { names, Life::Persistent };
+    }
+    record({ { QStringLiteral(""), bookmarkKey }, room }, entry);
+    return true;
+}
+
+bool ContactSettings::migrateBookmarks(const QHash<QString, QString> &local, const QSet<QString> &ignored)
+{
+    if (readFailed_)
+        return false;
+    if (bookmarksImported_ || (local.isEmpty() && ignored.isEmpty()))
+        return true;
+
+    // The legacy model checked the local list before the exclusion list.
+    for (auto it = local.cbegin(); it != local.cend(); ++it)
+        if (!bookmarks_.contains(it.key()))
+            setBookmark(it.key(), AutoJoin::OnlyHere, it.value());
+    for (const auto &room : ignored)
+        if (!bookmarks_.contains(room))
+            setBookmark(room, AutoJoin::ExceptHere);
+    if (file_.isEmpty())
+        return false;
+    record({ { QStringLiteral(""), bookmarkMarker }, QStringLiteral("-") }, { true, Life::Persistent });
+    bookmarksImported_ = flush();
+    return bookmarksImported_;
+}
+
+void ContactSettings::setAlwaysVisible(const QString &bare, bool visible)
+{
+    setFlag(visible_, visibleKey, bare, visible, Life::Roster);
+}
+
+void ContactSettings::setHistory(const QString &bare, History policy)
+{
+    if (bare.isEmpty() || history(bare) == policy)
+        return;
+    // A removal, temporary absence or re-add must not silently resume logging.
+    Entry entry;
+    if (policy == History::Default)
+        directHistory_.remove(bare);
+    else {
+        directHistory_.insert(bare, policy);
+        entry = { policy == History::Always, Life::Persistent };
+    }
+    record({ { QStringLiteral(""), directHistoryKey }, bare }, entry);
+}
+
+void ContactSettings::setHistoryEnabled(const QString &room, bool enabled)
+{
+    setFlag(history_, historyKey, room, enabled, Life::Persistent);
+}
+
+std::optional<QString> ContactSettings::encryptionMethod(const QString &bare) const
+{
+    const auto it = methods_.constFind(bare);
+    if (it == methods_.cend())
+        return std::nullopt;
+    return *it; // An empty string explicitly selects plaintext.
+}
+
+bool ContactSettings::setEncryptionMethod(const QString &bare, const QString &method)
+{
+    if (bare.isEmpty() || encryptionMethod(bare) == method)
+        return false;
+    methods_.insert(bare, method);
+    record({ { QStringLiteral(""), methodKey }, bare }, { method, Life::Persistent });
+    return true;
+}
+
+bool ContactSettings::pgpEnabled(const QString &bare, bool defaultOn) const
+{
+    const auto flags = pgp_.value(bare);
+    return defaultOn ? !(flags & Off) : (flags & On);
+}
+
+bool ContactSettings::omemoEnabled(const QString &bare, bool defaultOn) const
+{
+    const auto flags = omemo_.value(bare);
+    return (flags & On) || (defaultOn && !(flags & Off));
+}
+
+void ContactSettings::importFlags(const QHash<QString, quint8> &flags, const QString &key)
+{
+    for (auto it = flags.cbegin(); it != flags.cend(); ++it)
+        record({ { QStringLiteral(""), key }, it.key() }, { int(it.value()), Life::Persistent });
+}
+
+bool ContactSettings::migrateAccount(const QMap<QString, QString> &methods, const QStringList &visible,
+                                     const QStringList &history, const QStringList &pgpOn, const QStringList &pgpOff)
+{
+    // A crash between SQLite commit and the next accounts.xml save must not
+    // resurrect a removed flag or overwrite a later choice on restart.
+    // A stale XML snapshot can contain an old plaintext choice. Do not
+    // trust it if the database may already have a newer selection.
+    if (readFailed_)
+        return false;
+    if (accountImported_)
+        return true;
+    if (methods.isEmpty() && visible.isEmpty() && history.isEmpty() && pgpOn.isEmpty() && pgpOff.isEmpty())
+        return true;
+
+    for (auto it = methods.cbegin(); it != methods.cend(); ++it)
+        if (!methods_.contains(it.key()))
+            setEncryptionMethod(it.key(), it.value());
+    for (const auto &jid : visible)
+        setAlwaysVisible(jid, true);
+    for (const auto &jid : history)
+        setHistoryEnabled(jid, true);
+    for (const auto &jid : pgpOn)
+        pgp_[jid] |= On;
+    for (const auto &jid : pgpOff)
+        pgp_[jid] |= Off;
+    importFlags(pgp_, pgpKey);
+    if (file_.isEmpty())
+        return false;
+    // The marker and all imported preferences share one durable transaction.
+    record({ { QStringLiteral(""), accountMarker }, QStringLiteral("-") }, { true, Life::Persistent });
+    accountImported_ = flush();
+    return accountImported_;
+}
+
+void ContactSettings::importOmemo(const QSet<QString> &enabled, const QSet<QString> &disabled)
+{
+    if (omemoImported_ || (enabled.isEmpty() && disabled.isEmpty()))
+        return;
+    for (const auto &jid : enabled)
+        omemo_[jid] |= On;
+    for (const auto &jid : disabled)
+        omemo_[jid] |= Off;
+    importFlags(omemo_, omemoKey);
+    record({ { QStringLiteral(""), omemoMarker }, QStringLiteral("-") }, { true, Life::Persistent });
+    omemoImported_ = true;
+}
+
+void ContactSettings::setAutoJid(const QString &bare, bool enabled, bool inherited)
+{
+    if (bare.isEmpty())
+        return;
+    if (enabled == inherited) {
+        clearAutoJid(bare);
+        return;
+    }
+    if (autoJid(bare, inherited) == enabled)
+        return;
+    autoJid_.insert(bare, enabled);
+    record({ { QStringLiteral(""), autoJidKey }, bare }, { enabled, Life::Roster });
+}
+
+void ContactSettings::clearAutoJid(const QString &bare)
+{
+    if (autoJid_.remove(bare))
+        record({ { QStringLiteral(""), autoJidKey }, bare }, {});
 }
 
 void ContactSettings::setRttSharing(const QString &bare, RttSharing sharing)
@@ -199,6 +437,8 @@ bool ContactSettings::set(const QString &owner, const QString &key, const QStrin
 
 void ContactSettings::rosterRemoved(const QString &bare)
 {
+    setAlwaysVisible(bare, false);
+    clearAutoJid(bare);
     setRttSharing(bare, RttSharing::Off);
     if (!rosterEntries_)
         return;
@@ -212,6 +452,14 @@ void ContactSettings::rosterRemoved(const QString &bare)
 
 void ContactSettings::reconcileRoster(const QSet<QString> &members)
 {
+    const auto visible = visible_;
+    for (const auto &bare : visible)
+        if (!members.contains(bare))
+            setAlwaysVisible(bare, false);
+    const auto autoPeers = autoJid_.keys();
+    for (const auto &bare : autoPeers)
+        if (!members.contains(bare))
+            clearAutoJid(bare);
     const auto saved = rtt_.keys();
     for (const auto &bare : saved)
         if (!members.contains(bare))
@@ -241,7 +489,7 @@ void ContactSettings::prune(const QSet<QString> *members)
 
 void ContactSettings::record(const Row &row, const Entry &entry)
 {
-    if (!file_.isEmpty()) {
+    if (!file_.isEmpty() && !readFailed_) {
         pending_.insert(row, entry);
         if (!timer_.isActive() && writing_.isEmpty())
             timer_.start(150);

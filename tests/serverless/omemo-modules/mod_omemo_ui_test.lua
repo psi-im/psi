@@ -86,6 +86,10 @@ local function audit_message(event)
     for _, ns in ipairs({ modern, legacy, pgp, ox }) do
         if stanza:get_child(ns == pgp and "x" or (ns == ox and "openpgp" or "encrypted"), ns) then
             module:log("info", "OMEMO_UI_WIRE %s %s %s", from, to, ns)
+            if stanza:get_child("no-permanent-store", "urn:xmpp:hints")
+                and not stanza:get_child("store", "urn:xmpp:hints") then
+                module:log("info", "CONTACT_NO_ARCHIVE %s %s %s", from, to, ns)
+            end
             if profile == "otr" or ns ~= expected then
                 module:log("error", "OMEMO_UI_WRONG_PROFILE %s", ns)
             end

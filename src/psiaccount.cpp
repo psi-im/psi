@@ -24,6 +24,7 @@
  */
 
 #include "contactsettings.h"
+#include "historyhints.h"
 #include "psiaccount.h"
 #include "Certificates/CertificateDisplayDialog.h"
 #include "Certificates/CertificateHelpers.h"
@@ -500,6 +501,8 @@ public:
     Client                    *client      = nullptr;
     QPointer<LinkLocalService> serverless;
     std::optional<Status>      serverlessRestartStatus;
+    bool bookmarksMigrated = false;
+    bool contactOptionsMigrated = false;
     ContactSettings           *contactSettings = nullptr;
     PsiEncryptionController   *encryptionController = nullptr;
     QVariantMap                clientVersionInfo;
@@ -876,6 +879,15 @@ public slots:
 #endif
         if (encryptionController)
             encryptionController->appendPlaintextDiscovery(s);
+        if (!s.isNull() && s.tagName() == QLatin1String("message")) {
+            const auto type = s.attribute(QStringLiteral("type"));
+            if (type.isEmpty() || type == QLatin1String("normal") || type == QLatin1String("chat")) {
+                const Jid to(s.attribute(QStringLiteral("to")));
+                if (to.isValid() && contactSettings->history(to.bare()) == ContactSettings::History::Never
+                    && !account->isRoomPrivatePeer(to))
+                    HistoryHints::avoidArchiving(s);
+            }
+        }
         // Record the final wire ID before the transport can return a copy.
         if (SelfChatEcho::isDirectMessage(s))
             selfChatEcho.remember(client->jid(), Jid(s.attribute(QStringLiteral("to"))), s.attribute(QStringLiteral("id")));
@@ -1079,33 +1091,6 @@ public:
         avCallManager->setAllowIpExposure(!acc.onlyMyTurn);
     }
 
-    bool isAlwaysVisibleContact(const Jid &jid) const { return acc.alwaysVisibleContacts.contains(jid.bare()); }
-
-    void setAlwaysVisibleContact(const Jid &jid, bool visible)
-    {
-        if (!visible) {
-            acc.alwaysVisibleContacts.removeAll(jid.bare());
-        } else if (!acc.alwaysVisibleContacts.contains(jid.bare())) {
-            acc.alwaysVisibleContacts.append(jid.bare());
-        }
-    }
-
-    void updateContacts()
-    {
-        QStringList jids;
-        for (PsiContact *pc : std::as_const(contacts)) {
-            const Jid jid = pc->jid();
-            jids.append(jid.bare());
-            bool vis = isAlwaysVisibleContact(jid);
-            if (vis != pc->isAlwaysVisible())
-                pc->setAlwaysVisible(vis);
-        }
-        for (const QString &j : std::as_const(acc.alwaysVisibleContacts)) {
-            if (!jids.contains(j))
-                acc.alwaysVisibleContacts.removeAll(j);
-        }
-    }
-
 private:
     Status lastManualStatus_;
 
@@ -1216,6 +1201,32 @@ PsiAccount *PsiAccount::create(const UserAccount &acc, PsiContactList *parent, T
 
 void PsiAccount::init() { }
 
+static bool migrateLocalBookmarks(ContactSettings *settings, const UserAccount &acc)
+{
+    QHash<QString, QString> local;
+    QSet<QString> ignored;
+    bool valid = true;
+    for (const auto &entry : acc.localMucBookmarks) {
+        const Jid jid(entry);
+        if (!jid.isValid() || jid.bare().isEmpty()) {
+            valid = false;
+            continue;
+        }
+        if (!local.contains(jid.bare()) || local.value(jid.bare()).isEmpty())
+            local.insert(jid.bare(), jid.resource());
+    }
+    for (const auto &entry : acc.ignoreMucBookmarks) {
+        const Jid jid(entry);
+        if (!jid.isValid() || jid.bare().isEmpty() || !jid.resource().isEmpty() || jid.bare() != entry) {
+            valid = false;
+            continue;
+        }
+        ignored.insert(entry);
+    }
+    // Keep malformed source data in XML, even if the valid rows committed.
+    return settings->migrateBookmarks(local, ignored) && valid;
+}
+
 PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManager *tabManager) : QObject(parent)
 {
     d = new Private(this);
@@ -1249,8 +1260,11 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
     d->client = new Client;
 
     d->contactSettings = new ContactSettings(pathToProfile(activeProfile, ApplicationInfo::DataLocation), acc.id, this);
+    d->bookmarksMigrated = migrateLocalBookmarks(d->contactSettings, acc);
+    d->contactOptionsMigrated = d->contactSettings->migrateAccount(
+        acc.encryptionMethods, acc.alwaysVisibleContacts, acc.mucHistoryRooms, acc.pgpEnabledChats, acc.pgpDisabledChats);
     d->encryptionController
-        = new PsiEncryptionController(this, d->client, acc.encryptionMethods,
+        = new PsiEncryptionController(this, d->client,
                                       pathToProfile(activeProfile, ApplicationInfo::DataLocation), acc.id, this);
     connect(d->encryptionController, &PsiEncryptionController::encryptionError, this,
             [this](const Jid &peer, const QString &message) {
@@ -1417,12 +1431,6 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
         for (auto *occupant : std::as_const(d->gcbank))
             occupant->closeEncryptionSessions();
     });
-    connect(d->encryptionController, &PsiEncryptionController::selectedMethodChanged, this,
-            [this](const XMPP::Jid &, const QString &) {
-                d->acc.encryptionMethods = d->encryptionController->selectedMethods();
-                emit updatedAccount();
-            });
-
     // Plugins may register additional encryption methods through the Psi plugin API.
 #ifdef PSI_PLUGINS
     PluginManager::instance()->addAccount(this, d->client);
@@ -1652,8 +1660,6 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
     QTimer::singleShot(0, d, SLOT(loadQueue()));
 
     d->contactList->link(this);
-
-    d->updateContacts(); // update always visible contacts state
 }
 
 PsiAccount::~PsiAccount()
@@ -1764,11 +1770,6 @@ void PsiAccount::cleanupStream(bool warnIfUnconfirmed)
     d->localAddress = QHostAddress();
 }
 
-void PsiAccount::updateAlwaysVisibleContact(PsiContact *pc)
-{
-    d->setAlwaysVisibleContact(pc->jid(), pc->isAlwaysVisible());
-}
-
 bool PsiAccount::enabled() const { return d->acc.opt_enabled; }
 
 void PsiAccount::setEnabled(bool e)
@@ -1827,9 +1828,6 @@ const QString &PsiAccount::id() const { return d->acc.id; }
 // FIXME: we should move all PsiAccount::userAccount() users to PsiAccount::accountOptions()
 const UserAccount &PsiAccount::userAccount() const
 {
-    if (d->encryptionController)
-        d->acc.encryptionMethods = d->encryptionController->selectedMethods();
-
     // save the roster and pgp key bindings
     d->acc.roster.clear();
     d->acc.pgpKnownKeys.clear();
@@ -1844,13 +1842,7 @@ const UserAccount &PsiAccount::userAccount() const
     return d->acc;
 }
 
-UserAccount PsiAccount::accountOptions() const
-{
-    UserAccount result = d->acc;
-    if (d->encryptionController)
-        result.encryptionMethods = d->encryptionController->selectedMethods();
-    return result;
-}
+UserAccount PsiAccount::accountOptions() const { return d->acc; }
 
 UserList *PsiAccount::userList() const { return &d->userList; }
 
@@ -2008,8 +2000,19 @@ void PsiAccount::setUserAccount(const UserAccount &_acc)
     }
 
     d->acc = acc;
-    if (d->encryptionController)
-        d->encryptionController->setSelectedMethods(acc.encryptionMethods);
+    // An account editor may have opened before migration. Its snapshot
+    // must never overwrite a newer per-contact choice.
+    if (d->bookmarksMigrated) {
+        d->acc.localMucBookmarks.clear();
+        d->acc.ignoreMucBookmarks.clear();
+    }
+    if (d->contactOptionsMigrated) {
+        d->acc.encryptionMethods.clear();
+        d->acc.alwaysVisibleContacts.clear();
+        d->acc.mucHistoryRooms.clear();
+        d->acc.pgpEnabledChats.clear();
+        d->acc.pgpDisabledChats.clear();
+    }
     d->setEnabled(enabled());
 
     // rename queue file?
@@ -3117,7 +3120,8 @@ void PsiAccount::bookmarksAvailabilityChanged()
 void PsiAccount::autoJoinBookmark(const ConferenceBookmark &bookmark)
 {
     const Jid room(bookmark.jid().bare());
-    if (!bookmark.needJoin() || findDialog<GCMainDlg *>(room))
+    // A missing local exclusion after a failed read must not cause a join.
+    if (d->contactSettings->readFailed() || !bookmark.needJoin() || findDialog<GCMainDlg *>(room))
         return;
     const auto contacts = findRelevant(Jid(QString(), room.domain()));
     if (contacts.isEmpty() || !contacts[0]->isTransport() || !contacts[0]->resourceList().isEmpty())
@@ -3268,7 +3272,8 @@ void PsiAccount::client_resourceAvailable(const Jid &j, const Resource &r)
             profileAnimateNick(u->jid());
 
 #ifdef GROUPCHAT
-        if (u->isTransport()) {
+        if (u->isTransport() && !d->contactSettings->readFailed() && d->bookmarkManager->isAvailable()
+            && PsiOptions::instance()->getOption("options.muc.bookmarks.auto-join").toBool()) {
             for (const ConferenceBookmark &c : d->bookmarkManager->conferences()) {
                 Jid cj = c.jid().withResource(QString());
                 if (u->jid().domain() == cj.domain() && !findDialog<GCMainDlg *>(cj) && c.needJoin()) {
@@ -7030,7 +7035,7 @@ void PsiAccount::logEvent(const Jid &j, const PsiEvent::Ptr &e, int type, const 
             return;
         }
     }
-    if (!d->acc.opt_log) {
+    if (!(type == EDB::Contact ? directHistoryEnabled(j) : d->acc.opt_log)) {
         notStored();
         return;
     }
@@ -7104,33 +7109,14 @@ void PsiAccount::groupChatLeave(const QString &host, const QString &room)
     }
 }
 
-void PsiAccount::setLocalMucBookmarks(const QStringList &sl) { d->acc.localMucBookmarks = sl; }
-
-void PsiAccount::setIgnoreMucBookmarks(const QStringList &sl) { d->acc.ignoreMucBookmarks = sl; }
-
-QStringList PsiAccount::localMucBookmarks() const { return d->acc.localMucBookmarks; }
-
-QStringList PsiAccount::ignoreMucBookmarks() const { return d->acc.ignoreMucBookmarks; }
-
-QStringList PsiAccount::mucHistoryRooms() const { return d->acc.mucHistoryRooms; }
-
-void PsiAccount::setMucHistoryRooms(const QStringList &rooms)
+bool PsiAccount::directHistoryEnabled(const Jid &peer) const
 {
-    QStringList normalized;
-    for (const auto &entry : rooms) {
-        const Jid room(entry);
-        if (room.isValid() && !room.node().isEmpty() && !normalized.contains(room.bare()))
-            normalized.append(room.bare());
-    }
-    if (d->acc.mucHistoryRooms == normalized)
-        return;
-    d->acc.mucHistoryRooms = normalized;
-    emit updatedAccount();
+    return d->contactSettings->logDirect(peer.bare(), d->acc.opt_log);
 }
 
 bool PsiAccount::mucHistoryEnabled(const Jid &room) const
 {
-    return d->acc.mucHistoryRooms.contains(room.bare());
+    return d->contactSettings->historyEnabled(room.bare());
 }
 
 bool PsiAccount::mucHistoryLoggingEnabled(const Jid &room) const
@@ -7381,34 +7367,6 @@ void PsiAccount::pgp_verifyFinished()
 
     transaction->deleteLater();
 #endif
-}
-
-bool PsiAccount::isPgpEnabled(const Jid &jid) const
-{
-    bool       out              = false;
-    const bool enabledByDefault = PsiOptions::instance()->getOption("options.pgp.enabled-by-default").toBool();
-    if (enabledByDefault) {
-        out = !d->acc.pgpDisabledChats.contains(jid.bare());
-    } else {
-        out = d->acc.pgpEnabledChats.contains(jid.bare());
-    }
-    return out;
-}
-
-void PsiAccount::setPgpEnabled(const Jid &jid, const bool value)
-{
-    const bool enabledByDefault = PsiOptions::instance()->getOption("options.pgp.enabled-by-default").toBool();
-    if (enabledByDefault) {
-        if (value)
-            d->acc.pgpDisabledChats.removeAll(jid.bare());
-        else
-            d->acc.pgpDisabledChats.append(jid.bare());
-    } else {
-        if (value)
-            d->acc.pgpEnabledChats.append(jid.bare());
-        else
-            d->acc.pgpEnabledChats.removeAll(jid.bare());
-    }
 }
 
 int PsiAccount::sendPgpEncryptedMessage(const Message &m, const MessageEvent::Ptr &delivery)

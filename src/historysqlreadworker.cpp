@@ -78,12 +78,41 @@ void HistorySqlReadWorker::open()
         qWarning() << "[history-db] Cannot enable foreign keys:" << policy.lastError().text();
     policy.finish();
 
+    // Expiry is opt-in per event, never per conversation. The foreign key
+    // removes the deadline on manual deletion before any row ID can be reused.
+    if (policy.exec(QStringLiteral("CREATE TABLE IF NOT EXISTS history_note_expiry("
+                                   "event_id INTEGER PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,"
+                                   "expires INTEGER NOT NULL)"))
+        && policy.exec(QStringLiteral("CREATE INDEX IF NOT EXISTS history_note_deadline "
+                                      "ON history_note_expiry(expires)"))) {
+        expireNotes();
+        auto *timer = new QTimer(this);
+        connect(timer, &QTimer::timeout, this, &HistorySqlReadWorker::expireNotes);
+        timer->start(60000);
+    } else {
+        qWarning() << "[history-db] Cannot initialize temporary history" << policy.lastError();
+    }
+
     // Coalesce burst writes while promptly acknowledging a quiet room.
     // Reads, standalone writes and shutdown remain commit barriers.
     appendCommitTimer_ = new QTimer(this);
     appendCommitTimer_->setSingleShot(true);
     appendCommitTimer_->setInterval(AppendCommitDelayMs);
     connect(appendCommitTimer_, &QTimer::timeout, this, &HistorySqlReadWorker::flushPendingAppends);
+}
+
+void HistorySqlReadWorker::expireNotes()
+{
+    if (!db_.isOpen())
+        return;
+    flushPendingAppends();
+    QSqlQuery q(db_);
+    q.prepare(QStringLiteral("DELETE FROM events WHERE type=:note AND id IN "
+                             "(SELECT event_id FROM history_note_expiry WHERE expires<=:now)"));
+    q.bindValue(":note", HistoryEventFactory::TemporaryNote);
+    q.bindValue(":now", QDateTime::currentMSecsSinceEpoch());
+    if (!q.exec())
+        qWarning() << "[history-db] Cannot expire temporary notes" << q.lastError();
 }
 
 void HistorySqlReadWorker::read(HistoryReadRequest request)
@@ -547,7 +576,8 @@ void HistorySqlReadWorker::write(HistoryWriteRequest request)
                     q.bindValue(QStringLiteral(":type"), event.type);
                     q.bindValue(QStringLiteral(":direction"), event.direction);
                     q.bindValue(QStringLiteral(":subject"), event.isMessage ? QVariant(event.subject) : QVariant());
-                    q.bindValue(QStringLiteral(":body"), event.isMessage ? QVariant(event.body) : QVariant());
+                    q.bindValue(QStringLiteral(":body"), (event.isMessage || event.type == HistoryEventFactory::TemporaryNote)
+                                    ? QVariant(event.body) : QVariant());
                     q.bindValue(QStringLiteral(":lang"), event.isMessage ? QVariant(event.language) : QVariant());
                     q.bindValue(QStringLiteral(":extra"), event.isMessage ? QVariant(event.extras) : QVariant());
                     q.bindValue(QStringLiteral(":state"),
@@ -559,7 +589,13 @@ void HistorySqlReadWorker::write(HistoryWriteRequest request)
                         result.inserted = true;
                         const qint64 eventId = q.lastInsertId().toLongLong();
                         result.eventId = eventId;
-                        if (event.isMessage)
+                        if (event.type == HistoryEventFactory::TemporaryNote) {
+                            QSqlQuery expiry(db_);
+                            expiry.prepare(QStringLiteral("INSERT INTO history_note_expiry(event_id,expires) VALUES(?,?)"));
+                            expiry.addBindValue(eventId);
+                            expiry.addBindValue(event.expiresAt);
+                            ok = event.expiresAt > 0 && expiry.exec();
+                        } else if (event.isMessage)
                             ok = HistoryArchive::recordRevision(db_, eventId, contactId, event.type, event.direction,
                                                                 event.sender, event.messageId, event.replaceId, mucAuthor)
                                 && HistoryArchive::recordMessageStates(db_, { eventId })

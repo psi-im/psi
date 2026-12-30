@@ -20,6 +20,7 @@
 #include "chatdlg.h"
 #include "chatmessagecontent.h"
 #include "chateditproxy.h"
+#include "contactsettings.h"
 #include "rtt/rttsharing.h"
 #include "rtt/rttsendqueue.h"
 
@@ -97,10 +98,12 @@ ChatDlg::ChatDlg(const Jid &jid, PsiAccount *pa, TabManager *tabManager) :
         historyState = true;
 
     autoSelectContact_ = false;
-    if (!roomPrivate && PsiOptions::instance()->getOption("options.ui.chat.default-jid-mode").toString() == "auto") {
+    if (!roomPrivate) {
         UserListItem *uli = account()->findFirstRelevant(jid);
         if (!uli || (!uli->isPrivate() && (jid.resource().isEmpty() || uli->userResourceList().count() <= 1))) {
-            autoSelectContact_ = true;
+            const bool inherited = defaultAutoJid();
+            autoSelectContact_ = directRosterContact() ? pa->contactSettings()->autoJid(jid.bare(), inherited)
+                                                       : inherited;
         }
     }
 
@@ -261,9 +264,19 @@ XMPP::EncryptedSession *ChatDlg::encryptionSession() const { return nullptr; }
 
 QString ChatDlg::encryptionMethodId() const { return {}; }
 
-bool ChatDlg::rttRosterContact() const
+bool ChatDlg::defaultAutoJid() const
 {
-    if (!rttContext_.eligible || account()->jid().compare(jid(), false))
+    const auto *options = PsiOptions::instance();
+    return options->getOption("options.ui.chat.default-jid-mode").toString() == "auto"
+        && !options->getOption("options.ui.chat.default-jid-mode-ignorelist").toString().toLower()
+                .split(",", Qt::SkipEmptyParts).contains(jid().bare());
+}
+
+bool ChatDlg::rttRosterContact() const { return rttContext_.eligible && directRosterContact(); }
+
+bool ChatDlg::directRosterContact() const
+{
+    if (account()->jid().compare(jid(), false))
         return false;
     const auto *item = account()->find(jid().bare());
     return item && item->inList() && !item->isPrivate();

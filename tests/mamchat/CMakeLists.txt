@@ -11,7 +11,7 @@ set(PSI_WIDGETS ${CMAKE_CURRENT_LIST_DIR}/../../src/widgets)
 add_executable(mam_contact_settings_test ContactSettingsTest.cpp ../../src/contactsettings.cpp)
 target_include_directories(mam_contact_settings_test PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../../src)
 target_link_libraries(mam_contact_settings_test PRIVATE Qt${QT_DEFAULT_MAJOR_VERSION}::Test
-    Qt${QT_DEFAULT_MAJOR_VERSION}::Sql Qt${QT_DEFAULT_MAJOR_VERSION}::Concurrent)
+    Qt${QT_DEFAULT_MAJOR_VERSION}::Sql Qt${QT_DEFAULT_MAJOR_VERSION}::Concurrent Qt${QT_DEFAULT_MAJOR_VERSION}::Xml)
 add_test(NAME mam_contact_settings COMMAND mam_contact_settings_test)
 
 add_executable(mam_roster_csv_test RosterCsvTest.cpp ../../src/contactmanager/rostercsv.cpp)

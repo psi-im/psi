@@ -17,6 +17,7 @@
  *
  */
 
+#include "contactsettings.h"
 #include "psicontact.h"
 
 #include "alertable.h"
@@ -51,7 +52,7 @@ class PsiContact::Private : public Alertable {
 public:
     Private(PsiContact *contact) :
         Alertable(), q(contact), account_(nullptr), statusTimer_(nullptr), animTimer_(nullptr),
-        oldStatus_(XMPP::Status::Offline), isValid_(true), isAnimated_(false), isAlwaysVisible_(false), isSelf(false)
+        oldStatus_(XMPP::Status::Offline), isValid_(true), isAnimated_(false), isSelf(false)
     {
     }
 
@@ -73,7 +74,6 @@ public:
     Status       oldStatus_;
     bool         isValid_;
     bool         isAnimated_;
-    bool         isAlwaysVisible_;
     bool         isSelf;
 
     XMPP::Status status(const UserListItem &u) const
@@ -519,12 +519,16 @@ bool PsiContact::shouldBeVisible() const
     return res;
 }
 
-bool PsiContact::isAlwaysVisible() const { return d->isAlwaysVisible_; }
+bool PsiContact::isAlwaysVisible() const
+{
+    return account() && account()->contactSettings()->alwaysVisible(d->u_.jid().bare());
+}
 
 void PsiContact::setAlwaysVisible(bool visible)
 {
-    d->isAlwaysVisible_ = visible;
-    account()->updateAlwaysVisibleContact(this);
+    if (!account() || isAlwaysVisible() == visible)
+        return;
+    account()->contactSettings()->setAlwaysVisible(d->u_.jid().bare(), visible);
     emit updated();
 }
 
