@@ -348,11 +348,7 @@ static void emojiconifyPlainText(RTParse &p, const QString &in)
 
     auto dump_emoji = [&p, &emojisStartIdx, &in, &idx]() {
         auto code = QStringView { in }.mid(emojisStartIdx, idx - emojisStartIdx).toString();
-        // FIXME custom style here is a hack. This supposed to be handled via style resource in PsiTextView
-        p.putRich(
-            QString(
-                R"(<icon text="%1" min-height="1.25em" max-height="1.7em" font-size="1.3em" valign="bottom" type="smiley">)")
-                .arg(code));
+        p.putRich(QStringLiteral(R"(<icon text="%1" type="smiley">)").arg(code));
     };
     int position;
     while (std::tie(ref, position) = reg.findEmoji(in, idx), !ref.isEmpty()) {

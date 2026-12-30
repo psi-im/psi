@@ -46,11 +46,59 @@ private slots:
         while (!(cursor = doc.find(QString(QChar::ObjectReplacementCharacter), cursor)).isNull())
             tips.append(cursor.charFormat().toolTip());
 
-        QCOMPARE(tips.size(), 3);
+        QCOMPARE(tips.size(), 2);
         QCOMPARE(tips.at(0), QStringLiteral(":-)"));
-        QCOMPARE(tips.at(1), EmojiSupport::description(QStringLiteral("🙂")));
-        QVERIFY(!tips.at(1).isEmpty());
-        QVERIFY(tips.at(2).isEmpty());
+        QVERIFY(tips.at(1).isEmpty());
+        const auto smile = doc.find(QStringLiteral("🙂"));
+        QVERIFY(!smile.isNull());
+        QCOMPARE(smile.charFormat().toolTip(), EmojiSupport::description(QStringLiteral("🙂")));
+        QVERIFY(!smile.charFormat().toolTip().isEmpty());
+    }
+
+    void testEmojiUseTextBaseline()
+    {
+        QTextDocument doc;
+        QFont         font = doc.defaultFont();
+        font.setPixelSize(16);
+        doc.setDefaultFont(font);
+        QTextCursor cursor(&doc), inserted;
+        PsiRichText::appendText(&doc, cursor,
+                                "<icon text=\"📩\" type=\"smiley\"> -&gt; <icon text=\"🚤\" type=\"smiley\"> "
+                                "-&gt; <icon text=\"🚢\" type=\"smiley\"> -&gt; <icon text=\"🚜\" type=\"smiley\">",
+                                true, {}, &inserted);
+        const auto expected = QStringLiteral("📩 -> 🚤 -> 🚢 -> 🚜");
+        QCOMPARE(doc.toPlainText(), expected);
+        QCOMPARE(inserted.selectedText(), expected);
+        QCOMPARE(cursor.position(), 0);
+        PsiRichText::applyBaseFont(&doc, font);
+        QCOMPARE(doc.find("->").charFormat().font().pixelSize(), 16);
+        for (const auto &emoji : expected.split(QStringLiteral(" -> "))) {
+            const auto format = doc.find(emoji).charFormat();
+            QCOMPARE(format.objectType(), int(QTextFormat::NoObject));
+            QCOMPARE(format.verticalAlignment(), QTextCharFormat::AlignNormal);
+            QCOMPARE(format.font().pixelSize(), 21);
+            QCOMPARE(format.toolTip(), EmojiSupport::description(emoji));
+        }
+        font.setPixelSize(20);
+        PsiRichText::applyBaseFont(&doc, font);
+        PsiRichText::applyBaseFont(&doc, font);
+        QCOMPARE(doc.find("->").charFormat().font().pixelSize(), 20);
+        QCOMPARE(doc.find(QStringLiteral("🚢")).charFormat().font().pixelSize(), 26);
+    }
+
+    void testEmojiFragmentPreservesLinkAndFollowingIcon()
+    {
+        QTextDocument doc;
+        QTextCursor cursor(&doc), inserted;
+        cursor.insertText("AB");
+        cursor.setPosition(1);
+        PsiRichText::insertTextFragment(&doc, cursor,
+                                        "<a href=\"https://example.org/\"><icon text=\"👩🏽‍💻🙂\" type=\"smiley\"></a>"
+                                        "<icon name=\"psi/smile\" text=\":-)\" type=\"smiley\">", {}, &inserted);
+        QCOMPARE(inserted.selectedText(), QStringLiteral("👩🏽‍💻🙂\uFFFC"));
+        QCOMPARE(PsiRichText::convertToPlainText(&doc), QStringLiteral("A👩🏽‍💻🙂:-)B"));
+        QCOMPARE(doc.find(QStringLiteral("👩🏽‍💻")).charFormat().anchorHref(), QStringLiteral("https://example.org/"));
+        QCOMPARE(doc.find(QString(QChar::ObjectReplacementCharacter)).charFormat().toolTip(), QStringLiteral(":-)"));
     }
 
     void testInsertedRange()

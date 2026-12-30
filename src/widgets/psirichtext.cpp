@@ -597,13 +597,16 @@ void PsiRichText::applyBaseFont(QTextDocument *doc, const QFont &font)
     else
         sizeFormat.setProperty(QTextFormat::FontPixelSize, font.pixelSize());
 
-    QList<QPair<int, int>> regularText;
+    QList<QPair<int, int>> regularText, unicodeEmoji;
     for (QTextBlock block = doc->begin(); block.isValid(); block = block.next()) {
         for (auto it = block.begin(); !it.atEnd(); ++it) {
             const QTextFragment fragment = it.fragment();
             if (!fragment.isValid())
                 continue;
-            if (!isMonospace(fragment.charFormat()))
+            const auto style = fragment.charFormat();
+            if (style.objectType() == QTextFormat::NoObject && style.boolProperty(TextIconFormat::Smiley))
+                unicodeEmoji.append({ fragment.position(), fragment.length() });
+            else if (!isMonospace(style))
                 regularText.append({ fragment.position(), fragment.length() });
         }
     }
@@ -621,6 +624,16 @@ void PsiRichText::applyBaseFont(QTextDocument *doc, const QFont &font)
         cursor.setPosition(start);
         cursor.setPosition(start + length, QTextCursor::KeepAnchor);
         cursor.mergeCharFormat(familyFormat);
+    }
+    // ChatMessageText reapplies the base font after parsing and on font changes.
+    if (!unicodeEmoji.isEmpty()) {
+        auto emojiFormat = familyFormat;
+        emojiFormat.merge(EmojiSupport::editorFormat(font));
+        for (const auto &[start, length] : std::as_const(unicodeEmoji)) {
+            cursor.setPosition(start);
+            cursor.setPosition(start + length, QTextCursor::KeepAnchor);
+            cursor.mergeCharFormat(emojiFormat);
+        }
     }
     cursor.endEditBlock();
 }
@@ -822,12 +835,8 @@ static QString convertIconsToObjectReplacementCharacters(const QStringView &text
                                                  std::move(maxHeight), std::move(valign), std::move(fontSize));
                 if (iconType == QLatin1String("smiley")) {
                     format->setProperty(TextIconFormat::Smiley, true);
-                    // QTextEdit shows the tool tip of a character format on hover.
-                    // Keep the original alias for iconset smileys and use the
-                    // Unicode description for emoji rendered as text objects.
-                    format->setToolTip(iconName.isEmpty() ? EmojiSupport::description(iconText) : iconText);
-                    if (iconName.isEmpty())
-                        EmojiSupport::applyLegacyFamily(*format);
+                    if (!iconName.isEmpty())
+                        format->setToolTip(iconText);
                 }
                 queue->enqueue(format);
                 result += QChar::ObjectReplacementCharacter;
@@ -890,7 +899,19 @@ static void applyFormatToIcons(QTextDocument *doc, TextCharFormatQueue *queue, Q
         }
         QTextCharFormat *format = queue->dequeue();
         if (format) {
-            searchCursor.setCharFormat(*format);
+            if (format->objectType() == IconFormatType && format->boolProperty(TextIconFormat::Smiley)
+                && format->stringProperty(TextIconFormat::IconName).isEmpty()) {
+                // Let Qt shape Unicode emoji on the text baseline. An inline
+                // object's tight glyph bounds can clip color fonts on Windows.
+                const auto emoji = format->stringProperty(TextIconFormat::IconText);
+                auto       style = searchCursor.charFormat();
+                style.merge(EmojiSupport::editorFormat(style.font()));
+                style.setProperty(TextIconFormat::Smiley, true);
+                style.setToolTip(EmojiSupport::description(emoji));
+                searchCursor.insertText(emoji, style);
+            } else {
+                searchCursor.setCharFormat(*format);
+            }
             delete format;
         }
     }
@@ -974,10 +995,12 @@ static int appendTextHelper(QTextDocument *doc, QString text, QTextCursor &curso
 
     cursor.insertFragment(QTextDocumentFragment::fromHtml(
         convertIconsToObjectReplacementCharacters(text, &queue, cursor.position(), parsers)));
+    // Track the end across expansion of single placeholders into UTF-16 runs.
+    QTextCursor start(doc);
+    start.setPosition(initialpos);
+    applyFormatToIcons(doc, &queue, start);
     const int insertedEnd = cursor.position();
     cursor.setPosition(initialpos);
-
-    applyFormatToIcons(doc, &queue, cursor);
     return insertedEnd;
 }
 

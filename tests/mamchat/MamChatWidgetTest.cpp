@@ -2780,6 +2780,30 @@ private slots:
         QCOMPARE(clicked.size(), 1);
     }
 
+    void unicodeEmojiShareTheMessageTextBaseline()
+    {
+        ChatMessageText text;
+        auto font = text.font();
+        font.setPointSizeF(10);
+        text.synchronizeBaseFont(font);
+        text.setRichText(QStringLiteral("<icon text=\"📩\" type=\"smiley\"> -&gt; <icon text=\"🚤\" type=\"smiley\"> "
+                                        "-&gt; <icon text=\"🚢\" type=\"smiley\"> -&gt; <icon text=\"🚜\" type=\"smiley\">"));
+        QCOMPARE(text.toPlainText(), QStringLiteral("📩 -> 🚤 -> 🚢 -> 🚜"));
+        text.show();
+        for (int points : { 10, 15 }) {
+            font.setPointSizeF(points);
+            text.synchronizeBaseFont(font);
+            const auto emoji = text.document()->find(QStringLiteral("🚢")).charFormat();
+            QCOMPARE(emoji.objectType(), int(QTextFormat::NoObject));
+            QCOMPARE(emoji.verticalAlignment(), QTextCharFormat::AlignNormal);
+            QCOMPARE(emoji.fontPointSize(), points * 1.3);
+            QCOMPARE(text.document()->find(QStringLiteral("->")).charFormat().fontPointSize(), qreal(points));
+            const int width = 480;
+            text.resize(width, text.heightForWidth(width));
+            QVERIFY(text.height() >= text.document()->size().height());
+        }
+    }
+
     void inlineSmileyTooltipsFollowRenderedObjectsOnRepeatedHover()
     {
         ChatMessageText text;
