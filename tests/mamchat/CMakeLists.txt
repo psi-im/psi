@@ -14,6 +14,13 @@ target_link_libraries(mam_roster_csv_test PRIVATE
     Qt${QT_DEFAULT_MAJOR_VERSION}::Core Qt${QT_DEFAULT_MAJOR_VERSION}::Test)
 add_test(NAME mam_roster_csv COMMAND mam_roster_csv_test)
 
+add_executable(mam_contact_manager_test ContactManagerViewTest.cpp
+    ../../src/contactmanager/contactmanagerview.cpp ../../src/contactmanager/contactmanagerview.h)
+target_include_directories(mam_contact_manager_test PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../../src)
+target_link_libraries(mam_contact_manager_test PRIVATE
+    Qt${QT_DEFAULT_MAJOR_VERSION}::Widgets Qt${QT_DEFAULT_MAJOR_VERSION}::Test)
+add_test(NAME mam_contact_manager COMMAND mam_contact_manager_test)
+
 add_executable(mam_color_scheme_editor_test ColorSchemeEditorTest.cpp
     ../../src/options/colorschemeeditor.cpp ../../src/options/colorschemeeditor.h)
 target_include_directories(mam_color_scheme_editor_test PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../../src)
