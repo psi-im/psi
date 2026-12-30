@@ -15,7 +15,7 @@
   </property>
   <property name="windowIcon">
    <iconset>
-    <normaloff>:/iconsets/system/default/vcard.png</normaloff>:/iconsets/system/default/vcard.png</iconset>
+    <normaloff>:/iconsets/system/default/vcard.svg</normaloff>:/iconsets/system/default/vcard.svg</iconset>
   </property>
   <property name="sizeGripEnabled">
    <bool>true</bool>

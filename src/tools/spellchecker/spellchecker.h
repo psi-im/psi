@@ -36,6 +36,8 @@
 class SpellChecker : public QObject {
 public:
     static SpellChecker   *instance();
+    static QSet<LanguageManager::LangId> selectedLanguages(const QSet<LanguageManager::LangId> &available,
+                                                           const QString &configured);
     virtual bool           available() const;
     virtual bool           writable() const;
     virtual QList<QString> suggestions(const QString &);

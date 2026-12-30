@@ -124,6 +124,7 @@ private:
     QPointF constrainedPanOffset(const QPointF &offset) const;
     void    updatePanCursor();
     bool    showAdjacentImage(int step);
+    void    updatePreviewTitle(bool image);
     void    setImage(const QImage &image, const QString &fileName);
     void    stopAnimation();
     void    saveWindowSize() const;

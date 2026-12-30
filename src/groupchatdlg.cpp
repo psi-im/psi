@@ -20,6 +20,7 @@
 // TODO: Move all the 'logic' of groupchats into MUCManager
 
 #include "groupchatdlg.h"
+#include "ChatToolbarIcons.h"
 #include "widgets/MamHistoryLog.h"
 #include "mucmetadatalog.h"
 
@@ -1076,7 +1077,7 @@ GCMainDlg::GCMainDlg(PsiAccount *pa, const Jid &j, TabManager *tabManager) :
     // (including a null one) inside the timeline.
     nativeTimeline_->setAvatarResolver([this](const MessageView &message) {
         return account()->avatarFactory()->getMucAvatar(jid().withResource(message.nick()));
-    });
+    }, [this] { return nick(); });
     connect(nativeTimeline_, &MamChatWidget::outgoingReactions, this, &GCMainDlg::outgoingReactions);
     connect(nativeTimeline_, &MamChatWidget::outgoingMessageRetraction, this, &GCMainDlg::sendMessageRetraction);
     connect(nativeTimeline_, &MamChatWidget::moderatedRetractionRequested, this, &GCMainDlg::sendModeratedRetraction);
@@ -1292,9 +1293,6 @@ GCMainDlg::GCMainDlg(PsiAccount *pa, const Jid &j, TabManager *tabManager) :
     d->act_minimize = new QAction(this);
     connect(d->act_minimize, SIGNAL(triggered()), SLOT(doMinimize()));
     addAction(d->act_minimize);
-
-    int s = PsiIconset::instance()->system().iconSize();
-    ui_.toolbar->setIconSize(QSize(s, s));
 
     // #ifdef WHITEBOARDING
     //     ui_.toolbar->addAction(d->act_whiteboard);
@@ -1950,16 +1948,21 @@ void GCMainDlg::sendNewTopic(const QMap<LanguageManager::LangId, QString> &topic
 
     Message m(jid());
     m.setType(Message::Type::Groupchat);
+    m.setId(client->genUniqueId());
+    // An empty placeholder tab must not clear a translated subject.
     for (auto it = topics.constBegin(); it != topics.constEnd(); ++it) {
-        m.setSubject(it.value(), LanguageManager::toString(it.key()));
+        if (!it.value().isEmpty())
+            m.setSubject(it.value(), LanguageManager::toString(it.key()));
     }
-    if (topics.isEmpty())
+    if (m.subjectMap().isEmpty())
         m.setSubject(QStringLiteral(""));
     m.setTimeStamp(QDateTime::currentDateTime());
 
     // XEP-0045 requires the room service to process and persist the subject.
     // Do not route this dedicated operation through chat message encryption.
-    client->sendMessage(m);
+    const auto stanza = m.toStanza(&client->stream());
+    if (stanza.isNull() || !client->sendStanza(stanza.element()))
+        appendSysMsg(tr("The room topic was not sent: could not write the XMPP stanza."), true);
 }
 
 void GCMainDlg::doShowInfo()
@@ -3333,6 +3336,8 @@ void GCMainDlg::setToolbuttons()
             }
         }
     }
+    ChatToolbarIcons::apply(ui_.toolbar, options->getOption(ChatToolbarIcons::OptionKey).toInt(),
+                            PsiIconset::instance()->system().iconSize());
 }
 
 void GCMainDlg::optionsUpdate()

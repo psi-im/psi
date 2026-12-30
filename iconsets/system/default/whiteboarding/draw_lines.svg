@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="16" height="16" version="1.0" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="linearGradient6330">
+      <stop offset="0" stop-color="#0968ef" stop-opacity="1"/>
+      <stop offset="1" stop-color="#aecffc" stop-opacity="1"/>
+    </linearGradient>
+    <linearGradient xlink:href="#linearGradient6330" id="linearGradient3533" x1="75.952278" y1="62.440258" x2="75.952278" y2="-26.755692" gradientUnits="userSpaceOnUse"/>
+  </defs>
+  <g>
+    <path d="M 6.96769,96.64711 L 119.93687,22.93005" opacity="1" fill="none" fill-opacity="1" stroke="url(#linearGradient3533)" stroke-width="7" stroke-miterlimit="4" stroke-dasharray="none"/>
+    <g transform="matrix(4.20342,0,0,4.20342,-185.27899,-69.10412)" fill="#fc0000" fill-opacity="1">
+      <rect x="70.733871" y="20.257126" width="3.795711" height="3.7957091" fill="#fc0000" fill-opacity="1"/>
+    </g>
+    <g transform="matrix(4.20555,0,0,4.20555,-49.48585,-203.425)" fill="#fc0000" fill-opacity="1">
+      <rect x="11.779442" y="69.295349" width="3.7918532" height="3.7957072" fill="#fc0000" fill-opacity="1"/>
+    </g>
+  </g>
+</svg>

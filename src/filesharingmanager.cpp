@@ -1196,7 +1196,7 @@ bool FileSharingDeviceOpener::saveAs(const QUrl &url, QWidget *parent, const Sav
     QPointer<ITEMediaState>   state = mediaState(url);
     if (!item || !state || state->downloading())
         return false;
-    const auto path = FileUtil::getSaveFileName(parent, QObject::tr("Save file"), item->displayName());
+    const auto path = FileUtil::getSaveFileName(parent, QObject::tr("Share Files — Save File"), item->displayName());
     // The dialog runs a nested event loop. Recheck lifetime and concurrent saves.
     if (path.isEmpty() || !item || !state || state->downloading())
         return false;

@@ -18,6 +18,7 @@
  */
 
 #include "changepwdlg.h"
+#include "iconset.h"
 
 #include "accountmodifydlg.h"
 #include "busywidget.h"
@@ -50,6 +51,7 @@ ChangePasswordDlg::ChangePasswordDlg(PsiAccount *_pa, QWidget *parent) : QDialog
     connect(pa, SIGNAL(disconnected()), SLOT(disc()));
 
     setWindowTitle(CAP(windowTitle()));
+    setWindowIcon(IconsetFactory::icon("psi/account").icon());
 
     connect(ui_.buttonBox->button(QDialogButtonBox::Cancel), SIGNAL(clicked()), SLOT(close()));
     connect(ui_.buttonBox->button(QDialogButtonBox::Ok), SIGNAL(clicked()), SLOT(apply()));

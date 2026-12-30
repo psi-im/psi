@@ -3,8 +3,17 @@ name: Qt5 widget regressions
 on:
   pull_request:
     paths:
+      - 'iconsets/system/default/**'
+      - 'iconsets/roster/default/**'
+      - 'iconsets.qrc.in'
+      - 'icondef.xml.in'
+      - 'src/tools/iconset/**'
+      - 'src/svgiconengine.*'
+      - 'tests/mamchat/EmojiSupportTest.cpp'
       - 'src/widgets/OverlayScrollBarManager.*'
       - 'src/widgets/ThinSplitter.*'
+      - 'src/ChatToolbarIcons.h'
+      - 'tests/mamchat/ChatToolbarIconsTest.cpp'
       - 'src/widgets/tabbar.*'
       - 'src/widgets/psitabwidget.*'
       - 'src/tabs/tabdlg.*'
@@ -49,10 +58,10 @@ jobs:
       - name: Build focused widget regressions
         run: |
           cmake --build build-mam-widgets-qt5 \
-            --target mam_emoji_support_test mam_overlay_scrollbar_test mam_thin_splitter_test mam_tab_close_test mam_history_sqlite_policy_test mam_history_sql_read_test --parallel 4
+            --target mam_emoji_support_test mam_overlay_scrollbar_test mam_thin_splitter_test mam_tab_close_test mam_chat_toolbar_icons_test mam_history_sqlite_policy_test mam_history_sql_read_test --parallel 4
       - name: Test overlay, tabs and history SQLite
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
           ctest --test-dir build-mam-widgets-qt5 --output-on-failure \
-            -R "^(mam_emoji_support|mam_overlay_scrollbar|mam_thin_splitter|mam_tab_close|mam_history_sqlite_policy|mam_history_sql_read)$"
+            -R "^(mam_emoji_support|mam_overlay_scrollbar|mam_thin_splitter|mam_tab_close|mam_chat_toolbar_icons|mam_history_sqlite_policy|mam_history_sql_read)$"

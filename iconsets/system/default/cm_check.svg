@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="16" height="16" version="1.0" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="linearGradient3393">
+      <stop offset="0" stop-color="#27951d" stop-opacity="1"/>
+      <stop offset="1" stop-color="#27951d" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="linearGradient3310">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="1"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="linearGradient7422">
+      <stop offset="0" stop-color="#b4b4b6" stop-opacity="1"/>
+      <stop offset="0.5" stop-color="#9c9ca1" stop-opacity="1"/>
+      <stop offset="1" stop-color="#cdcdd1" stop-opacity="1"/>
+    </linearGradient>
+    <linearGradient id="linearGradient2431">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="1"/>
+      <stop offset="0.42597079" stop-color="#ffffff" stop-opacity="1"/>
+      <stop offset="0.5892781" stop-color="#f1f1f1" stop-opacity="1"/>
+      <stop offset="0.80219781" stop-color="#eaeaea" stop-opacity="1"/>
+      <stop offset="1" stop-color="#dfdfdf" stop-opacity="1"/>
+    </linearGradient>
+    <linearGradient xlink:href="#linearGradient7422" id="linearGradient3300" gradientUnits="userSpaceOnUse" gradientTransform="matrix(9.7165588e-2,0,0,0.15614,1.69383,-69.80424)" x1="399.77466" y1="1164.6696" x2="399.77466" y2="549.06134"/>
+    <linearGradient xlink:href="#linearGradient2431" id="linearGradient3302" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.83333,0,0,1.11111,2.66667,-7.11111)" x1="42.728634" y1="99.999985" x2="124.09152" y2="27.999992"/>
+    <linearGradient xlink:href="#linearGradient3310" id="linearGradient3304" gradientUnits="userSpaceOnUse" gradientTransform="matrix(1.99837,0,0,2.5,-115.72536,-16)" x1="102.31124" y1="-5.8302126" x2="74.330322" y2="32"/>
+    <radialGradient gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.9792,0,0,0.9725,133.0002,20.8762)" r="55.148" cy="-0.2148" cx="48" id="XMLID_4_">
+      <stop offset="0" stop-color="#72D13D"/>
+      <stop offset="0.3553" stop-color="#35AC1C"/>
+      <stop offset="0.6194" stop-color="#0F9508"/>
+      <stop offset="0.7574" stop-color="#008C00"/>
+      <stop offset="1" stop-color="#007A00"/>
+    </radialGradient>
+    <linearGradient id="linearGradient3596">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="1"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient xlink:href="#XMLID_4_" id="radialGradient3313" cx="52.796875" cy="63.40625" fx="51.796875" fy="93.371971" r="34.671875" gradientTransform="matrix(1,0,0,0.65074,0,22.14504)" gradientUnits="userSpaceOnUse"/>
+    <linearGradient xlink:href="#XMLID_4_" id="linearGradient3321" x1="46.5" y1="-22.395977" x2="72" y2="74.104019" gradientUnits="userSpaceOnUse"/>
+    <linearGradient xlink:href="#linearGradient3393" id="linearGradient3399" x1="43" y1="108.75" x2="56" y2="61.75" gradientUnits="userSpaceOnUse"/>
+    <linearGradient xlink:href="#linearGradient3596" id="linearGradient3425" x1="207.18939" y1="12.987433" x2="207.18939" y2="83.758904" gradientUnits="userSpaceOnUse" gradientTransform="translate(-143,0)"/>
+  </defs>
+  <g>
+    <rect width="96" height="96" x="8" y="16" ry="2.7692308" rx="2.8571429" fill="url(#linearGradient3300)" fill-opacity="1" fill-rule="nonzero" stroke="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="4" stroke-dasharray="none" stroke-opacity="1"/>
+    <rect ry="1.4444445" rx="1.4999998" y="24" x="16" height="80" width="80" fill="url(#linearGradient3302)" fill-opacity="1" fill-rule="evenodd" stroke="none" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="4" stroke-dasharray="none" stroke-opacity="1"/>
+    <path d="M 67.12571,24 C 45.77597,47.57021 25.76256,73.06404 13.29456,104 L 67.68776,104 C 70.73421,74.38255 80.24441,47.62712 93.35436,24 L 67.12571,24 z " fill="url(#linearGradient3304)" fill-opacity="1" fill-rule="evenodd" stroke="none" stroke-width="1px" stroke-linecap="butt" stroke-linejoin="miter" stroke-opacity="1"/>
+    <path d="M 96.5,41.5 L 52.5,96 L 15.5,67.5 L 96.5,41.5 z " fill="url(#linearGradient3399)" fill-opacity="1.0" fill-rule="evenodd" stroke="#000000" stroke-width="1px" stroke-linecap="butt" stroke-linejoin="miter" stroke-opacity="1" opacity="0.75655431"/>
+    <path d="M 128,3.20805 L 51.97682,55.58028 L 28.99834,36.16554 C 27.62185,35.35124 25.81567,35.65568 24.95283,36.87603 L 8.44716,58.68867 C 7.5843,59.90901 8.00923,61.54521 9.38571,62.35952 L 50.22916,95.54517 C 51.60564,96.35948 53.41182,96.05503 54.27467,94.83469 L 128,3.20805 z " opacity="0.90636704" fill="url(#linearGradient3321)" fill-opacity="1.0" stroke="none" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="4" stroke-opacity="1"/>
+    <path d="M 87.46875 40.84375 L 56.5 62.15625 C 53.53337 64.19813 49.56813 64.00627 46.8125 61.6875 L 28.15625 45.9375 L 18.125 59.15625 L 51.125 85.96875 L 87.46875 40.84375 z " opacity="0.90636704" fill="url(#radialGradient3313)" fill-opacity="1.0" stroke="none" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="4" stroke-opacity="1"/>
+    <path d="M 107.65625,22.09375 L 54.25,58.875 C 52.76323,59.89155 50.78046,59.78921 49.40625,58.625 L 27.5,40.15625 L 12.625,59.8125 L 21.375,66.90625 C 23.1566,66.95982 24.9434,67 26.75,67 C 45.66208,67 63.26705,63.99419 78.03125,58.875 L 107.65625,22.09375 z " opacity="0.75655428" fill="url(#linearGradient3425)" fill-opacity="1" stroke="none" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="4" stroke-dasharray="none" stroke-opacity="1"/>
+  </g>
+</svg>

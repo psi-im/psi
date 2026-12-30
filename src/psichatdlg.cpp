@@ -24,6 +24,7 @@
  */
 
 #include "psichatdlg.h"
+#include "ChatToolbarIcons.h"
 #include "widgets/MamHistoryLog.h"
 
 #include "accountlabel.h"
@@ -699,7 +700,8 @@ void PsiChatDlg::initUi()
         if (message.isLocal())
             return avatars->getAvatar(account()->jid().withResource({}));
         return roomOccupantChat_ ? avatars->getMucAvatar(jid()) : avatars->getAvatar(jid());
-    });
+    }, [this] { return account()->nick(); });
+    connect(account(), &PsiAccount::nickChanged, nativeTimeline_, &MamChatWidget::refreshAvatars);
     connect(nativeTimeline_, &MamChatWidget::deleteMessageLocallyRequested, this,
             [this](qint64 eventId, const QString &clientId, bool local) {
                 const auto                peer = jid().bare();
@@ -952,12 +954,10 @@ void PsiChatDlg::setLooks()
     updateCountVisibility();
     updateContactAdding();
 
-    // toolbuttons
-    QIcon i;
-    i.addPixmap(IconsetFactory::icon("psi/cryptoNo").impix(), QIcon::Normal, QIcon::Off);
-    i.addPixmap(IconsetFactory::icon("psi/cryptoYes").impix(), QIcon::Normal, QIcon::On);
-    actions_->action("chat_pgp")->setPsiIcon(nullptr);
-    actions_->action("chat_pgp")->setIcon(i);
+    // Keep the icon engine when changing themes or toggling compact mode.
+    auto *encryption = actions_->action("chat_pgp");
+    encryption->setPsiIcon(selectedEncryptionMethod_.isEmpty() ? "psi/cryptoNo" : "psi/cryptoYes");
+    ui_.tb_pgp->setIcon(encryption->icon());
 }
 
 void PsiChatDlg::setShortcuts()
@@ -1049,6 +1049,8 @@ void PsiChatDlg::updateToolbuttons()
             }
         }
     }
+    ChatToolbarIcons::apply(ui_.toolbar, options->getOption(ChatToolbarIcons::OptionKey).toInt(),
+                            PsiIconset::instance()->system().iconSize());
     updateCallAction();
 }
 
@@ -1167,9 +1169,6 @@ void PsiChatDlg::initToolBar()
 {
     rttController_->action()->setIcon(IconsetFactory::icon("psi/action_templates_edit").icon());
     ui_.toolbar->setWindowTitle(tr("Chat Toolbar"));
-    int s = PsiIconset::instance()->system().iconSize();
-    ui_.toolbar->setIconSize(QSize(s, s));
-
     updateToolbuttons();
 }
 
@@ -1574,13 +1573,10 @@ void PsiChatDlg::updateEncryption()
     const auto    methods    = controller->methods(XMPP::EncryptionMethod::XmppStanza);
     const bool    hasMethods = !methods.isEmpty() || !methodId.isEmpty();
 
-    const QIcon encryptionIcon = IconsetFactory::icon(methodId.isEmpty() ? "psi/cryptoNo" : "psi/cryptoYes").icon();
-    action->setIcon(encryptionIcon);
+    action->setPsiIcon(methodId.isEmpty() ? "psi/cryptoNo" : "psi/cryptoYes");
     action->setEnabled(hasMethods);
     action->setChecked(!methodId.isEmpty());
-    ui_.tb_pgp->setIcon(encryptionIcon);
-    if (auto *toolbarButton = qobject_cast<QToolButton *>(ui_.toolbar->widgetForAction(action)))
-        toolbarButton->setIcon(encryptionIcon);
+    ui_.tb_pgp->setIcon(action->icon());
 
     const auto info = controller->methodInfo(methodId);
     if (methodId.isEmpty()) {

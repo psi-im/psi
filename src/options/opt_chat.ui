@@ -65,6 +65,19 @@
     </widget>
    </item>
    <item>
+    <layout class="QHBoxLayout" name="chatIconLayout">
+     <item>
+      <widget class="QLabel" name="lb_chatIconSize">
+       <property name="text"><string>Toolbar icon size in chats and group chats</string></property>
+       <property name="buddy"><cstring>cb_chatIconSize</cstring></property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QComboBox" name="cb_chatIconSize"/>
+     </item>
+    </layout>
+   </item>
+   <item>
     <widget class="QCheckBox" name="ck_smoothScrolling">
      <property name="text"><string>Smooth scrolling in chats and history</string></property>
     </widget>

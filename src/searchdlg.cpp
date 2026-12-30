@@ -18,6 +18,7 @@
  */
 
 #include "searchdlg.h"
+#include "iconset.h"
 #include "iris/xmpp_client.h"
 #include "iris/xmpp_tasks.h"
 #include "iris/xmpp_xdata.h"
@@ -171,6 +172,7 @@ SearchDlg::SearchDlg(const Jid &jid, PsiAccount *pa) : QDialog(nullptr)
     d->scrollArea = scrollArea;
 
     setWindowTitle(windowTitle().arg(d->jid.full()));
+    setWindowIcon(IconsetFactory::icon("psi/search").icon());
 
     setWindowFlags(Qt::Dialog | Qt::WindowTitleHint | Qt::WindowMinMaxButtonsHint | Qt::WindowCloseButtonHint
                    | Qt::CustomizeWindowHint);

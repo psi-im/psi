@@ -722,7 +722,7 @@ private slots:
         QCOMPARE(source->requests, 1);
         QCOMPARE(source->queued, -2);
         source->pending(image, QStringLiteral("next.png"), true);
-        QCOMPARE(viewer.windowTitle(), QStringLiteral("next.png"));
+        QCOMPARE(viewer.windowTitle(), QStringLiteral("Share Files — Image Preview (next.png)"));
         wheel(-4);
         QCOMPARE(source->requests, 2);
         QCOMPARE(source->direction, 4);
@@ -760,7 +760,7 @@ private slots:
         QImage stale(90, 70, QImage::Format_RGB32);
         stale.fill(Qt::yellow);
         oldResult(stale, QStringLiteral("stale.png"), true);
-        QCOMPARE(viewer.windowTitle(), QStringLiteral("unrelated.png"));
+        QCOMPARE(viewer.windowTitle(), QStringLiteral("Share Files — Image Preview (unrelated.png)"));
 
         wheel(1);
         QCOMPARE(second->requests, 1);
@@ -768,10 +768,20 @@ private slots:
         QImage next(64, 48, QImage::Format_RGB32);
         next.fill(Qt::blue);
         second->pending(next, QStringLiteral("chat-photo.png"), true);
-        QCOMPARE(viewer.windowTitle(), QStringLiteral("chat-photo.png"));
+        QCOMPARE(viewer.windowTitle(), QStringLiteral("Share Files — Image Preview (chat-photo.png)"));
         QCOMPARE(viewer.displayedImageRect().size(), QSizeF(64, 48));
         QVERIFY(!viewer.hasTemporaryZoom());
     }
+    void previewTitleUsesOnlyTheFileName()
+    {
+        QImage image(40, 40, QImage::Format_RGB32);
+        image.fill(Qt::red);
+        MediaViewer viewer(image, QStringLiteral("/private/cache/preview.png"));
+        QCOMPARE(viewer.windowTitle(), QStringLiteral("Share Files — Image Preview (preview.png)"));
+        MediaViewer unnamed(image);
+        QCOMPARE(unnamed.windowTitle(), QStringLiteral("Share Files — Image Preview"));
+    }
+
     void smallImageKeepsOriginalSizeAndCompactWindow()
     {
         QImage image(80, 60, QImage::Format_RGB32);

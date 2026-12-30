@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
+<defs>
+<linearGradient id="blue" x2="0" y2="1"><stop stop-color="#a5edff"/><stop offset="1" stop-color="#1570cf"/></linearGradient>
+<linearGradient id="gold" x2="0" y2="1"><stop stop-color="#fff598"/><stop offset="1" stop-color="#ff9906"/></linearGradient>
+<linearGradient id="red" x2="0" y2="1"><stop stop-color="#ff8374"/><stop offset="1" stop-color="#dc0707"/></linearGradient>
+<linearGradient id="green" x2="0" y2="1"><stop stop-color="#d3ff80"/><stop offset="1" stop-color="#41a409"/></linearGradient>
+<linearGradient id="purple" x2="0" y2="1"><stop stop-color="#edb1ff"/><stop offset="1" stop-color="#7848d8"/></linearGradient>
+</defs>
+<path d="M12 1C27 1 26 18 17 15Q12 14 15 19C17 26 1 23 1 12Q1 2 12 1Z" fill="url(#gold)" stroke="#aa4c01" stroke-width="1" stroke-linejoin="round"/><circle cx="6" cy="9" r="2" fill="url(#red)" stroke="#950706"/><circle cx="12" cy="5" r="2" fill="url(#green)" stroke="#226506"/><circle cx="18" cy="9" r="2" fill="url(#blue)" stroke="#003b8e"/><circle cx="7" cy="16" r="2" fill="url(#purple)" stroke="#54318b"/>
+</svg>
