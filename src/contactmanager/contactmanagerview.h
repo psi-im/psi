@@ -27,10 +27,27 @@ class ContactManagerView : public QTableView {
 public:
     explicit ContactManagerView(QWidget *parent = nullptr);
     void init();
+    void setFilter(const QString &text, int column, bool exact);
+    void selectAll() override;
+    int  visibleCount() const { return visible_; }
+    int  hiddenSelectionCount() const;
+
+signals:
+    void filterChanged();
+    void editSelectionRequested();
+    void searchRequested(const QString &text);
 
 protected:
-    void contextMenuEvent(QContextMenuEvent *e) override;
-    void keyPressEvent(QKeyEvent *e) override;
+    void mouseDoubleClickEvent(QMouseEvent *event) override;
+    void keyPressEvent(QKeyEvent *event) override;
+
+private:
+    bool    matches(int row) const;
+    void    refresh();
+    QString query_;
+    int     column_  = -1;
+    bool    exact_   = false;
+    int     visible_ = 0;
 };
 
 #endif // CONTACTMANAGERVIEW_H

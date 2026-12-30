@@ -42,17 +42,15 @@ protected:
     void changeEvent(QEvent *e) override;
 
 private:
-    void exportRoster(const ContactManagerModel::UserList &users);
-    void importRoster();
+    void                          exportRoster(const ContactManagerModel::UserList &users);
+    void                          importRoster();
+    void                          setupActions();
+    void                          editContacts(const ContactManagerModel::UserList &users);
+    ContactManagerModel::UserList selectedUsers() const;
 
     Ui::ContactManagerDlg ui_;
     PsiAccount           *pa_;
     ContactManagerModel  *um;
-
-private slots:
-    void doSelect();
-    void executeCurrent();
-    void showParamField(int index);
 };
 
 #endif // CONTACTMANAGERDLG_H
