@@ -53,8 +53,10 @@ the executable output directory.
 
 For a local MinGW or MXE build targeting Windows 7/8, configure Psi with
 `-DPSI_WINDOWS_PROFILE=legacy-win7` on either x86 or x64. This requires
-both the QCA OpenSSL and SSPI providers. With no profile or with `modern`,
-deployment prefers WinCrypto when both TLS providers are installed.
+both the QCA OpenSSL and SSPI providers. Local 32-bit MXE builds default to
+`legacy-win7`. Other local builds prefer WinCrypto when both TLS providers
+are installed. Set `-DPSI_WINDOWS_PROFILE=modern` to prefer WinCrypto
+explicitly, including on 32-bit MXE.
 After switching profiles, rerun `install-deps` to replace the old provider.
 The profile selects providers only and cannot make an incompatible toolchain
 or dependency run on Windows 7.

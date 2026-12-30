@@ -148,7 +148,8 @@ include(win32-prepare-deps)
                 (plugins / "libqca-wincrypto.dll").touch()
                 (plugins / "libqca-gnupg.dll").touch()
                 crypto = stage / "qtplugins/crypto"
-                for profile, primary in (("", "wincrypto"), ("legacy-win7", "ossl"), ("modern", "wincrypto")):
+                default = "ossl" if profile_arch == "i686" else "wincrypto"
+                for profile, primary in (("", default), ("legacy-win7", "ossl"), ("modern", "wincrypto")):
                     subprocess.run(["cmake", "-S", source, "-B", build, f"-DPSI_WINDOWS_PROFILE={profile}"],
                                    check=True)
                     subprocess.run(["cmake", "--build", build, "--target", "install-deps"], check=True)
