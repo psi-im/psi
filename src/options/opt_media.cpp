@@ -4,6 +4,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QGridLayout>
+#include <QEvent>
 #include <QHash>
 #include <QLabel>
 #include <QPushButton>
@@ -68,7 +69,13 @@ QWidget *OptionsTabMedia::widget()
     layout->setColumnStretch(2, 1);
     auto *reload = new QPushButton(tr("Refresh devices"));
     layout->addWidget(reload, i, 0, 1, 4, Qt::AlignRight);
-    layout->setRowStretch(i + 1, 1);
+    error_ = new QLabel(page_);
+    error_->setWordWrap(true);
+    error_->hide();
+    layout->addWidget(error_, i + 1, 0, 1, 4);
+    layout->setRowStretch(i + 2, 1);
+    page_->installEventFilter(this);
+    connect(page_, &QObject::destroyed, this, [this] { mediaLease_.reset(); });
     connect(reload, &QPushButton::clicked, this, &OptionsTabMedia::refresh);
     auto *watcher = MediaDeviceWatcher::instance();
     connect(watcher, &MediaDeviceWatcher::capabilitiesChanged, this, &OptionsTabMedia::refresh);
@@ -80,6 +87,22 @@ QWidget *OptionsTabMedia::widget()
     connect(devices, &QMediaDevices::videoInputsChanged, this, &OptionsTabMedia::refresh);
 #endif
     return page_;
+}
+
+bool OptionsTabMedia::eventFilter(QObject *object, QEvent *event)
+{
+    if (object == page_) {
+        if (event->type() == QEvent::Show) {
+            auto watcher = MediaDeviceWatcher::instance();
+            mediaLease_ = watcher->acquire();
+            error_->setText(tr("PsiMedia could not start. Check GStreamer and its plugins."));
+            error_->setVisible(!mediaLease_ && watcher->backendEnabled());
+            refresh();
+        } else if (event->type() == QEvent::Hide) {
+            mediaLease_.reset();
+        }
+    }
+    return OptionsTab::eventFilter(object, event);
 }
 
 void OptionsTabMedia::populate(Row &r)
@@ -117,7 +140,7 @@ void OptionsTabMedia::populate(Row &r)
 
 void OptionsTabMedia::refresh()
 {
-    if (!page_)
+    if (!page_ || !page_->isVisible())
         return;
     for (auto &r : rows_) {
         if (!r.dirty)

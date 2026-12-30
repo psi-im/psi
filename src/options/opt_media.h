@@ -3,9 +3,11 @@
 #include "avcall/mediadevices.h"
 #include "optionstab.h"
 #include <QPointer>
+#include <memory>
 
 class QComboBox;
 class QCheckBox;
+class QLabel;
 
 class OptionsTabMedia : public OptionsTab {
     Q_OBJECT
@@ -25,7 +27,10 @@ private:
         bool                    dirty  = false;
     };
     Row rows_[3] { { MediaDevices::Microphone, { } }, { MediaDevices::Speakers, { } }, { MediaDevices::Camera, { } } };
+    bool eventFilter(QObject *object, QEvent *event) override;
+    std::shared_ptr<const void> mediaLease_;
     QPointer<QWidget> page_;
+    QLabel *error_ = nullptr;
     void              refresh();
     void              populate(Row &row);
 };

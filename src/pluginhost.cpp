@@ -339,7 +339,17 @@ bool PluginHost::load()
  */
 bool PluginHost::unload()
 {
-    if (plugin_ && disable()) {
+    if (!disable())
+        return false;
+    // A disabled media plugin may still own a live RTP session.
+    if (enabled_)
+        return true;
+    return unloadLibrary();
+}
+
+bool PluginHost::unloadLibrary()
+{
+    if (plugin_) {
         if (keepResident_) {
             // Disabled, but its library stays loaded until Psi exits: chat
             // rows built by its renderer may still be alive (see
@@ -385,6 +395,34 @@ bool PluginHost::isLoaded() const { return plugin_ != nullptr; }
  * \return true if plugin is successfully enabled or if it was already enabled before.
  */
 bool PluginHost::enable()
+{
+    if (shortName_ != QLatin1String("psimedia"))
+        return enableNow();
+    if (lazyMedia_)
+        return true;
+    lazyMedia_ = true;
+    enableError_.clear();
+    const QPointer<PluginHost> host(this);
+    MediaDeviceWatcher::instance()->registerBackend(
+        [host] {
+            if (!host)
+                return false;
+            if (host->enableNow())
+                return true;
+            // Discard a partially initialized plugin before a retry.
+            qWarning().noquote() << host->enableError();
+            host->unloadLibrary();
+            return false;
+        },
+        [host] {
+            if (host)
+                host->disableNow();
+        });
+    emit enabled();
+    return true;
+}
+
+bool PluginHost::enableNow()
 {
     enableError_.clear();
     if (!enabled_ && !load()) {
@@ -561,7 +599,8 @@ bool PluginHost::enable()
                 if (NativeChatThemes::instance()->hasCustomRenderers(this))
                     keepResident_ = true;
             }
-            emit enabled();
+            if (!lazyMedia_)
+                emit enabled();
         } else {
             enableError_ = shortName_ == QLatin1String("psimedia")
                 ? tr("PsiMedia initialization failed. Check the GStreamer installation and its plugins.")
@@ -584,13 +623,26 @@ bool PluginHost::enable()
  */
 bool PluginHost::disable()
 {
+    if (shortName_ != QLatin1String("psimedia"))
+        return disableNow();
+    if (lazyMedia_) {
+        lazyMedia_ = false;
+        MediaDeviceWatcher::instance()->unregisterBackend();
+        emit disabled();
+    }
+    return true;
+}
+
+bool PluginHost::disableNow()
+{
     if (enabled_) {
         enabled_ = !qobject_cast<PsiPlugin *>(plugin_)->disable();
         if (!enabled_) {
             NativeChatThemes::instance()->remove(this);
             manager_->unregisterEncryptionMethods(this);
             delete enableHandler;
-            emit disabled();
+            if (shortName_ != QLatin1String("psimedia"))
+                emit disabled();
         }
     }
     return !enabled_;
@@ -599,7 +651,10 @@ bool PluginHost::disable()
 /**
  * \brief Returns true if plugin is currently enabled.
  */
-bool PluginHost::isEnabled() const { return enabled_; }
+bool PluginHost::isEnabled() const
+{
+    return shortName_ == QLatin1String("psimedia") ? lazyMedia_ : enabled_;
+}
 
 DirectMessageAccessor *PluginHost::directMessageAccessor() const
 {

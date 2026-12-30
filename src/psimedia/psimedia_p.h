@@ -87,15 +87,16 @@ public:
     void setup()
     {
         auto p = provider();
-        if (!p)
+        if (!p || c)
             return;
         c = p->createFeatures();
-        c->qobject()->setParent(p->qobject());
+        if (!c)
+            return;
         connect(c->qobject(), SIGNAL(destroyed()), this, SLOT(cleanup()));
-        c->qobject()->setParent(provider()->qobject()); // avoid using invalid context
+        c->qobject()->setParent(p->qobject());
+        emit q->availibityChanged();
         c->lookup(0xff, this, [this](const PFeatures &in) { importResults(in); });
         c->monitor(0xff, this, [this](const PFeatures &in) { importResults(in); });
-        emit q->availibityChanged();
     }
 
     void importResults(const PFeatures &in)

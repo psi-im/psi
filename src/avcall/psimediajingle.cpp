@@ -321,6 +321,8 @@ public:
         });
     }
 
+    void retainBackend(std::shared_ptr<const void> lease) { backendLease_ = std::move(lease); }
+
     ~BackendSession() override
     {
         cancelAll();
@@ -1108,6 +1110,8 @@ private:
         }
     }
 
+    // Released after all child sessions, capture sources and the RTP context.
+    std::shared_ptr<const void> backendLease_;
     QStringList                  mediaTypes_;
     // Declared before rtp_: its descriptor must outlive worker/source destruction.
     std::shared_ptr<const void>                  captureLease_;
@@ -1164,6 +1168,27 @@ void Endpoint::stop()
         session_->pause(media_);
 }
 
+class LazyProvider final : public RTP::MediaProvider {
+public:
+    explicit LazyProvider(std::function<std::shared_ptr<const void>()> acquire) : acquire_(std::move(acquire)) { }
+
+    std::unique_ptr<RTP::MediaSession> createSession() override
+    {
+        auto lease = acquire_();
+        if (!lease)
+            return {};
+        auto backend = std::make_unique<BackendSession>(mediaTypes());
+        backend->retainBackend(std::move(lease));
+        return backend;
+    }
+
+    QStringList mediaTypes() const override { return { QStringLiteral("audio"), QStringLiteral("video") }; }
+    QStringList secureRtpProfiles() const override { return PsiMedia::RtpSession::supportedSecureRtpProfiles(); }
+
+private:
+    std::function<std::shared_ptr<const void>()> acquire_;
+};
+
 class Provider final : public RTP::MediaProvider {
 public:
     explicit Provider(PsiMediaJingleCapabilities capabilities) : capabilities_(std::move(capabilities)) { }
@@ -1190,6 +1215,12 @@ BackendSession *backendSession(XMPP::Jingle::Session *session)
     auto pad = qobject_cast<RTP::Pad *>(AvCallPolicy::rawPad(session->applicationPad(RTP::Description::ns())));
     return pad ? dynamic_cast<BackendSession *>(pad->mediaSession()) : nullptr;
 }
+}
+
+std::shared_ptr<XMPP::Jingle::RTP::MediaProvider>
+makeLazyPsiMediaJingleProvider(std::function<std::shared_ptr<const void>()> acquire)
+{
+    return std::make_shared<LazyProvider>(std::move(acquire));
 }
 
 std::shared_ptr<XMPP::Jingle::RTP::MediaProvider>

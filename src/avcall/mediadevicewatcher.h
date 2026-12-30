@@ -19,6 +19,7 @@
 
 #include "../psimedia/psimedia.h"
 #include "mediacryptocapabilities.h"
+#include "mediaruntime.h"
 
 #include <QObject>
 #include <optional>
@@ -44,7 +45,11 @@ class MediaDeviceWatcher : public QObject {
 
 public:
     static MediaDeviceWatcher *instance();
-    void                       setup();
+    void setup();
+    void registerBackend(std::function<bool()> start, std::function<void()> stop);
+    void unregisterBackend();
+    bool backendEnabled() const;
+    MediaRuntime::Lease acquire();
     void selectDevices(const QString &audioInput, const QString &audioOutput, const QString &videoInput);
     // User selection from a call updates defaults for future calls, not other calls' capture.
     void selectInputDevices(const std::optional<QString> &audioInput, const std::optional<QString> &videoInput);
@@ -66,6 +71,7 @@ signals:
     void capabilitiesChanged();
 
 private:
+    MediaRuntime _runtime;
     MediaConfiguration         _configuration;
     PsiMedia::Features         _features;
     MediaCryptoCapabilities    _crypto;

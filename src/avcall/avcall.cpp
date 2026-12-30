@@ -18,7 +18,6 @@
 #include "psiaccount.h"
 #include "psiencryptioncontroller.h"
 #include "psimediajingle.h"
-#include "psimediajinglecapabilitytransaction.h"
 
 #include <iris/dtls.h>
 #include <iris/jingle-ice.h>
@@ -87,6 +86,10 @@ static PsiMediaJingleCapabilities currentNativeCallCapabilities(QString *diagnos
     result.audioOutput = !watcher->audioOutputDevices().isEmpty();
     result.videoInput  = !watcher->videoInputDevices().isEmpty();
 
+    if (diagnostic && callsEnabled && watcher->backendEnabled() && !result.backendAvailable) {
+        *diagnostic = QStringLiteral("AV capabilities: PsiMedia enabled (on demand)");
+        return result;
+    }
     if (diagnostic) {
         const auto reason = !callsEnabled ? QStringLiteral("Native calls are disabled at build time.")
                                           : result.unavailableReason();
@@ -453,8 +456,8 @@ public:
 
         const bool wantsAudio  = mode == AvCall::Audio || mode == AvCall::Both;
         const bool wantsVideo  = mode == AvCall::Video || mode == AvCall::Both;
-        const bool acceptAudio = requestedAudio && wantsAudio;
-        const bool acceptVideo = requestedVideo && wantsVideo;
+        const bool acceptAudio = requestedAudio && wantsAudio && manager->capabilities.audio;
+        const bool acceptVideo = requestedVideo && wantsVideo && manager->capabilities.video;
         if (!acceptAudio && !acceptVideo) {
             errorString      = tr("No offered RTP media type was accepted.");
             localTermination = true;
@@ -1174,8 +1177,17 @@ void AvCallManagerPrivate::applyNetworkConfiguration()
 
 void AvCallManagerPrivate::refreshCapabilities()
 {
-    const auto next = currentNativeCallCapabilities();
-    commitPsiMediaJingleCapabilities(rtpManager, capabilities, mediaProvider, next, [this] { pa->updateFeatures(); });
+    capabilities = currentNativeCallCapabilities();
+    // Availability in disco is stable across probes, device changes and idle
+    // shutdown. Actual session setup still requires negotiated secure media.
+    const bool enabled = AvCallManager::isSupported();
+    if (enabled != bool(mediaProvider)) {
+        mediaProvider = enabled ? makeLazyPsiMediaJingleProvider([] {
+            return MediaDeviceWatcher::instance()->acquire();
+        }) : nullptr;
+        rtpManager->setMediaProvider(mediaProvider);
+        pa->updateFeatures();
+    }
 
     // Input-device changes do not necessarily alter advertised audio/video
     // support, but they do alter the legal Jingle direction and capture state of
@@ -1198,7 +1210,7 @@ void AvCallManagerPrivate::incomingSession(Jingle::Session *incoming)
         if (type != RTP::Description::ns() && !companions.contains(type))
             return;
 
-    if (!capabilities.available()) {
+    if (!mediaProvider) {
         incoming->terminate(Jingle::Reason::UnsupportedApplications);
         return;
     }
@@ -1256,9 +1268,8 @@ void AvCallManagerPrivate::incomingRtpProposal(const XMPP::Message &message, con
     }
     proposed->d->proposedCompanions = companions;
 
-    const bool usableAudio = proposed->d->requestedAudio && capabilities.audio;
-    const bool usableVideo = proposed->d->requestedVideo && capabilities.video;
-    if (!usableAudio && !usableVideo) {
+    // Ring without probing devices. Validate the requested media before proceeding.
+    if (!mediaProvider) {
         proposed->d->closeProposal();
         delete proposed;
         return;
@@ -1395,11 +1406,11 @@ AvCall *AvCallManager::takeIncoming() { return d->pending.isEmpty() ? nullptr : 
 
 void AvCallManager::config() { }
 
-bool AvCallManager::isSupported() { return currentNativeCallCapabilities().available(); }
+bool AvCallManager::isSupported() { return MediaDeviceWatcher::instance()->backendEnabled(); }
 
-bool AvCallManager::isAudioSupported() { return currentNativeCallCapabilities().audio; }
+bool AvCallManager::isAudioSupported() { return isSupported(); }
 
-bool AvCallManager::isVideoSupported() { return currentNativeCallCapabilities().video; }
+bool AvCallManager::isVideoSupported() { return isSupported(); }
 
 QString AvCallManager::unsupportedReason() { return currentNativeCallCapabilities().unavailableReason(); }
 
