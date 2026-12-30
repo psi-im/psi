@@ -10,6 +10,24 @@ if [[ $MSYSTEM == MINGW32 ]]; then
   base_url="https://repo.msys2.org/mingw/mingw32"
   mapfile -t packages < <(awk '{print $2}' .github/scripts/mingw32-qt5.sha256)
   cp .github/scripts/mingw32-qt5.sha256 "$package_dir/SHA256SUMS"
+  # These dependencies were resolved from the live repository in run
+  # 52600036732. Restore them with the same mandatory signature checks.
+  # The sqlite package provides sqlite3.
+  packages+=(
+    "mingw-w64-i686-expat-2.11.0-1-any.pkg.tar.zst"
+    "mingw-w64-i686-libffi-3.8.3-1-any.pkg.tar.zst"
+    "mingw-w64-i686-libsystre-1.0.2-3-any.pkg.tar.zst"
+    "mingw-w64-i686-libtre-0.9.0-2-any.pkg.tar.zst"
+    "mingw-w64-i686-mpdecimal-4.0.1-3-any.pkg.tar.zst"
+    "mingw-w64-i686-ncurses-6.6-5-any.pkg.tar.zst"
+    "mingw-w64-i686-pcre2-10.50-2-any.pkg.tar.zst"
+    "mingw-w64-i686-python-packaging-26.4-2-any.pkg.tar.zst"
+    "mingw-w64-i686-sqlite-3.55.0-1-any.pkg.tar.zst"
+    "mingw-w64-i686-tcl-8.6.18-1-any.pkg.tar.zst"
+    "mingw-w64-i686-tk-8.6.18-1-any.pkg.tar.zst"
+    "mingw-w64-i686-wineditline-2.208-1-any.pkg.tar.zst"
+    "mingw-w64-i686-xz-5.8.5-1-any.pkg.tar.zst"
+  )
 else
   base_url="https://repo.msys2.org/mingw/mingw64"
   packages=(
@@ -81,6 +99,10 @@ awk '
   { print }
 ' /etc/pacman.conf > "$package_dir/pacman.conf"
 pacman --config "$package_dir/pacman.conf" --noconfirm -U --needed "${local_paths[@]}"
+
+if [[ $MSYSTEM == MINGW32 ]]; then
+  (cd "$package_dir" && sha256sum *.pkg.tar.zst)
+fi
 
 # pacman --noconfirm can skip packages whose dependencies are missing.
 # Require all requested archives to be installed with their exact versions.

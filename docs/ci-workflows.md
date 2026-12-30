@@ -12,6 +12,7 @@ and manual dispatch:
 - `ubuntu.yml`, `fedora.yml`: Linux Qt6 BASIC.
 - `macos-intel.yml`: macOS Intel (x86_64) Qt6 BASIC using osxcross on `ubuntu-24.04`.
 - `windows-msvc-qt6.yml`: Windows 10/11 Qt6.
+- `check-mingw32-archives.yml` tests the signed x86 archive installation on PRs changing the installer, package list or check itself.
 - `windows-msys2-qt5.yml` checks Windows 7/8 Qt5 compatibility on x64 for pull requests and master. If the x64 SDK is missing on a PR, CI builds a read-only artifact and tests packaging. On master, CI builds the x86 package only when a missing SDK needs validation before publication.
 - `windows-win7-x86.yml` builds 32-bit packages for releases, nightlies and manual runs regardless of SDK availability. Only master CI can append a verified SDK to the locked SDK release.
 - `dependency-lock.yml`: lightweight lock and CI contract checks (PRs to

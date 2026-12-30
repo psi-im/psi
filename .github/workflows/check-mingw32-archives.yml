@@ -1,0 +1,24 @@
+name: Check MINGW32 archives
+on:
+  pull_request:
+    paths:
+      - '.github/scripts/install-msys2-mingw64-qt5.sh'
+      - '.github/scripts/mingw32-qt5.sha256'
+      - '.github/workflows/check-mingw32-archives.yml'
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW32
+          update: true
+          install: curl git zip unzip
+      - shell: msys2 {0}
+        run: bash .github/scripts/install-msys2-mingw64-qt5.sh
