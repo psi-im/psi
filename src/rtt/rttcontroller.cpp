@@ -207,7 +207,8 @@ void Controller::poll()
         else if (!available)
             status = tr("Sharing enabled; waiting for the contact's live text support.");
     }
-    share_->setToolTip(tr("When enabled, the other participant can read unfinished text.") + QLatin1Char('\n') + status);
+    share_->setToolTip(tr("When enabled, the other participant can read unfinished text. "
+                          "Psi remembers this choice for roster contacts.") + QLatin1Char('\n') + status);
     share_->setStatusTip(status);
     sender_.setEnabled(share_->isChecked() && available && (!context.encrypted || context.encryptedTransport));
     const std::int64_t now = clock_.elapsed();

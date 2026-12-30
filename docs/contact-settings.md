@@ -85,6 +85,8 @@ It does not migrate the following data.
 | Local room history | `BookmarkManager`, account `muc-history-rooms` | A per-room flag. Preserve the current bookmark removal semantics. |
 | Local autojoin and exceptions | Account `muc-bookmarks` and `muc-bookmarks-ignore` | Coordinate with server bookmarks. A local entry may contain a nick in the resource. |
 | Manual avatar | `AvatarCache::importManualAvatar` in `src/avatars.cpp`, bare JID shared across the profile | Keep image data in the avatar cache. Decide whether overrides should remain shared before moving any reference. |
+| Resource selection exceptions | `PsiChatDlg` reads the profile-wide comma-separated `options.ui.chat.default-jid-mode-ignorelist` | A bare-JID exception to automatic resource selection. Keep its profile-wide scope unless explicitly changing the behavior. |
+| Custom status icons | `PsiIconset` applies `options.iconsets.custom-status` regular expressions to bare JIDs | Keep matching rules separate from individual overrides. |
 | Roster snapshot and groups | `UserAccount::toOptions` in `src/psi_profiles.cpp`, `roster-cache` and `group-state` | Separate server snapshot and group UI state. |
 | Key bindings and trust | Account `pgp-key-bindings`, OMEMO device storage and OTR identity storage | Keep in identity-aware stores. A room nickname is not a durable identity. |
 | History, MAM state and files | `EDBSqlite`, `HistoryArchive`, file and avatar caches | Keep indexed data and content in their own stores. |
