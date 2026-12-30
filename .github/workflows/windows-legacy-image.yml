@@ -4,7 +4,6 @@ on:
   pull_request:
     paths:
       - 'infra/windows-legacy/**'
-      - '.github/scripts/install-msys2-mingw64-qt5.sh'
       - '.github/workflows/windows-legacy-image.yml'
   push:
     branches: [master]
@@ -27,6 +26,14 @@ jobs:
       DOCKER_BUILDKIT: '0'
     steps:
       - uses: actions/checkout@v4
+
+      - name: Check out the shared archive installer
+        uses: actions/checkout@v4
+        with:
+          repository: Ri0n/ci-toolkit
+          ref: 4f6783e10077dc3595c7a4d3de017b6e2be91a0b
+          path: toolkit
+          persist-credentials: false
 
       - name: Resolve installer, base image and external dependency
         id: versions
@@ -88,7 +95,7 @@ jobs:
           $context = Join-Path $env:RUNNER_TEMP 'legacy-image-context'
           New-Item -ItemType Directory -Force $context | Out-Null
           Copy-Item infra/windows-legacy/Dockerfile,infra/windows-legacy/install.sh,infra/windows-legacy/smoke.sh,infra/windows-legacy/qca-smoke.sh $context
-          Copy-Item .github/scripts/install-msys2-mingw64-qt5.sh $context
+          Copy-Item toolkit/docker/legacy-qt5/archives.sh (Join-Path $context 'install-msys2-mingw64-qt5.sh')
           $image = "${env:IMAGE_REPOSITORY}:${env:IMAGE_TAG}"
           docker build --isolation=process --tag $image `
             --label "org.opencontainers.image.source=https://github.com/psi-im/psi" `

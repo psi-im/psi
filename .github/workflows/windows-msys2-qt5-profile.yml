@@ -146,54 +146,11 @@ jobs:
           restore-keys: |
             windows-msys2-qt5-${{ inputs.profile }}${{ inputs.arch == 'x86' && '-x86' || '' }}-ccache-
 
-      - name: Set up MSYS2 MINGW32
-        if: inputs.arch == 'x86'
-        uses: msys2/setup-msys2@v2
+      - name: Restore the Windows Qt5 toolchain
+        id: toolchain
+        uses: ./.github/actions/legacy-qt5
         with:
-          msystem: MINGW32
-          update: true
-          # Install the entire i686 dependency set in one signed transaction.
-          # Pulling in current cc-libs first would conflict with GCC 15.
-          install: curl git zip unzip
-      - name: Set up MSYS2 MINGW64
-        if: inputs.arch == 'x64'
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: MINGW64
-          update: true
-          install: >-
-            curl
-            git
-            unzip
-            zip
-            mingw-w64-x86_64-gcc
-            mingw-w64-x86_64-ccache
-            mingw-w64-x86_64-cmake
-            mingw-w64-x86_64-ninja
-            mingw-w64-x86_64-pkgconf
-            mingw-w64-x86_64-python
-            mingw-w64-x86_64-openssl
-
-      - name: Install NSIS for packaging
-        id: nsis
-        if: steps.plan.outputs.package == 'true'
-        uses: Ri0n/ci-toolkit/actions/setup-nsis@7443a783c6a39e9b85fb3cd11bc841affba9ee34
-        with:
-          provider: msys2
-
-      # MSYS2 stopped building libsrtp for the deprecated MINGW64 environment
-      # (2.8.1 exists only for UCRT64/CLANG64). Its last MINGW64 build is still
-      # published and signed; pin it until this profile migrates to UCRT64.
-      - name: Install archived MinGW Qt5 and dependency packages
-        shell: msys2 {0}
-        run: bash .github/scripts/install-msys2-mingw64-qt5.sh
-
-      - name: Install last MINGW64 libsrtp build
-        if: inputs.arch == 'x64'
-        shell: msys2 {0}
-        run: >-
-          pacman --noconfirm -U --needed
-          https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-libsrtp-2.8.0-1-any.pkg.tar.zst
+          arch: ${{ inputs.arch }}
 
       - uses: actions/download-artifact@v4
         if: inputs.use_sdk_artifact
@@ -258,7 +215,7 @@ jobs:
           ALLOW_FAILURE: ${{ inputs.allow_failure }}
           BUILD_TESTING: ${{ inputs.run_tests && 'ON' || 'OFF' }}
           RELEASE_VERSION: ${{ inputs.release_version }}
-          MAKENSIS: ${{ steps.nsis.outputs.makensis }}
+          MAKENSIS: ${{ steps.toolchain.outputs.makensis }}
           PACKAGE_ENABLED: ${{ steps.plan.outputs.package == 'true' && 'ON' || 'OFF' }}
         run: |
           set -uo pipefail

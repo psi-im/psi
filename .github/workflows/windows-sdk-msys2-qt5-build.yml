@@ -32,35 +32,11 @@ jobs:
         with:
           require-iris: 'true'
 
-      - name: Set up MSYS2 MINGW32
-        if: inputs.arch == 'x86'
-        uses: msys2/setup-msys2@v2
+      - name: Restore the Windows Qt5 toolchain
+        id: toolchain
+        uses: ./.github/actions/legacy-qt5
         with:
-          msystem: MINGW32
-          update: true
-          # Install the entire i686 dependency set in one signed transaction.
-          # Pulling in current cc-libs first would conflict with GCC 15.
-          install: curl git zip unzip
-      - name: Set up MSYS2 MINGW64
-        if: inputs.arch == 'x64'
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: MINGW64
-          update: true
-          install: >-
-            curl
-            git
-            zip
-            unzip
-            mingw-w64-x86_64-gcc
-            mingw-w64-x86_64-cmake
-            mingw-w64-x86_64-ninja
-            mingw-w64-x86_64-pkgconf
-            mingw-w64-x86_64-openssl
-
-      - name: Install archived MinGW Qt5 and dependency packages
-        shell: msys2 {0}
-        run: bash .github/scripts/install-msys2-mingw64-qt5.sh
+          arch: ${{ inputs.arch }}
 
       - name: Verify explicit Windows 7 target baseline
         shell: msys2 {0}

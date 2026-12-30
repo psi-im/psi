@@ -12,7 +12,7 @@ and manual dispatch:
 - `ubuntu.yml`, `fedora.yml`: Linux Qt6 BASIC.
 - `macos-intel.yml`: macOS Intel (x86_64) Qt6 BASIC using osxcross on `ubuntu-24.04`.
 - `windows-msvc-qt6.yml`: Windows 10/11 Qt6.
-- `check-mingw32-archives.yml` tests the signed x86 archive installation on PRs changing the installer, package list or check itself.
+- `check-mingw32-archives.yml` tests the restored x86 toolchain on changes to its action, consumers or check. The SDK and application share the installed MSYS2 cache keyed by architecture and image digest. Update both GHCR digests in the local legacy-qt5 action after the CI Toolkit image workflow publishes them. Keep its action revision in sync with windows-legacy-image.yml.
 - `windows-msys2-qt5.yml` checks Windows 7/8 Qt5 compatibility on x64 for pull requests and master. If the x64 SDK is missing on a PR, CI builds a read-only artifact and tests packaging. On master, CI builds the x86 package only when a missing SDK needs validation before publication.
 - `windows-win7-x86.yml` builds 32-bit packages for releases, nightlies and manual runs regardless of SDK availability. Only master CI can append a verified SDK to the locked SDK release.
 - `dependency-lock.yml`: lightweight lock and CI contract checks (PRs to

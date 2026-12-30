@@ -2,23 +2,26 @@ name: Check MINGW32 archives
 on:
   pull_request:
     paths:
-      - '.github/scripts/install-msys2-mingw64-qt5.sh'
-      - '.github/scripts/mingw32-qt5.sha256'
+      - '.github/actions/legacy-qt5/**'
+      - '.github/workflows/windows-sdk-msys2-qt5-build.yml'
+      - '.github/workflows/windows-msys2-qt5-profile.yml'
       - '.github/workflows/check-mingw32-archives.yml'
 permissions:
   contents: read
 jobs:
   install:
     runs-on: windows-2022
-    timeout-minutes: 15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: msys2/setup-msys2@v2
+      - uses: ./.github/actions/legacy-qt5
         with:
-          msystem: MINGW32
-          update: true
-          install: curl git zip unzip
+          arch: x86
       - shell: msys2 {0}
-        run: bash .github/scripts/install-msys2-mingw64-qt5.sh
+        run: |
+          set -euo pipefail
+          [[ $(gcc -dumpmachine) == i686-w64-mingw32 ]]
+          pacman -Q mingw-w64-i686-{fontconfig,qt5-base,qt5-tools}
+          python -c "import zlib"
