@@ -15,10 +15,14 @@ class ContactSettings final : public QObject {
     Q_OBJECT
 public:
     enum class Lifetime { Session, Roster, Persistent, Expiring };
+    enum class RttSharing : quint8 { Off, Enabled, EncryptedOnly };
     enum class RoomProfile : quint8 { Default, Modern, Legacy };
 
     ContactSettings(const QString &directory, const QString &accountId, QObject *parent = nullptr);
     ~ContactSettings() override;
+
+    RttSharing rttSharing(const QString &bare) const { return rtt_.value(bare, RttSharing::Off); }
+    void setRttSharing(const QString &bare, RttSharing sharing);
 
     RoomProfile roomProfile(const QString &bare) const { return profiles_.value(bare, RoomProfile::Default); }
     void setRoomProfile(const QString &bare, RoomProfile profile);
@@ -29,11 +33,12 @@ public:
              Lifetime lifetime = Lifetime::Roster, qint64 expires = 0);
     void rosterRemoved(const QString &bare);
     void reconcileRoster(const QSet<QString> &members);
-    bool hasRosterSettings() const { return rosterEntries_ != 0; }
+    bool hasRosterSettings() const { return rosterEntries_ != 0 || !rtt_.isEmpty(); }
     bool flush();
     void discardAccount();
 
 signals:
+    void rttSharingChanged(const QString &bare);
     void changed(const QString &owner, const QString &key, const QString &bare);
     void writeFailed(const QString &error);
 
@@ -54,6 +59,7 @@ private:
     void record(const Row &row, const Entry &entry);
 
     QString file_;
+    QHash<QString, RttSharing> rtt_;
     QHash<QString, RoomProfile> profiles_;
     QHash<Column, QHash<QString, Entry>> columns_;
     int rosterEntries_ = 0;

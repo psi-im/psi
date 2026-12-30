@@ -39,6 +39,32 @@ private slots:
         QCOMPARE(bob.roomProfile(room), Profile::Default);
     }
 
+    void rttRosterReconciliation()
+    {
+        using Sharing = ContactSettings::RttSharing;
+        QTemporaryDir dir;
+        {
+            ContactSettings s(dir.path(), "alice");
+            s.setRttSharing("bob@example.org", Sharing::Enabled);
+            s.setRttSharing("carol@example.org", Sharing::EncryptedOnly);
+            s.setRoomProfile(room, Profile::Legacy);
+        }
+        ContactSettings s(dir.path(), "alice");
+        ContactSettings other(dir.path(), "other");
+        QCOMPARE(other.rttSharing("bob@example.org"), Sharing::Off);
+        QVERIFY(s.hasRosterSettings());
+        QSignalSpy changes(&s, &ContactSettings::rttSharingChanged);
+        s.reconcileRoster({ "carol@example.org" });
+        QCOMPARE(changes.size(), 1);
+        QCOMPARE(s.rttSharing("bob@example.org"), Sharing::Off);
+        QCOMPARE(s.rttSharing("carol@example.org"), Sharing::EncryptedOnly);
+        QCOMPARE(s.roomProfile(room), Profile::Legacy);
+        QVERIFY(s.flush());
+        ContactSettings reopened(dir.path(), "alice");
+        QCOMPARE(reopened.rttSharing("bob@example.org"), Sharing::Off);
+        QCOMPARE(reopened.rttSharing("carol@example.org"), Sharing::EncryptedOnly);
+    }
+
     void lifetimes()
     {
         QTemporaryDir dir;

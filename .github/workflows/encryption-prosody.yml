@@ -3,6 +3,8 @@ name: Encryption Prosody runtime
 on:
   pull_request:
     paths:
+      - 'src/rtt/**'
+      - 'tests/xep0301/**'
       - 'src/psiencryptioncontroller.*'
       - 'src/filesharedlg.*'
       - 'src/filesharing*'
@@ -114,7 +116,7 @@ jobs:
       - name: Configure and build Psi with bundled QCA
         run: |
           echo "Testing bundled QCA $QCA_TAG ($QCA_COMMIT) from Iris dependency lock"
-          targets=(psi serverless_ui_probe account_message_receipt_test filesharing_publication_test)
+          targets=(psi serverless_ui_probe rtt_widget_test account_message_receipt_test filesharing_publication_test)
           if [[ "$ENCRYPTION_SUITE" == all || "$ENCRYPTION_SUITE" == omemo ]]; then
             targets+=(account_omemo_storage_test account_omemo_exchange_test account_omemo_cleanup_test)
           fi
@@ -141,6 +143,7 @@ jobs:
             -DENABLE_OMEMO=ON -DBUILD_TESTING=ON -DPSI_ENABLE_SERVERLESS_UI_TEST=ON \
             "${extra[@]}"
           cmake --build build --target "${targets[@]}" --parallel 4
+          ctest --test-dir build --no-tests=error --output-on-failure -R '^rtt_widget$'
           ctest --test-dir build --output-on-failure -R '^account_message_receipt$'
           if [[ "$ENCRYPTION_SUITE" == all || "$ENCRYPTION_SUITE" == omemo ]]; then
             QT_LOGGING_RULES='iris.omemo.timing.debug=true' ctest --test-dir build --no-tests=error -V -R '^account_omemo_(storage|exchange|cleanup)$'

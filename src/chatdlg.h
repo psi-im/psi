@@ -205,6 +205,7 @@ protected:
 protected:
     virtual void nicksChanged();
 
+    bool rttRosterContact() const;
     void refreshRttContext();
     PsiRtt::ChatContext rttContext() const;
     PsiRtt::ChatContext rttContext_;
