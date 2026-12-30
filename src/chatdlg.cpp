@@ -105,10 +105,7 @@ ChatDlg::ChatDlg(const Jid &jid, PsiAccount *pa, TabManager *tabManager) :
 
     // Message events
     contactChatState_ = XMPP::StateNone;
-    if ((PsiOptions::instance()->getOption("options.messages.send-composing-events-at-start").toBool())
-        && (account()->client()->capsManager()->features(jid).hasChatState())) {
-        contactChatState_ = XMPP::StateActive;
-    }
+    refreshInitialChatState();
     lastChatState_       = XMPP::StateNone;
     sendComposingEvents_ = false;
     isComposing_         = false;
@@ -403,9 +400,19 @@ bool ChatDlg::readyToHide()
     return true;
 }
 
+void ChatDlg::refreshInitialChatState()
+{
+    if (contactChatState_ == XMPP::StateNone
+        && PsiOptions::instance()->getOption("options.messages.send-composing-events-at-start").toBool()
+        && account()->client()->capsManager()->features(jid()).hasChatState())
+        contactChatState_ = XMPP::StateActive;
+}
+
 void ChatDlg::capsChanged(const Jid &j)
 {
     if (jid().compare(j, false)) {
+        if (jid().compare(j))
+            refreshInitialChatState();
         capsChanged();
         refreshRttContext();
     }
@@ -454,6 +461,8 @@ void ChatDlg::deactivated()
 void ChatDlg::activated()
 {
     TabbableWidget::activated();
+    if (account()->isRoomPrivatePeer(jid()))
+        account()->client()->capsManager()->requestCaps(jid());
 
     if (pending_ > 0) {
         pending_ = 0;

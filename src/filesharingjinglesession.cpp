@@ -7,7 +7,6 @@
 #include <iris/jingle-ft.h>
 #include <iris/jingle-session.h>
 #include <iris/jingle-transport.h>
-#include <iris/xmpp_caps.h>
 #include <iris/xmpp_client.h>
 #include <iris/xmpp_jid.h>
 #include <utility>
@@ -24,6 +23,7 @@ public:
         QPointer<FT::Application> app;
         bool                      cancelled = false, verified = false, accepted = false, closing = false;
         bool                      retireScheduled = false, retireNow = false;
+        bool                      learnTransport = false;
         QString                   preferredTransportNs;
     };
     struct Peer {
@@ -36,6 +36,7 @@ public:
     QPointer<J::Manager>                  manager;
     QHash<QString, std::shared_ptr<Peer>> peers;
     bool                                  scheduled = false;
+
     // A verified range teaches the pool which transport actually worked for
     // this peer and file. A later independent session can try it first; Iris
     // still owns transport negotiation and fallback for that session.
@@ -189,9 +190,9 @@ public:
                 peers.remove(peer->jid.full());
             return;
         }
-        const auto                               previous = peer->current;
-        const bool                               shared   = grouped(previous, peer->session);
-        auto                                     part     = peer->queue.takeFirst();
+        const auto previous = peer->current;
+        const bool shared   = grouped(previous, peer->session);
+        auto                                     part = peer->queue.takeFirst();
         const QPointer<FileSharingJingleSession> guard(q);
         if (!manager) {
             auto ready = std::exchange(part->ready, {});
@@ -257,41 +258,18 @@ public:
                     forgetTransport(peer->jid, part->file, preferredNs);
                 }
             }
-            if (!app->transport() && manager->client()->capsManager()->features(peer->jid).isEmpty()) {
-                // A player starting in the disk cache may not need a Jingle session
-                // until the first seek. In a MUC, the occupant can be online while
-                // its entity capabilities are still unresolved. NSTransportsList
-                // otherwise permanently discards every candidate because
-                // checkPeerCaps() returns false, and no session-initiate is sent.
-                // We can safely offer IBB without advertised DTLS support. ICE/SCTP
-                // must NOT be offered blindly here: Iris enables outgoing DTLS
-                // only when the peer's fingerprint capability is known, and SCTP
-                // cannot operate without DTLS. Once verified peer caps arrive,
-                // the normal selector can prefer ICE for subsequent ranges.
-                const auto transports = manager->availableTransports(
-                    J::TransportFeature::Reliable | J::TransportFeature::Ordered | J::TransportFeature::DataOriented);
-                // Jingle IBB's namespace is stable; its implementation header is
-                // private to Iris and is not installed in the external SDK.
-                const auto ibbNs = QStringLiteral("urn:xmpp:jingle:transports:ibb:1");
-                if (transports.contains(ibbNs)) {
-                    auto transport = session->newOutgoingTransport(ibbNs);
-                    if (transport && app->setTransport(transport)) {
-                        qInfo("Jingle media peer caps unavailable; offering safe IBB fallback to %s",
-                              qPrintable(peer->jid.full()));
-                    } else {
-                        if (transport)
-                            transport->releaseIfUnused();
-                        qWarning("Jingle media could not prepare IBB fallback for %s", qPrintable(peer->jid.full()));
-                    }
-                } else {
-                    qWarning("Jingle media has unknown peer caps and no safe IBB fallback for %s",
-                             qPrintable(peer->jid.full()));
-                }
-            }
         }
+        // Learn only negotiated preferences. Caps may arrive while a
+        // fallback transfer is running, so snapshot them at offer time.
+        if (shared)
+            part->learnTransport = true;
+        else
+            QObject::connect(session, &J::Session::initiated, app, [part, session] {
+                part->learnTransport = !session->peerFeatures().isEmpty();
+            });
         QObject::connect(app, &FT::Application::payloadVerified, q, [this, peer, part] {
             part->verified = true;
-            if (part->app && part->app->transport())
+            if (part->learnTransport && part->app && part->app->transport())
                 rememberTransport(peer->jid, part->file, part->app->transport()->pad()->ns());
             schedule();
         });

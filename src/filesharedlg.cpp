@@ -68,6 +68,8 @@ FileShareDlg::FileShareDlg(PsiAccount *acc, const XMPP::Jid &myJid, const XMPP::
 {
     setAttribute(Qt::WA_DeleteOnClose);
     ui->setupUi(this);
+    if (account && account->client() && !recipient_.resource().isEmpty())
+        account->client()->capsManager()->requestCaps(recipient_);
     setWindowIcon(IconsetFactory::icon("psi/share_file").icon());
     ui->composer->setFileSharingEnabled(false);
     if (originComposer_) {

@@ -221,6 +221,7 @@ protected:
     bool autoSelectContact_;
 
 private:
+    void refreshInitialChatState();
     bool    highlightersInstalled_;
     QString dispNick_;
     int     status_, priority_;
