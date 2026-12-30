@@ -38,7 +38,7 @@ class ColorOpt : public QObject {
 public:
     static ColorOpt    *instance();
     static QString      paletteName();
-    QPalette            desktopPalette() const { return palette_.desktop(); }
+    QPalette            desktopPalette() const;
     static QString      optionPath(const QString &logical, const QString &scheme = {});
     QColor              color(const QString &opt, const QColor &defaultColor = QColor()) const;
     QPalette::ColorRole colorRole(const QString &opt) const;

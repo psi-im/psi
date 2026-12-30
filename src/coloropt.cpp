@@ -160,10 +160,27 @@ QColor ColorOpt::adaptBackground(const QColor &background, const QPalette &palet
     return background;
 }
 
+static QString preferredColorMode()
+{
+#ifdef Q_OS_WIN
+    if (auto *app = qobject_cast<PsiApplication *>(qApp))
+        return app->preferredColorMode();
+#endif
+    return {};
+}
+
+QPalette ColorOpt::desktopPalette() const
+{
+    const auto desktop = palette_.desktop();
+    const auto fallback = SchemePalette::widgetMode({}, desktop, preferredColorMode());
+    return fallback.isEmpty() ? desktop : PsiColorScheme::widgetPalette({}, fallback).resolve(desktop);
+}
+
 QString ColorOpt::paletteName()
 {
     const auto mode = PsiOptions::instance()->getOption(DesktopColorPalette::modeOption).toString();
-    return DesktopColorPalette::effectiveName(mode, instance_ ? instance_->desktopPalette() : QApplication::palette());
+    const auto desktop = instance_ ? instance_->palette_.desktop() : QApplication::palette();
+    return DesktopColorPalette::effectiveName(SchemePalette::widgetMode(mode, desktop, preferredColorMode()), desktop);
 }
 
 void ColorOpt::scheduleWidgetPalette()
@@ -179,7 +196,8 @@ void ColorOpt::scheduleWidgetPalette()
         const QString prefix = QStringLiteral("options.ui.look.colors.");
         for (auto it = colors.cbegin(); it != colors.cend(); ++it)
             values.insert(it.key().mid(prefix.size()), it->color);
-        palette_.apply(values, PsiOptions::instance()->getOption(DesktopColorPalette::modeOption).toString());
+        palette_.apply(values, PsiOptions::instance()->getOption(DesktopColorPalette::modeOption).toString(),
+                       preferredColorMode());
     });
 }
 

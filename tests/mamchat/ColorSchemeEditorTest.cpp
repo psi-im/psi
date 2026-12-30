@@ -114,6 +114,41 @@ private slots:
         }
     }
 
+    void autoFollowsAppModeEvenWithAnUnchangedQtPalette()
+    {
+        const auto original = QApplication::palette();
+        auto light = original;
+        light.setColor(QPalette::Base, Qt::white);
+        light.setColor(QPalette::Window, Qt::white);
+        QApplication::setPalette(light);
+        light = QApplication::palette();
+        SchemePalette palette;
+        palette.apply({}, "auto", "dark");
+        QCOMPARE(QApplication::palette().base().color(), QColor("#203442"));
+        QCOMPARE(palette.desktop(), light);
+        palette.apply({ { "interface.surface", QColor("#224433") } }, "auto", "dark");
+        QCOMPARE(QApplication::palette().base().color(), QColor("#224433"));
+        QCOMPARE(palette.desktop(), light);
+        palette.apply({}, "auto", "light");
+        QCOMPARE(QApplication::palette(), light);
+        palette.apply({}, "light", "dark");
+        QCOMPARE(QApplication::palette().base().color(), QColor("#ffffff"));
+        palette.apply({}, "dark", "light");
+        QCOMPARE(QApplication::palette().base().color(), QColor("#203442"));
+        palette.apply({}, "auto", {});
+        QCOMPARE(QApplication::palette(), light);
+
+        auto dark = light;
+        dark.setColor(QPalette::Base, Qt::black);
+        QApplication::setPalette(dark);
+        dark = QApplication::palette();
+        palette.apply({}, "auto", "light");
+        QCOMPARE(QApplication::palette().base().color(), QColor("#ffffff"));
+        palette.apply({}, "auto", "dark");
+        QCOMPARE(QApplication::palette(), dark);
+        QApplication::setPalette(original);
+    }
+
     void forcedModesKeepBothSchemes()
     {
         QPalette light, dark;

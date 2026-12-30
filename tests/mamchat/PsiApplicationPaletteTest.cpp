@@ -1,6 +1,10 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "psiapplication.h"
 
+#ifdef Q_OS_WIN
+#include <QAbstractEventDispatcher>
+#include <qt_windows.h>
+#endif
 #include <QEvent>
 #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
 #include <QStyleHints>
@@ -12,6 +16,21 @@ class PsiApplicationPaletteTest : public QObject {
     Q_OBJECT
 
 private slots:
+#ifdef Q_OS_WIN
+    void windowsSettingsChangesNotifyWithoutQtPaletteEvents()
+    {
+        auto *app = qobject_cast<PsiApplication *>(qApp);
+        QVERIFY(app);
+        QSignalSpy changed(app, &PsiApplication::applicationPaletteChanged);
+        MSG message {};
+        message.message = WM_SETTINGCHANGE;
+        for (int i = 0; i < 3; ++i)
+            QAbstractEventDispatcher::instance()->filterNativeEvent("windows_generic_MSG", &message, nullptr);
+        QTRY_COMPARE(changed.count(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(changed.count(), 2, 1000);
+    }
+#endif
+
     void applicationPaletteChangesAreCoalesced()
     {
         auto *app = qobject_cast<PsiApplication *>(qApp);
