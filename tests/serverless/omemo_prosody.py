@@ -885,6 +885,16 @@ def run(args, base):
                 raise RuntimeError("Psi exited unsuccessfully")
         if not marker("UI-PROBE PASS: first-contact OMEMO"):
             raise RuntimeError("Missing GUI pass marker")
+        if otr or ox:
+            # The GUI probe actually toggled RTT. Check the application's own
+            # profile after shutdown, independently of the controller fixture.
+            for role, peer in (("alice", "user02@localhost"), ("bob", "user01@localhost")):
+                database, = (base / role).rglob("contacts-*.sqlite")
+                with sqlite3.connect(f"file:{database.resolve()}?mode=ro", uri=True) as db:
+                    rows = db.execute("SELECT jid FROM prefs WHERE owner='' AND name='rtt.sharing'").fetchall()
+                    if rows != [(peer,)]:
+                        raise RuntimeError(f"{role}: missing or cross-contact RTT preference: {rows}")
+            print(f"RTT_ROSTER_PERSISTENCE_PASS profile={args.profile}", flush=True)
         if args.shared_muc:
             shared_room(args, base, clients, processes, shared_env)
         if session_only:

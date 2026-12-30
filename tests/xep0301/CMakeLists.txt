@@ -6,11 +6,14 @@ else()
     return()
 endif()
 
-find_package(Qt${QT_DEFAULT_MAJOR_VERSION} REQUIRED COMPONENTS Widgets)
-add_executable(rtt_widget_test widgettest.cpp ../../src/rtt/rttcontroller.cpp)
+find_package(Qt${QT_DEFAULT_MAJOR_VERSION} REQUIRED COMPONENTS Widgets Concurrent Sql)
+add_executable(rtt_widget_test widgettest.cpp ../../src/rtt/rttcontroller.cpp
+    ../../src/contactsettings.cpp ../../src/contactsettings.h)
+set_target_properties(rtt_widget_test PROPERTIES AUTOMOC ON)
 target_include_directories(rtt_widget_test PRIVATE ../../src)
 target_compile_options(rtt_widget_test PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/EHsc>)
-target_link_libraries(rtt_widget_test PRIVATE ${RTT_IRIS_TARGET} Qt${QT_DEFAULT_MAJOR_VERSION}::Widgets)
+target_link_libraries(rtt_widget_test PRIVATE ${RTT_IRIS_TARGET} Qt${QT_DEFAULT_MAJOR_VERSION}::Widgets
+    Qt${QT_DEFAULT_MAJOR_VERSION}::Concurrent Qt${QT_DEFAULT_MAJOR_VERSION}::Sql)
 add_test(NAME rtt_widget COMMAND rtt_widget_test)
 set_tests_properties(rtt_widget PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 

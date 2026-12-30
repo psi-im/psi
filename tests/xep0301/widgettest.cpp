@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "rtt/rttcontroller.h"
+#include "rtt/rttsharing.h"
+#include <QTemporaryDir>
 #include "rtt/rttsendqueue.h"
 #include <QApplication>
 #include <QEventLoop>
@@ -22,6 +24,72 @@ int main(int argc, char **argv)
         Controller widget({ [&] { return context; }, [&] { return draft; },
                             [&](const QString &peer, const Packet &p) { sentPeer = peer; sent.push_back(p); return true; } });
         widget.poll(); check(sent.empty(), "default opt out");
+        {
+            using Sharing = ContactSettings::RttSharing;
+            QTemporaryDir dir;
+            check(dir.isValid(), "temporary profile");
+            const QString bare = QStringLiteral("bob@example.test");
+            ChatContext c = context;
+            bool listed = true;
+            int deliveries = 0;
+            Controller::Host host { [&] { return c; }, [&] { return draft; },
+                [&](const QString &, const Packet &) { ++deliveries; return true; } };
+            {
+                ContactSettings settings(dir.path(), "alice");
+                Controller first(host);
+                bindSharing(first, settings, bare, c, [&] { return listed; });
+                check(!first.sharing(), "new contacts start opted out");
+                first.action()->trigger();
+                check(settings.rttSharing(bare) == Sharing::Enabled, "explicit opt-in is remembered");
+                first.reset(false);
+                check(settings.flush(), "save sharing across logout");
+            }
+            c.peer = bare + "/phone";
+            c.supported = false;
+            deliveries = 0;
+            {
+                ContactSettings settings(dir.path(), "alice");
+                Controller second(host);
+                bindSharing(second, settings, bare, c, [&] { return listed; });
+                check(second.sharing() && !deliveries, "restore across resources without bypassing caps");
+                c.supported = true;
+                second.poll();
+                check(deliveries == 2, "supported resource receives init and new");
+                c.encrypted = true;
+                second.poll();
+                restoreSharing(second, settings, bare, true);
+                check(settings.rttSharing(bare) == Sharing::EncryptedOnly, "upgrade remembered policy");
+                c.encrypted = false;
+                second.poll();
+                check(!second.sharing(), "downgrade stops sharing");
+            }
+            {
+                deliveries = 0;
+                ContactSettings settings(dir.path(), "alice");
+                Controller reopened(host);
+                bindSharing(reopened, settings, bare, c, [&] { return listed; });
+                check(!reopened.sharing() && !deliveries, "reopening cannot downgrade encrypted consent");
+                c.encrypted = true;
+                c.encryptedTransport = true;
+                reopened.poll();
+                restoreSharing(reopened, settings, bare, true);
+                check(reopened.sharing() && deliveries == 2, "encrypted sharing resumes when protected");
+                auto guard = reopened.deliveryGuard();
+                settings.rosterRemoved(bare);
+                check(!reopened.sharing() && !guard(), "roster removal revokes outstanding deliveries");
+                listed = false;
+                reopened.action()->trigger();
+                check(reopened.sharing() && settings.rttSharing(bare) == Sharing::Off, "stranger stays session-only");
+                reopened.action()->trigger();
+                listed = true;
+                reopened.action()->trigger();
+                check(settings.rttSharing(bare) == Sharing::EncryptedOnly, "protected opt-in");
+                reopened.action()->trigger();
+                check(settings.rttSharing(bare) == Sharing::Off, "explicit opt-out clears preference");
+            }
+            ContactSettings after(dir.path(), "alice");
+            check(!after.hasRosterSettings(), "no consent after restart");
+        }
         int idleContextReads = 0;
         ChatContext idleContext { QStringLiteral("bob@example.test/desktop"), true, false, true, true };
         Controller idle({ [&] { ++idleContextReads; return idleContext; }, [] { return QString(); },

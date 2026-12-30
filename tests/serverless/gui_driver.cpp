@@ -1338,7 +1338,8 @@ public:
                     fail("Encrypted RTT action missing");
                     return;
                 }
-                action->setChecked(true);
+                if (!action->isChecked())
+                    action->trigger();
                 if (!action->statusTip().startsWith(QStringLiteral("Sharing live text.")))
                     return; // Wait for the peer's resource and advertised capabilities.
                 // Start at the live tail, not at an archived message selected

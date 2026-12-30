@@ -39,7 +39,8 @@ and manual dispatch:
 OTR, OMEMO and OpenPGP share one real Psi/Qt6/bundled-QCA build and
 GUI probe. Automatic PR runs execute all three suites, each scenario
 against a fresh Prosody server and independent profile/key state.
-Changes to `src/psiencryptioncontroller.*`, the GnuPG implementation,
+The build also runs the RTT widget and consent persistence checks.
+Changes to `src/psiencryptioncontroller.*`, the RTT controller or its tests, the GnuPG implementation,
 or relevant test infrastructure trigger the workflow. General account
 and chat changes, unrelated serverless tests, Iris and dependency lock
 updates do not automatically trigger it. Run the relevant suite manually

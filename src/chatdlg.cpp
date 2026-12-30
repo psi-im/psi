@@ -20,6 +20,7 @@
 #include "chatdlg.h"
 #include "chatmessagecontent.h"
 #include "chateditproxy.h"
+#include "rtt/rttsharing.h"
 #include "rtt/rttsendqueue.h"
 
 #include "avatars.h"
@@ -228,6 +229,11 @@ void ChatDlg::init()
             });
     connect(account(), SIGNAL(encryptedMessageSent(int, bool, int, const QString &)),
             SLOT(encryptedMessageSent(int, bool, int, const QString &)));
+    // Bind only after the initial method is known and the send queue can use its controller.
+    refreshRttContext();
+    if (rttContext_.eligible && !account()->jid().compare(jid(), false))
+        PsiRtt::bindSharing(*rttController_, *account()->contactSettings(), jid().bare(), rttContext_,
+                            [this] { return rttRosterContact(); });
     account()->dialogRegister(this, isPrivate ? jid() : jid().withResource({}));
 
     chatEdit()->setFocus();
@@ -255,6 +261,14 @@ XMPP::EncryptedSession *ChatDlg::encryptionSession() const { return nullptr; }
 
 QString ChatDlg::encryptionMethodId() const { return {}; }
 
+bool ChatDlg::rttRosterContact() const
+{
+    if (!rttContext_.eligible || account()->jid().compare(jid(), false))
+        return false;
+    const auto *item = account()->find(jid().bare());
+    return item && item->inList() && !item->isPrivate();
+}
+
 void ChatDlg::refreshRttContext()
 {
     auto *controller = account()->encryptionController();
@@ -263,6 +277,7 @@ void ChatDlg::refreshRttContext()
     const auto active = encryptionMethodId();
     const bool pgp = isPgpEncryptionEnabled();
     auto &context = rttContext_;
+    const bool wasEncrypted = context.encrypted;
     context.peer = peer.full();
     context.encryptionMethod = active.isEmpty() ? selected : active;
     context.encrypted = pgp || !context.encryptionMethod.isEmpty();
@@ -271,8 +286,14 @@ void ChatDlg::refreshRttContext()
         && controller->fullContentAvailable(peer, context.encryptionMethod);
     context.supported = account()->client()->capsManager()->features(peer).list().contains(QStringLiteral("urn:xmpp:rtt:0"));
     context.eligible = !account()->isRoomPrivatePeer(jid()) && !account()->groupchats().contains(jid().bare());
-    if (rttController_)
+    if (rttController_) {
         rttController_->poll();
+        if (!wasEncrypted && context.encrypted && rttRosterContact()) {
+            auto *settings = account()->contactSettings();
+            if (settings->rttSharing(jid().bare()) != ContactSettings::RttSharing::Off)
+                PsiRtt::restoreSharing(*rttController_, *settings, jid().bare(), true);
+        }
+    }
 }
 
 PsiRtt::ChatContext ChatDlg::rttContext() const

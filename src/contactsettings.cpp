@@ -15,6 +15,7 @@
 
 namespace {
 using Life = ContactSettings::Lifetime;
+const QString rttKey = QStringLiteral("rtt.sharing");
 const QString profileKey = QStringLiteral("omemo.room-profile");
 
 // Never share a Qt SQL handle between threads. Close after each batch.
@@ -105,9 +106,12 @@ void ContactSettings::load()
         if (stream.status() != QDataStream::Ok || !supported(entry.value))
             continue;
         if (column.first.isEmpty()) {
-            const int profile = entry.value.toInt();
-            if (column.second == profileKey && (profile == int(RoomProfile::Legacy) || profile == int(RoomProfile::Modern)))
-                profiles_.insert(bare, RoomProfile(profile));
+            const int code = entry.value.toInt();
+            if (column.second == profileKey && (code == int(RoomProfile::Legacy) || code == int(RoomProfile::Modern)))
+                profiles_.insert(bare, RoomProfile(code));
+            else if (column.second == rttKey && entry.lifetime == Life::Roster && entry.value.userType() == QMetaType::Int
+                     && !entry.expires && (code == int(RttSharing::Enabled) || code == int(RttSharing::EncryptedOnly)))
+                rtt_.insert(bare, RttSharing(code));
         } else {
             columns_[column].insert(bare, entry);
             rosterEntries_ += entry.lifetime == Life::Roster;
@@ -117,6 +121,19 @@ void ContactSettings::load()
     }
     if (expiry_.isActive())
         prune(nullptr);
+}
+
+void ContactSettings::setRttSharing(const QString &bare, RttSharing sharing)
+{
+    if (bare.isEmpty() || rttSharing(bare) == sharing)
+        return;
+    if (sharing == RttSharing::Off)
+        rtt_.remove(bare);
+    else
+        rtt_.insert(bare, sharing);
+    record({ { QStringLiteral(""), rttKey }, bare },
+           sharing == RttSharing::Off ? Entry {} : Entry { int(sharing), Life::Roster });
+    emit rttSharingChanged(bare);
 }
 
 void ContactSettings::setRoomProfile(const QString &bare, RoomProfile profile)
@@ -182,6 +199,7 @@ bool ContactSettings::set(const QString &owner, const QString &key, const QStrin
 
 void ContactSettings::rosterRemoved(const QString &bare)
 {
+    setRttSharing(bare, RttSharing::Off);
     if (!rosterEntries_)
         return;
     QList<Column> remove;
@@ -192,7 +210,14 @@ void ContactSettings::rosterRemoved(const QString &bare)
         set(column.first, column.second, bare, {});
 }
 
-void ContactSettings::reconcileRoster(const QSet<QString> &members) { prune(&members); }
+void ContactSettings::reconcileRoster(const QSet<QString> &members)
+{
+    const auto saved = rtt_.keys();
+    for (const auto &bare : saved)
+        if (!members.contains(bare))
+            setRttSharing(bare, RttSharing::Off);
+    prune(&members);
+}
 
 void ContactSettings::prune(const QSet<QString> *members)
 {
