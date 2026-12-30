@@ -20,7 +20,7 @@
 #include "idle.h"
 
 #include <QCursor>
-#include <QDateTime>
+#include <QElapsedTimer>
 #include <QTimer>
 
 static IdlePlatform *platform     = nullptr;
@@ -28,100 +28,76 @@ static int           platform_ref = 0;
 
 class Idle::Private {
 public:
-    Private() = default;
-
-    QPoint    lastMousePos;
-    QDateTime idleSince;
-
-    bool      active   = false;
-    int       idleTime = 0;
-    QDateTime startTime;
-    QTimer    checkTimer;
+    QPoint lastMousePos;
+    QElapsedTimer idleSince;
+    QElapsedTimer startTime;
+    QTimer checkTimer;
 };
 
-Idle::Idle()
+Idle::Idle() : d(new Private)
 {
-    d = new Private;
-
-    // try to use platform idle
-    if (!platform) {
-        IdlePlatform *p = new IdlePlatform;
-        if (p->init())
-            platform = p;
-        else
-            delete p;
-    }
-    if (platform)
-        ++platform_ref;
-
-    connect(&d->checkTimer, SIGNAL(timeout()), SLOT(doCheck()));
+    connect(&d->checkTimer, &QTimer::timeout, this, &Idle::doCheck);
 }
 
 Idle::~Idle()
 {
-    if (platform) {
-        --platform_ref;
-        if (platform_ref == 0) {
-            delete platform;
-            platform = nullptr;
-        }
-    }
+    stop();
     delete d;
 }
 
-bool Idle::isActive() const { return d->active; }
-
-bool Idle::usingPlatform() const { return (platform ? true : false); }
+bool Idle::isActive() const { return d->checkTimer.isActive(); }
+bool Idle::usingPlatform() const { return platform != nullptr; }
 
 void Idle::start()
 {
-    d->startTime = QDateTime::currentDateTime();
+    if (isActive())
+        return;
 
     if (!platform) {
-        // generic idle
-        d->lastMousePos = QCursor::pos();
-        d->idleSince    = QDateTime::currentDateTime();
+        auto *candidate = new IdlePlatform;
+        if (candidate->init())
+            platform = candidate;
+        else
+            delete candidate;
     }
-
-    // poll every 5 seconds (use a lower value if you need more accuracy)
+    if (platform)
+        ++platform_ref;
+    else {
+        d->lastMousePos = QCursor::pos();
+        d->idleSince.start();
+    }
+    d->startTime.start();
     d->checkTimer.start(5000);
 }
 
-void Idle::stop() { d->checkTimer.stop(); }
+void Idle::stop()
+{
+    if (!isActive())
+        return;
+    d->checkTimer.stop();
+    if (platform && --platform_ref == 0) {
+        delete platform;
+        platform = nullptr;
+    }
+}
 
 void Idle::doCheck()
 {
-    int i;
-    if (platform)
-        i = platform->secondsIdle();
-    else {
-        QPoint    curMousePos = QCursor::pos();
-        QDateTime curDateTime = QDateTime::currentDateTime();
-        if (d->lastMousePos != curMousePos) {
-            d->lastMousePos = curMousePos;
-            d->idleSince    = curDateTime;
+    if (!isActive())
+        return;
+    if (platform) {
+        const int seconds = platform->secondsIdle();
+        if (seconds < 0) {
+            emit idleUnavailable();
+            return;
         }
-        i = d->idleSince.secsTo(curDateTime);
+        emit secondsIdle(int(qMin<qint64>(seconds, d->startTime.elapsed() / 1000)));
+        return;
     }
-
-    // set 'beginIdle' to the beginning of the idle time (by backtracking 'i' seconds from now)
-    QDateTime beginIdle = QDateTime::currentDateTime().addSecs(-i);
-
-    // set 't' to hold the number of seconds between 'beginIdle' and 'startTime'
-    int t = beginIdle.secsTo(d->startTime);
-
-    // beginIdle later than (or equal to) startTime?
-    if (t <= 0) {
-        // scoot ourselves up to the new idle start
-        d->startTime = beginIdle;
+    const auto pos = QCursor::pos();
+    if (pos != d->lastMousePos) {
+        d->lastMousePos = pos;
+        d->idleSince.restart();
     }
-    // beginIdle earlier than startTime?
-    else if (t > 0) {
-        // do nothing
-    }
-
-    // how long have we been idle?
-    int idleTime = d->startTime.secsTo(QDateTime::currentDateTime());
-
-    emit secondsIdle(idleTime);
+    emit secondsIdle(int(d->idleSince.elapsed() / 1000));
 }

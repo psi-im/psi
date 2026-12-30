@@ -37,6 +37,7 @@ public:
 
 signals:
     void secondsIdle(int);
+    void idleUnavailable();
 
 private slots:
     void doCheck();

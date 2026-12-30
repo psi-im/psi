@@ -1,0 +1,61 @@
+name: Wayland idle compatibility
+on:
+  pull_request:
+    paths:
+      - 'src/tools/idle/**'
+      - 'tests/idle/**'
+      - '.github/workflows/wayland-idle.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  idle:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: debian:trixie
+            qt: 6
+            packages: qt6-base-dev qt6-wayland
+          - image: ubuntu:24.04
+            qt: 5
+            packages: qtbase5-dev qtwayland5
+    container: ${{ matrix.image }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install nested desktops
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update -qq
+          apt-get install -y --no-install-recommends g++ pkg-config cmake ninja-build mpv ${{ matrix.packages }} libwayland-dev wayland-utils kwin-wayland xvfb xauth xdotool dbus-daemon sway mutter libgl1-mesa-dri libegl-mesa0 xkb-data fonts-dejavu-core
+          useradd -m tester
+          # Use a regular unprivileged executable in the nested X11 session.
+          install -m755 /usr/bin/kwin_wayland /usr/local/bin/kwin_wayland
+          dpkg-query -W kwin-wayland sway mutter
+      - name: Compile production idle provider
+        run: |
+          cmake -S tests/idle -B "build idle" -G Ninja -DQT_DEFAULT_MAJOR_VERSION=${{ matrix.qt }}
+          cmake --build "build idle"
+          cp "build idle/idle-test" tests/idle/run.sh /tmp/
+      - name: Check keyboard, pointer and idle
+        run: |
+          cd /tmp
+          rc=0
+          display=97
+          jobs=""
+          for wm in kwin sway mutter; do
+            timeout 80 runuser -u tester -- xvfb-run -n "$display" dbus-run-session -- bash /tmp/run.sh "$wm" >"$wm.log" 2>&1 &
+            jobs="$jobs $!"
+            display=$((display + 1))
+          done
+          for task in $jobs; do wait "$task" || rc=1; done
+          for wm in kwin sway mutter; do
+            echo "Checking $wm"
+            cat "$wm.log"
+          done
+          exit "$rc"

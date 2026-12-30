@@ -18,6 +18,11 @@
  */
 
 #include "idle.h"
+#include <QGuiApplication>
+#include <climits>
+#ifdef PSI_WAYLAND_IDLE
+#include "idle_wayland.h"
+#endif
 
 #ifdef HAVE_XSS
 #include "x11windowsystem.h"
@@ -72,7 +77,10 @@ static const QLatin1String COMMON_SS_F("GetSessionIdleTime");
 
 class IdlePlatform::Private {
 public:
-    Private() { }
+    bool wayland = false;
+#ifdef PSI_WAYLAND_IDLE
+    std::function<int()> readWayland;
+#endif
 
 #ifdef USE_DBUS
     struct {
@@ -87,14 +95,7 @@ public:
 #endif // HAVE_XSS
 };
 
-IdlePlatform::IdlePlatform()
-{
-#if defined(HAVE_XSS) || defined(USE_DBUS)
-    d = new Private;
-#else
-    d = nullptr;
-#endif
-}
+IdlePlatform::IdlePlatform() : d(new Private) { }
 
 IdlePlatform::~IdlePlatform()
 {
@@ -106,12 +107,18 @@ IdlePlatform::~IdlePlatform()
         old_handler = 0;
     }
 #endif // HAVE_XSS
-    if (d)
-        delete d;
+    delete d;
 }
 
 bool IdlePlatform::init()
 {
+    const auto platform = QGuiApplication::platformName();
+    d->wayland = platform.startsWith(QLatin1String("wayland"))
+        || (platform == QLatin1String("xcb") && qgetenv("XDG_SESSION_TYPE") == "wayland");
+#ifdef PSI_WAYLAND_IDLE
+    if (d->wayland)
+        d->readWayland = makeWaylandIdleReader();
+#endif
 #ifdef USE_DBUS
     // if DBUS idle is available using it else try to use XSS functions
     const auto        services     = QDBusConnection::sessionBus().interface()->registeredServiceNames().value();
@@ -137,6 +144,9 @@ bool IdlePlatform::init()
         }
     }
 #endif // USE_DBUS
+    // Neither XWayland nor cursor polling can establish global inactivity.
+    if (d->wayland)
+        return true;
 #ifdef HAVE_XSS
     if (!X11WindowSystem::instance()->isValid())
         return false;
@@ -157,6 +167,13 @@ bool IdlePlatform::init()
 
 int IdlePlatform::secondsIdle()
 {
+#ifdef PSI_WAYLAND_IDLE
+    if (d->readWayland) {
+        const int idle = d->readWayland();
+        if (idle >= 0)
+            return idle;
+    }
+#endif
 #ifdef USE_DBUS
     if (!d->idleService.name.isEmpty()) {
         // KDE and freedesktop uses the same path interface and method but gnome uses other
@@ -165,13 +182,17 @@ int IdlePlatform::secondsIdle()
             QDBusMessage reply = interface.call(d->idleService.method);
             if (reply.type() == QDBusMessage::ReplyMessage && reply.arguments().count() > 0) {
                 auto result = reply.arguments().at(0);
-                if (result.canConvert<int>())
+                bool ok = false;
+                const auto ms = result.toLongLong(&ok);
+                if (ok && ms >= 0 && ms / 1000 <= INT_MAX)
                     // reply should be in milliseconds and must be converted to seconds
-                    return result.toInt() / 1000;
+                    return int(ms / 1000);
             }
         }
     }
 #endif // USE_DBUS
+    if (d->wayland)
+        return -1;
 #ifdef HAVE_XSS
     if (!d->ss_info)
         return 0;

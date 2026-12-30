@@ -223,3 +223,6 @@ if(LINUX AND USE_X11)
         target_compile_definitions(tools PRIVATE HAVE_XSS)
     endif()
 endif()
+
+include(idle/wayland.cmake)
+psi_enable_wayland_idle(tools "${CMAKE_CURRENT_SOURCE_DIR}/idle")

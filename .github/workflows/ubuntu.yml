@@ -41,7 +41,7 @@ jobs:
             gstreamer1.0-plugins-good gstreamer1.0-libav \
             zbar-tools libhttp-parser-dev libhunspell-dev libminizip-dev libomemo-c-dev \
             libprotobuf-c-dev libsm-dev libssl-dev \
-            libsrtp2-dev libtidy-dev libusrsctp-dev libxss-dev zlib1g-dev
+            libsrtp2-dev libtidy-dev libusrsctp-dev libxss-dev libwayland-dev zlib1g-dev
       - name: Initialize pinned sources
         run: |
           git submodule update --init --depth 1 \
