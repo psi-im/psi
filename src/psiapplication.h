@@ -22,17 +22,26 @@
 
 #include <QApplication>
 #include <QTimer>
+#if defined(Q_OS_WIN) && QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
+#include <QAbstractNativeEventFilter>
+#endif
 #ifdef Q_OS_MACOS
 #include <Carbon/Carbon.h>
 #endif
 
 class QEvent;
 
-class PsiApplication : public QApplication {
+class PsiApplication : public QApplication
+#if defined(Q_OS_WIN) && QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
+    , private QAbstractNativeEventFilter
+#endif
+{
     Q_OBJECT
 public:
     PsiApplication(int &argc, char **argv, bool GUIenabled = true);
     ~PsiApplication();
+    // Empty when the platform palette itself determines the appearance.
+    QString preferredColorMode() const;
 
 #ifdef Q_OS_MACOS
     bool macEventFilter(EventHandlerCallRef, EventRef);
@@ -49,6 +58,14 @@ private:
     void init(bool GUIenabled);
     void schedulePaletteNotification(bool afterSystemThemeChange = false);
 
+#if defined(Q_OS_WIN) && QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+    bool nativeEventFilter(const QByteArray &, void *, long *) override;
+#else
+    bool nativeEventFilter(const QByteArray &, void *, qintptr *) override;
+#endif
+    QString preferredColorMode_;
+#endif
     QTimer paletteSettledTimer_;
     bool paletteChangeScheduled_ = false;
 };

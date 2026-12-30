@@ -15,6 +15,9 @@ on:
       - 'src/widgets/LinkButton.*'
       - 'src/chatreply.*'
       - 'src/desktopcolorpalette.h'
+      - 'src/psiapplication.*'
+      - 'src/schemepalette.h'
+      - 'src/coloropt.*'
       - 'src/widgets/psirichtext.*'
       - 'src/widgets/psitextview.*'
       - 'src/oobmediapolicy.h'
@@ -49,6 +52,9 @@ on:
       - 'src/widgets/LinkButton.*'
       - 'src/chatreply.*'
       - 'src/desktopcolorpalette.h'
+      - 'src/psiapplication.*'
+      - 'src/schemepalette.h'
+      - 'src/coloropt.*'
       - 'src/widgets/psirichtext.*'
       - 'src/widgets/psitextview.*'
       - 'src/oobmediapolicy.h'
@@ -199,8 +205,10 @@ jobs:
         run: |
           cmake -S tests/mamchat -B build-mam-widgets -G Ninja -DQT_DEFAULT_MAJOR_VERSION=6 -DCMAKE_BUILD_TYPE=Release
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake --build build-mam-widgets --target mam_chat_widget_test --parallel 4
+          cmake --build build-mam-widgets --target mam_chat_widget_test mam_psi_application_palette_test mam_color_scheme_editor_test --parallel 4
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Test Windows theme notifications and palette selection
+        run: ctest --test-dir build-mam-widgets --output-on-failure --no-tests=error -R '^mam_(psi_application_palette|color_scheme_editor)$'
       - name: Test native chat
         id: native-test
         run: |

@@ -12,6 +12,16 @@ public:
         return active_ && QApplication::palette() == applied_ ? desktop_ : QApplication::palette();
     }
 
+    // Qt can keep a light widget palette even when Windows requests dark apps.
+    // Only supply built-in fallback colors for a mismatch, never save them.
+    static QString widgetMode(const QString &mode, const QPalette &desktop, const QString &preferred)
+    {
+        if (!DesktopColorPalette::forced(mode) && DesktopColorPalette::forced(preferred)
+            && DesktopColorPalette::name(desktop) != preferred)
+            return preferred;
+        return mode;
+    }
+
     void clear()
     {
         if (!active_)
@@ -21,14 +31,15 @@ public:
             QApplication::setPalette(desktop_);
     }
 
-    void apply(const PsiColorScheme::Colors &values, const QString &mode = {})
+    void apply(const PsiColorScheme::Colors &values, const QString &mode = {}, const QString &preferred = {})
     {
-        if (!DesktopColorPalette::forced(mode) && !PsiColorScheme::hasInterface(values)) {
+        const auto effective = widgetMode(mode, desktop(), preferred);
+        if (!DesktopColorPalette::forced(effective) && !PsiColorScheme::hasInterface(values)) {
             clear();
             return;
         }
         desktop_             = desktop();
-        const auto requested = PsiColorScheme::widgetPalette(values, mode).resolve(desktop_);
+        const auto requested = PsiColorScheme::widgetPalette(values, effective).resolve(desktop_);
         // Style polish can change the palette. Compare both the request and
         // the actual result to avoid reapplying on our own palette events.
         if (active_ && QApplication::palette() == applied_ && requested == requested_)

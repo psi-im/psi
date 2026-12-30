@@ -22,8 +22,8 @@
 #ifdef Q_OS_MACOS
 #include "CocoaUtilities/CocoaTrayClick.h"
 #endif
-#ifdef Q_OS_WIN
-#include "systemwatch/systemwatch_win.h"
+#if defined(Q_OS_WIN) && QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
+#include <qt_windows.h>
 #endif
 
 #ifdef Q_OS_MACOS
@@ -36,6 +36,40 @@
 #include <QSessionManager>
 #include <QTimer>
 
+#if defined(Q_OS_WIN) && QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
+static QString windowsAppMode()
+{
+    // Do not substitute a normal app theme for a high-contrast system palette.
+    HIGHCONTRASTW contrast {};
+    contrast.cbSize = sizeof(contrast);
+    if (!SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0)
+        || (contrast.dwFlags & HCF_HIGHCONTRASTON))
+        return {};
+
+    DWORD light = 0;
+    DWORD size  = sizeof(light);
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                     L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &light, &size) != ERROR_SUCCESS
+        || light > 1)
+        return {};
+    return light ? QStringLiteral("light") : QStringLiteral("dark");
+}
+
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+bool PsiApplication::nativeEventFilter(const QByteArray &type, void *message, long *)
+#else
+bool PsiApplication::nativeEventFilter(const QByteArray &type, void *message, qintptr *)
+#endif
+{
+    if (type == "windows_generic_MSG" && message) {
+        const auto id = static_cast<MSG *>(message)->message;
+        if (id == WM_SETTINGCHANGE || id == WM_THEMECHANGED)
+            schedulePaletteNotification(true);
+    }
+    return false;
+}
+#endif
+
 //----------------------------------------------------------------------------
 // PsiApplication
 //----------------------------------------------------------------------------
@@ -43,6 +77,10 @@
 PsiApplication::PsiApplication(int &argc, char **argv, bool GUIenabled) : QApplication(argc, argv, GUIenabled)
 {
     init(GUIenabled);
+#if defined(Q_OS_WIN) && QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
+    preferredColorMode_ = windowsAppMode();
+    installNativeEventFilter(this);
+#endif
     paletteSettledTimer_.setSingleShot(true);
     paletteSettledTimer_.setInterval(250);
     connect(&paletteSettledTimer_, &QTimer::timeout, this, [this] { schedulePaletteNotification(); });
@@ -58,7 +96,27 @@ PsiApplication::PsiApplication(int &argc, char **argv, bool GUIenabled) : QAppli
 #endif
 }
 
-PsiApplication::~PsiApplication() { }
+PsiApplication::~PsiApplication()
+{
+#if defined(Q_OS_WIN) && QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
+    removeNativeEventFilter(this);
+#endif
+}
+
+QString PsiApplication::preferredColorMode() const
+{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+    // Read the current hint after the queued notification, even if Qt kept our custom palette.
+    const auto scheme = QGuiApplication::styleHints()->colorScheme();
+    if (scheme == Qt::ColorScheme::Dark)
+        return QStringLiteral("dark");
+    if (scheme == Qt::ColorScheme::Light)
+        return QStringLiteral("light");
+#elif defined(Q_OS_WIN)
+    return preferredColorMode_;
+#endif
+    return {};
+}
 
 bool PsiApplication::event(QEvent *event)
 {
@@ -79,6 +137,9 @@ void PsiApplication::schedulePaletteNotification(bool afterSystemThemeChange)
         paletteChangeScheduled_ = true;
         QTimer::singleShot(0, this, [this] {
             paletteChangeScheduled_ = false;
+#if defined(Q_OS_WIN) && QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
+            preferredColorMode_ = windowsAppMode();
+#endif
             emit applicationPaletteChanged();
         });
     }
