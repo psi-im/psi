@@ -473,7 +473,9 @@ void DisplayProxy::displayResult(const EDBResult &rows, int dir)
             pa = psi->contactList()->getAccount(acc_);
         const bool aggregate = jid_.isEmpty();
         const bool room = aggregate ? message.type() == Message::Type::Groupchat : room_;
-        const Jid peer = aggregate ? (me->originLocal() ? message.to() : message.from()).withResource({}) : jid_;
+        // Legacy EDB rows stored only the peer, decoded into from() in both directions.
+        const auto remote = me->originLocal() && !message.to().isEmpty() ? message.to() : message.from();
+        const Jid peer = aggregate ? remote.withResource({}) : jid_;
         auto view = nativeLocalHistoryMessage(item, pa, peer, room, room ? ownNick_ : pa ? pa->nick() : QString(),
                                               [this, pa, peer](bool local) {
                                                   return local ? (pa ? pa->nick() : tr("deleted")) : getNick(pa, peer);
@@ -760,8 +762,10 @@ QFont HistoryDlg::fontForOption(const QString &option)
     return font;
 }
 
-void HistoryDlg::changeAccount(const QString /*accountName*/)
+void HistoryDlg::changeAccount()
 {
+    const auto previousPeer = d->jid;
+    ui_.contactFilterEdit->clear();
     resetWidgets();
     d->jid = Jid();
     d->room = false;
@@ -769,7 +773,12 @@ void HistoryDlg::changeAccount(const QString /*accountName*/)
     d->accountId = paId;
     d->pa = paId.isEmpty() ? nullptr : d->psi->contactList()->getAccount(paId);
     contactListModel()->updateContacts(d->psi, paId);
-    selectDefaultContact();
+    // Keep the selected peer when switching to a copy of an older profile.
+    // Archived accounts have no roster, so their General group is empty.
+    if (previousPeer.isEmpty() || !selectContact(paId, previousPeer)) {
+        if (paId.isEmpty() || d->pa || !selectContact(QStringList { QStringLiteral("*all") }))
+            selectDefaultContact();
+    }
     openSelectedContact();
 }
 
@@ -853,10 +862,18 @@ void HistoryDlg::listAccounts()
             ui_.accountsBox->addItem(IconsetFactory::icon("psi/account").icon(), account->nameWithJid(),
                                      QVariant(account->id()));
     }
+    // Imported databases can refer to an account UUID that no longer
+    // exists. Keep it strictly separate from any replacement account.
+    for (const auto &id : d->psi->edb()->historyAccountIds()) {
+        if (ui_.accountsBox->findData(id) >= 0)
+            continue;
+        auto *account = d->psi->contactList()->getAccount(id);
+        ui_.accountsBox->addItem(account ? account->nameWithJid() : tr("Archived account %1").arg(id), id);
+    }
     // select active account
     ui_.accountsBox->setCurrentIndex(ui_.accountsBox->findData(getCurrentAccountId()));
     // connect signal after the list is populated to prevent execution in the middle of the loop
-    connect(ui_.accountsBox, &QComboBox::currentTextChanged, this, &HistoryDlg::changeAccount);
+    connect(ui_.accountsBox, qOverload<int>(&QComboBox::currentIndexChanged), this, &HistoryDlg::changeAccount);
 }
 
 void HistoryDlg::openSelectedContact()
@@ -986,7 +1003,7 @@ void HistoryDlg::exportHistory()
         us  = d->pa->nick();
     } else {
         edb = d->psi->edb();
-        us  = d->psi->contactList()->defaultAccount()->nick();
+        us  = tr("Me");
     }
 
     EDBHandle *h;

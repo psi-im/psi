@@ -31,6 +31,7 @@
 #include <QHash>
 #include <QObject>
 #include <QSharedPointer>
+#include <QStringList>
 #include <QTimer>
 
 class EDBItem {
@@ -130,6 +131,7 @@ public:
     EDB(PsiCon *psi);
     virtual ~EDB()                                                                     = 0;
     virtual int                features() const                                        = 0;
+    virtual QStringList historyAccountIds() const { return {}; }
     virtual QList<ContactItem> contacts(const QString &accId, int type)                = 0;
     virtual quint64            eventsCount(const QString &accId, const XMPP::Jid &jid) = 0;
     virtual QString            getStorageParam(const QString &key)                     = 0;

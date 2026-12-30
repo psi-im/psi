@@ -140,7 +140,7 @@ private slots:
     void findMessages();
     void edbFinished();
     void highlightBlocks();
-    void changeAccount(const QString accountName);
+    void changeAccount();
     void removeHistory();
     void exportHistory();
     void openChat();

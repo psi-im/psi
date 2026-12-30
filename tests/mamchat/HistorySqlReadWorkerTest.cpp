@@ -19,7 +19,7 @@ struct HistoryDatabase {
     HistorySqlReadWorker worker { directory.filePath(QStringLiteral("history.db")) };
     HistoryArchive::Key  key { "account", "alice@example.test", "bob@example.test", false };
 
-    HistoryDatabase()
+    explicit HistoryDatabase(bool legacy = false)
     {
         db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("history-read-errors"));
         // Match the worker; SQLite builds need not enable URI filenames globally.
@@ -37,6 +37,13 @@ struct HistoryDatabase {
             if (!q.exec(QLatin1String(sql)))
                 qFatal("Cannot initialize history fixture");
         }
+        if (legacy && (!q.exec("INSERT INTO contacts VALUES(1,'old',1,'bob@example.test',-1),"
+                               "(2,'account',1,'bob@example.test',-1),(3,'old',1,'carol@example.test',-1)")
+                       || !q.exec("INSERT INTO events(id,contact_id,date,type,direction,m_text) VALUES"
+                                  "(1,1,'2021-07-01T12:01:00.000',0,2,'legacy incoming'),"
+                                  "(2,1,'2021-07-01T12:02:00.000',1,1,'legacy outgoing'),"
+                                  "(3,2,'2026-12-01T12:01:00.000',1,2,'current')")))
+            qFatal("Cannot seed Psi+ 1.5 fixture");
         if (!HistoryArchive::migrate(db))
             qFatal("Cannot migrate history fixture");
         if (!q.exec(QStringLiteral("CREATE TABLE message_media_refs(position INTEGER PRIMARY KEY, "
@@ -102,6 +109,37 @@ struct HistoryDatabase {
 class HistorySqlReadWorkerTest final : public QObject {
     Q_OBJECT
 private slots:
+    void importedHistoryKeepsOriginalAccount()
+    {
+        HistoryDatabase fixture(true);
+        QCOMPARE(HistoryArchive::accountIds(fixture.db), (QStringList { "account", "old" }));
+        QSignalSpy completed(&fixture.worker, &HistorySqlReadWorker::completed);
+        HistoryReadRequest request;
+        request.peer = fixture.key.peer;
+        request.account = fixture.key.account;
+        request.direction = 1;
+        auto read = [&]() {
+            fixture.worker.read(request);
+            return qvariant_cast<HistoryReadResult>(completed.takeFirst().first());
+        };
+        auto result = read();
+        QVERIFY(result.success);
+        QCOMPARE(result.rows.size(), 1);
+        QCOMPARE(result.rows.first().value("m_text").toString(), QStringLiteral("current"));
+        request.account = QStringLiteral("old");
+        result = read();
+        QVERIFY(result.success);
+        QCOMPARE(result.rows.size(), 2);
+        QCOMPARE(result.rows.first().value("m_text").toString(), QStringLiteral("legacy outgoing"));
+        QCOMPARE(result.rows.last().value("m_text").toString(), QStringLiteral("legacy incoming"));
+        request.type = HistoryReadRequest::Find;
+        request.text = QStringLiteral("incoming");
+        result = read();
+        QVERIFY(result.success);
+        QCOMPARE(result.rows.size(), 1);
+        QCOMPARE(result.rows.first().value("acc_id").toString(), QStringLiteral("old"));
+    }
+
     void onlyTemporaryNotesExpire()
     {
         HistoryDatabase fixture;
