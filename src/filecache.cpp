@@ -99,9 +99,11 @@ bool FileCacheItem::inMemory() const
 
 bool FileCacheItem::isExpired(bool finishSession) const
 {
-    return _maxAge == FileCache::Session ? finishSession
-        : _maxAge == FileCache::Forever  ? false
-                                         : _ctime.addSecs(_maxAge) < QDateTime::currentDateTime();
+    if (_maxAge == FileCache::Session)
+        return finishSession;
+    if (_maxAge == FileCache::Forever || _metadata.contains(FC_META_PERSISTENT))
+        return false;
+    return _ctime.addSecs(_maxAge) < QDateTime::currentDateTime();
 }
 
 QByteArray FileCacheItem::data()
@@ -158,8 +160,8 @@ QString legacyFileName(QList<XMPP::Hash> sums, const QVariantMap &metadata)
 }
 }
 
-FileCache::FileCache(const QString &partition, const QString &cacheDir, QObject *parent) :
-    QObject(parent), _partition(partition), _cacheDir(cacheDir), _memory(FileCache::DefaultMemoryCacheSize),
+FileCache::FileCache(const QString &partition, const QString &cacheDir, QObject *parent, PinPolicy pins) :
+    QObject(parent), _partition(partition), _cacheDir(cacheDir), _pins(pins), _memory(FileCache::DefaultMemoryCacheSize),
     _fileCacheSize(FileCache::DefaultFileCacheSize), _defaultMaxAge(Forever), _syncPolicy(InstantFLush)
 {
     _syncTimer = new QTimer(this);
@@ -237,6 +239,8 @@ void FileCache::load()
             }
         }
         item->_flags |= (FileCacheItem::OnDisk | FileCacheItem::Registered);
+        if (_pins)
+            item->setUndeletable(_pins(item->metadata()));
         items.append(item);
     }
     query.finish();
@@ -342,6 +346,8 @@ void FileCache::importLegacy(const QString &legacyDir)
             item->_externalPath = external.absoluteFilePath();
             item->_externalModified.reset();
         }
+        if (_pins)
+            item->setUndeletable(_pins(item->metadata()));
         bool usable = maxAge != Session && !item->isExpired();
         if (usable && !item->isExternal() && item->size()) {
             const auto source = legacyDir + QLatin1Char('/') + legacyFileName(sums, item->_metadata);

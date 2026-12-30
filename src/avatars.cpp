@@ -820,7 +820,10 @@ private:
         task->go(true);
     }
 
-    AvatarCache() : FileCache(QStringLiteral("avatars"), AvatarFactory::getCacheDir())
+    AvatarCache() :
+        FileCache(QStringLiteral("avatars"), AvatarFactory::getCacheDir(), nullptr, [](const QVariantMap &metadata) {
+            return hasCustomPicture(metadata.value(QLatin1String("jids")).toStringList());
+        })
     {
         importLegacy(ApplicationInfo::homeDir(ApplicationInfo::CacheLocation) + QStringLiteral("/avatars"));
 
@@ -982,6 +985,9 @@ private:
         clearNegative(jid, false);
         FileCacheItem *oldActiveIcon = activeAvatarIcon(icons);
         FileCacheItem *prevIcon      = setIconItem(icons, item, iconType);
+        // An assigned picture can share bytes with a short-lived PEP image.
+        if (iconType == CustomType)
+            item->setUndeletable();
         if (prevIcon == item) {
             return NotChanged; // not changed
         }
@@ -1019,20 +1025,22 @@ private:
         const bool muc = !Jid(jid).resource().isEmpty() && iconType != CustomType;
         if (muc)
             md.insert(QStringLiteral("mucBlob"), true);
-        if (jids.empty()) {
-            item->setUndeletable(false);
-            if (!md.value(QStringLiteral("mucBlob")).toBool()) {
-                FileCache::removeItem(item, true);
-                return;
-            }
-            md.insert(QLatin1String("jids"), jids);
-            item->setMetadata(md);
-            lazySync();
-        } else {
-            md.insert(QLatin1String("jids"), jids);
-            item->setMetadata(md);
-            lazySync();
+        if (jids.isEmpty() && !md.value(QStringLiteral("mucBlob")).toBool()) {
+            FileCache::removeItem(item, true);
+            return;
         }
+        md.insert(QLatin1String("jids"), jids);
+        item->setMetadata(md);
+        if (iconType == CustomType)
+            item->setUndeletable(hasCustomPicture(jids));
+        lazySync();
+    }
+
+    static bool hasCustomPicture(const QStringList &jids)
+    {
+        return std::any_of(jids.cbegin(), jids.cend(), [](const QString &id) {
+            return id.startsWith(QLatin1String("ca:"));
+        });
     }
 
     IconType extractIconType(const QString &jid)
