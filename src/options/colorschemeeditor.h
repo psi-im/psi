@@ -5,8 +5,10 @@
 #include <QPalette>
 #include <QWidget>
 
+class QButtonGroup;
 class QCheckBox;
 class QComboBox;
+class QLabel;
 class QPushButton;
 class QToolButton;
 class QTabWidget;
@@ -34,8 +36,16 @@ private:
         QCheckBox          *check;
         QToolButton        *button;
     };
+    struct SchemeRow {
+        QLabel         *label;
+        QComboBox      *box;
+        QPushButton    *edit;
+        QVector<Colors> choices;
+    };
+    void                    editScheme(const QString &desktop);
     void                    updateMode(const QString &desktop);
-    void                    loadSchemes();
+    void                    loadSchemes(const QString &desktop);
+    void                    syncScheme(const QString &desktop);
     void                    refresh();
     Colors                  resolve(Colors values) const;
     void                    choose(const QString &key);
@@ -46,10 +56,10 @@ private:
     QJsonObject             saved_;
     QPalette                desktopPalette_;
     QString                 desktop_;
-    QComboBox              *modeBox_, *desktopBox_, *schemeBox_;
+    QButtonGroup           *modes_;
+    QHash<QString, SchemeRow> rows_;
     QPushButton            *remove_;
     SchemePreview          *preview_;
     QTabWidget             *tabs_;
     Colors                  resolved_;
-    QVector<Colors>         choices_;
 };
