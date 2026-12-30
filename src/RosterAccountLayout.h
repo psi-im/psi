@@ -25,7 +25,7 @@ struct RosterAccountLayout {
 
         RosterAccountLayout result;
         result.name = visual(QRect(area.topLeft(), QSize(width, area.height())));
-        result.label = metrics.elidedText(name, Qt::ElideRight, width);
+        result.label = width == nameWidth ? name : metrics.elidedText(name, Qt::ElideRight, width);
         int x = area.left() + width;
         if (lockWidth && lockWidth <= area.width()) {
             if (width)
