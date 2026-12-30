@@ -7,10 +7,21 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $plugins = @(Get-ChildItem "$Stage/plugins" -Filter '*.dll' -File)
 $names = $plugins | ForEach-Object { $_.BaseName -replace '^lib', '' }
-foreach ($required in 'otrplugin', 'openpgpplugin', 'contentdownloaderplugin', 'seasonalsnowplugin', 'mediaplugin') {
+# Validate the official set by name so an unrelated DLL cannot hide a missing plugin.
+$requiredPlugins = @(
+    'attentionplugin', 'autoreplyplugin', 'battleshipgameplugin', 'birthdayreminderplugin',
+    'chessplugin', 'cleanerplugin', 'clientcapabilitiesplugin', 'clientswitcherplugin',
+    'conferenceloggerplugin', 'contentdownloaderplugin', 'enummessagesplugin', 'extendedmenuplugin',
+    'extendedoptionsplugin', 'gomokugameplugin', 'imageplugin', 'imagepreviewplugin',
+    'jabberdiskplugin', 'mediaplugin', 'messagefilterplugin', 'openpgpplugin',
+    'otrplugin', 'pepchangenotifyplugin', 'qipxstatusesplugin', 'seasonalsnowplugin',
+    'skinsplugin', 'stopspamplugin', 'storagenotesplugin', 'translateplugin',
+    'videostatusplugin', 'watcherplugin'
+)
+foreach ($required in $requiredPlugins) {
     if ($required -notin $names) { throw "Missing Win7 plugin $required" }
 }
-if ($plugins.Count -lt 31) { throw "Expected 30 official plugins and PsiMedia, got $($plugins.Count)" }
+if ('historykeeperplugin' -in $names) { throw "Unexpected retired HistoryKeeper plugin" }
 $files = @($plugins) + @(Get-ChildItem "$Stage/gstreamer-1.0" -Filter '*.dll' -File) +
     @(Get-ChildItem "$Stage" -Filter '*.dll' -File) + @(Get-Item "$Stage/gstreamer-runtime.txt")
 $root = (Resolve-Path $Stage).Path
