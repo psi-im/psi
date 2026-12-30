@@ -1,0 +1,27 @@
+# Optional public Wayland binding. Use a host scanner even for cross builds.
+function(psi_enable_wayland_idle target PSI_IDLE_DIR)
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        return()
+    endif()
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+        pkg_check_modules(PSI_WAYLAND QUIET IMPORTED_TARGET wayland-client)
+    endif()
+    find_program(PSI_WAYLAND_SCANNER wayland-scanner NO_CMAKE_FIND_ROOT_PATH)
+    if(NOT TARGET PkgConfig::PSI_WAYLAND OR NOT PSI_WAYLAND_SCANNER)
+        message(STATUS "Wayland idle notifications disabled (need wayland-client and wayland-scanner)")
+        return()
+    endif()
+    set(protocol "${PSI_IDLE_DIR}/ext-idle-notify-v1.xml")
+    set(header "${CMAKE_CURRENT_BINARY_DIR}/ext-idle-notify-v1-client.h")
+    set(code "${CMAKE_CURRENT_BINARY_DIR}/ext-idle-notify-v1-protocol.c")
+    add_custom_command(OUTPUT "${header}" "${code}"
+        COMMAND "${PSI_WAYLAND_SCANNER}" client-header "${protocol}" "${header}"
+        COMMAND "${PSI_WAYLAND_SCANNER}" private-code "${protocol}" "${code}"
+        DEPENDS "${protocol}" VERBATIM)
+    target_sources(${target} PRIVATE "${PSI_IDLE_DIR}/idle_wayland.cpp" "${header}" "${code}")
+    target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+    target_link_libraries(${target} PkgConfig::PSI_WAYLAND)
+    target_compile_definitions(${target} PRIVATE PSI_WAYLAND_IDLE)
+    message(STATUS "Wayland idle notifications enabled")
+endfunction()

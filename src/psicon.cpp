@@ -635,7 +635,8 @@ bool PsiCon::init()
         d->mainwin->show();
     }
 
-    connect(&d->idle, SIGNAL(secondsIdle(int)), SLOT(secondsIdle(int)));
+    connect(&d->idle, &Idle::secondsIdle, this, &PsiCon::secondsIdle);
+    connect(&d->idle, &Idle::idleUnavailable, this, [this] { d->idleSettings_.secondsIdle = 0; });
 
     // PopupDurationsManager
     d->popupManager = new PopupManager(this);
@@ -1496,9 +1497,9 @@ void PsiCon::optionChanged(const QString &option)
     if (d->idleSettings_.useAway || d->idleSettings_.useNotAvailable || d->idleSettings_.useOffline
         || d->idleSettings_.useIdleServer)
         d->idle.start();
-    else {
+    else if (d->idle.isActive()) {
         d->idle.stop();
-        d->idleSettings_.secondsIdle = 0;
+        secondsIdle(0);
     }
 
     if (option == QString::fromLatin1("options.ui.notifications.alert-style")) {

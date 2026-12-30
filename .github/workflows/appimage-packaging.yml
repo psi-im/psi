@@ -78,7 +78,7 @@ jobs:
             libgtk-3-0 libdbus-1-dev libasound2-dev libpulse-dev \
             libhttp-parser-dev libhunspell-dev libminizip-dev \
             libprotobuf-c-dev protobuf-c-compiler libsm-dev libssl-dev \
-            libtidy-dev libusrsctp-dev libxss-dev libx11-dev libxcb1-dev zlib1g-dev \
+            libtidy-dev libusrsctp-dev libxss-dev libwayland-dev libx11-dev libxcb1-dev zlib1g-dev \
             libsecret-1-dev libsasl2-dev libsasl2-modules \
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
             libgstreamer-plugins-bad1.0-dev gstreamer1.0-tools \

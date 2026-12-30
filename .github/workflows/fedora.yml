@@ -28,7 +28,7 @@ jobs:
             qt6-qtbase-devel qt6-qtmultimedia-devel qt6-qtsvg-devel \
             qt6-qttools-devel \
             glib2-devel gstreamer1-devel hunspell-devel \
-            libXScrnSaver-devel libidn-devel \
+            libXScrnSaver-devel wayland-devel libidn-devel \
             libomemo-c-devel libsrtp-devel \
             protobuf-c-devel usrsctp-devel
       - uses: actions/checkout@v4
