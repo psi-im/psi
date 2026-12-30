@@ -208,7 +208,7 @@ def shared_room(args, base, clients, processes, env):
     clients[0].send(f"<iq type='get' id='before'><pubsub xmlns='http://jabber.org/protocol/pubsub'>"
                     f"<items node='{legacy}.devicelist'/></pubsub></iq>")
     ids = [el.attrib["id"] for el in ET.fromstring(clients[0].iq("before")).iter("{"+legacy+"}device")]
-    if not ids or not devices_ready(clients[0], "omemo2"):
+    if not ids or not devices_ready(clients[0], args.profile):
         raise RuntimeError("Missing initial OMEMO devices")
 
     log = args.output / "shared.log"
@@ -220,6 +220,9 @@ def shared_room(args, base, clients, processes, env):
         if process.wait(timeout=135) or "UI-PROBE SHARED ROOM PASS" not in log.read_text():
             raise RuntimeError("Two-account OMEMO room failed")
     print("OMEMO_SHARED_ROOM_PASS", flush=True)
+    if args.profile == "legacy":
+        # The separate account cleanup regression verifies both sets of PEP nodes.
+        return
     (home / account_file).write_bytes(login)
     log = args.output / "cleanup-restart.log"
     with log.open("w") as output:

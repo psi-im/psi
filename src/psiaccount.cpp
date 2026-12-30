@@ -23,6 +23,7 @@
  *
  */
 
+#include "contactsettings.h"
 #include "psiaccount.h"
 #include "Certificates/CertificateDisplayDialog.h"
 #include "Certificates/CertificateHelpers.h"
@@ -499,6 +500,7 @@ public:
     Client                    *client      = nullptr;
     QPointer<LinkLocalService> serverless;
     std::optional<Status>      serverlessRestartStatus;
+    ContactSettings           *contactSettings = nullptr;
     PsiEncryptionController   *encryptionController = nullptr;
     QVariantMap                clientVersionInfo;
     FileSharingDeviceOpener   *fileSharingDeviceOpener = nullptr;
@@ -1246,6 +1248,7 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
     // create XMPP::Client
     d->client = new Client;
 
+    d->contactSettings = new ContactSettings(pathToProfile(activeProfile, ApplicationInfo::DataLocation), acc.id, this);
     d->encryptionController
         = new PsiEncryptionController(this, d->client, acc.encryptionMethods,
                                       pathToProfile(activeProfile, ApplicationInfo::DataLocation), acc.id, this);
@@ -1812,6 +1815,8 @@ bool PsiAccount::isServerless() const { return d->acc.type == UserAccount::Type:
 bool PsiAccount::isAvailable() const { return isConnected() && isActive() && loggedIn() && !isDisconnecting; }
 
 const QString &PsiAccount::name() const { return d->acc.name; }
+
+ContactSettings *PsiAccount::contactSettings() const { return d->contactSettings; }
 
 const QString &PsiAccount::id() const { return d->acc.id; }
 
@@ -2988,6 +2993,12 @@ int PsiAccount::currentConnectionErrorCondition() const { return d->currentConne
 void PsiAccount::client_rosterRequestFinished(bool success, int, const QString &)
 {
     if (success) {
+        if (d->contactSettings->hasRosterSettings()) {
+            QSet<QString> members;
+            for (const auto &item : std::as_const(d->client->roster()))
+                members.insert(item.jid().bare());
+            d->contactSettings->reconcileRoster(members);
+        }
         // printf("PsiAccount: [%s] roster retrieved ok.  %d entries.\n", name().latin1(), d->client->roster().count());
 
         // delete flagged items
@@ -3149,6 +3160,7 @@ void PsiAccount::client_rosterItemUpdated(const RosterItem &r)
 
 void PsiAccount::client_rosterItemRemoved(const RosterItem &r)
 {
+    d->contactSettings->rosterRemoved(r.jid().bare());
     UserListItem *u = d->userList.find(r.jid());
     if (!u)
         return;

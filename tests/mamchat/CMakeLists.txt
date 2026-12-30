@@ -5,8 +5,14 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 enable_testing()
 set(QT_DEFAULT_MAJOR_VERSION 6 CACHE STRING "Qt major version")
-find_package(Qt${QT_DEFAULT_MAJOR_VERSION} REQUIRED COMPONENTS Core Widgets Test Multimedia Network Sql Svg Xml)
+find_package(Qt${QT_DEFAULT_MAJOR_VERSION} REQUIRED COMPONENTS Core Concurrent Widgets Test Multimedia Network Sql Svg Xml)
 set(PSI_WIDGETS ${CMAKE_CURRENT_LIST_DIR}/../../src/widgets)
+
+add_executable(mam_contact_settings_test ContactSettingsTest.cpp ../../src/contactsettings.cpp)
+target_include_directories(mam_contact_settings_test PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../../src)
+target_link_libraries(mam_contact_settings_test PRIVATE Qt${QT_DEFAULT_MAJOR_VERSION}::Test
+    Qt${QT_DEFAULT_MAJOR_VERSION}::Sql Qt${QT_DEFAULT_MAJOR_VERSION}::Concurrent)
+add_test(NAME mam_contact_settings COMMAND mam_contact_settings_test)
 
 add_executable(mam_roster_csv_test RosterCsvTest.cpp ../../src/contactmanager/rostercsv.cpp)
 target_include_directories(mam_roster_csv_test PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../../src)

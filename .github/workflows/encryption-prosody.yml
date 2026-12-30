@@ -249,7 +249,7 @@ jobs:
           if [[ "$ENCRYPTION_SUITE" == all || "$ENCRYPTION_SUITE" == omemo ]]; then
             # Independent fresh server/profiles: a failing retention scenario
             # must not hide an upload failure or session-only regression.
-            cases+=(omemo2:shared-muc omemo2:muc-jingle omemo2:solo-muc)
+            cases+=(legacy:shared-muc omemo2:shared-muc omemo2:muc-jingle omemo2:solo-muc)
             for profile in legacy omemo2; do
               for scenario in self-chat no-upload over-limit files history session-only; do
                 cases+=("$profile:$scenario")
@@ -319,9 +319,10 @@ jobs:
               grep -F "OMEMO_UI_WIRE user01@localhost user02@localhost $ns" "$output/prosody.log" || failed=1
               grep -F "OMEMO_UI_WIRE user02@localhost user01@localhost $ns" "$output/prosody.log" || failed=1
             fi
+            if grep -F "OMEMO_UI_WRONG_ROOM_PROFILE" "$output/prosody.log"; then failed=1; fi
             if [[ "$scenario" == shared-muc ]]; then
               for user in user01 user02; do
-                grep -F "OMEMO_UI_MUC $user@localhost groupchat" "$output/prosody.log" || failed=1
+                grep -F "OMEMO_UI_MUC $user@localhost groupchat $ns" "$output/prosody.log" || failed=1
               done
             fi
             if [[ "$scenario" == solo-muc ]]; then

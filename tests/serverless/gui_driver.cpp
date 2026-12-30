@@ -973,6 +973,23 @@ public:
                 auto *menu = encryptionMenu(room);
                 if (!menu || !QMetaObject::invokeMethod(menu, "aboutToShow", Qt::DirectConnection))
                     return;
+                const auto profile = qEnvironmentVariable("PSI_UI_OMEMO_PROFILE");
+                auto *versions = menu->findChild<QMenu *>(QStringLiteral("omemoRoomVersionMenu"));
+                if (versions) {
+                    QAction *choice = nullptr;
+                    for (auto *action : versions->actions())
+                        if (action->data().toString() == profile)
+                            choice = action;
+                    if (!choice || !choice->isEnabled()) {
+                        fail("Missing room OMEMO profile");
+                        return;
+                    }
+                    if (!choice->isChecked()) {
+                        choice->trigger();
+                        // Rebuild next tick and require the per-account setting to stick.
+                        return;
+                    }
+                }
                 if (!hasEncryptionSelection(menu, QStringLiteral("omemo"))) {
                     for (auto *action : menu->actions()) {
                         if (action->isEnabled() && action->data().toString() == "omemo") {
@@ -980,6 +997,10 @@ public:
                             break;
                         }
                     }
+                    return;
+                }
+                if (!versions) {
+                    fail("Missing OMEMO version selector in Extra");
                     return;
                 }
             }
@@ -1011,6 +1032,13 @@ public:
             return;
         }
         qInfo("UI-PROBE SHARED ROOM PASS");
+        if (qEnvironmentVariable("PSI_UI_OMEMO_PROFILE") == "legacy") {
+            timer.stop();
+            for (auto *widget : QApplication::topLevelWidgets())
+                if (widget->inherits("MainWin"))
+                    QMetaObject::invokeMethod(widget, "closeProgram", Qt::QueuedConnection);
+            return;
+        }
         stage = 3;
     }
 

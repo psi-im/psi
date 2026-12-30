@@ -1334,6 +1334,13 @@ GCMainDlg::GCMainDlg(PsiAccount *pa, const Jid &j, TabManager *tabManager) :
             });
     connect(account()->encryptionController(), &PsiEncryptionController::methodsChanged,
             this, &GCMainDlg::updateEncryptionAction);
+    connect(account()->encryptionController(), &PsiEncryptionController::roomPolicyChanged, this,
+            [this](const QString &bare) {
+                if (bare == jid().bare()) {
+                    closeRoomEncryptionSession();
+                    updateEncryptionAction();
+                }
+            });
     connect(account()->encryptionController(), &PsiEncryptionController::methodStateChanged,
             this, [this](const QString &) { updateEncryptionAction(); });
     updateEncryptionAction();
@@ -3465,6 +3472,7 @@ void GCMainDlg::shareFiles(const QMimeData *data)
     for (const auto &info : methods)
         security.available = security.available || roomEncryptionError(info.id).isEmpty();
     security.selected = !initialMethod.isEmpty();
+    security.legacyFileExtension = controller->roomBodyOnly(jid(), initialMethod);
     security.omemoRoom = initialMethod == QStringLiteral("omemo");
     if (security.selected && !roomEncryptionError(initialMethod).isEmpty()) {
         appendSysMsg(tr("Cannot share files: the selected room encryption method is unavailable."), true);
@@ -3553,7 +3561,7 @@ QString GCMainDlg::roomEncryptionError(const QString &methodId) const
 {
     if (d->state != Private::Connected)
         return tr("The room is not connected");
-    return account()->encryptionController()->groupchatAvailabilityError(methodId, roomInfoKnown_,
+    return account()->encryptionController()->groupchatAvailabilityError(jid(), methodId, roomInfoKnown_,
                                                                           roomMembersOnly_, roomNonAnonymous_);
 }
 
@@ -3695,6 +3703,7 @@ void GCMainDlg::sendEncryptedGroupchat(const Message &message, const QString &me
     }
     XMPP::EncryptionContext context;
     context.recipients = members;
+    controller->configureGroupchat(jid(), methodId, context);
     if (MessageFileShares::requiresEncryption(message)) {
         if (!message.fileSharings().isEmpty() && !AesGcmUrl::parse(QUrl(message.body().trimmed())))
             context.requireFullContent = true;
@@ -3724,7 +3733,7 @@ void GCMainDlg::sendEncryptedGroupchat(const Message &message, const QString &me
         }
     }
     Message sent = message;
-    const bool addedOob = !controller->fileExtensionFallbackNeeded(jid(), methodId)
+    const bool addedOob = !controller->roomBodyOnly(jid(), methodId)
         && MessageFileShares::addMediaLinkOob(sent);
     if (addedOob)
         context.setBodyOnlyFallback();
@@ -3771,7 +3780,7 @@ void GCMainDlg::sendEncryptedGroupchat(const Message &message, const QString &me
         }
         const auto errorText = job->errorString();
         if (scope && allowTrustPrompt && job->error() == XMPP::EncryptionJob::Error::UntrustedIdentity) {
-            account()->encryptionController()->requestGroupchatTrustDecision(methodId, members, this, scope.data(),
+            account()->encryptionController()->requestGroupchatTrustDecision(jid(), methodId, members, this, scope.data(),
                 [this, scope, message, methodId, errorText](bool approved) {
                     if (!scope)
                         return;

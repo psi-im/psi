@@ -245,6 +245,8 @@ include(src.cmake)
 
 # Application-level bridge between Psi UI/plugin API and Iris encryption.
 list(APPEND SOURCES
+    ${CMAKE_CURRENT_SOURCE_DIR}/contactsettings.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/contactsettings.h
     ${CMAKE_CURRENT_SOURCE_DIR}/psiencryptioncontroller.cpp
 )
 list(APPEND HEADERS
