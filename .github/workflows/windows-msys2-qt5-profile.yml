@@ -85,25 +85,8 @@ jobs:
         id: deps
         uses: ./.github/actions/load-dependencies
 
-      - name: Exercise packaging on changes to the Win7 package
-        id: plan
-        shell: bash
-        env:
-          PACKAGE: ${{ inputs.package }}
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          set -euo pipefail
-          package="$PACKAGE"
-          if [[ -n "$BASE" ]]; then
-            changed=$(git diff --name-only "$BASE" HEAD -- packaging/windows/ dependencies.lock.json \
-              .github/workflows/windows-msys2-qt5-profile.yml cmake/modules/psi-plugin-sources.cmake \
-              cmake/modules/win32-prepare-deps.cmake cmake/modules/windows-{deploy,runtime}.cmake)
-            if [[ -n "$changed" ]]; then package=true; fi
-          fi
-          echo "package=$package" >> "$GITHUB_OUTPUT"
-
       - name: Fetch locked PsiMedia sources and Win7 SDK installer
-        if: steps.plan.outputs.package == 'true' && inputs.profile == 'legacy-win7'
+        if: inputs.package && inputs.profile == 'legacy-win7'
         uses: actions/checkout@v5
         with:
           repository: psi-im/psimedia
@@ -113,7 +96,7 @@ jobs:
 
       - name: Restore GStreamer installers
         id: gst-cache
-        if: steps.plan.outputs.package == 'true' && inputs.profile == 'legacy-win7'
+        if: inputs.package && inputs.profile == 'legacy-win7'
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/gst/installers
@@ -121,7 +104,7 @@ jobs:
 
       - name: Extract verified GStreamer SDK for Windows 7
         id: gst
-        if: steps.plan.outputs.package == 'true' && inputs.profile == 'legacy-win7'
+        if: inputs.package && inputs.profile == 'legacy-win7'
         shell: pwsh
         run: |
           if ('${{ inputs.arch }}' -eq 'x86') {
@@ -207,7 +190,7 @@ jobs:
           grep -Eq "^#define _WIN32_WINNT $winver([[:space:]]|$)" <<< "$macros"
           grep -Eq "^#define WINVER $winver([[:space:]]|$)" <<< "$macros"
 
-      - name: Build and package profile
+      - name: Build profile and run requested checks
         id: package
         shell: msys2 {0}
         env:
@@ -216,7 +199,7 @@ jobs:
           BUILD_TESTING: ${{ inputs.run_tests && 'ON' || 'OFF' }}
           RELEASE_VERSION: ${{ inputs.release_version }}
           MAKENSIS: ${{ steps.toolchain.outputs.makensis }}
-          PACKAGE_ENABLED: ${{ steps.plan.outputs.package == 'true' && 'ON' || 'OFF' }}
+          PACKAGE_ENABLED: ${{ inputs.package && 'ON' || 'OFF' }}
         run: |
           set -uo pipefail
           mkdir -p artifacts
@@ -240,7 +223,7 @@ jobs:
           exit "$status"
 
       - name: Verify packaged Win7 plugins and isolated GStreamer runtime
-        if: steps.package.outputs.success == 'true' && steps.plan.outputs.package == 'true' && inputs.profile == 'legacy-win7'
+        if: steps.package.outputs.success == 'true' && inputs.package && inputs.profile == 'legacy-win7'
         shell: pwsh
         run: |
           $sdk = if ('${{ inputs.arch }}' -eq 'x86') { $env:GSTREAMER_1_0_ROOT_MSVC_X86 } else { $env:GSTREAMER_1_0_ROOT_MSVC_X86_64 }
@@ -248,7 +231,7 @@ jobs:
           ./external/psimedia/ci/windows/check-gstreamer-runtime.ps1 -Stage package-msys2-legacy-win7 -Sdk $sdk
 
       - name: Upload release packages
-        if: steps.plan.outputs.package == 'true' && steps.package.outputs.success == 'true'
+        if: inputs.package && steps.package.outputs.success == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: psi-windows-${{ inputs.profile }}-${{ inputs.arch }}

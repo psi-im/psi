@@ -156,6 +156,7 @@ jobs:
     with:
       profile: legacy-win7
       package: true
+      run_tests: true
       release_version: ${{ needs.gate.outputs.version }}
 
   win7-x86:
@@ -278,6 +279,13 @@ jobs:
           import os
           import zipfile
           version = os.environ["VERSION"]
+          for arch in ("x64", "x86"):
+              with zipfile.ZipFile(f"psi-{version}-win7-{arch}.zip") as z:
+                  info = z.read("BUILD-INFO.txt").decode("utf-8-sig").splitlines()
+                  expected = {f"Psi version: {version}", f"Psi revision: {os.environ['GITHUB_SHA']}",
+                              f"Windows profile: legacy-win7 ({arch})"}
+                  if not expected.issubset(info) or not z.getinfo("psi.exe").file_size:
+                      raise SystemExit(f"Unexpected Win7 {arch} release payload")
           with zipfile.ZipFile(f"psi-{version}-win10-x64.zip") as z:
               prefix = f"Psi/versions/{version}/Psi/bin/"
               all_names = set(z.namelist())

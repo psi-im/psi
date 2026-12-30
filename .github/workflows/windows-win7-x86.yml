@@ -11,7 +11,7 @@ on:
         value: ${{ jobs.check.outputs.sdk_archive }}
     inputs:
       only_if_sdk_missing:
-        description: Skip packaging on master when the locked x86 SDK is already available
+        description: On master, only build and test a missing SDK without packaging Psi
         type: boolean
         default: false
       release_version:
@@ -41,7 +41,7 @@ jobs:
     with:
       profile: legacy-win7
       arch: x86
-      package: true
+      package: ${{ !inputs.only_if_sdk_missing }}
       run_tests: true
       release_version: ${{ inputs.release_version || '' }}
       use_sdk_artifact: ${{ needs.sdk.result == 'success' }}

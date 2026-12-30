@@ -259,8 +259,14 @@ class DependencyLockTests(unittest.TestCase):
         self.assertIn("add_library(qhttp", qhttp_cmake)
         self.assertIn("STATIC", qhttp_cmake)
         self.assertIn("target_compile_definitions(qhttp PUBLIC QHTTP_EXPORT)", qhttp_cmake)
-        self.assertIn("package: ${{ needs.preview-sdk.result == 'success' || github.event_name == 'workflow_dispatch' }}", win5)
+        self.assertIn("package: ${{ github.event_name == 'workflow_dispatch' }}", win5)
+        profile = (root / "windows-msys2-qt5-profile.yml").read_text()
+        self.assertIn("PACKAGE_ENABLED: ${{ inputs.package && 'ON' || 'OFF' }}", profile)
+        self.assertNotIn("steps.plan.outputs.package", profile)
+        self.assertIn("RELEASE_VERSION: ${{ inputs.release_version }}", profile)
         x86 = (root / "windows-win7-x86.yml").read_text()
+        self.assertIn("package: ${{ !inputs.only_if_sdk_missing }}", x86)
+        self.assertIn("release_version: ${{ inputs.release_version || '' }}", x86)
         self.assertNotIn("pull_request:", x86)
         self.assertNotIn("  push:", x86)
         self.assertIn("  workflow_dispatch:", x86)
@@ -275,6 +281,13 @@ class DependencyLockTests(unittest.TestCase):
             self.assertIn("name: psi-windows-legacy-win7-x64", win7)
             self.assertIn("uses: ./.github/workflows/windows-win7-x86.yml", win7)
             self.assertIn("name: psi-windows-legacy-win7-x86", win7)
+        for job in ("win7", "win7-x86"):
+            block = release.split(f"\n  {job}:\n", 1)[1].split("\n\n", 1)[0]
+            self.assertIn("release_version: ${{ needs.gate.outputs.version }}", block)
+        self.assertIn('version_args=("-DPSI_VERSION=$RELEASE_VERSION")',
+                      (ROOT / "packaging/windows/build_profile.sh").read_text())
+        self.assertLess(release.index('Windows profile: legacy-win7 ({arch})'),
+                        release.index('gh release create "$VERSION"'))
         self.assertIn("run_tests: true", win5)
         self.assertIn("package: false", win6)
         self.assertIn("ccache", (root / "windows-msvc-qt6-profile.yml").read_text())
