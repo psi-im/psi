@@ -30,6 +30,15 @@ public:
     bool needsOmemoImport() const { return !omemoImported_; }
     void importOmemo(const QSet<QString> &enabled, const QSet<QString> &disabled);
 
+    enum class AutoJoin { Server, OnlyHere, ExceptHere };
+    struct Bookmark {
+        AutoJoin policy = AutoJoin::Server;
+        QString nick;
+    };
+    bool migrateBookmarks(const QHash<QString, QString> &local, const QSet<QString> &ignored);
+    Bookmark bookmark(const QString &room) const { return bookmarks_.value(room); }
+    bool setBookmark(const QString &room, AutoJoin policy, const QString &nick = {});
+
     bool alwaysVisible(const QString &bare) const { return visible_.contains(bare); }
     void setAlwaysVisible(const QString &bare, bool visible);
     bool historyEnabled(const QString &room) const { return history_.contains(room); }
@@ -78,6 +87,8 @@ private:
 
     void setFlag(QSet<QString> &column, const QString &key, const QString &bare, bool enabled, Lifetime life);
     void importFlags(const QHash<QString, quint8> &flags, const QString &key);
+    QHash<QString, Bookmark> bookmarks_;
+    bool bookmarksImported_ = false;
     bool accountImported_ = false;
     bool omemoImported_ = false;
     bool readFailed_ = false;

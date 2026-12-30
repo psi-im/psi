@@ -95,11 +95,25 @@ and does not write to the unreadable database.
 - Room history logging survives leaving a room. Removing the bookmark
   still clears the flag. This preference does not move or delete messages.
 
+### Device-local conference bookmarks
+
+Only the two local autojoin overrides move into contact settings. They have
+their own import marker so profiles upgraded before this change still import
+both lists. The key is the canonical bare room JID within one account.
+An absent row follows the server. A local-only entry keeps its optional
+nickname, including slashes, and takes precedence over an exclusion. As
+before, the current server bookmark supplies the actual join nickname and
+password. The stored local nickname is never copied over a server edit.
+
+Roster changes and temporary absence from the server list do not clear
+overrides. Explicitly removing the bookmark locally clears its override and
+history preference. If contact settings cannot be read, skip automatic joins
+because a local exclusion could be missing. Manual joins remain available.
+
 ## Other local data
 
 | Data | Existing owner and key | Recommendation |
 | --- | --- | --- |
-| Local autojoin and exceptions | Account `muc-bookmarks` and `muc-bookmarks-ignore` | Coordinate with server bookmarks. A local entry may contain a nick in the resource. |
 | Manual avatar | `AvatarCache::importManualAvatar` in `src/avatars.cpp`, bare JID shared across the profile | Keep image data in the avatar cache. Decide whether overrides should remain shared before moving any reference. |
 | Resource selection exceptions | `PsiChatDlg` reads the profile-wide comma-separated `options.ui.chat.default-jid-mode-ignorelist` | A bare-JID exception to automatic resource selection. Keep its profile-wide scope unless explicitly changing the behavior. |
 | Custom status icons | `PsiIconset` applies `options.iconsets.custom-status` regular expressions to bare JIDs | Keep matching rules separate from individual overrides. |

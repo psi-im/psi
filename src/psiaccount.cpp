@@ -500,6 +500,7 @@ public:
     Client                    *client      = nullptr;
     QPointer<LinkLocalService> serverless;
     std::optional<Status>      serverlessRestartStatus;
+    bool bookmarksMigrated = false;
     bool contactOptionsMigrated = false;
     ContactSettings           *contactSettings = nullptr;
     PsiEncryptionController   *encryptionController = nullptr;
@@ -1190,6 +1191,32 @@ PsiAccount *PsiAccount::create(const UserAccount &acc, PsiContactList *parent, T
 
 void PsiAccount::init() { }
 
+static bool migrateLocalBookmarks(ContactSettings *settings, const UserAccount &acc)
+{
+    QHash<QString, QString> local;
+    QSet<QString> ignored;
+    bool valid = true;
+    for (const auto &entry : acc.localMucBookmarks) {
+        const Jid jid(entry);
+        if (!jid.isValid() || jid.bare().isEmpty()) {
+            valid = false;
+            continue;
+        }
+        if (!local.contains(jid.bare()) || local.value(jid.bare()).isEmpty())
+            local.insert(jid.bare(), jid.resource());
+    }
+    for (const auto &entry : acc.ignoreMucBookmarks) {
+        const Jid jid(entry);
+        if (!jid.isValid() || jid.bare().isEmpty() || !jid.resource().isEmpty() || jid.bare() != entry) {
+            valid = false;
+            continue;
+        }
+        ignored.insert(entry);
+    }
+    // Keep malformed source data in XML, even if the valid rows committed.
+    return settings->migrateBookmarks(local, ignored) && valid;
+}
+
 PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManager *tabManager) : QObject(parent)
 {
     d = new Private(this);
@@ -1223,6 +1250,7 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
     d->client = new Client;
 
     d->contactSettings = new ContactSettings(pathToProfile(activeProfile, ApplicationInfo::DataLocation), acc.id, this);
+    d->bookmarksMigrated = migrateLocalBookmarks(d->contactSettings, acc);
     d->contactOptionsMigrated = d->contactSettings->migrateAccount(
         acc.encryptionMethods, acc.alwaysVisibleContacts, acc.mucHistoryRooms, acc.pgpEnabledChats, acc.pgpDisabledChats);
     d->encryptionController
@@ -1964,6 +1992,10 @@ void PsiAccount::setUserAccount(const UserAccount &_acc)
     d->acc = acc;
     // An account editor may have opened before migration. Its snapshot
     // must never overwrite a newer per-contact choice.
+    if (d->bookmarksMigrated) {
+        d->acc.localMucBookmarks.clear();
+        d->acc.ignoreMucBookmarks.clear();
+    }
     if (d->contactOptionsMigrated) {
         d->acc.encryptionMethods.clear();
         d->acc.alwaysVisibleContacts.clear();
@@ -3077,7 +3109,8 @@ void PsiAccount::bookmarksAvailabilityChanged()
 void PsiAccount::autoJoinBookmark(const ConferenceBookmark &bookmark)
 {
     const Jid room(bookmark.jid().bare());
-    if (!bookmark.needJoin() || findDialog<GCMainDlg *>(room))
+    // A missing local exclusion after a failed read must not cause a join.
+    if (d->contactSettings->readFailed() || !bookmark.needJoin() || findDialog<GCMainDlg *>(room))
         return;
     const auto contacts = findRelevant(Jid(QString(), room.domain()));
     if (contacts.isEmpty() || !contacts[0]->isTransport() || !contacts[0]->resourceList().isEmpty())
@@ -3228,7 +3261,8 @@ void PsiAccount::client_resourceAvailable(const Jid &j, const Resource &r)
             profileAnimateNick(u->jid());
 
 #ifdef GROUPCHAT
-        if (u->isTransport()) {
+        if (u->isTransport() && !d->contactSettings->readFailed() && d->bookmarkManager->isAvailable()
+            && PsiOptions::instance()->getOption("options.muc.bookmarks.auto-join").toBool()) {
             for (const ConferenceBookmark &c : d->bookmarkManager->conferences()) {
                 Jid cj = c.jid().withResource(QString());
                 if (u->jid().domain() == cj.domain() && !findDialog<GCMainDlg *>(cj) && c.needJoin()) {
@@ -7063,14 +7097,6 @@ void PsiAccount::groupChatLeave(const QString &host, const QString &room)
         delete u;
     }
 }
-
-void PsiAccount::setLocalMucBookmarks(const QStringList &sl) { d->acc.localMucBookmarks = sl; }
-
-void PsiAccount::setIgnoreMucBookmarks(const QStringList &sl) { d->acc.ignoreMucBookmarks = sl; }
-
-QStringList PsiAccount::localMucBookmarks() const { return d->acc.localMucBookmarks; }
-
-QStringList PsiAccount::ignoreMucBookmarks() const { return d->acc.ignoreMucBookmarks; }
 
 bool PsiAccount::mucHistoryEnabled(const Jid &room) const
 {

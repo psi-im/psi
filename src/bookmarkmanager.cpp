@@ -130,21 +130,16 @@ void BookmarkManager::syncUrls()
 
 void BookmarkManager::syncConferences()
 {
-    QSet<QString> localOnly;
-    for (const auto &entry : d->account->localMucBookmarks()) {
-        const XMPP::Jid local(entry);
-        if (local.isValid())
-            localOnly.insert(local.bare());
-    }
-    const auto ignored = d->account->ignoreMucBookmarks();
+    const auto *settings = d->account->contactSettings();
     QList<ConferenceBookmark> rooms;
     for (const auto &native : d->protocol->conferences()) {
         ConferenceBookmark bookmark(native.name(), native.room(),
             native.autoJoin() ? ConferenceBookmark::Always : ConferenceBookmark::Never,
             native.nick(), native.password());
-        if (localOnly.contains(native.room().bare()))
+        const auto policy = settings->bookmark(native.room().bare()).policy;
+        if (policy == ContactSettings::AutoJoin::OnlyHere)
             bookmark.setAutoJoin(ConferenceBookmark::OnlyThisComputer);
-        else if (ignored.contains(native.room().bare()))
+        else if (policy == ContactSettings::AutoJoin::ExceptHere)
             bookmark.setAutoJoin(ConferenceBookmark::ExceptThisComputer);
         bookmark.setStoreHistory(d->account->mucHistoryEnabled(native.room()));
         rooms.append(bookmark);
@@ -162,58 +157,39 @@ void BookmarkManager::updateLocalPreferences(const QList<ConferenceBookmark> &ba
     for (const auto &room : baseline)
         old.insert(room.jid().bare(), room);
 
-    auto local = d->account->localMucBookmarks();
-    auto ignored = d->account->ignoreMucBookmarks();
+    using Join = ContactSettings::AutoJoin;
     auto *settings = d->account->contactSettings();
-    bool historyChanged = false;
     bool changed = false;
-    const auto update = [&local, &ignored, &changed](const QString &id,
-                                                     const ConferenceBookmark *room) {
-        for (auto it = local.begin(); it != local.end();) {
-            if (XMPP::Jid(*it).bare() == id) {
-                it = local.erase(it);
-                changed = true;
-            } else {
-                ++it;
-            }
-        }
-        if (ignored.removeAll(id))
-            changed = true;
-        if (room) {
-            if (room->autoJoin() == ConferenceBookmark::OnlyThisComputer) {
-                local.append(room->jid().withResource(room->nick()).full());
-                changed = true;
-            } else if (room->autoJoin() == ConferenceBookmark::ExceptThisComputer) {
-                ignored.append(id);
-                changed = true;
-            }
-        }
-    };
-
     QSet<QString> requested;
     for (const auto &room : edited) {
         const QString id = room.jid().bare();
         requested.insert(id);
         const auto prev = old.constFind(id);
-        if (prev == old.cend() || !(prev.value() == room))
-            update(id, &room);
-        if (prev == old.cend() || prev.value().storeHistory() != room.storeHistory()) {
-            historyChanged |= settings->historyEnabled(id) != room.storeHistory();
+        // A stale dialog editing a title or history must not overwrite
+        // a concurrent change to the local autojoin policy or saved nick.
+        if (prev == old.cend() || prev->autoJoin() != room.autoJoin()
+            || (room.autoJoin() == ConferenceBookmark::OnlyThisComputer && prev->nick() != room.nick())) {
+            auto policy = Join::Server;
+            if (room.autoJoin() == ConferenceBookmark::OnlyThisComputer)
+                policy = Join::OnlyHere;
+            else if (room.autoJoin() == ConferenceBookmark::ExceptThisComputer)
+                policy = Join::ExceptHere;
+            changed |= settings->setBookmark(id, policy, room.nick());
+        }
+        if (prev == old.cend() || prev->storeHistory() != room.storeHistory()) {
+            changed |= settings->historyEnabled(id) != room.storeHistory();
             settings->setHistoryEnabled(id, room.storeHistory());
         }
     }
     for (const auto &room : baseline) {
-        if (!requested.contains(room.jid().bare())) {
-            update(room.jid().bare(), nullptr);
-            historyChanged |= settings->historyEnabled(room.jid().bare());
-            settings->setHistoryEnabled(room.jid().bare(), false);
+        const auto id = room.jid().bare();
+        if (!requested.contains(id)) {
+            changed |= settings->setBookmark(id, Join::Server);
+            changed |= settings->historyEnabled(id);
+            settings->setHistoryEnabled(id, false);
         }
     }
-    if (changed) {
-        d->account->setLocalMucBookmarks(local);
-        d->account->setIgnoreMucBookmarks(ignored);
-    }
-    if (changed || historyChanged)
+    if (changed)
         syncConferences();
 }
 

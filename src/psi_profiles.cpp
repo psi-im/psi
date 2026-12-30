@@ -115,6 +115,8 @@ void UserAccount::reset()
 
     alwaysVisibleContacts.clear();
     encryptionMethods.clear();
+    localMucBookmarks.clear();
+    ignoreMucBookmarks.clear();
     mucHistoryRooms.clear();
     pgpKnownKeys.clear();
     pgpEnabledChats.clear();
@@ -301,8 +303,8 @@ void UserAccount::fromOptions(OptionsTree *o, QString base)
     }
 
     alwaysVisibleContacts = o->getOption(base + ".always-visible-contacts", QStringList()).toStringList();
-    localMucBookmarks     = o->getOption(base + ".muc-bookmarks").toStringList();
-    ignoreMucBookmarks    = o->getOption(base + ".muc-bookmarks-ignore").toStringList();
+    localMucBookmarks     = o->getOption(base + ".muc-bookmarks", QStringList()).toStringList();
+    ignoreMucBookmarks    = o->getOption(base + ".muc-bookmarks-ignore", QStringList()).toStringList();
     mucHistoryRooms       = o->getOption(base + ".muc-history-rooms", QStringList()).toStringList();
 }
 
@@ -475,8 +477,10 @@ void UserAccount::toOptions(OptionsTree *o, QString base)
 
     if (!alwaysVisibleContacts.isEmpty())
         o->setOption(base + ".always-visible-contacts", alwaysVisibleContacts);
-    o->setOption(base + ".muc-bookmarks", localMucBookmarks);
-    o->setOption(base + ".muc-bookmarks-ignore", ignoreMucBookmarks);
+    if (!localMucBookmarks.isEmpty())
+        o->setOption(base + ".muc-bookmarks", localMucBookmarks);
+    if (!ignoreMucBookmarks.isEmpty())
+        o->setOption(base + ".muc-bookmarks-ignore", ignoreMucBookmarks);
     if (!mucHistoryRooms.isEmpty())
         o->setOption(base + ".muc-history-rooms", mucHistoryRooms);
 }

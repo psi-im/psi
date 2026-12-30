@@ -16,6 +16,8 @@
 namespace {
 using Life = ContactSettings::Lifetime;
 const QString visibleKey = QStringLiteral("roster.always-visible");
+const QString bookmarkKey = QStringLiteral("muc.autojoin");
+const QString bookmarkMarker = QStringLiteral("import.bookmarks-v1");
 const QString historyKey = QStringLiteral("muc.store-history");
 const QString methodKey = QStringLiteral("encryption.method");
 const QString pgpKey = QStringLiteral("legacy.pgp");
@@ -122,7 +124,19 @@ void ContactSettings::load()
         }
         if (column.first.isEmpty()) {
             const int code = entry.value.toInt();
-            if (column.second == accountMarker)
+            if (column.second == bookmarkMarker)
+                bookmarksImported_ = entry.value.toBool();
+            else if (column.second == bookmarkKey) {
+                // Empty list excludes this device. A single (possibly empty)
+                // nickname enables local autojoin. No row follows the server.
+                const auto names = entry.value.toStringList();
+                if (entry.value.userType() != QMetaType::QStringList || names.size() > 1)
+                    readFailed_ = true;
+                else if (names.isEmpty())
+                    bookmarks_.insert(bare, { AutoJoin::ExceptHere, {} });
+                else
+                    bookmarks_.insert(bare, { AutoJoin::OnlyHere, names.first() });
+            } else if (column.second == accountMarker)
                 accountImported_ = entry.value.toBool();
             else if (column.second == omemoMarker)
                 omemoImported_ = entry.value.toBool();
@@ -171,6 +185,46 @@ void ContactSettings::setFlag(QSet<QString> &column, const QString &key, const Q
     else
         column.remove(bare);
     record({ { QStringLiteral(""), key }, bare }, enabled ? Entry { true, life } : Entry {});
+}
+
+bool ContactSettings::setBookmark(const QString &room, AutoJoin policy, const QString &nick)
+{
+    const auto old = bookmark(room);
+    if (room.isEmpty() || (old.policy == policy && (policy != AutoJoin::OnlyHere || old.nick == nick)))
+        return false;
+    Entry entry;
+    if (policy == AutoJoin::Server) {
+        bookmarks_.remove(room);
+    } else {
+        QStringList names;
+        if (policy == AutoJoin::OnlyHere)
+            names.append(nick);
+        bookmarks_.insert(room, { policy, names.value(0) });
+        entry = { names, Life::Persistent };
+    }
+    record({ { QStringLiteral(""), bookmarkKey }, room }, entry);
+    return true;
+}
+
+bool ContactSettings::migrateBookmarks(const QHash<QString, QString> &local, const QSet<QString> &ignored)
+{
+    if (readFailed_)
+        return false;
+    if (bookmarksImported_ || (local.isEmpty() && ignored.isEmpty()))
+        return true;
+
+    // The legacy model checked the local list before the exclusion list.
+    for (auto it = local.cbegin(); it != local.cend(); ++it)
+        if (!bookmarks_.contains(it.key()))
+            setBookmark(it.key(), AutoJoin::OnlyHere, it.value());
+    for (const auto &room : ignored)
+        if (!bookmarks_.contains(room))
+            setBookmark(room, AutoJoin::ExceptHere);
+    if (file_.isEmpty())
+        return false;
+    record({ { QStringLiteral(""), bookmarkMarker }, QStringLiteral("-") }, { true, Life::Persistent });
+    bookmarksImported_ = flush();
+    return bookmarksImported_;
 }
 
 void ContactSettings::setAlwaysVisible(const QString &bare, bool visible)

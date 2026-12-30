@@ -333,6 +333,8 @@ def run(args, base):
                     ET.SubElement(entry, ns + "key", type="QString").text = jid
                     ET.SubElement(entry, ns + "method", type="QString").text = method
                 for key, jid in (("pgp-enabled-chats", "plain@localhost"),
+                                 ("muc-bookmarks", "local@rooms.localhost/Nick/One"),
+                                 ("muc-bookmarks-ignore", "ignored@rooms.localhost"),
                                  ("muc-history-rooms", "archived@rooms.localhost")):
                     group = ET.SubElement(account, ns + key, type="QStringList")
                     ET.SubElement(group, ns + "item").text = jid
@@ -913,7 +915,8 @@ def run(args, base):
         if args.shared_muc:
             expected = {("encryption.method", "migration@localhost"), ("encryption.method", "plain@localhost"),
                         ("legacy.pgp", "plain@localhost"), ("muc.store-history", "archived@rooms.localhost"),
-                        ("import.accounts-v1", "-")}
+                        ("muc.autojoin", "local@rooms.localhost"), ("muc.autojoin", "ignored@rooms.localhost"),
+                        ("import.bookmarks-v1", "-"), ("import.accounts-v1", "-")}
             for role in roles:
                 database, = (base / role).rglob("contacts-*.sqlite")
                 with sqlite3.connect(f"file:{database.resolve()}?mode=ro", uri=True) as db:

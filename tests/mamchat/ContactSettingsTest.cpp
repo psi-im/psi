@@ -10,6 +10,49 @@ class ContactSettingsTest : public QObject {
     Q_OBJECT
     const QString room = "room@conference.example.org";
 private slots:
+    void localBookmarks()
+    {
+        QTemporaryDir dir;
+        using Join = ContactSettings::AutoJoin;
+        const QString second = "second@example.org", third = "third@example.org";
+        const QString nick = QString::fromUtf8("Nick / ☕");
+        const auto migrate = [&](ContactSettings &s) {
+            return s.migrateBookmarks({ { room, nick }, { second, {} } }, { room, third });
+        };
+        {
+            ContactSettings s(dir.path(), "a");
+            QVERIFY(s.migrateAccount({}, {}, { room }, {}, {}));
+        }
+        {
+            ContactSettings s(dir.path(), "a");
+            QVERIFY(migrate(s));
+            s.reconcileRoster({});
+            QVERIFY(s.historyEnabled(room));
+        }
+        {
+            ContactSettings s(dir.path(), "a");
+            QCOMPARE(s.bookmark(room).policy, Join::OnlyHere);
+            QCOMPARE(s.bookmark(room).nick, nick);
+            QCOMPARE(s.bookmark(second).policy, Join::OnlyHere);
+            QVERIFY(s.bookmark(second).nick.isEmpty());
+            QCOMPARE(s.bookmark(third).policy, Join::ExceptHere);
+            QVERIFY(!s.setBookmark(room, Join::OnlyHere, nick));
+            QVERIFY(s.setBookmark(room, Join::OnlyHere, "Edited"));
+            QVERIFY(s.setBookmark(second, Join::ExceptHere));
+            QVERIFY(s.setBookmark(third, Join::Server));
+            QVERIFY(s.flush());
+        }
+        {
+            ContactSettings s(dir.path(), "a");
+            QVERIFY(migrate(s)); // Simulate stale XML after a committed migration.
+            QCOMPARE(s.bookmark(room).nick, QString("Edited"));
+            QCOMPARE(s.bookmark(second).policy, Join::ExceptHere);
+            QCOMPARE(s.bookmark(third).policy, Join::Server);
+        }
+        ContactSettings other(dir.path(), "b");
+        QCOMPARE(other.bookmark(room).policy, Join::Server);
+    }
+
     void migrateAndReopen()
     {
         QTemporaryDir dir;
@@ -83,6 +126,7 @@ private slots:
         db.close();
         ContactSettings s(dir.path(), "a");
         QVERIFY(s.readFailed());
+        QVERIFY(!s.migrateBookmarks({ { room, "nick" } }, {}));
         QVERIFY(!s.migrateAccount({ { room, QString() } }, {}, {}, {}, {}));
         QVERIFY(!s.encryptionMethod(room));
         QVERIFY(s.setEncryptionMethod(room, "omemo"));
