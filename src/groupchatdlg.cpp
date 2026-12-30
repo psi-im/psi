@@ -3856,10 +3856,15 @@ TabbableWidget::State GCMainDlg::state() const
 
 int GCMainDlg::unreadMessageCount() const { return d->pending; }
 
+int GCMainDlg::unreadIncomingCount() const
+{
+    // The tab counter clears on activation, even if the unread tail is still off screen.
+    return nativeTimeline_ ? qMax(d->pending, nativeTimeline_->unreadIncomingCount()) : d->pending;
+}
+
 bool GCMainDlg::hasUnreadIncoming() const
 {
-    return d->pending > 0
-        || (nativeTimeline_ && (nativeTimeline_->unreadIncomingCount() > 0 || nativeTimeline_->hasUnreadTail()));
+    return unreadIncomingCount() > 0 || (nativeTimeline_ && nativeTimeline_->hasUnreadTail());
 }
 
 void GCMainDlg::setStatusTabIcon(int status) { setTabIcon(PsiIconset::instance()->statusPtr(jid(), status)->icon()); }

@@ -1,5 +1,6 @@
 #include "TrayBadgePainter.h"
 #include "TrayBadgePolicy.h"
+#include "tools/mac_dock/mac_dock.h"
 
 #include <QImage>
 #include <QPixmap>
@@ -10,6 +11,16 @@ using namespace Mattermost;
 class TrayBadgePainterTest : public QObject {
     Q_OBJECT
 private slots:
+    void dockRoomHighlightsAreAlreadyQueued()
+    {
+        // Two direct messages, two room highlights, and three ordinary room messages.
+        const int queued = 4;
+        QCOMPARE(queued + MacDock::additionalRoomMessages(5, 2), 7);
+        QCOMPARE(MacDock::additionalRoomMessages(2, 2), 0);
+        QCOMPARE(MacDock::additionalRoomMessages(0, 1), 0);
+        QCOMPARE(MacDock::additionalRoomMessages(3, 0), 3);
+    }
+
     void badgePriority()
     {
         QCOMPARE(trayBadgeKind(0, false), TrayBadgeKind::None);

@@ -34,6 +34,9 @@
 #include "globalstatusmenu.h"
 #include "iris/xmpp_serverinfomanager.h"
 #include "mainwin_p.h"
+#ifdef Q_OS_MACOS
+#include "mac_dock/mac_dock.h"
+#endif
 #include "mooddlg.h"
 #include "psiaccount.h"
 #include "psiapplication.h"
@@ -1780,6 +1783,21 @@ QString MainWin::numEventsString(int x) const
 
 void MainWin::updateTray()
 {
+#ifdef Q_OS_MACOS
+    // The Dock remains available when the optional system tray icon is disabled.
+    int badge = d->psi->contactList()->queueCount();
+#ifdef GROUPCHAT
+    if (PsiOptions::instance()->getOption("options.ui.notifications.dock-all-groupchat-messages").toBool()) {
+        for (PsiAccount *account : d->psi->contactList()->enabledAccounts()) {
+            const auto queued = account->eventQueue()->groupChatCounts();
+            for (GCMainDlg *room : account->findAllDialogs<GCMainDlg *>())
+                badge += MacDock::additionalRoomMessages(room->unreadIncomingCount(), queued.value(room->jid().bare()));
+        }
+    }
+#endif
+    MacDock::overlay(badge ? QString::number(badge) : QString());
+#endif
+
     if (!d->tray)
         return;
 

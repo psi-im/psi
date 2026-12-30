@@ -5,6 +5,12 @@
 
 class MacDock {
 public:
+    // Highlights are already included in the account event queue.
+    static int additionalRoomMessages(int unread, int queuedHighlights)
+    {
+        return qMax(0, unread - queuedHighlights);
+    }
+
     static void startBounce();
     static void stopBounce();
     static void overlay(const QString &text = QString());

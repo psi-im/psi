@@ -713,6 +713,20 @@ int EventQueue::nextId() const
 
 int EventQueue::count() const { return list_.count(); }
 
+QHash<QString, int> EventQueue::groupChatCounts() const
+{
+    QHash<QString, int> counts;
+    for (const auto *item : list_) {
+        const auto event = item->event();
+        if (event->type() != PsiEvent::Message)
+            continue;
+        const auto message = event.staticCast<MessageEvent>();
+        if (message->message().displayMessage().type() == Message::Type::Groupchat)
+            ++counts[message->from().bare()];
+    }
+    return counts;
+}
+
 int EventQueue::contactCount() const
 {
     QSet<QString> set;

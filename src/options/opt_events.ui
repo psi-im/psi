@@ -93,6 +93,16 @@
     </widget>
    </item>
    <item>
+    <widget class="QCheckBox" name="ck_dockAllGroupchat">
+     <property name="text">
+      <string>Count all unread group chat messages in the Dock badge</string>
+     </property>
+     <property name="toolTip">
+      <string>When disabled, only group chat highlights in the event queue count toward the badge. This does not change sounds or alerts.</string>
+     </property>
+    </widget>
+   </item>
+   <item>
     <layout class="QHBoxLayout">
      <property name="spacing">
       <number>6</number>

@@ -112,6 +112,7 @@ public:
     // reimplemented
     virtual TabbableWidget::State state() const;
     virtual int                   unreadMessageCount() const;
+    int                           unreadIncomingCount() const;
     bool                          hasUnreadIncoming() const;
     const QString                &getDisplayName() const;
     virtual QString               desiredCaption() const;

@@ -1617,14 +1617,8 @@ void PsiCon::queueChanged()
         nextAnim = PsiIconset::instance()->event2icon(pa->eventQueue()->peekNext());
 
 #ifdef Q_OS_MACOS
-    {
-        // Update the event count
-        MacDock::overlay(nextAmount ? QString::number(nextAmount) : QString());
-
-        if (!nextAmount) {
-            MacDock::stopBounce();
-        }
-    }
+    if (!nextAmount)
+        MacDock::stopBounce();
 #endif
 
     d->mainwin->updateReadNext(nextAnim, nextAmount);
