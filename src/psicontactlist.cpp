@@ -17,6 +17,7 @@
  *
  */
 
+#include "contactsettings.h"
 #include "psicontactlist.h"
 
 #include "accountadddlg.h"
@@ -205,6 +206,7 @@ void PsiContactList::createAccount(const UserAccount &acc)
 void PsiContactList::removeAccount(PsiAccount *account)
 {
     emit accountRemoved(account);
+    account->contactSettings()->discardAccount();
     account->deleteQueueFile();
     delete account;
     emit saveAccounts();

@@ -33,6 +33,7 @@ list(APPEND PLUGINS_INCLUDES
     ${CMAKE_CURRENT_LIST_DIR}/include/nativechatrenderer.h
     ${CMAKE_CURRENT_LIST_DIR}/include/nativechatthemeprovider.h
     ${CMAKE_CURRENT_LIST_DIR}/include/optionaccessinghost.h
+    ${CMAKE_CURRENT_LIST_DIR}/include/contactsettingsaccessor.h
     ${CMAKE_CURRENT_LIST_DIR}/include/optionaccessor.h
     ${CMAKE_CURRENT_LIST_DIR}/include/pluginaccessinghost.h
     ${CMAKE_CURRENT_LIST_DIR}/include/pluginaccessor.h

@@ -3,6 +3,7 @@
  * Copyright (C) 2008  Maciej Niedzielski
  */
 
+#include "contactsettings.h"
 #include "pluginmanager.h"
 
 #include "accountincomingmessage.h"
@@ -974,6 +975,12 @@ void PluginManager::addAccount(PsiAccount *account, XMPP::Client *client)
     if (clients_.size() <= id)
         clients_.resize(id + 1);
     clients_[id] = client;
+
+    connect(account->contactSettings(), &ContactSettings::changed, this,
+            [this, id](const QString &owner, const QString &key, const QString &bare) {
+                if (auto *host = hosts_.value(owner))
+                    host->contactOptionChanged(id, bare, key);
+            });
 
     new StreamWatcher(client->rootTask(), this, id); // this StreamWatcher instance isn't stored anywhere
     // and probably leaks (if go(true) isn't called somewhere else)

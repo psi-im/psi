@@ -35,12 +35,17 @@ local function audit_message(event)
     local from, to = jid.bare(stanza.attr.from), jid.bare(stanza.attr.to)
     if to == "files@rooms.localhost" then
         local outer = tostring(stanza)
-        if outer:find("omemo-ui-", 1, true) or outer:find("psi-omemo-", 1, true)
+        if outer:find("shared-room-", 1, true) or outer:find("omemo-ui-", 1, true) or outer:find("psi-omemo-", 1, true)
             or outer:find("omemo-test-", 1, true) or stanza:get_child("replace", "urn:xmpp:message-correct:0") then
             module:log("error", "OMEMO_UI_PLAINTEXT_FILE %s %s", from, to)
         end
-        if stanza:get_child("encrypted", modern) then
-            module:log("info", "OMEMO_UI_MUC %s %s", from, stanza.attr.type)
+        for _, ns in ipairs({ modern, legacy }) do
+            if stanza:get_child("encrypted", ns) then
+                module:log("info", "OMEMO_UI_MUC %s %s %s", from, stanza.attr.type, ns)
+                if ns ~= expected then
+                    module:log("error", "OMEMO_UI_WRONG_ROOM_PROFILE %s %s", from, ns)
+                end
+            end
         end
         return
     end

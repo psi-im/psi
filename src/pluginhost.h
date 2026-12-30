@@ -20,6 +20,7 @@
 #include "iconfactoryaccessinghost.h"
 #include "iconset.h"
 #include "iqfilteringhost.h"
+#include "contactsettingsaccessor.h"
 #include "optionaccessinghost.h"
 #include "pluginaccessinghost.h"
 #include "popupaccessinghost.h"
@@ -50,6 +51,7 @@ class Provider;
 class PluginHost : public QObject,
                    public StanzaSendingHost,
                    public IqFilteringHost,
+                   public ContactSettingsAccessingHost,
                    public OptionAccessingHost,
                    public ShortcutAccessingHost,
                    public IconFactoryAccessingHost,
@@ -68,7 +70,7 @@ class PluginHost : public QObject,
                    public PluginAccessingHost,
                    public PsiMediaHost {
     Q_OBJECT
-    Q_INTERFACES(StanzaSendingHost IqFilteringHost OptionAccessingHost ShortcutAccessingHost IconFactoryAccessingHost
+    Q_INTERFACES(StanzaSendingHost IqFilteringHost ContactSettingsAccessingHost OptionAccessingHost ShortcutAccessingHost IconFactoryAccessingHost
                      ActiveTabAccessingHost ApplicationInfoAccessingHost AccountInfoAccessingHost PopupAccessingHost
                          ContactStateAccessingHost PsiAccountControllingHost EventCreatingHost ContactInfoAccessingHost
                              ContactCapabilitiesAccessingHost DirectMessageAccessingHost SoundAccessingHost EncryptionMethodAccessingHost
@@ -136,6 +138,11 @@ public:
     void addIqNamespaceFilter(const QRegularExpression &ns, IqNamespaceFilter *filter) override;
     void removeIqNamespaceFilter(const QString &ns, IqNamespaceFilter *filter) override;
     void removeIqNamespaceFilter(const QRegularExpression &ns, IqNamespaceFilter *filter) override;
+
+    QVariant contactOption(int account, const QString &jid, const QString &key) const override;
+    bool setContactOption(int account, const QString &jid, const QString &key, const QVariant &value,
+                          ContactSettingsAccessingHost::Lifetime lifetime, qint64 expires) override;
+    void contactOptionChanged(int account, const QString &jid, const QString &key);
 
     // OptionAccessingHost
     void     setPluginOption(const QString &option, const QVariant &value) override;

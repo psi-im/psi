@@ -8,6 +8,7 @@
  * of the License, or (at your option) any later version.
  */
 
+#include "contactsettings.h"
 #include "psiencryptioncontroller.h"
 #include "pluginmethodadapter.h"
 
@@ -69,6 +70,12 @@ QString decryptionRecoveryKey(const QString &methodId, const XMPP::EncryptionMet
 using PsiOmemo::needsManualTrustDecision;
 
 using PsiOmemo::formatFingerprint;
+
+XMPP::OmemoProtocol roomProtocol(PsiAccount *account, const XMPP::Jid &room)
+{
+    return account->contactSettings()->roomProfile(room.bare()) == ContactSettings::RoomProfile::Legacy
+        ? XMPP::OmemoProtocol::Legacy : XMPP::OmemoProtocol::Omemo2;
+}
 
 QString omemoProtocolText(XMPP::OmemoProtocols protocols)
 {
@@ -337,6 +344,11 @@ PsiEncryptionController::PsiEncryptionController(PsiAccount *account, XMPP::Clie
     Q_ASSERT(account_);
     Q_ASSERT(client_);
 
+    connect(account_->contactSettings(), &ContactSettings::changed, this,
+            [this](const QString &owner, const QString &key, const QString &bare) {
+                if (owner.isEmpty() && key == QLatin1String("omemo.room-profile"))
+                    emit roomPolicyChanged(bare);
+            });
     connect(client_->encryptionManager(), &XMPP::EncryptionManager::methodRegistered, this,
             [this](const QString &) { emit methodsChanged(); });
     connect(client_->encryptionManager(), &XMPP::EncryptionManager::methodUnregistered, this,
@@ -526,7 +538,31 @@ PsiEncryptionController::groupchatRequirements(const QString &methodId) const
         ? method->groupchatRequirements() : XMPP::EncryptionMethod::GroupchatRequirements {};
 }
 
-QString PsiEncryptionController::groupchatAvailabilityError(const QString &methodId, bool roomInfoKnown,
+bool PsiEncryptionController::roomBodyOnly(const XMPP::Jid &room, const QString &methodId) const
+{
+#ifdef IRIS_ENABLE_OMEMO
+    if (methodId == XMPP::OmemoEncryption::methodId())
+        return roomProtocol(account_, room) == XMPP::OmemoProtocol::Legacy;
+#endif
+    return fileExtensionFallbackNeeded(room, methodId);
+}
+
+void PsiEncryptionController::configureGroupchat(const XMPP::Jid &room, const QString &methodId,
+                                                 XMPP::EncryptionContext &context) const
+{
+#ifdef IRIS_ENABLE_OMEMO
+    if (methodId == XMPP::OmemoEncryption::methodId()) {
+        context.options.insert(QStringLiteral("omemoProtocol"),
+                               roomBodyOnly(room, methodId) ? QStringLiteral("legacy") : QStringLiteral("omemo2"));
+    }
+#else
+    Q_UNUSED(room)
+    Q_UNUSED(methodId)
+    Q_UNUSED(context)
+#endif
+}
+
+QString PsiEncryptionController::groupchatAvailabilityError(const XMPP::Jid &room, const QString &methodId, bool roomInfoKnown,
                                                              bool membersOnly, bool nonAnonymous) const
 {
     using Method = XMPP::EncryptionMethod;
@@ -543,12 +579,16 @@ QString PsiEncryptionController::groupchatAvailabilityError(const QString &metho
         return tr("This encryption method requires a non-anonymous room");
 #ifdef IRIS_ENABLE_OMEMO
     if (method == omemo_) {
-        const auto state = omemo_->profileState(XMPP::OmemoProtocol::Omemo2);
+        const auto protocol = roomProtocol(account_, room);
+        const auto state = omemo_->profileState(protocol);
+        const auto name = omemoProtocolText(protocol);
         if (state == XMPP::OmemoEncryption::ProfileState::ServerUnsupported)
-            return tr("This account's server cannot publish OMEMO 2 keys for groupchat");
+            return tr("This account's server cannot publish %1 keys for groupchat").arg(name);
         if (state != XMPP::OmemoEncryption::ProfileState::Ready)
-            return tr("The OMEMO 2 profile is not ready for groupchat");
+            return tr("The %1 profile is not ready for groupchat").arg(name);
     }
+#else
+    Q_UNUSED(room)
 #endif
     return {};
 }
@@ -602,7 +642,14 @@ QMenu *PsiEncryptionController::populateMethodMenu(
                     }
                 }
             });
-    if (current.isEmpty())
+    // A legacy-only server needs a way to choose Legacy before enabling OMEMO.
+    bool preselect = false;
+#ifdef IRIS_ENABLE_OMEMO
+    preselect = groupchat && current.isEmpty() && omemo_
+        && !omemo_->readyProtocols().testFlag(roomProtocol(account_, jid))
+        && omemo_->readyProtocols().testFlag(XMPP::OmemoProtocol::Legacy);
+#endif
+    if (current.isEmpty() && !preselect)
         return nullptr;
     menu->addSeparator();
     auto *extra = menu->addMenu(tr("Extra"));
@@ -697,6 +744,26 @@ QMenu *PsiEncryptionController::populateMethodMenu(
         }
     }
 #ifdef IRIS_ENABLE_OMEMO
+    if (groupchat && omemo_ && (preselect || current == XMPP::OmemoEncryption::methodId())) {
+        using Profile = ContactSettings::RoomProfile;
+        auto *versions = extra->addMenu(tr("OMEMO version"));
+        versions->setObjectName(QStringLiteral("omemoRoomVersionMenu"));
+        auto *profiles = new QActionGroup(versions);
+        auto *settings = account_->contactSettings();
+        const auto add = [&](Profile profile, const QString &label, const QString &id) {
+            auto *action = versions->addAction(label);
+            profiles->addAction(action);
+            action->setData(id);
+            action->setCheckable(true);
+            action->setChecked(settings->roomProfile(jid.bare()) == profile);
+            connect(action, &QAction::triggered, settings, [settings, bare = jid.bare(), profile] {
+                settings->setRoomProfile(bare, profile);
+            });
+        };
+        add(Profile::Default, tr("Default (OMEMO 2)"), QStringLiteral("default"));
+        add(Profile::Modern, QStringLiteral("OMEMO 2"), QStringLiteral("omemo2"));
+        add(Profile::Legacy, tr("Legacy OMEMO"), QStringLiteral("legacy"));
+    }
     if (current == XMPP::OmemoEncryption::methodId() && omemo_) {
         auto *diagnostics = extra->addAction(tr("Diagnostics…"));
         diagnostics->setObjectName(QStringLiteral("omemoDiagnosticsAction"));
@@ -720,20 +787,20 @@ void PsiEncryptionController::invalidateExtraActions(QMenu *menu) const
     }
 }
 
-void PsiEncryptionController::requestGroupchatTrustDecision(const QString &methodId, const QList<XMPP::Jid> &members,
+void PsiEncryptionController::requestGroupchatTrustDecision(const XMPP::Jid &room, const QString &methodId, const QList<XMPP::Jid> &members,
                                                             QWidget *parent, QObject *scope,
                                                             std::function<void(bool)> completion)
 {
 #ifdef IRIS_ENABLE_OMEMO
     if (omemo_ && methodId == XMPP::OmemoEncryption::methodId() && scope) {
         const QPointer<QObject> guard(scope);
-        const auto collect = [this, members, guard]() {
+        const auto collect = [this, members, guard, protocol = roomProtocol(account_, room)]() {
             QList<XMPP::OmemoDeviceInfo> candidates;
             if (!guard)
                 return candidates;
             for (const auto &member : members)
                 candidates.append(omemo_->devices(member));
-            return PsiOmemo::devicesForDecision(candidates, 0, XMPP::OmemoProtocol::Omemo2,
+            return PsiOmemo::devicesForDecision(candidates, 0, protocol,
                                                 PsiOmemo::DeviceDecision::VerifyIdentity,
                                                 client_->jid(), omemo_->ownDeviceId());
         };
@@ -746,6 +813,7 @@ void PsiEncryptionController::requestGroupchatTrustDecision(const QString &metho
     }
 #else
     Q_UNUSED(methodId)
+    Q_UNUSED(room)
     Q_UNUSED(members)
     Q_UNUSED(parent)
     Q_UNUSED(scope)

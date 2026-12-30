@@ -71,7 +71,9 @@ public:
     bool              hasMethod(const QString &methodId) const;
     MethodInfo        methodInfo(const QString &methodId) const;
     XMPP::EncryptionMethod::GroupchatRequirements groupchatRequirements(const QString &methodId) const;
-    QString groupchatAvailabilityError(const QString &methodId, bool roomInfoKnown, bool membersOnly,
+    void configureGroupchat(const XMPP::Jid &room, const QString &methodId, XMPP::EncryptionContext &context) const;
+    bool roomBodyOnly(const XMPP::Jid &room, const QString &methodId) const;
+    QString groupchatAvailabilityError(const XMPP::Jid &room, const QString &methodId, bool roomInfoKnown, bool membersOnly,
                                        bool nonAnonymous) const;
     // Returns the selected method's Extra submenu, or nullptr for plaintext.
     QMenu *populateMethodMenu(QMenu *menu, const XMPP::Jid &jid, XMPP::EncryptionMethod::Capabilities capabilities,
@@ -79,7 +81,7 @@ public:
                             const std::function<void(const QString &)> &select) const;
     void invalidateExtraActions(QMenu *menu) const;
     // Retry only after at least one trust decision was requested and approved.
-    void requestGroupchatTrustDecision(const QString &methodId, const QList<XMPP::Jid> &members,
+    void requestGroupchatTrustDecision(const XMPP::Jid &room, const QString &methodId, const QList<XMPP::Jid> &members,
                                        QWidget *parent, QObject *scope, std::function<void(bool)> completion);
 
     // Persistent per-contact preference. An open chat copies this value when
@@ -150,6 +152,7 @@ public:
 #endif
 
 signals:
+    void roomPolicyChanged(const QString &bare);
     void methodsChanged();
     void omemoCleanupFinished(bool success, const QString &details);
     void methodStateChanged(const QString &methodId);

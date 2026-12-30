@@ -3,6 +3,7 @@
  * Copyright (C) 2008  Maciej Niedzielski
  */
 
+#include "contactsettings.h"
 #include "pluginhost.h"
 #include "nativechattheme.h"
 #include "../plugins/include/nativechatthemeprovider.h"
@@ -412,6 +413,9 @@ bool PluginHost::enable()
 #endif
                 f->setIqFilteringHost(this);
             }
+
+            if (auto *accessor = qobject_cast<ContactSettingsAccessor *>(plugin_))
+                accessor->setContactSettingsAccessingHost(this);
 
             OptionAccessor *o = qobject_cast<OptionAccessor *>(plugin_);
             if (o) {
@@ -986,6 +990,31 @@ void PluginHost::removeSettingPage(OAH_PluginOptionsTab *tab)
  * \param value Return value
  */
 QVariant PluginHost::getGlobalOption(const QString &option) { return PsiOptions::instance()->getOption(option); }
+
+QVariant PluginHost::contactOption(int account, const QString &jid, const QString &key) const
+{
+    auto *pa = manager_->accountIds_.account(account);
+    const XMPP::Jid address(jid);
+    return pa && address.isBare() ? pa->contactSettings()->value(shortName(), key, address.bare()) : QVariant();
+}
+
+bool PluginHost::setContactOption(int account, const QString &jid, const QString &key, const QVariant &value,
+                                  ContactSettingsAccessingHost::Lifetime lifetime, qint64 expires)
+{
+    auto *pa = manager_->accountIds_.account(account);
+    const XMPP::Jid address(jid);
+    if (!pa || !address.isBare() || lifetime < Lifetime::Session || lifetime > Lifetime::Expiring)
+        return false;
+    return pa->contactSettings()->set(shortName(), key, address.bare(), value,
+                                      static_cast<ContactSettings::Lifetime>(lifetime), expires);
+}
+
+void PluginHost::contactOptionChanged(int account, const QString &jid, const QString &key)
+{
+    if (enabled_)
+        if (auto *accessor = qobject_cast<ContactSettingsAccessor *>(plugin_))
+            accessor->contactOptionChanged(account, jid, key);
+}
 
 void PluginHost::optionChanged(const QString &option)
 {
