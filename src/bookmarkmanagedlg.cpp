@@ -53,17 +53,29 @@ BookmarkManageDlg::BookmarkManageDlg(PsiAccount *account) : QDialog(), account_(
     connect(ui_.pb_import, SIGNAL(clicked()), SLOT(importBookmarks()));
     connect(ui_.pb_export, SIGNAL(clicked()), SLOT(exportBookmarks()));
 
-    addButton_    = ui_.bookmarkButtonBox->addButton(tr("&Add"), QDialogButtonBox::ActionRole);
-    removeButton_ = ui_.bookmarkButtonBox->addButton(tr("&Remove"), QDialogButtonBox::DestructiveRole);
-    joinButton_   = ui_.bookmarkButtonBox->addButton(tr("&Join"), QDialogButtonBox::ActionRole);
-    connect(addButton_, SIGNAL(clicked()), SLOT(addBookmark()));
+    auto *addButton  = new QPushButton(tr("&Add"), this);
+    editButton_      = new QPushButton(tr("E&dit"), this);
+    removeButton_    = new QPushButton(tr("&Remove"), this);
+    auto *sortButton = new QPushButton(tr("A–Z"), this);
+    joinButton_      = new QPushButton(tr("&Join"), this);
+    ui_.bookmarkActions->addWidget(addButton);
+    ui_.bookmarkActions->addWidget(editButton_);
+    ui_.bookmarkActions->addWidget(removeButton_);
+    ui_.bookmarkActions->addWidget(sortButton);
+    ui_.bookmarkActions->addStretch();
+    ui_.bookmarkActions->addWidget(joinButton_);
+
+    connect(addButton, &QPushButton::clicked, this, &BookmarkManageDlg::addBookmark);
+    connect(editButton_, &QPushButton::clicked, this, [this]() {
+        ui_.mucName->setFocus();
+        ui_.mucName->selectAll();
+    });
     connect(removeButton_, SIGNAL(clicked()), SLOT(removeBookmark()));
     connect(joinButton_, SIGNAL(clicked()), SLOT(joinCurrentRoom()));
 
     model_ = new QStandardItemModel(this);
     ui_.listView->setModel(model_);
     // Sort only on request, since the list also supports manual ordering.
-    auto *sortButton = ui_.bookmarkButtonBox->addButton(tr("A–Z"), QDialogButtonBox::ActionRole);
     sortButton->setToolTip(tr("Sort bookmarks by name"));
     connect(sortButton, &QPushButton::clicked, this, [this]() {
         for (int row = 0; row < model_->rowCount(); ++row) {
@@ -237,6 +249,7 @@ void BookmarkManageDlg::showCurrentBookmark()
         w->setEnabled(current.isValid());
     }
 
+    editButton_->setEnabled(current.isValid());
     removeButton_->setEnabled(current.isValid());
     updateJoinButton();
 }
