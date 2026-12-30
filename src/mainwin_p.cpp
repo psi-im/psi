@@ -50,7 +50,7 @@
 class PopupActionButton : public QPushButton {
     Q_OBJECT
 public:
-    PopupActionButton(QWidget *parent = nullptr, const char *name = nullptr);
+    explicit PopupActionButton(QToolBar *toolbar);
     ~PopupActionButton();
 
     void setIcon(PsiIcon *, bool showText);
@@ -73,10 +73,13 @@ private:
     QString  label;
 };
 
-PopupActionButton::PopupActionButton(QWidget *parent, const char *name) :
-    QPushButton(parent), icon(nullptr), showText(true)
+PopupActionButton::PopupActionButton(QToolBar *toolbar) : QPushButton(toolbar), icon(nullptr), showText(true)
 {
-    setObjectName(name);
+    setIconSize(toolbar->iconSize());
+    connect(toolbar, &QToolBar::iconSizeChanged, this, [this](const QSize &size) {
+        setIconSize(size);
+        pixmapUpdated();
+    });
 }
 
 PopupActionButton::~PopupActionButton()
@@ -145,16 +148,11 @@ void PopupActionButton::updateText()
 
 void PopupActionButton::pixmapUpdated()
 {
-    QPixmap pix;
-    if (icon) {
-        auto fs = fontInfo().pixelSize();
-        pix     = icon->pixmap(QSize(int(fs * BiggerTextIconK + .5), int(fs * BiggerTextIconK + .5)));
-        if (pix.height() > fs * HugeIconButtonK) {
-            pix = pix.scaledToHeight(int(fs * BiggerTextIconK + .5), Qt::SmoothTransformation);
-        }
-    }
+    // Animated frames can ignore the requested size. Keep the same slot as the SVG status.
+    QPixmap pix = icon ? icon->pixmap(iconSize()) : QPixmap();
+    if (!pix.isNull() && pix.size() != iconSize())
+        pix = pix.scaled(iconSize(), Qt::KeepAspectRatio, Qt::SmoothTransformation);
     QPushButton::setIcon(pix);
-    QPushButton::setIconSize(pix.size());
 }
 
 void PopupActionButton::paintEvent(QPaintEvent *p)
@@ -299,7 +297,7 @@ bool PopupAction::addTo(QWidget *w)
 {
     QToolBar *toolbar = dynamic_cast<QToolBar *>(w);
     if (toolbar) {
-        PopupActionButton *btn = new PopupActionButton(w);
+        PopupActionButton *btn = new PopupActionButton(toolbar);
         btn->setObjectName(objectName() + QString("_action_button"));
         d->buttons.append(btn);
         btn->setMenu(menu());

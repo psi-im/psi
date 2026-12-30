@@ -961,12 +961,12 @@ void ContactListViewDelegate::Private::drawGroup(QPainter *painter, const QModel
         painter->drawRect(gr);
     }
 
-    auto           iconHeight = int(opt.rect.height() * EqTextIconK + .5);
+    const int      iconHeight = qMin(statusIconSize_ * PSI_HIDPI, nickRect_.height());
     const QPixmap &pixmap     = index.data(ContactListModel::ExpandedRole).toBool()
             ? IconsetFactory::iconPtr("psi/groupOpen")->pixmap(QSize(iconHeight, iconHeight))
             : IconsetFactory::iconPtr("psi/groupClosed")->pixmap(QSize(iconHeight, iconHeight));
 
-    QSize pixmapSize = pixmap.size() * PSI_HIDPI;
+    QSize pixmapSize = pixmap.size().scaled(iconHeight, iconHeight, Qt::KeepAspectRatio);
     QRect pixmapRect = relativeRect(opt, pixmapSize, QRect());
     r                = relativeRect(opt, QSize(), pixmapRect, 3);
     pixmapRect.moveTop(opt.rect.top() + (opt.rect.height() - pixmapRect.height()) / 2);
@@ -1003,14 +1003,13 @@ void ContactListViewDelegate::Private::drawAccount(QPainter *painter, const QMod
         painter->drawRect(r);
     }
 
-    QSize   iconSize     = QSize(nickRect_.height(), nickRect_.height());
-    QPixmap statusPixmap = this->statusPixmap(index, iconSize);
-    QSize   pixmapSize   = statusPixmap.size() * PSI_HIDPI;
-    if (pixmapSize.height() > opt.rect.height()) {
-        pixmapSize   = pixmapSize.scaled(opt.rect.size() * 0.7, Qt::KeepAspectRatio);
-        statusPixmap = statusPixmap.scaled(pixmapSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-    }
-    QRect statusIconRect = relativeRect(o, pixmapSize, QRect());
+    const int   side = qMin(statusIconSize_ * PSI_HIDPI, opt.rect.height());
+    const QSize iconSize(side, side);
+    const auto  fittedSize = [iconSize](const QPixmap &pixmap) {
+        return pixmap.isNull() ? QSize(0, 0) : pixmap.size().scaled(iconSize, Qt::KeepAspectRatio);
+    };
+    const QPixmap statusPixmap   = this->statusPixmap(index, iconSize);
+    QRect         statusIconRect = relativeRect(o, fittedSize(statusPixmap), QRect());
     statusIconRect.moveTop(opt.rect.top() + (opt.rect.height() - statusIconRect.height()) / 2);
     painter->drawPixmap(statusIconRect, statusPixmap);
 
@@ -1018,11 +1017,7 @@ void ContactListViewDelegate::Private::drawAccount(QPainter *painter, const QMod
                                                                                                     : "psi/cryptoNo")
                             ->pixmap(iconSize);
 
-    QSize sslPixmapSize = sslPixmap.size() * PSI_HIDPI;
-    if (sslPixmapSize.height() > opt.rect.height()) {
-        sslPixmapSize = sslPixmapSize.scaled(opt.rect.size() * 0.7, Qt::KeepAspectRatio);
-        sslPixmap     = sslPixmap.scaled(sslPixmapSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-    }
+    const QSize sslPixmapSize = fittedSize(sslPixmap);
     const auto count = QString("(%1/%2)")
                            .arg(index.data(ContactListModel::OnlineContactsRole).toInt())
                            .arg(index.data(ContactListModel::TotalContactsRole).toInt());

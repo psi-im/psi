@@ -1,7 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
-<defs>
-<linearGradient id="blue" x2="0" y2="1"><stop stop-color="#a5edff"/><stop offset="1" stop-color="#1570cf"/></linearGradient>
-<linearGradient id="gold" x2="0" y2="1"><stop stop-color="#fff598"/><stop offset="1" stop-color="#ff9906"/></linearGradient>
-</defs>
-<path d="M2 22V19Q2 14 12 14Q22 14 22 19V22Z" fill="url(#blue)" stroke="#003b8e" stroke-width="1" stroke-linejoin="round"/><circle cx="12" cy="8" r="6" fill="url(#gold)" stroke="#aa4c01"/>
+  <g fill="#888888" fill-opacity="0.8">
+    <circle cx="12" cy="7.5" r="4.5"/>
+    <path d="M3 20v-1c0-3.5 4-5.5 9-5.5s9 2 9 5.5v1a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1Z"/>
+  </g>
 </svg>
