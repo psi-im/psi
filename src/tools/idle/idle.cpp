@@ -22,22 +22,18 @@
 #include <QCursor>
 #include <QElapsedTimer>
 #include <QTimer>
-
-static IdlePlatform *platform     = nullptr;
-static int           platform_ref = 0;
+#include <memory>
 
 class Idle::Private {
 public:
-    QPoint lastMousePos;
-    QElapsedTimer idleSince;
-    QElapsedTimer startTime;
-    QTimer checkTimer;
+    std::shared_ptr<IdlePlatform> platform;
+    QPoint                        lastMousePos;
+    QElapsedTimer                 idleSince;
+    QElapsedTimer                 startTime;
+    QTimer                        checkTimer;
 };
 
-Idle::Idle() : d(new Private)
-{
-    connect(&d->checkTimer, &QTimer::timeout, this, &Idle::doCheck);
-}
+Idle::Idle() : d(new Private) { connect(&d->checkTimer, &QTimer::timeout, this, &Idle::doCheck); }
 
 Idle::~Idle()
 {
@@ -46,23 +42,24 @@ Idle::~Idle()
 }
 
 bool Idle::isActive() const { return d->checkTimer.isActive(); }
-bool Idle::usingPlatform() const { return platform != nullptr; }
+bool Idle::usingPlatform() const { return d->platform != nullptr; }
 
 void Idle::start()
 {
     if (isActive())
         return;
 
-    if (!platform) {
-        auto *candidate = new IdlePlatform;
-        if (candidate->init())
-            platform = candidate;
-        else
-            delete candidate;
+    // OS hooks are shared only while there are active consumers.
+    static std::weak_ptr<IdlePlatform> shared;
+    d->platform = shared.lock();
+    if (!d->platform) {
+        auto candidate = std::make_shared<IdlePlatform>();
+        if (candidate->init()) {
+            d->platform = candidate;
+            shared      = candidate;
+        }
     }
-    if (platform)
-        ++platform_ref;
-    else {
+    if (!d->platform) {
         d->lastMousePos = QCursor::pos();
         d->idleSince.start();
     }
@@ -75,18 +72,15 @@ void Idle::stop()
     if (!isActive())
         return;
     d->checkTimer.stop();
-    if (platform && --platform_ref == 0) {
-        delete platform;
-        platform = nullptr;
-    }
+    d->platform.reset();
 }
 
 void Idle::doCheck()
 {
     if (!isActive())
         return;
-    if (platform) {
-        const int seconds = platform->secondsIdle();
+    if (d->platform) {
+        const int seconds = d->platform->secondsIdle();
         if (seconds < 0) {
             emit idleUnavailable();
             return;

@@ -26,6 +26,7 @@ and manual dispatch:
 | --- | --- | --- |
 | `encryption-prosody.yml` | PR: encryption controller, GnuPG implementation or relevant test infrastructure | All or individual suite |
 | `mam-native-widgets.yml` | PR and master: native widgets/history and listed tests | Yes |
+| `wayland-idle.yml` | PR: idle monitoring and its integration tests on nested KWin, Sway and Mutter | Yes |
 | `overlay-widget-qt5.yml` | PR: overlay, tabs, SQLite/history regression paths | Yes |
 | `avatar-vcard-foundation.yml` | PR: avatar/vCard implementation and tests | Yes |
 | `avatar-cache-benchmark-qt5.yml` | PR: avatar/cache/discovery and benchmark paths | Yes |

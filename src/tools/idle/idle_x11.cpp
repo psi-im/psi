@@ -120,8 +120,9 @@ bool IdlePlatform::init()
         d->readWayland = makeWaylandIdleReader();
 #endif
 #ifdef USE_DBUS
-    // if DBUS idle is available using it else try to use XSS functions
-    const auto        services     = QDBusConnection::sessionBus().interface()->registeredServiceNames().value();
+    // Also discover a fallback for missing Wayland globals or seat removal.
+    auto *bus = QDBusConnection::sessionBus().interface();
+    const auto services = bus ? bus->registeredServiceNames().value() : QStringList();
     const QStringList idleServices = { GNOME_SS_SERV, COMMON_SS_SERV, KDE_SS_SERV };
     // find first available dbus-service
     for (const auto &service : idleServices) {
@@ -181,11 +182,9 @@ int IdlePlatform::secondsIdle()
         if (interface.isValid()) {
             QDBusMessage reply = interface.call(d->idleService.method);
             if (reply.type() == QDBusMessage::ReplyMessage && reply.arguments().count() > 0) {
-                auto result = reply.arguments().at(0);
                 bool ok = false;
-                const auto ms = result.toLongLong(&ok);
+                const auto ms = reply.arguments().at(0).toLongLong(&ok);
                 if (ok && ms >= 0 && ms / 1000 <= INT_MAX)
-                    // reply should be in milliseconds and must be converted to seconds
                     return int(ms / 1000);
             }
         }
