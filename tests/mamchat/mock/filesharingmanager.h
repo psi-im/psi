@@ -67,9 +67,11 @@ public:
         saveAsFinished = finished;
         return true;
     }
-    bool             saveTo(const QUrl &, const QString &, const SaveCallback & = {}, const ProgressCallback & = {})
+    QString          savePath;
+    bool             saveTo(const QUrl &, const QString &path, const SaveCallback & = {}, const ProgressCallback & = {})
     {
         ++saves;
+        savePath = path;
         return true;
     }
     void             cancelSave(const QUrl &) { }

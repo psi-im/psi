@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "widgets/MamChatWidget.h"
+#include "applicationinfo.h"
 #include "mucjoinhistory.h"
 #include "widgets/KeyTreeWidget.h"
 #include "desktopcolorpalette.h"
@@ -59,6 +60,7 @@
 #include <QTextOption>
 #include <QTextObjectInterface>
 #include <QDesktopServices>
+#include <QScopedValueRollback>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QUrlQuery>
@@ -72,6 +74,9 @@
 #include <cmath>
 #include <memory>
 #include <tuple>
+
+static QString sharingTempDir;
+QString ApplicationInfo::fileSharingTempDir() { return sharingTempDir; }
 
 namespace {
 NativeChatTheme testRendererTheme(NativeChatTheme theme, const NativeChatMessageRenderer *renderer)
@@ -2420,6 +2425,43 @@ private slots:
             QCOMPARE(item->remoteChecks_, 0);
         }
         QCOMPARE(opener.opens, 0);
+    }
+
+    void fileCardOpensOnlyInProfileCache()
+    {
+        QTemporaryDir cache;
+        QVERIFY(cache.isValid());
+        QScopedValueRollback<QString> restore(sharingTempDir, cache.filePath(QStringLiteral("missing")));
+        FileSharingDeviceOpener opener;
+        FileSharingItem archive(QStringLiteral("application/x-7z-compressed"));
+        opener.items.insert(QStringLiteral("archive"), &archive);
+        QString directory;
+        {
+            MamChatWidget chat;
+            chat.resize(620, 520);
+            chat.setHistoryLoading(true);
+            chat.setMediaOpener(&opener);
+            chat.appendMessage(message(QStringLiteral("file"), QStringLiteral("<share id=\"archive\"/>")));
+            chat.show();
+            QTRY_VERIFY(chat.itemWidget(0));
+            auto *card = chat.itemWidget(0)->findChild<MessagePreview *>(QStringLiteral("mamFilePreview"));
+            QVERIFY(card);
+            QToolButton *open = nullptr;
+            for (auto *button : card->findChildren<QToolButton *>())
+                if (button->toolTip() == QStringLiteral("Open file"))
+                    open = button;
+            QVERIFY(open);
+            open->click();
+            QCOMPARE(opener.saves, 0);
+            sharingTempDir = cache.path();
+            open->click();
+            QCOMPARE(opener.saves, 1);
+            QCOMPARE(QFileInfo(opener.savePath).fileName(), archive.displayName());
+            directory = QFileInfo(opener.savePath).absolutePath();
+            QVERIFY(QFileInfo(directory).isDir());
+            QCOMPARE(QFileInfo(directory).absolutePath(), cache.path());
+        }
+        QVERIFY(!QFileInfo::exists(directory));
     }
 
     void fileCardContextMenuCopiesRemoteLinkAndSavedPath()

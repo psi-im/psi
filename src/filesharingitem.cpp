@@ -19,6 +19,7 @@
 
 #include "filesharingitem.h"
 #include "aesgcmurl.h"
+#include "applicationinfo.h"
 #include <QUuid>
 #include "filecache.h"
 #include "filedownload.h"
@@ -143,7 +144,7 @@ bool FileSharingItem::initPublication(const HashSums &hashes)
 
 static QString writeTemporaryShare(const QString &pattern, const QByteArray &data)
 {
-    QTemporaryFile file(QDir::temp().filePath(pattern));
+    QTemporaryFile file(QDir(ApplicationInfo::fileSharingTempDir()).filePath(pattern));
     if (!file.open() || file.write(data) != data.size() || !file.flush()) {
         qWarning("Cannot stage shared file: %s", qPrintable(file.errorString()));
         return {};

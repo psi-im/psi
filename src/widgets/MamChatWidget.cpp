@@ -9,6 +9,7 @@
 #include "MediaViewer.h"
 #include "MessagePreview.h"
 #include "OverlayScrollBarManager.h"
+#include "applicationinfo.h"
 #include "filesharingmanager.h"
 #include "fileutil.h"
 #include "iconset.h"
@@ -29,6 +30,7 @@
 #include <QDesktopServices>
 #include <QMessageBox>
 #include <QFileIconProvider>
+#include <QDir>
 #include <QFileInfo>
 #include <QImageReader>
 #include <QDebug>
@@ -4000,7 +4002,8 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
                 auto *opener = mediaOpener_ ? mediaOpener_->forAccount(accountId) : nullptr;
                 if (!opener)
                     return;
-                auto directory = std::make_shared<QTemporaryDir>();
+                auto directory = std::make_shared<QTemporaryDir>(
+                    QDir(ApplicationInfo::fileSharingTempDir()).filePath(QStringLiteral("open-XXXXXX")));
                 if (!directory->isValid()) {
                     finished({}, tr("Could not create a temporary directory"), false);
                     return;

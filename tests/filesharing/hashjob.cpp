@@ -198,6 +198,7 @@ private slots:
                                                      QCOMPARE(error.isEmpty(), valid);
                                                      plainPath = plain;
                                                      if (valid) {
+                                                         QCOMPARE(QFileInfo(plain).absolutePath(), QFileInfo(path).absolutePath());
                                                          QFile result(plain);
                                                          QVERIFY(result.open(QIODevice::ReadOnly));
                                                          QCOMPARE(result.readAll(), payload);

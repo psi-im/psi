@@ -19,6 +19,7 @@
 
 #include "filesharingdownloader.h"
 #include "aesgcmurl.h"
+#include "applicationinfo.h"
 #include "filesharingfilejob.h"
 #include "filesharingjinglesession.h"
 #include "filesharingmanager.h"
@@ -429,8 +430,8 @@ public:
     {
         encrypted = AesGcmUrl::parse(QUrl(sourceUri));
         if (encrypted) {
-            ciphertext
-                = std::make_unique<QTemporaryFile>(QDir::tempPath() + QStringLiteral("/psi-media-cipher-XXXXXX"));
+            ciphertext = std::make_unique<QTemporaryFile>(
+                QDir(ApplicationInfo::fileSharingTempDir()).filePath(QStringLiteral("psi-media-cipher-XXXXXX")));
             if (!ciphertext->open()) {
                 downloadError(tr("Cannot store encrypted media"));
                 return;
@@ -533,7 +534,7 @@ public:
                             }
                             // Keep the authenticated file alive after the worker's callback.
                             auto retained = std::make_unique<QTemporaryFile>(
-                                QDir::tempPath() + QStringLiteral("/psi-media-ready-XXXXXX"));
+                                QFileInfo(path).dir().filePath(QStringLiteral("psi-media-ready-XXXXXX")));
                             if (!retained->open()) {
                                 downloadError(retained->errorString());
                                 return;

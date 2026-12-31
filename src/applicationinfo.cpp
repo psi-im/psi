@@ -318,6 +318,11 @@ QString ApplicationInfo::historyDir() { return makeSubprofilePath("history", App
 
 QString ApplicationInfo::vCardDir() { return makeSubprofilePath("vcard", ApplicationInfo::CacheLocation); }
 
+QString ApplicationInfo::fileSharingTempDir()
+{
+    return makeSubprofilePath(QStringLiteral("sharing-tmp"), CacheLocation);
+}
+
 QString ApplicationInfo::bobDir() { return makeSubprofilePath("bob", ApplicationInfo::CacheLocation); }
 
 QString ApplicationInfo::documentsDir()

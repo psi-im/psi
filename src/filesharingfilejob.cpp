@@ -175,7 +175,7 @@ void decryptTemporaryFile(const QString &path, const QByteArray &key, const QByt
                      });
     watcher->setFuture(QtConcurrent::run([ciphertext, key, iv, cancelled] {
         CancellableFile input(ciphertext->path, cancelled);
-        QTemporaryFile  output(QDir::tempPath() + QStringLiteral("/psi-media-plain-XXXXXX"));
+        QTemporaryFile  output(QFileInfo(ciphertext->path).dir().filePath(QStringLiteral("psi-media-plain-XXXXXX")));
         if (!input.open(QIODevice::ReadOnly) || !output.open())
             return Result { {}, { MediaChunkError::StorageUnavailable, QObject::tr("Cannot open encrypted media") } };
         if (!XMPP::StatelessFileSharing::decryptToDevice(XMPP::StatelessFileSharing::Cipher::Aes256Gcm, &input, &output,
