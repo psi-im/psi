@@ -15,31 +15,7 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
-#include <mutex>
 
-class Feed : public QIODevice {
-    std::mutex lock;
-    QByteArray pcm;
-    int pos = 0;
-public:
-    Feed() { open(ReadOnly | Unbuffered); }
-    bool isSequential() const override { return true; }
-    qint64 bytesAvailable() const override { return 65536 + QIODevice::bytesAvailable(); }
-    void trigger(const QByteArray &sample) {
-        std::lock_guard guard(lock);
-        pcm = sample;
-        pos = 0;
-    }
-    qint64 readData(char *dst, qint64 len) override {
-        std::lock_guard guard(lock);
-        const auto n = std::min<qint64>(pcm.size() - pos, len);
-        if (n) memcpy(dst, pcm.constData() + pos, n);
-        memset(dst+n, 0, len-n);
-        pos += n;
-        return len;
-    }
-    qint64 writeData(const char *, qint64) override { return -1; }
-};
 
 int main(int argc, char **argv) {
     QCoreApplication app(argc,argv);
@@ -60,8 +36,21 @@ int main(int argc, char **argv) {
     std::unique_ptr<QSoundEffect> effects[2];
     std::unique_ptr<QAudioOutput> output;
     std::unique_ptr<QMediaPlayer> player;
-    Feed feed;
+    QByteArray remaining;
+    QIODevice *stream=nullptr;
+    QTimer writer;
+    writer.setTimerType(Qt::PreciseTimer);
     std::unique_ptr<QAudioSink> sink;
+    auto pump = [&] {
+        const int n = std::min<int>(sink->bytesFree(),3528) & ~1;
+        if (n<=0) return;
+        QByteArray buf(n,0);
+        const auto used=std::min<int>(n,remaining.size());
+        if (used) memcpy(buf.data(),remaining.constData(),used);
+        auto written=stream->write(buf);
+        if (written>0 && used) remaining.remove(0,std::min<int>(written,used));
+    };
+    QObject::connect(&writer,&QTimer::timeout,pump);
     const int sequence[]={0,0,0,0,0,1,0,1,0,1};
     int index=0;
     QTimer timer;
@@ -89,13 +78,16 @@ int main(int argc, char **argv) {
             player->setSource(urls[i]);
             player->play();
         } else {
-            feed.trigger(samples[i]);
+            remaining=samples[i];
             if (!sink) {
                 QAudioFormat fmt;
                 fmt.setSampleRate(44100);fmt.setChannelCount(1);fmt.setSampleFormat(QAudioFormat::Int16);
                 sink=std::make_unique<QAudioSink>(device,fmt);
                 sink->setBufferSize(fmt.bytesForDuration(40000));
-                sink->start(&feed);
+                stream=sink->start();
+                if (!stream) qFatal("Cannot open sink");
+                pump();
+                writer.start(5);
                 qInfo()<<"sink bytes"<<sink->bufferSize()<<"error"<<sink->error();
             }
         }

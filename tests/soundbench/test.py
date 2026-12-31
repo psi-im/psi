@@ -29,7 +29,9 @@ def run(mode,phase):
     if phase=='timing':
         rec=sp.Popen(['parec','--device=bench.monitor','--rate=44100','--channels=1','--format=s16le','--latency-msec=10','--raw'],stdout=sp.PIPE)
         rt=threading.Thread(target=monitor);rt.start()
-    time.sleep(.65)
+    if phase=='timing':
+        sp.run(['paplay','chat2.wav'],check=True)
+    time.sleep(.7)
     p=sp.Popen(['./sound',mode,phase],stdout=sp.PIPE,text=True)
     for line in p.stdout:
         t,k,i=map(int,line.split());calls.append((t,i))
@@ -53,10 +55,10 @@ def run(mode,phase):
             if t<=chunk<t+1400000000:
                 a=array.array('h',b)
                 ids=[j for j,v in enumerate(a) if abs(v)>100]
-                if ids:times.append(((chunk-t)/1e6-(len(a)-ids[0])*1000/44100,len(ids)))
-        latency.append(round(times[0][0]-origin[i],1) if times else None)
+                if ids:times.append(((chunk-t)/1e6,len(ids)))
+        latency.append(round(times[0][0],1) if times else None)
         counts.append(sum(v for _,v in times))
-    print('MEASURE',mode,'latency',latency,'sample_counts',counts,'chunks',len(data))
+    print('ARRIVAL',mode,'latency',latency,'sample_counts',counts,'chunks',len(data))
 for phase in ('idle','timing'):
     for mode in ('effect','player','sink'):
         run(mode,phase)
