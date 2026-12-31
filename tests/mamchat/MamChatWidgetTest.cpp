@@ -2530,13 +2530,24 @@ private slots:
         QVERIFY(bool(opener.saveAsProgress));
         auto *pending = card->findChild<QLabel *>(QStringLiteral("mamFileStatus"));
         QVERIFY(pending);
+        auto *indicator = card->findChild<QWidget *>(QStringLiteral("mamFileTransfer"));
+        QVERIFY(indicator);
+        QVERIFY(!indicator->isHidden());
+        opener.saveAsProgress(-1);
+        QCOMPARE(indicator->accessibleName(), QStringLiteral("Downloading…"));
+        opener.saveAsProgress(0.5);
+        QCOMPARE(pending->text(), QStringLiteral("Downloading: 50%"));
         opener.saveAsProgress(1);
+        QCOMPARE(indicator->accessibleName(), QStringLiteral("Saving…"));
         QCOMPARE(pending->text(), QStringLiteral("Saving…"));
         opener.saveAsFinished({}, QStringLiteral("Commit failed"));
         QCOMPARE(pending->text(), QStringLiteral("Commit failed"));
+        QVERIFY(indicator->isHidden());
         QVERIFY(download->isEnabled());
         download->click();
         opener.saveAsFinished(saved, {});
+        QVERIFY(!indicator->isHidden());
+        QCOMPARE(indicator->accessibleName(), QStringLiteral("Download complete"));
 
         // Save As makes Copy file path available in the same materialized row,
         // including from a context click on a control rather than the title.

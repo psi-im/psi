@@ -15,6 +15,8 @@
 #include "iconset.h"
 #include "mucmessageauthor.h"
 #include "psirichtext.h"
+#include "qiteanimation.h"
+#include "qitemedia.h"
 #include "textutil.h"
 #include "urlobject.h"
 #include <QContextMenuEvent>
@@ -91,6 +93,71 @@
 
 namespace {
 ChatMessageBody *rowBody(QWidget *row);
+
+class FileTransferIndicator final : public QWidget {
+public:
+    explicit FileTransferIndicator(QWidget *parent) : QWidget(parent)
+    {
+        setFixedSize(24, 24);
+        setObjectName(QStringLiteral("mamFileTransfer"));
+        hide();
+    }
+
+    void setProgress(qreal fraction, bool complete = false)
+    {
+        fraction_ = fraction;
+        complete_ = complete;
+        setAccessibleName(complete ? MamChatWidget::tr("Download complete")
+                                   : fraction >= 1 ? MamChatWidget::tr("Saving…") : MamChatWidget::tr("Downloading…"));
+        setToolTip(accessibleName());
+        show();
+        syncAnimation();
+        update();
+    }
+
+protected:
+    void showEvent(QShowEvent *) override { syncAnimation(); }
+    void hideEvent(QHideEvent *) override { syncAnimation(); }
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        const QRectF ring(3, 3, 18, 18);
+        if (complete_) {
+            painter.setPen(QPen(QColor(35, 165, 85), 2, Qt::SolidLine, Qt::RoundCap));
+            painter.drawEllipse(ring);
+            painter.drawLine(QPointF(7.5, 12), QPointF(11, 15.5));
+            painter.drawLine(QPointF(11, 15.5), QPointF(17, 9));
+            return;
+        }
+        painter.setPen(QPen(palette().mid(), 2));
+        painter.drawEllipse(ring);
+        painter.setPen(QPen(palette().highlight(), 2.5, Qt::SolidLine, Qt::RoundCap));
+        const int sweep = fraction_ <= 0 || fraction_ >= 1 ? 70 : qBound(8, qRound(360 * fraction_), 350);
+        painter.drawArc(ring, (90 - phase_) * 16, -sweep * 16);
+    }
+
+private:
+    void syncAnimation()
+    {
+        if (isVisible() && !complete_) {
+            if (!animation_)
+                animation_ = ITEAnimationScheduler::instance().subscribeFrames(this, 60, [this] {
+                    phase_ = (phase_ + 15) % 360;
+                    update();
+                    return 60;
+                });
+        } else if (animation_) {
+            ITEAnimationScheduler::instance().unsubscribe(animation_);
+            animation_ = 0;
+        }
+    }
+
+    ITEAnimationScheduler::Subscription animation_ = 0;
+    qreal fraction_ = -1;
+    int   phase_ = 0;
+    bool  complete_ = false;
+};
 
 // Psi's colours for the parts of a message are defaults: a style sheet rule
 // that colours a part, in the chat window's style sheet or the theme's, keeps
@@ -3899,6 +3966,8 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
             }
             auto *cancel = button(QStyle::SP_DialogCancelButton, tr("Cancel download"));
             cancel->hide();
+            const QPointer<FileTransferIndicator> indicator = new FileTransferIndicator(footer);
+            controls->addWidget(indicator);
             controls->addStretch();
             actions->addLayout(controls);
             auto *status = new ChatSelectionCopy::Label(footer);
@@ -3916,70 +3985,69 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
                 file.item->checkRemote();
             }
 
-            QString saved = file.item->property("_psiSavedFilePath").toString();
-            if (!QFileInfo(saved).isFile())
-                saved.clear();
-            status->setText(saved.isEmpty() ? QString() : tr("Saved to %1").arg(saved));
-            status->setVisible(!saved.isEmpty());
-            reveal->setEnabled(!saved.isEmpty());
-            copyPath->setEnabled(!saved.isEmpty());
+            // A virtualized card can disappear and be recreated during a save.
+            // Keep the user-requested transfer separate from playback buffering.
+            const auto stateName = QStringLiteral("mamFileSave");
+            QPointer<ITEMediaState> transfer = item->findChild<ITEMediaState *>(stateName, Qt::FindDirectChildrenOnly);
+            if (!transfer) {
+                transfer = new ITEMediaState(item);
+                transfer->setObjectName(stateName);
+            }
             const QString accountId = file.account;
-            const QPointer<MamChatWidget> self(this);
-            const QPointer<QLabel> statusGuard(status);
-            const QPointer<QToolButton> downloadGuard(download), openGuard(open), revealGuard(reveal),
-                cancelGuard(cancel);
-            const QPointer<QAction> copyPathGuard(copyPath);
             const QString rowKey = entry.key;
-            const auto rowChanged = [self, rowKey] {
-                if (!self)
+            const auto refresh = [item, transfer, status, download, open, cancel, reveal, copyPath, indicator] {
+                if (!item || !transfer)
                     return;
-                const int at = self->indexOfKey(rowKey);
+                const bool active = transfer->downloading();
+                const qreal fraction = transfer->downloadProgress();
+                const auto path = item->property("_psiSavedFilePath").toString();
+                const bool saved = !active && !path.isEmpty() && QFileInfo(path).isFile();
+                QString text = transfer->errorString();
+                if (active) {
+                    indicator->setProgress(fraction);
+                    text = fraction >= 1 ? QObject::tr("Saving…")
+                        : fraction >= 0 ? QObject::tr("Downloading: %1%").arg(int(fraction * 100))
+                        : QObject::tr("Downloading…");
+                } else if (text.isEmpty() && (saved || (path.isEmpty() && fraction == 1))) {
+                    indicator->setProgress(1, true);
+                    if (saved)
+                        text = QObject::tr("Saved to %1").arg(path);
+                } else {
+                    indicator->hide();
+                }
+                status->setText(text);
+                status->setVisible(!text.isEmpty());
+                download->setEnabled(!active);
+                open->setEnabled(!active);
+                cancel->setVisible(active);
+                reveal->setEnabled(saved);
+                copyPath->setEnabled(saved);
+            };
+            refresh();
+            connect(transfer, &ITEMediaState::changed, preview, [this, refresh, rowKey, status] {
+                const auto previous = status->text();
+                refresh();
+                if (previous == status->text())
+                    return;
+                const int at = indexOfKey(rowKey);
                 if (at >= 0) {
-                    const int logical = self->historySource_.logicalIndex(at);
-                    self->itemsChanged(logical, logical);
+                    const int logical = historySource_.logicalIndex(at);
+                    itemsChanged(logical, logical);
                 }
-            };
-            const auto finished = [item, statusGuard, downloadGuard, openGuard, revealGuard, copyPathGuard,
-                                   cancelGuard, rowChanged](const QString &path, const QString &error,
-                                                             bool permanent) {
-                if (!item)
+            });
+            const auto finished = [item, transfer](const QString &path, const QString &error, bool permanent) {
+                if (!item || !transfer)
                     return;
-                if (permanent && error.isEmpty())
+                const bool success = error.isEmpty() && QFileInfo(path).isFile();
+                if (permanent && success)
                     item->setProperty("_psiSavedFilePath", path);
-                if (!statusGuard)
-                    return; // The virtualized row was recycled during transfer.
-                const bool havePath = permanent && error.isEmpty() && QFileInfo(path).isFile();
-                statusGuard->setText(error.isEmpty() ? (havePath ? QObject::tr("Saved to %1").arg(path) : QString()) : error);
-                statusGuard->setVisible(!statusGuard->text().isEmpty());
-                if (downloadGuard) downloadGuard->setEnabled(true);
-                if (openGuard) openGuard->setEnabled(true);
-                if (revealGuard) revealGuard->setEnabled(havePath);
-                if (copyPathGuard) copyPathGuard->setEnabled(havePath);
-                if (cancelGuard) cancelGuard->hide();
-                rowChanged();
+                transfer->setDownload(false, success ? 1 : -1, error);
             };
-            const auto progress = [statusGuard, rowChanged](qreal fraction) {
-                if (!statusGuard)
-                    return;
-                const QString text = fraction >= 1 ? QObject::tr("Saving…")
-                    : fraction >= 0 ? QObject::tr("Downloading: %1%").arg(int(fraction * 100))
-                    : QObject::tr("Downloading…");
-                if (statusGuard->text() != text) {
-                    statusGuard->setText(text);
-                    statusGuard->show();
-                    rowChanged();
-                }
+            const auto progress = [transfer](qreal fraction) {
+                if (transfer)
+                    transfer->setDownload(true, fraction);
             };
-            const auto started = [downloadGuard, openGuard, cancelGuard, statusGuard, rowChanged] {
-                if (downloadGuard) downloadGuard->setEnabled(false);
-                if (openGuard) openGuard->setEnabled(false);
-                if (cancelGuard) cancelGuard->show();
-                if (statusGuard) {
-                    statusGuard->setText(QObject::tr("Downloading…"));
-                    statusGuard->show();
-                }
-                rowChanged();
-            };
+            const auto started = [progress] { progress(-1); };
             connect(download, &QToolButton::clicked, this, [this, accountId, source, finished, progress, started] {
                 auto *opener = mediaOpener_ ? mediaOpener_->forAccount(accountId) : nullptr;
                 if (opener && opener->saveAs(source, this,
