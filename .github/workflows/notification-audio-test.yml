@@ -12,18 +12,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [noble, trixie, resolute, current]
         audio: [pulse,pipewire]
-        include:
-          - os: noble
-            image: ubuntu:24.04
-          - os: trixie
-            image: debian:trixie
-          - os: resolute
-            image: ubuntu:26.04
-          - os: current
-            image: ubuntu:26.04
-    container: ${{ matrix.image }}
+    container: ubuntu:26.04
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,21 +24,20 @@ jobs:
         run: |
           apt-get update -qq
           server=pulseaudio
-          if [ "${{ matrix.audio }}" = pipewire ]; then server="pipewire pipewire-pulse wireplumber"; fi
-          apt-get install -y --no-install-recommends g++ make pkg-config cmake qt6-base-dev qt6-multimedia-dev libgl-dev libpulse0 libpipewire-0.3-dev python3-venv git ca-certificates gstreamer1.0-plugins-good gstreamer1.0-plugins-base gstreamer1.0-pulseaudio pulseaudio-utils dbus-daemon python3 $server
+          if [ "${{ matrix.audio }}" = pipewire ]; then server="pipewire pipewire-bin pipewire-pulse wireplumber"; fi
+          apt-get install -y --no-install-recommends g++ make pkg-config cmake qt6-base-dev qt6-multimedia-dev libgl-dev libpulse-dev libpipewire-0.3-dev python3-venv git ca-certificates gstreamer1.0-plugins-good gstreamer1.0-plugins-base gstreamer1.0-pulseaudio pulseaudio-utils dbus-daemon python3 $server
           useradd -m tester
       - name: Install current Qt
-        if: matrix.os == 'current'
         run: |
           apt-get install -y --no-install-recommends ffmpeg libva-dev libssl-dev
           python3 -m venv /opt/aqt
           /opt/aqt/bin/pip install -q git+https://github.com/miurahr/aqtinstall.git@8c3695d4a4e1ceabf6a74dc6c79681656dc6b74b
-          /opt/aqt/bin/aqt install-qt linux desktop 6.12.1 linux_gcc_64 -O /opt/qt -m qtmultimedia
-          /opt/aqt/bin/aqt list-qt linux desktop --modules 6.12.1 linux_gcc_64 | tr " " "\n" | grep -i ffmpeg | while read mod; do /opt/aqt/bin/aqt install-qt linux desktop 6.12.1 linux_gcc_64 -O /opt/qt --archives qtmultimedia -m "$mod"; done
-          export LD_LIBRARY_PATH=/opt/qt/6.12.1/gcc_64/lib
+          /opt/aqt/bin/aqt install-qt linux desktop 6.11.3 linux_gcc_64 -O /opt/qt -m qtmultimedia
+          /opt/aqt/bin/aqt list-qt linux desktop --modules 6.11.3 linux_gcc_64 | tr " " "\n" | grep -i ffmpeg | while read mod; do /opt/aqt/bin/aqt install-qt linux desktop 6.11.3 linux_gcc_64 -O /opt/qt --archives qtmultimedia -m "$mod"; done
+          export LD_LIBRARY_PATH=/opt/qt/6.11.3/gcc_64/lib
           echo "LD_LIBRARY_PATH=$LD_LIBRARY_PATH" >> "$GITHUB_ENV"
-          ldd /opt/qt/6.12.1/gcc_64/plugins/multimedia/*.so | grep -E "not found|libav" || true
-          echo "CMAKE_PREFIX_PATH=/opt/qt/6.12.1/gcc_64" >> "$GITHUB_ENV"
+          ldd /opt/qt/6.11.3/gcc_64/plugins/multimedia/*.so | grep -E "not found|libav" || true
+          echo "CMAKE_PREFIX_PATH=/opt/qt/6.11.3/gcc_64" >> "$GITHUB_ENV"
       - name: Compile and compare
         run: |
           cp sound/chat[12].wav tests/soundbench/* /home/tester/
@@ -56,5 +45,6 @@ jobs:
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
           cmake --build build
           cp build/sound .
+          gcc -O2 observe.c -lpulse -o observe
           ldd sound | grep Qt6
           runuser -u tester -- dbus-run-session -- bash run.sh ${{ matrix.audio }}

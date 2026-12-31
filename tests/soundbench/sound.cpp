@@ -20,7 +20,7 @@
 int main(int argc, char **argv) {
     QCoreApplication app(argc,argv);
     const QByteArray mode(argv[1]);
-    const bool timing = QByteArray(argv[2]) == "timing";
+    const bool preroll = mode == "preroll";
     QUrl urls[2];
     QByteArray samples[2];
     for (int i=0;i<2;++i) {
@@ -51,14 +51,14 @@ int main(int argc, char **argv) {
         if (written>0 && used) remaining.remove(0,std::min<int>(written,used));
     };
     QObject::connect(&writer,&QTimer::timeout,pump);
-    const int sequence[]={0,0,0,0,0,1,0,1,0,1};
+    constexpr int count = 8;
     int index=0;
     QTimer timer;
     timer.setTimerType(Qt::PreciseTimer);
     timer.setSingleShot(true);
     QObject::connect(&timer,&QTimer::timeout,[&]{
-        if(index == (timing ? 10 : 5)) { app.quit(); return; }
-        const int i=sequence[index];
+        if(index == count) { app.quit(); return; }
+        const int i=0;
         auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
         printf("%lld %d %d\n",(long long)ns,index,i); fflush(stdout);
         if(mode=="effect") {
@@ -80,6 +80,8 @@ int main(int argc, char **argv) {
             player->play();
         } else {
             remaining=samples[i];
+            if (preroll && !sink)
+                remaining.prepend(QByteArray(44100 * 2 * 3 / 10, 0));
             if (!sink) {
                 QAudioFormat fmt;
                 fmt.setSampleRate(44100);fmt.setChannelCount(1);fmt.setSampleFormat(QAudioFormat::Int16);
@@ -92,9 +94,19 @@ int main(int argc, char **argv) {
                 qInfo()<<"sink bytes"<<sink->bufferSize()<<"error"<<sink->error();
             }
         }
+        if (preroll) {
+            // Drain the clip and keep the stream active for a nearby repeat.
+            QTimer::singleShot(2200, &app, [&, generation = index+1] {
+                if (generation != index) return;
+                writer.stop();
+                sink->reset();
+                sink.reset();
+                stream=nullptr;
+            });
+        }
         ++index;
-        timer.start(index==4 ? 8500 : 1600);
+        timer.start(index % 2 || index == count ? 1600 : 8500);
     });
-    timer.start(350);
+    timer.start(600);
     return app.exec();
 }

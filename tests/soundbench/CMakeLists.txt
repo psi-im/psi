@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 project(NotificationBench LANGUAGES CXX)
-find_package(Qt6 6.4 REQUIRED COMPONENTS Multimedia)
+find_package(Qt6 6.11.3 EXACT REQUIRED COMPONENTS Multimedia)
 add_executable(sound sound.cpp)
 target_link_libraries(sound PRIVATE Qt6::Multimedia)
 target_compile_features(sound PRIVATE cxx_std_17)

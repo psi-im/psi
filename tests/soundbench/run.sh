@@ -19,4 +19,4 @@ pactl set-default-sink bench
 pactl info
 pactl list short sinks
 export PULSE_SINK=bench
-python3 -u test.py
+python3 -u test.py "$1"
