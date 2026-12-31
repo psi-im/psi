@@ -57,7 +57,7 @@ if pw:
     threading.Thread(target=monitor,daemon=True).start()
 
 errors = []
-if not pw: capture = open("capture.raw","rb", buffering=0)
+if not pw: capture = open("capture.raw","a+b", buffering=0)
 for mode in ('effect','player','sink','preroll'):
     time.sleep(7)
     print("PRE",mode,[e[:2] for e in events[-3:]])
