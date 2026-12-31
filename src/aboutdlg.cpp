@@ -30,6 +30,7 @@ AboutDlg::AboutDlg(QWidget *parent) : QDialog(parent)
 {
     setAttribute(Qt::WA_DeleteOnClose);
     ui_.setupUi(this);
+    ui_.lb_icon->setPixmap(IconsetFactory::iconPixmap("psi/logo_48", 48));
 #ifdef PSI_PLUS
     setWindowIcon(IconsetFactory::icon("psi/psiplus_logo").icon());
 #else

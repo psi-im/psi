@@ -1240,7 +1240,8 @@ private slots:
         QVERIFY(copied.contains("incoming secret"));
         QVERIFY(copied.contains("outgoing text"));
         QVERIFY(!copied.contains("not selected"));
-        QCOMPARE(chat.selectedMessageCount(), 2);
+        QCOMPARE(chat.selectedMessageCount(), 0);
+        chat.selectMessageRange(0, 1);
         clear->trigger();
         QCOMPARE(chat.selectedMessageCount(), 0);
         delete menu;
@@ -1254,6 +1255,7 @@ private slots:
         QSignalSpy requested(&chat, &MamChatWidget::deleteMessageLocallyRequested);
         QSignalSpy retracted(&chat, &MamChatWidget::outgoingMessageRetraction);
         remove->trigger();
+        QCOMPARE(chat.selectedMessageCount(), 0);
         QCOMPARE(requested.size(), 2);
         QCOMPARE(requested[0][0].toLongLong(), qint64(101));
         QCOMPARE(requested[0][2].toBool(), false);
@@ -1303,17 +1305,22 @@ private slots:
         QCOMPARE(roomOwn.size(), 1);
         QCOMPARE(roomOwn[0][0].toString(), QString("own-room"));
         QCOMPARE(roomModerated.size(), 0);
+        QCOMPARE(room.selectedMessageCount(), 0);
         moderator = true;
+        room.selectMessageRange(0, 2);
         room.retractSelectedMessages();
+        QCOMPARE(room.selectedMessageCount(), 0);
         QCOMPARE(roomOwn.size(), 1);
         QCOMPARE(roomModerated.size(), 1);
         QCOMPARE(roomModerated[0][0].toString(), QString("room-assigned"));
 
         // Requesting moderation is not proof of success.
         room.applyModeratedRetraction("origin-only");
+        room.selectMessageRange(0, 2);
         room.retractSelectedMessages();
         QCOMPARE(roomModerated.size(), 2);
         room.applyModeratedRetraction("room-assigned");
+        room.selectMessageRange(0, 2);
         room.retractSelectedMessages();
         QCOMPARE(roomModerated.size(), 2);
     }
@@ -3803,7 +3810,7 @@ private slots:
         QVERIFY(!changes.last().first().toBool());
         chat.selectMessageRange(0, 1);
         chat.copySelectedMessages();
-        QVERIFY(QApplication::clipboard()->text().contains("First\n\nMe\t["));
+        QVERIFY(QApplication::clipboard()->text().contains("First\nMe\t["));
     }
 
     void classicTextDragAcrossRows()
@@ -8317,15 +8324,16 @@ private slots:
         QVERIFY(clipboard.indexOf(QStringLiteral("body-11"))
                 < clipboard.indexOf(QStringLiteral("body-12")));
         QVERIFY(!clipboard.contains(QStringLiteral("body-13")));
+        QCOMPARE(list.selectedMessageCount(), 0);
+        list.selectMessageRange(10, 12);
         QCOMPARE(list.prependArchivePage({qMakePair(QStringLiteral("uid-old"),
                           message(QStringLiteral("old"), QStringLiteral("earlier"), -10))}), 1);
         QCOMPARE(list.selectedMessageCount(), 3);
-        list.copySelectedMessages();
-        QCOMPARE(QApplication::clipboard()->text(), clipboard);
         auto *toolbar = list.findChild<QFrame *>(QStringLiteral("mamSelectionToolbar"));
         QVERIFY(toolbar);
         QVERIFY(!toolbar->isHidden());
-        list.cancelMessageSelection();
+        list.copySelectedMessages();
+        QCOMPARE(QApplication::clipboard()->text(), clipboard);
         QCOMPARE(list.selectedMessageCount(), 0);
         QVERIFY(toolbar->isHidden());
     }
@@ -8344,6 +8352,8 @@ private slots:
         QCOMPARE(list.selectedMessageCount(), 1);
         list.copySelectedMessages();
         QVERIFY(QApplication::clipboard()->text().contains(QStringLiteral("body")));
+        QCOMPARE(list.selectedMessageCount(), 0);
+        list.setMessageSelected(0, true);
         QCOMPARE(list.prependArchivePage({qMakePair(QStringLiteral("archive-uid"),
            message(QStringLiteral("same"), QStringLiteral("body"), 2, true))}), 0);
         QCOMPARE(list.selectedMessageCount(), 1);
@@ -9412,6 +9422,8 @@ private slots:
         QTRY_VERIFY(QApplication::clipboard()->text().contains(QStringLiteral("copy-row-340")));
         const auto copied = QApplication::clipboard()->text();
         QCOMPARE(copied.count(QStringLiteral("copy-row-")), 340);
+        QVERIFY(!copied.contains(QStringLiteral("\n\n")));
+        QCOMPARE(chat.selectedMessageCount(), 0);
         QVERIFY(copied.indexOf(QStringLiteral("copy-row-1")) < copied.indexOf(QStringLiteral("copy-row-340")));
         QVERIFY(reads >= 6);
         QVERIFY(peak <= MamChatWidget::RecentPayloadLimit + MamHistorySource::MaxRequestEvents + 4);

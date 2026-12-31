@@ -1302,16 +1302,16 @@ void MainWin::buildTrayMenu()
 #ifdef GROUPCHAT
                 "menu_join_groupchat",
 #endif
-                "menu_new_message",    "menu_quit" };
+                "menu_new_message" };
         for (const QString &actionName : _actions) {
             addWrappedAction(actionName);
         }
 #ifndef Q_OS_MACOS
         d->trayMenu->addSeparator();
+#endif
         addWrappedAction(QLatin1String("menu_quit"));
     }
-#else
-    }
+#ifdef Q_OS_MACOS
     if (!d->dockMenu) {
         d->dockMenu = new QMenu(this);
         d->dockMenu->addActions(d->statusMenu->actions());

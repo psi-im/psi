@@ -47,11 +47,7 @@
       <number>0</number>
      </property>
      <item>
-      <widget class="IconLabel" name="lb_icon" native="true">
-       <property name="psiIconName" stdset="0">
-        <string notr="true">psi/logo_48</string>
-       </property>
-      </widget>
+      <widget class="QLabel" name="lb_icon"/>
      </item>
      <item>
       <widget class="QLabel" name="lb_name">
@@ -332,11 +328,6 @@
    <class>IconButton</class>
    <extends></extends>
    <header>iconbutton.h</header>
-  </customwidget>
-  <customwidget>
-   <class>IconLabel</class>
-   <extends></extends>
-   <header>iconlabel.h</header>
   </customwidget>
   <customwidget>
    <class>PsiTextView</class>

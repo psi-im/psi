@@ -437,7 +437,15 @@ private:
         bool compact = false;
         quint64 generation = 0, selectionRevision = 0;
         int offset = 0;
+
+        void append(const QString &message)
+        {
+            if (offset++)
+                text += QLatin1Char('\n');
+            text += message;
+        }
     };
+    void finishSelectionCopy(const SelectionCopy &copy);
     void continueSelectionCopy(const std::shared_ptr<SelectionCopy> &copy);
     quint64 selectionRevision_ = 0;
     bool requestEvictedRange(int first, int last);

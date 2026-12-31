@@ -2952,8 +2952,7 @@ void MamChatWidget::continueSelectionCopy(const std::shared_ptr<SelectionCopy> &
     }
     if (copy->offset >= copy->keys.size()) {
         restoringSelection_ = false;
-        if (!copy->text.isEmpty())
-            QApplication::clipboard()->setText(std::move(copy->text));
+        finishSelectionCopy(*copy);
         return;
     }
     const auto batch = copy->keys.mid(copy->offset, MamHistorySource::MaxRequestEvents);
@@ -2971,9 +2970,7 @@ void MamChatWidget::continueSelectionCopy(const std::shared_ptr<SelectionCopy> &
                 emit historyPayloadUnavailable();
                 return;
             }
-            if (copy->offset++)
-                copy->text += copy->compact ? QStringLiteral("\n") : QStringLiteral("\n\n");
-            copy->text += copiedMessage(items_.at(at), copy->compact);
+            copy->append(copiedMessage(items_.at(at), copy->compact));
         }
         // Let restored payloads leave the model before hydrating another
         // batch. The copy owns only the clipboard text and row keys.
@@ -5040,11 +5037,18 @@ void MamChatWidget::copySelectedMessages()
         continueSelectionCopy(copy);
         return;
     }
-    QStringList blocks;
     for (const auto &key : copy->keys)
-        blocks.append(copiedMessage(items_.at(indexOfKey(key)), copy->compact));
-    if (!blocks.isEmpty())
-        QApplication::clipboard()->setText(blocks.join(copy->compact ? QStringLiteral("\n") : QStringLiteral("\n\n")));
+        copy->append(copiedMessage(items_.at(indexOfKey(key)), copy->compact));
+    finishSelectionCopy(*copy);
+}
+
+void MamChatWidget::finishSelectionCopy(const SelectionCopy &copy)
+{
+    if (copy.text.isEmpty())
+        return;
+    QApplication::clipboard()->setText(copy.text);
+    if (copy.selectionRevision == selectionRevision_)
+        cancelMessageSelection();
 }
 
 bool MamChatWidget::canRetractMessage(const Row &row) const
@@ -5104,7 +5108,8 @@ void MamChatWidget::retractSelectedMessages()
             keys.append(row.key);
     for (const auto &key : std::as_const(keys))
         retractMessage(key);
-    refreshSelection();
+    if (!keys.isEmpty())
+        cancelMessageSelection();
 }
 
 void MamChatWidget::applyModeratedRetraction(const QString &roomStanzaId)
@@ -5155,6 +5160,7 @@ void MamChatWidget::deleteSelectedMessagesLocally()
             messages.append(row.message);
     for (const auto &message : std::as_const(messages))
         emit deleteMessageLocallyRequested(message.historyId(), message.messageId(), message.isLocal());
+    cancelMessageSelection();
 }
 
 QString MamChatWidget::richMessage(const Row &row) const

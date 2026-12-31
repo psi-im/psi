@@ -1,9 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
-<defs>
-<linearGradient id="blue" x2="0" y2="1"><stop stop-color="#a5edff"/><stop offset="1" stop-color="#1570cf"/></linearGradient>
-<linearGradient id="gold" x2="0" y2="1"><stop stop-color="#fff598"/><stop offset="1" stop-color="#ff9906"/></linearGradient>
-<linearGradient id="red" x2="0" y2="1"><stop stop-color="#ff8374"/><stop offset="1" stop-color="#dc0707"/></linearGradient>
-<linearGradient id="dark" x2="0" y2="1"><stop stop-color="#8798a4"/><stop offset="1" stop-color="#172337"/></linearGradient>
-</defs>
-<g transform="translate(9 1) scale(0.63)"><path d="M2 22V19Q2 14 12 14Q22 14 22 19V22Z" fill="url(#blue)" stroke="#003b8e" stroke-width="1" stroke-linejoin="round"/><circle cx="12" cy="8" r="6" fill="url(#gold)" stroke="#aa4c01"/></g><g transform="translate(0 4) scale(0.82)"><path d="M2 22V19Q2 14 12 14Q22 14 22 19V22Z" fill="url(#blue)" stroke="#003b8e" stroke-width="1" stroke-linejoin="round"/><circle cx="12" cy="8" r="6" fill="url(#gold)" stroke="#aa4c01"/></g><g transform="translate(9 8) scale(0.64)"><path d="M2 22L4 15L17 2L22 7L9 20Z" fill="url(#gold)" stroke="#aa4c01" stroke-width="1" stroke-linejoin="round"/><path d="M15 4L18 1L23 6L20 9Z" fill="url(#red)" stroke="#950706" stroke-width="1" stroke-linejoin="round"/><path d="M2 22L3 18L6 21Z" fill="url(#dark)" stroke="#101625" stroke-width="1" stroke-linejoin="round"/></g>
+  <defs>
+    <linearGradient id="bubble" x2="0" y2="1">
+      <stop stop-color="#a2edff"/>
+      <stop offset="1" stop-color="#2182df"/>
+    </linearGradient>
+  </defs>
+  <path d="M4 2H16Q19 2 19 5V13Q19 16 16 16H9L3 21L4 16Q1 16 1 13V5Q1 2 4 2Z"
+        fill="url(#bubble)" stroke="#164878" stroke-linejoin="round"/>
+  <path d="M4 6H15M4 10H10" stroke="#fff" stroke-width="2"/>
+  <path d="M15 9H18L18.5 11L20.5 10L22.5 12L21.5 14L23.5 14.5V17.5L21.5 18L22.5 20L20.5 22L18.5 21L18 23H15L14.5 21L12.5 22L10.5 20L11.5 18L9.5 17.5V14.5L11.5 14L10.5 12L12.5 10L14.5 11Z"
+        fill="#ffcb52" stroke="#804208" stroke-linejoin="round"/>
+  <circle cx="16.5" cy="16" r="3" fill="#334964" stroke="#fff0aa"/>
 </svg>
