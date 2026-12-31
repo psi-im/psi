@@ -72,6 +72,7 @@ int main(int argc, char **argv) {
             if (!player) {
                 output=std::make_unique<QAudioOutput>(device);
                 player=std::make_unique<QMediaPlayer>();
+                if (!player->isAvailable()) qFatal("Missing multimedia backend");
                 player->setAudioOutput(output.get());
                 QObject::connect(player.get(),&QMediaPlayer::errorOccurred,[](auto,auto text){qWarning()<<text;});
             }

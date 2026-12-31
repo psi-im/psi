@@ -22,7 +22,7 @@ jobs:
           - os: resolute
             image: ubuntu:26.04
           - os: current
-            image: ubuntu:24.04
+            image: ubuntu:26.04
     container: ${{ matrix.image }}
     steps:
       - uses: actions/checkout@v4
@@ -40,9 +40,14 @@ jobs:
       - name: Install current Qt
         if: matrix.os == 'current'
         run: |
+          apt-get install -y --no-install-recommends ffmpeg libva-dev libssl-dev
           python3 -m venv /opt/aqt
           /opt/aqt/bin/pip install -q git+https://github.com/miurahr/aqtinstall.git@8c3695d4a4e1ceabf6a74dc6c79681656dc6b74b
           /opt/aqt/bin/aqt install-qt linux desktop 6.12.1 linux_gcc_64 -O /opt/qt -m qtmultimedia
+          /opt/aqt/bin/aqt list-qt linux desktop --modules 6.12.1 linux_gcc_64 | tr " " "\n" | grep -i ffmpeg | while read mod; do /opt/aqt/bin/aqt install-qt linux desktop 6.12.1 linux_gcc_64 -O /opt/qt --archives qtmultimedia -m "$mod"; done
+          export LD_LIBRARY_PATH=/opt/qt/6.12.1/gcc_64/lib
+          echo "LD_LIBRARY_PATH=$LD_LIBRARY_PATH" >> "$GITHUB_ENV"
+          ldd /opt/qt/6.12.1/gcc_64/plugins/multimedia/*.so | grep -E "not found|libav" || true
           echo "CMAKE_PREFIX_PATH=/opt/qt/6.12.1/gcc_64" >> "$GITHUB_ENV"
       - name: Compile and compare
         run: |
