@@ -17,6 +17,11 @@
     </icon>
 
     <icon>
+        <x xmlns='name'>clients/anotherim</x>
+        <object mime='image/svg+xml'>anotherim.svg</object>
+    </icon>
+
+    <icon>
         <x xmlns='name'>clients/asterisk</x>
         <object mime='image/png'>asterisk.png</object>
     </icon>

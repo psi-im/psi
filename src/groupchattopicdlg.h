@@ -20,6 +20,7 @@ public:
     ~GroupchatTopicDlg();
     QMap<LanguageManager::LangId, QString> subjectMap() const;
     void                                   setSubjectMap(const QMap<LanguageManager::LangId, QString> &topics);
+    void                                   setEditable(bool editable);
     void                                   setEncryptionSelected(bool selected);
 
 protected:

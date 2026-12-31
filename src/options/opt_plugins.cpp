@@ -11,6 +11,7 @@
 #include "textutil.h"
 #include "ui_opt_plugins.h"
 
+#include <QDir>
 #include <QHeaderView>
 #include <QSignalBlocker>
 #include <QSignalMapper>
@@ -111,14 +112,14 @@ void OptionsTabPlugins::listPlugins()
     QStringList plugins    = pm->availablePlugins();
     const QSize buttonSize = QSize(21, 21);
     for (const QString &shortName : std::as_const(plugins)) {
-        const QString path        = pm->pathToPlugin(shortName);
+        const QString path        = QDir::toNativeSeparators(pm->pathToPlugin(shortName));
         auto          pluginName  = pm->pluginName(shortName);
         auto          description = pm->description(shortName);
 
         auto    vendors = formatVendorText(pm->vendor(shortName), true);
         QString toolTip = QString("<b>%1 %2</b><br/>%3<br/><br/><b>%4:</b><br/>%5<br/><br/><b>%6:</b><br/>%7")
                               .arg(pluginName, pm->version(shortName), TextUtil::plain2rich(description), tr("Authors"),
-                                   vendors, tr("Plugin Path"), path);
+                                   vendors, tr("Plugin Path"), TextUtil::escape(path));
 
         QTreeWidgetItem *item                = new QTreeWidgetItem(d->tw_Plugins, QTreeWidgetItem::Type);
         auto             truncatedPluginName = QString(pluginName).replace(" Plugin", "");
@@ -228,7 +229,7 @@ void OptionsTabPlugins::showPluginInfo(QTreeWidgetItem *item)
                               .arg(name, PluginManager::instance()->version(shortName), tr("Authors"), vendor));
     ui_.lbl_file->setText(
         QString("<b>%1:</b> %2")
-            .arg(tr("Plugin Path"), TextUtil::escape(PluginManager::instance()->pathToPlugin(shortName))));
+            .arg(tr("Plugin Path"), TextUtil::escape(QDir::toNativeSeparators(PluginManager::instance()->pathToPlugin(shortName)))));
     infoDialog->resize(dialogSize);
     infoDialog->show();
     DialogGeometry::fitAfterShow(infoDialog);

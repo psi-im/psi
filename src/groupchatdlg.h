@@ -206,6 +206,8 @@ private:
 
     bool lastWasEncrypted_ = false;
     QPointer<XMPP::DiscoInfoTask> roomDiscoTask_;
+    bool canChangeTopic() const;
+    bool topicModeratorsOnly_ = false;
     bool roomInfoKnown_ = false;
     bool roomMembersOnly_ = false;
     bool roomNonAnonymous_ = false;

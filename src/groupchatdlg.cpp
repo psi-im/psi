@@ -1706,6 +1706,9 @@ MucMessageAuthor::Policy GCMainDlg::messageAuthorPolicy() const
 void GCMainDlg::invalidateRoomConfiguration()
 {
     roomInfoKnown_ = false;
+    topicModeratorsOnly_ = false;
+    if (d->topicDlg)
+        d->topicDlg->setEditable(canChangeTopic());
     d->roomFeatures = XMPP::Features();
     if (nativeTimeline_)
         nativeTimeline_->refreshRetractionActions();
@@ -1759,6 +1762,12 @@ void GCMainDlg::discoInfoFinished()
         d->discoMucName = i.first().name;
     }
     auto x = t->item().findExtension(XData::Data_Result, QLatin1String("http://jabber.org/protocol/muc#roominfo"));
+    // XEP-0045 permits room configuration fields in extended disco info.
+    // Missing policy is not a denial. Let the server decide in that case.
+    const auto changeSubject = x.getField(QLatin1String("muc#roomconfig_changesubject")).value().value(0);
+    topicModeratorsOnly_ = t->success() && (changeSubject == QLatin1String("0") || changeSubject == QLatin1String("false"));
+    if (d->topicDlg)
+        d->topicDlg->setEditable(canChangeTopic());
     d->discoMucDescription = x.getField(QLatin1String("muc#roominfo_description")).value().value(0);
     if (d->mucNameSource >= Private::TitleDisco) {
         updateMucName();
@@ -1930,6 +1939,14 @@ void GCMainDlg::le_downPressed()
     }
 }*/
 
+bool GCMainDlg::canChangeTopic() const
+{
+    if (d->state != Private::Connected)
+        return false;
+    const auto self = d->usersModel->selfContact();
+    return !topicModeratorsOnly_ || (self && self->status.mucItem().role() == MUCItem::Moderator);
+}
+
 void GCMainDlg::openTopic()
 {
     if (d->topicDlg) {
@@ -1938,10 +1955,14 @@ void GCMainDlg::openTopic()
         d->topicDlg = new GroupchatTopicDlg(this);
         d->topicDlg->setEncryptionSelected(!account()->encryptionController()->explicitlySelectedMethod(jid()).isEmpty());
         d->topicDlg->setSubjectMap(d->subjectMap);
+        d->topicDlg->setEditable(canChangeTopic());
         d->topicDlg->setAttribute(Qt::WA_DeleteOnClose);
         d->topicDlg->show();
         QObject::connect(d->topicDlg, &GroupchatTopicDlg::accepted, this,
-                         [this]() { sendNewTopic(d->topicDlg->subjectMap()); });
+                         [this]() {
+                             if (canChangeTopic())
+                                 sendNewTopic(d->topicDlg->subjectMap());
+                         });
     }
 }
 
@@ -2435,6 +2456,8 @@ void GCMainDlg::presence(const QString &nick, const Status &s)
         // A reused nickname must not inherit a former occupant's real JID.
         formerParticipantAddresses_.remove(nick);
         d->usersModel->updateEntry(nick, s);
+        if (isSelf && d->topicDlg)
+            d->topicDlg->setEditable(canChangeTopic());
         // if(!nick.isEmpty())
         //    avatarUpdated(jidForNick(nick)); // only by event from AvatarFactory we should do this
     } else {
