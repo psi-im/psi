@@ -4,6 +4,7 @@
 #include <QApplication>
 #ifdef Q_OS_WIN
 #include <QStyle>
+#include <QToolTip>
 #endif
 
 // Keep the desktop's light/dark selection independent of the user's editable
@@ -42,6 +43,10 @@ public:
 #endif
         if (restoreDesktop || QApplication::palette() != restore)
             QApplication::setPalette(restore);
+#ifdef Q_OS_WIN
+        if (QToolTip::palette() != desktopToolTip_)
+            QToolTip::setPalette(desktopToolTip_);
+#endif
     }
 
     void apply(const PsiColorScheme::Colors &values, const QString &mode = {}, const QString &preferred = {})
@@ -56,6 +61,7 @@ public:
         // Native Windows styles paint some controls with system brushes even
         // when the application supplies its own background and text colors.
         if (!active_) {
+            desktopToolTip_ = QToolTip::palette();
             const auto style = QApplication::style()->objectName();
             if ((style == QLatin1String("windows11") || style == QLatin1String("windowsvista")
                  || style == QLatin1String("windows")) && QApplication::setStyle(QStringLiteral("Fusion")))
@@ -72,11 +78,17 @@ public:
         applied_   = requested;
         QApplication::setPalette(requested);
         applied_ = QApplication::palette();
+#ifdef Q_OS_WIN
+        // Windows can retain a separate system palette for QTipLabel even under Fusion.
+        if (QToolTip::palette() != applied_)
+            QToolTip::setPalette(applied_);
+#endif
     }
 
 private:
 #ifdef Q_OS_WIN
-    QString nativeStyle_;
+    QString  nativeStyle_;
+    QPalette desktopToolTip_;
 #endif
     QPalette desktop_, applied_, requested_;
     bool     active_ = false;

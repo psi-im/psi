@@ -29,6 +29,7 @@ private slots:
         // Offscreen tests may already be running Fusion.
         QVERIFY(QApplication::setStyle(QStringLiteral("Windows")));
         const auto desktop = QApplication::palette();
+        const auto desktopToolTip = QToolTip::palette();
         SchemePalette palette;
         QComboBox combo;
         QTabWidget tabs;
@@ -43,6 +44,7 @@ private slots:
         QCOMPARE(tabs.style(), fusion);
         QCOMPARE(menu.style(), fusion);
         QCOMPARE(menu.palette().color(QPalette::Window), QApplication::palette().color(QPalette::Window));
+        QCOMPARE(QToolTip::palette().color(QPalette::ToolTipBase), QApplication::palette().color(QPalette::ToolTipBase));
         QCOMPARE(QToolTip::palette().color(QPalette::ToolTipText), QApplication::palette().color(QPalette::ToolTipText));
         palette.apply({ { "interface.surface", QColor("#eeeeee") } });
         QCOMPARE(QApplication::style(), fusion);
@@ -50,6 +52,7 @@ private slots:
         palette.apply({}, "auto");
         QCOMPARE(QApplication::style()->objectName(), QStringLiteral("windows"));
         QCOMPARE(QApplication::palette(), desktop);
+        QCOMPARE(QToolTip::palette(), desktopToolTip);
 
         // A custom light palette also needs Fusion on a light desktop.
         palette.apply({ { "interface.surface", QColor("#eeeeee") } });
