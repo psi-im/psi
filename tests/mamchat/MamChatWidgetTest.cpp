@@ -1,9 +1,11 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "widgets/MamChatWidget.h"
+#include "applicationinfo.h"
 #include "mucjoinhistory.h"
 #include "widgets/KeyTreeWidget.h"
 #include "desktopcolorpalette.h"
 #include "filesharingmanager.h"
+#include "mediadownloadpolicy.h"
 #include "messagestyling.h"
 #include "qiteaudio.h"
 #include "qiteanimation.h"
@@ -59,6 +61,7 @@
 #include <QTextOption>
 #include <QTextObjectInterface>
 #include <QDesktopServices>
+#include <QScopedValueRollback>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QUrlQuery>
@@ -72,6 +75,9 @@
 #include <cmath>
 #include <memory>
 #include <tuple>
+
+static QString sharingTempDir;
+QString ApplicationInfo::fileSharingTempDir() { return sharingTempDir; }
 
 namespace {
 NativeChatTheme testRendererTheme(NativeChatTheme theme, const NativeChatMessageRenderer *renderer)
@@ -2422,6 +2428,88 @@ private slots:
         QCOMPARE(opener.opens, 0);
     }
 
+    void fileCardDestination_data()
+    {
+        QTest::addColumn<quint64>("size");
+        QTest::addColumn<bool>("askFirst");
+        QTest::newRow("half") << MediaDownloadPolicy::TemporaryLimit << false;
+        QTest::newRow("above-half") << (MediaDownloadPolicy::TemporaryLimit + 1) << true;
+        QTest::newRow("unknown") << quint64(0) << false;
+    }
+
+    void fileCardDestination()
+    {
+        QFETCH(quint64, size);
+        QFETCH(bool, askFirst);
+        QTemporaryDir cache;
+        QVERIFY(cache.isValid());
+        QScopedValueRollback<QString> restore(sharingTempDir, cache.path());
+        FileSharingDeviceOpener opener;
+        FileSharingItem archive(QStringLiteral("application/x-7z-compressed"));
+        archive.cached_ = false;
+        archive.size_ = size ? std::optional<quint64>(size) : std::nullopt;
+        opener.items.insert(QStringLiteral("archive"), &archive);
+        MamChatWidget chat;
+        chat.resize(620, 520);
+        chat.setHistoryLoading(true);
+        chat.setMediaOpener(&opener);
+        chat.appendMessage(message(QStringLiteral("file"), QStringLiteral("<share id=\"archive\"/>")));
+        chat.show();
+        QTRY_VERIFY(chat.itemWidget(0));
+        auto *card = chat.itemWidget(0)->findChild<MessagePreview *>(QStringLiteral("mamFilePreview"));
+        QVERIFY(card);
+        for (auto *button : card->findChildren<QToolButton *>())
+            if (button->toolTip() == QStringLiteral("Open file"))
+                button->click();
+        QCOMPARE(opener.saves, 1);
+        QCOMPARE(bool(opener.saveAsFinished), askFirst);
+        QCOMPARE(opener.savePath.isEmpty(), askFirst);
+        QCOMPARE(QDir(cache.path()).isEmpty(), askFirst);
+        if (!size) {
+            QVERIFY(opener.requestDestination);
+            opener.requestDestination();
+            QTRY_COMPARE(opener.saves, 2);
+            QVERIFY(opener.saveAsFinished);
+        }
+    }
+
+    void fileCardOpensOnlyInProfileCache()
+    {
+        QTemporaryDir cache;
+        QVERIFY(cache.isValid());
+        QScopedValueRollback<QString> restore(sharingTempDir, cache.filePath(QStringLiteral("missing")));
+        FileSharingDeviceOpener opener;
+        FileSharingItem archive(QStringLiteral("application/x-7z-compressed"));
+        opener.items.insert(QStringLiteral("archive"), &archive);
+        QString directory;
+        {
+            MamChatWidget chat;
+            chat.resize(620, 520);
+            chat.setHistoryLoading(true);
+            chat.setMediaOpener(&opener);
+            chat.appendMessage(message(QStringLiteral("file"), QStringLiteral("<share id=\"archive\"/>")));
+            chat.show();
+            QTRY_VERIFY(chat.itemWidget(0));
+            auto *card = chat.itemWidget(0)->findChild<MessagePreview *>(QStringLiteral("mamFilePreview"));
+            QVERIFY(card);
+            QToolButton *open = nullptr;
+            for (auto *button : card->findChildren<QToolButton *>())
+                if (button->toolTip() == QStringLiteral("Open file"))
+                    open = button;
+            QVERIFY(open);
+            open->click();
+            QCOMPARE(opener.saves, 0);
+            sharingTempDir = cache.path();
+            open->click();
+            QCOMPARE(opener.saves, 1);
+            QCOMPARE(QFileInfo(opener.savePath).fileName(), archive.displayName());
+            directory = QFileInfo(opener.savePath).absolutePath();
+            QVERIFY(QFileInfo(directory).isDir());
+            QCOMPARE(QFileInfo(directory).absolutePath(), cache.path());
+        }
+        QVERIFY(!QFileInfo::exists(directory));
+    }
+
     void fileCardContextMenuCopiesRemoteLinkAndSavedPath()
     {
         FileSharingDeviceOpener opener;
@@ -2488,13 +2576,24 @@ private slots:
         QVERIFY(bool(opener.saveAsProgress));
         auto *pending = card->findChild<QLabel *>(QStringLiteral("mamFileStatus"));
         QVERIFY(pending);
+        auto *indicator = card->findChild<QWidget *>(QStringLiteral("mamFileTransfer"));
+        QVERIFY(indicator);
+        QVERIFY(!indicator->isHidden());
+        opener.saveAsProgress(-1);
+        QCOMPARE(indicator->accessibleName(), QStringLiteral("Downloading…"));
+        opener.saveAsProgress(0.5);
+        QCOMPARE(pending->text(), QStringLiteral("Downloading: 50%"));
         opener.saveAsProgress(1);
+        QCOMPARE(indicator->accessibleName(), QStringLiteral("Saving…"));
         QCOMPARE(pending->text(), QStringLiteral("Saving…"));
         opener.saveAsFinished({}, QStringLiteral("Commit failed"));
         QCOMPARE(pending->text(), QStringLiteral("Commit failed"));
+        QVERIFY(indicator->isHidden());
         QVERIFY(download->isEnabled());
         download->click();
         opener.saveAsFinished(saved, {});
+        QVERIFY(!indicator->isHidden());
+        QCOMPARE(indicator->accessibleName(), QStringLiteral("Download complete"));
 
         // Save As makes Copy file path available in the same materialized row,
         // including from a context click on a control rather than the title.

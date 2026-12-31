@@ -26,6 +26,24 @@ class FileSharingFileJobTest final : public QObject {
     QCA::Initializer crypto;
 
 private slots:
+    void externalSaveVerifiesAllAnnouncedHashes()
+    {
+        const auto data = QByteArray("firstsecond");
+        const auto primary = XMPP::Hash::from(XMPP::Hash::Sha256, data);
+        const auto secondary = XMPP::Hash::from(XMPP::Hash::Sha1, data);
+        for (bool valid : { true, false }) {
+            FileSharingFileJob::StreamVerifier verifier;
+            verifier.add({ primary, secondary });
+            if (!valid)
+                verifier.add({ XMPP::Hash::from(XMPP::Hash::Sha1, QByteArray("other")) });
+            QVERIFY(verifier.update("first"));
+            QVERIFY(verifier.update("second"));
+            const auto hashes = verifier.finish();
+            QCOMPARE(hashes.contains(primary), valid);
+            QCOMPARE(hashes.contains(secondary), valid);
+        }
+    }
+
     void publicationHashesCoverAllChunks()
     {
         QBuffer source;
@@ -198,6 +216,7 @@ private slots:
                                                      QCOMPARE(error.isEmpty(), valid);
                                                      plainPath = plain;
                                                      if (valid) {
+                                                         QCOMPARE(QFileInfo(plain).absolutePath(), QFileInfo(path).absolutePath());
                                                          QFile result(plain);
                                                          QVERIFY(result.open(QIODevice::ReadOnly));
                                                          QCOMPARE(result.readAll(), payload);

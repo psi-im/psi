@@ -2,6 +2,7 @@
 #include "filedownload.h"
 #include "filereader.h"
 #include "filesharingmediasave.h"
+#include "filesharingtemp.h"
 #include "mediachunkcache.h"
 #include "qitemedia.h"
 #include <QBuffer>
@@ -38,6 +39,152 @@ class MediaSaveTest : public QObject {
         return file.readAll();
     }
 private slots:
+    void scratchUsageAndStartupCleanup()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        QVERIFY(QDir(root.path()).mkdir("open-ABC123"));
+        for (const auto name : { "open-ABC123/report", "psi-media-cipher-ABC123", "unrelated" }) {
+            QFile file(root.filePath(name));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write("data"), qint64(4));
+        }
+        QCOMPARE(FileSharingTemp::bytesUsed(root.path()), quint64(12));
+        FileSharingTemp::cleanPreviousSession(root.path());
+        QCOMPARE(FileSharingTemp::bytesUsed(root.path()), quint64(4));
+        QCOMPARE(read(root.filePath("unrelated")), QByteArray("data"));
+    }
+
+    void concurrentTransfersReleaseCapacityOnCancel()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        MediaDownloadPolicy::DownloadBudget budget;
+        constexpr quint64 size = 120ULL * 1024 * 1024;
+        ITEMediaState first, second, third;
+        const auto start = [&](ITEMediaState *state, const QString &name) -> FileSharingMediaSave * {
+            auto lease = budget.reserve(state, size);
+            if (!lease)
+                return nullptr;
+            // Keep each transfer in flight without allocating the advertised 120 MiB.
+            auto *input = new QBuffer;
+            input->setData("partial");
+            auto *save = new FileSharingMediaSave(input, size, true, dir.filePath(name), state, state);
+            save->setReservation(std::move(lease));
+            return save;
+        };
+        auto *a = start(&first, "one");
+        auto *b = start(&second, "two");
+        QVERIFY(a && b);
+        QTRY_VERIFY(first.downloadProgress() > 0 && second.downloadProgress() > 0);
+        QVERIFY(!start(&third, "three"));
+        QVERIFY(!third.downloading());
+        a->cancel();
+        // Retry before returning to the event loop or deleting the cancelled job.
+        auto *c = start(&third, "three");
+        QVERIFY(c && third.downloading());
+        QVERIFY(second.downloading());
+        QVERIFY(!start(&first, "four"));
+        b->cancel();
+        c->cancel();
+        QVERIFY(budget.reserve(&first, size));
+        QVERIFY(!QFile::exists(dir.filePath("one")));
+    }
+
+    void unfinishedOutputIsNotChargedTwice()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto directory = root.filePath("open-123456");
+        QVERIFY(QDir().mkpath(directory));
+        MediaDownloadPolicy::DownloadBudget budget;
+        QObject first, second;
+        const auto half = MediaDownloadPolicy::TemporaryLimit;
+        auto lease = budget.reserve(&first, half, 0, directory);
+        QVERIFY(lease);
+        QFile partial(QDir(directory).filePath("file.part"));
+        QVERIFY(partial.open(QIODevice::WriteOnly));
+        partial.write("data");
+        partial.close();
+        auto used = [&] { return FileSharingTemp::bytesUsed(root.path(), budget.activeOutputs()); };
+        QCOMPARE(used(), quint64(0));
+        QVERIFY(budget.reserve(&second, half, used()));
+        lease.reset();
+        QCOMPARE(used(), quint64(4));
+    }
+
+    void completedTemporaryFileStillConsumesSpace()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        MediaDownloadPolicy::DownloadBudget budget;
+        ITEMediaState first, second, third;
+        const auto half = MediaDownloadPolicy::TemporaryLimit;
+        auto other = budget.reserve(&second, half);
+        auto *input = new QBuffer;
+        input->setData("saved");
+        auto *job = new FileSharingMediaSave(input, {}, true, dir.filePath("saved"), &first, this);
+        job->setReservation(budget.reserve(&first, std::nullopt));
+        QVERIFY(!budget.reserve(&third, 1));
+        job->validated();
+        QTRY_VERIFY(!first.downloading());
+        QCOMPARE(FileSharingTemp::bytesUsed(dir.path()), quint64(5));
+        QVERIFY(!budget.reserve(&third, half, FileSharingTemp::bytesUsed(dir.path())));
+        QVERIFY(budget.reserve(&third, half - 5, FileSharingTemp::bytesUsed(dir.path())));
+    }
+
+    void cancelledDirectSaveLeavesOriginalIntact()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto path = dir.filePath("out");
+        QFile original(path);
+        QVERIFY(original.open(QIODevice::WriteOnly));
+        original.write("keep");
+        original.close();
+        ITEMediaState state;
+        auto *input = new QBuffer;
+        input->setData("partial");
+        QPointer<FileSharingMediaSave> job = new FileSharingMediaSave(input, {}, true, path, &state, this);
+        QTRY_COMPARE(input->pos(), qint64(7));
+        job->cancel();
+        QTRY_VERIFY(!job);
+        QCOMPARE(read(path), QByteArray("keep"));
+        QVERIFY(!state.downloading());
+        QVERIFY(!state.errorString().isEmpty());
+    }
+
+    void directSavePublishesOnlyVerifiedData()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto path = dir.filePath("out");
+        for (bool valid : { false, true }) {
+            QFile old(path);
+            QVERIFY(old.open(QIODevice::WriteOnly));
+            old.write("original");
+            old.close();
+            ITEMediaState state;
+            auto *input = new QBuffer;
+            const QByteArray data(512 * 1024 + 1, 'x');
+            input->setData(data);
+            QByteArray verified;
+            QPointer<FileSharingMediaSave> save = new FileSharingMediaSave(input, {}, true, path, &state, this);
+            save->setVerifier([&](const QByteArray &block) {
+                if (block.isEmpty())
+                    return valid && verified == data;
+                verified += block;
+                return true;
+            });
+            QTRY_COMPARE(verified.size(), data.size());
+            QCOMPARE(read(path), QByteArray("original"));
+            save->validated();
+            QTRY_VERIFY(!save);
+            QCOMPARE(state.errorString().isEmpty(), valid);
+            QCOMPARE(read(path), valid ? data : QByteArray("original"));
+        }
+    }
+
     void asynchronousPreparationExportsThroughTheSameSaveJob()
     {
         QTemporaryDir directory;

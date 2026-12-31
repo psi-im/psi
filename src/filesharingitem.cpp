@@ -18,7 +18,9 @@
  */
 
 #include "filesharingitem.h"
+#include "filesharingtemp.h"
 #include "aesgcmurl.h"
+#include "applicationinfo.h"
 #include <QUuid>
 #include "filecache.h"
 #include "filedownload.h"
@@ -33,6 +35,7 @@
 #include "iris/xmpp_reference.h"
 #include "iris/xmpp_thumbs.h"
 #include "mediachunkcache.h"
+#include "mediadownloadpolicy.h"
 #include "networkaccessmanager.h"
 #include "psiaccount.h"
 #include "psicon.h"
@@ -143,7 +146,10 @@ bool FileSharingItem::initPublication(const HashSums &hashes)
 
 static QString writeTemporaryShare(const QString &pattern, const QByteArray &data)
 {
-    QTemporaryFile file(QDir::temp().filePath(pattern));
+    const auto directory = ApplicationInfo::fileSharingTempDir();
+    if (!FileSharingTemp::hasSpace(directory, quint64(data.size())))
+        return {};
+    QTemporaryFile file(QDir(directory).filePath(pattern));
     if (!file.open() || file.write(data) != data.size() || !file.flush()) {
         qWarning("Cannot stage shared file: %s", qPrintable(file.errorString()));
         return {};
@@ -592,7 +598,12 @@ FileShareDownloader *FileSharingItem::download(std::optional<FileShareDownloader
         for (auto const &h : std::as_const(_sums))
             file.addHash(h);
 
-    auto downloader = new FileShareDownloader(_acc, _urlOnly ? HashSums() : _sums, file, _jids, _uris, this);
+    auto sources = _uris;
+    if (!_urlOnly && range && !range->start && !range->size && preferredSource.isEmpty()) {
+        sources += _manager->knownSources(_acc, _sums);
+        sources.removeDuplicates();
+    }
+    auto downloader = new FileShareDownloader(_acc, _urlOnly ? HashSums() : _sums, file, _jids, sources, this);
     if (!range)
         _downloadError = {};
     if (!preferredSource.isEmpty())
@@ -717,12 +728,13 @@ bool FileSharingItem::downloadsItself(quint64 limit) const
     if (!limit || _autoFailed)
         return false;
     if (_fileSize)
-        return *_fileSize <= limit;
+        return *_fileSize <= qMin(limit, MediaDownloadPolicy::TemporaryLimit);
     return _urlOnly && _remoteCheck != RemoteCheck::Done;
 }
 
 void FileSharingItem::autoDownload(quint64 limit)
 {
+    limit = qMin(limit, MediaDownloadPolicy::TemporaryLimit);
     if (!limit || _autoDownloading || _autoFailed || isCached())
         return;
     if (_urlOnly && !_fileSize) {
@@ -734,6 +746,9 @@ void FileSharingItem::autoDownload(quint64 limit)
     }
     if (!_fileSize || *_fileSize > limit)
         return;
+    const auto reservation = _manager->reserveDownload(this);
+    if (!reservation)
+        return;
     _autoDownloading = true;
     const QPointer<FileSharingItem> guard(this);
     const auto                      sources       = FileSourceSelector::prioritized(_uris);
@@ -742,7 +757,7 @@ void FileSharingItem::autoDownload(quint64 limit)
                        [](const QString &uri) { return bool(AesGcmUrl::parse(QUrl(uri))); });
     if (!_urlOnly && !encryptedOnly) {
         if (auto controller = _manager->download(this)) {
-            controller->downloadAll([guard](const QString &path, MediaChunkError error) {
+            controller->downloadAll([guard, reservation](const QString &path, MediaChunkError error) {
                 if (!guard)
                     return;
                 guard->_autoDownloading = false;
@@ -755,7 +770,7 @@ void FileSharingItem::autoDownload(quint64 limit)
     }
     _manager->open(
         this, this,
-        [guard](FileReader *reader, MediaChunkError error) {
+        [guard, reservation](FileReader *reader, MediaChunkError error) {
             if (reader) {
                 reader->abort();
                 reader->deleteLater();

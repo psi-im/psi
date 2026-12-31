@@ -22,7 +22,8 @@ public:
     bool                   isCached() const { return cached_; }
     bool                   isUrlOnly() const { return urlOnly_; }
     QImage                 preview(const QSize &) const { return preview_; }
-    std::optional<quint64> fileSize() const { return 100; }
+    std::optional<quint64> size_ = 100;
+    std::optional<quint64> fileSize() const { return size_; }
     QUrl                   simpleSource() const { return source_; }
     QUrl                   source_ = QUrl(QStringLiteral("https://example.org/file"));
     FileShareDownloader   *download() { return new FileShareDownloader(this); }
@@ -67,9 +68,14 @@ public:
         saveAsFinished = finished;
         return true;
     }
-    bool             saveTo(const QUrl &, const QString &, const SaveCallback & = {}, const ProgressCallback & = {})
+    QString          savePath;
+    std::function<void()> requestDestination;
+    bool             saveTo(const QUrl &, const QString &path, const SaveCallback & = {}, const ProgressCallback & = {},
+                            const std::function<void()> &retry = {})
     {
         ++saves;
+        savePath = path;
+        requestDestination = retry;
         return true;
     }
     void             cancelSave(const QUrl &) { }

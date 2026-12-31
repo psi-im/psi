@@ -1,9 +1,11 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "filesharingmediasave.h"
+#include "filesharingtemp.h"
 #include "filedownload.h"
 #include "filereader.h"
 #include "qitemedia.h"
 #include <QFile>
+#include <QFileInfo>
 #include <QTimer>
 #include <algorithm>
 #include <utility>
@@ -20,6 +22,12 @@ FileSharingMediaSave::FileSharingMediaSave(QIODevice *input, std::optional<quint
     // Start after construction, so synchronous failure cannot run a partially
     // constructed job, and dialogs/callers can return before progress signals.
     QTimer::singleShot(0, this, [this] {
+        if (stopped_)
+            return;
+        if (!FileSharingTemp::hasSpace(QFileInfo(output_.fileName()).absolutePath(), size_.value_or(0))) {
+            finish(tr("Not enough free disk space"));
+            return;
+        }
         if (!output_.open(QIODevice::WriteOnly)) {
             finish(output_.errorString());
             return;
@@ -179,6 +187,15 @@ void FileSharingMediaSave::pump()
             finish(tr("Cannot read media data"));
             return;
         }
+        if (copied_ % (4 * 1024 * 1024) < quint64(bytes.size())
+            && !FileSharingTemp::hasSpace(QFileInfo(output_.fileName()).absolutePath(), quint64(bytes.size()))) {
+            finish(tr("Not enough free disk space"));
+            return;
+        }
+        if (verify_ && !verify_(bytes)) {
+            finish(tr("Cannot verify media checksum"));
+            return;
+        }
         if (output_.write(bytes) != bytes.size()) {
             finish(output_.errorString());
             return;
@@ -191,6 +208,8 @@ void FileSharingMediaSave::pump()
             finish(tr("Media download ended before validation"));
         else if (size_ && copied_ != *size_)
             finish(tr("Incomplete media download"));
+        else if (verify_ && !verify_({}))
+            finish(tr("Media checksum mismatch"));
         else if (!output_.commit())
             finish(output_.errorString());
         else
@@ -221,10 +240,13 @@ void FileSharingMediaSave::finish(const QString &error)
     if (stopped_)
         return;
     stopped_ = true;
+    setObjectName({}); // A retry can start before deferred deletion.
     releaseGoal();
-    if (!error.isEmpty()) {
+    if (!error.isEmpty() && output_.isOpen()) {
         output_.cancelWriting();
+        output_.commit(); // Discard the cancelled staging file before making room for a retry.
     }
+    reservation_.reset(); // Allow a synchronous retry in the completion callback.
     const auto state     = state_;
     const auto completed = std::exchange(onFinished_, {});
     const auto path      = error.isEmpty() ? output_.fileName() : QString();

@@ -18,6 +18,7 @@
  */
 
 #include "filesharingmanager.h"
+#include "filesharingtemp.h"
 #include "filesourceselector.h"
 
 #include "applicationinfo.h"
@@ -30,6 +31,7 @@
 #include "filesharingcatalog.h"
 #include "filesharingchunksource.h"
 #include "filesharingdownloader.h"
+#include "filesharingfilejob.h"
 #include "filesharingjinglesession.h"
 #include "filesharingmediasave.h"
 #include "filesharingpublicationsync.h"
@@ -70,6 +72,7 @@
 #include <QAction>
 #include <QClipboard>
 #include <QGuiApplication>
+#include <QFileSystemWatcher>
 #include <QMimeData>
 #include <QPainter>
 #include <QPixmap>
@@ -98,6 +101,7 @@ class FileSharingManager::Private {
 public:
     QPointer<EDBSqLite>                                  history;
     FileCache                                           *cache;
+    MediaDownloadPolicy::DownloadBudget                   budget;
     MediaChunkCache                                     *chunkCache = nullptr;
     QHash<FileSharingItem *, FileDownload *>             downloads;
     QHash<QString, FileSharingItem *>                    rangeItems;
@@ -126,8 +130,26 @@ FileSharingManager::FileSharingManager(QObject *parent) : QObject(parent), d(new
     const auto legacy = legacyDir();
 
     d->cache = new FileCache(QStringLiteral("shares"), cacheDir(), this);
-    d->cache->setFileCacheSize(256 * 1024 * 1024);
+    d->cache->setFileCacheSize(MediaDownloadPolicy::SharesQuota);
     d->cache->setMemoryCacheSize(16 * 1024 * 1024);
+    const auto scratch = ApplicationInfo::fileSharingTempDir();
+    FileSharingTemp::cleanPreviousSession(scratch);
+    // Directory changes detect new transfers. Sample growing files only while
+    // there are entries, since writes do not change their parent directory.
+    auto *watcher = new QFileSystemWatcher(this);
+    auto *sample = new QTimer(this);
+    sample->setInterval(5000);
+    watcher->addPath(scratch);
+    const auto accountScratch = [cache = d->cache, scratch, sample, watcher] {
+        cache->setTemporaryBytes(FileSharingTemp::bytesUsed(scratch));
+        if (!watcher->directories().isEmpty() && QDir(scratch).isEmpty())
+            sample->stop();
+        else if (!sample->isActive())
+            sample->start();
+    };
+    connect(sample, &QTimer::timeout, this, accountScratch);
+    connect(watcher, &QFileSystemWatcher::directoryChanged, this, accountScratch);
+    accountScratch();
     d->cache->importLegacy(legacy);
     d->catalog.reset(new FileSharingCatalog);
     connect(d->cache, &FileCache::contentsChanged, this, &FileSharingManager::chatMediaChanged, Qt::QueuedConnection);
@@ -227,6 +249,14 @@ FileDownload *FileSharingManager::download(FileSharingItem *item)
     connect(item->account(), &QObject::destroyed, download, &FileDownload::shutdown);
     emit downloadCreated(item);
     return download;
+}
+
+MediaDownloadPolicy::DownloadBudget::Lease FileSharingManager::reserveDownload(FileSharingItem *item, const QString &outputDirectory)
+{
+    // A just-committed Open file may predate the directory watcher's next sample.
+    // Named QSaveFile staging files are already covered by the active reservation.
+    const auto used = FileSharingTemp::bytesUsed(ApplicationInfo::fileSharingTempDir(), d->budget.activeOutputs());
+    return d->budget.reserve(item, item->fileSize(), used, outputDirectory);
 }
 
 FileDownload *FileSharingManager::currentDownload(FileSharingItem *item) const
@@ -1216,7 +1246,7 @@ bool FileSharingDeviceOpener::saveAs(const QUrl &url, QWidget *parent, const Sav
 }
 
 bool FileSharingDeviceOpener::saveTo(const QUrl &url, const QString &path, const SaveCallback &completed,
-                                     const ProgressCallback &progress)
+                                     const ProgressCallback &progress, const std::function<void()> &requestDestination)
 {
     QPointer<FileSharingItem> item  = acc->psi()->fileSharingManager()->item(urlToSourceId(url), acc);
     QPointer<ITEMediaState>   state = mediaState(url);
@@ -1224,10 +1254,72 @@ bool FileSharingDeviceOpener::saveTo(const QUrl &url, const QString &path, const
         return false;
     auto                  manager = acc->psi()->fileSharingManager();
     const auto            local   = item->isCached() ? item->fileName() : FileSharingChunkSource::localFile(item);
+    const bool temporary = bool(requestDestination);
+    auto reservation = (temporary || (local.isEmpty() && item->fileSize()))
+        ? manager->reserveDownload(item, temporary ? QFileInfo(path).absolutePath() : QString())
+        : MediaDownloadPolicy::DownloadBudget::Lease {};
+    if (temporary && !reservation) {
+        requestDestination();
+        return false;
+    }
     FileSharingMediaSave *save;
+    // An explicit destination is already available if admission fails. A new
+    // temporary open needs only its private output, not a second full cache copy.
+    const auto controller = manager->currentDownload(item);
+    const bool freshOpen = temporary && !controller
+        && (item->isUrlOnly() || !item->fileSize() || manager->mediaChunkCache()->cachedRanges(
+                FileSharingChunkSource::identity(item), *item->fileSize()).isEmpty());
+    if (local.isEmpty() && (!reservation || !item->fileSize() || freshOpen)) {
+        // Range {0,0} is the sequential, caller-owned stream. No cache goal or second copy.
+        auto *input = item->download(FileShareDownloader::Range { 0, 0 });
+        if (temporary)
+            input->setMaximumSize(reservation->bytes);
+        const auto done = [source = QPointer<FileShareDownloader>(input), completed, requestDestination](
+                              const QString &saved, const QString &error) {
+            const bool retry = requestDestination && source && source->exceededSizeLimit();
+            if (completed)
+                completed(saved, retry ? QObject::tr("Choose where to save this large file") : error);
+            if (retry)
+                requestDestination();
+        };
+        save = new FileSharingMediaSave(input, item->fileSize(), true, path, state, item, done, progress);
+        save->setReservation(std::move(reservation));
+        save->setObjectName(QStringLiteral("psi-sims-save"));
+        const auto verifier = std::make_shared<FileSharingFileJob::StreamVerifier>();
+        if (!item->isUrlOnly())
+            verifier->add(item->sums());
+        save->setVerifier([verifier](const QByteArray &bytes) {
+            return bytes.isEmpty() ? !verifier->finish().isEmpty() : verifier->update(bytes);
+        });
+        QObject::connect(input, &FileShareDownloader::fileMetadataReceived, save,
+                         [verifier](const XMPP::Jingle::FileTransfer::File &file) { verifier->add(file.computedHashes()); });
+        QObject::connect(input, &FileShareDownloader::metaDataChanged, save, [input, save, size = item->fileSize()] {
+            const auto range = input->responseRange();
+            const auto total = size.value_or(input->responseSize().value_or(0));
+            if ((range && (range->start || (range->size && range->size != total)))
+                || (size && input->responseSize() && *size != *input->responseSize()))
+                save->fail(QObject::tr("Unexpected shared file response"));
+            else if (!size && input->responseSize())
+                save->setExpectedSize(*input->responseSize());
+        });
+        auto *stall = new QTimer(save);
+        stall->setSingleShot(true);
+        stall->setInterval(120000);
+        QObject::connect(stall, &QTimer::timeout, save, [save] { save->fail(QObject::tr("Shared file transfer stalled")); });
+        QObject::connect(input, &FileShareDownloader::activity, stall, [stall] { stall->start(); });
+        QObject::connect(input, &QIODevice::readyRead, stall, [stall] { stall->start(); });
+        QObject::connect(input, &FileShareDownloader::verificationStarted, stall, &QTimer::stop);
+        QObject::connect(input, &FileShareDownloader::transferCompleted, stall, &QTimer::stop);
+        stall->start();
+        QObject::connect(input, &FileShareDownloader::failed, save, [input, save] { save->fail(input->errorString()); });
+        QObject::connect(input, &FileShareDownloader::transferCompleted, save, &FileSharingMediaSave::validated);
+        QObject::connect(input, &FileShareDownloader::disconnected, save, &FileSharingMediaSave::sourceClosed);
+        return true;
+    }
     if (local.isEmpty()) {
         if (auto source = manager->download(item)) {
             save = new FileSharingMediaSave(source, path, state, item, completed, progress);
+            save->setReservation(std::move(reservation));
             save->setObjectName(QStringLiteral("psi-sims-save"));
             return true;
         }
@@ -1245,6 +1337,7 @@ bool FileSharingDeviceOpener::saveTo(const QUrl &url, const QString &path, const
             });
         },
         path, state, item, completed, progress);
+    save->setReservation(std::move(reservation));
     save->setObjectName(QStringLiteral("psi-sims-save"));
     return true;
 }
