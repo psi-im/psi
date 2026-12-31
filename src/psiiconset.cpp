@@ -241,6 +241,7 @@ public:
             loadIconset(def, is);
         }
 
+        DefaultIconset::addLegacyLogoAliases(def);
         stripFirstAnimFrame(def);
 
         return def;

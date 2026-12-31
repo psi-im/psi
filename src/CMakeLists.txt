@@ -610,9 +610,9 @@ endif()
 
 #INSTALL SECTION
 if(LINUX OR HAIKU)
-    set(PSI_DESKTOP_ICON "${PROJECT_SOURCE_DIR}/iconsets/system/default/logo_128.svg")
+    set(PSI_DESKTOP_ICON "${PROJECT_SOURCE_DIR}/iconsets/clients/default/psi.svg")
     if(PSI_PLUS)
-        set(PSI_DESKTOP_ICON "${PROJECT_SOURCE_DIR}/iconsets/system/default/psiplus/logo_128.svg")
+        set(PSI_DESKTOP_ICON "${PROJECT_SOURCE_DIR}/iconsets/clients/default/psiplus.svg")
     endif()
 endif()
 if(LINUX)

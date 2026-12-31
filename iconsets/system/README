@@ -54,10 +54,6 @@ psi/time           - Time
 psi/www            - URL icon
 psi/email          - Email icon
 psi/xml            - XML icon
-psi/logo_16        - 16x16 Psi icon
-psi/logo_32        - 32x32 Psi icon
-psi/logo_48        - 48x48 Psi icon
-psi/logo_128       - 128x128 Psi icon
 psi/logo           - Psi logo. Used in the first dialog. NOTE: the leftmost and the
                      rightmost vertical lines of that icon are used for stretching
 psi/smile          - Used in the profile creation dialog

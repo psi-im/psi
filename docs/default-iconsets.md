@@ -1,10 +1,14 @@
 # Default system and roster artwork
 
-Both applications embed the same `iconsets.qrc`. At startup, Psi+ layers
-`iconsets/system/default/psiplus/icondef.xml` over the default Psi system
-icons before applying custom themes. The client icons `clients/psi` and
-`clients/psiplus` are available simultaneously. The remote client name
-determines which icon appears in the roster, independent of the local build.
+Both applications embed the same `iconsets.qrc`. The client pack owns
+`psi.svg` and `psiplus.svg`. At startup the system iconset selects the
+application emblem (`psi/main`) and the separate profile banner (`psi/logo`).
+Custom themes can override them. Request the desired size when rendering.
+The numbered logo names remain compatibility aliases for plugins.
+`psi/psiplus_logo` always denotes Psi+ for the Cleaner plugin.
+
+The roster uses `clients/psi` and `clients/psiplus` according to the remote
+client name, independent of the local build.
 
 ## Sources
 

@@ -22,11 +22,6 @@
         <file>iconsets/roster/default/system.svg</file>
         <file>iconsets/roster/default/typing.svg</file>
         <file>iconsets/roster/default/xa.svg</file>
-        <file>iconsets/system/default/logo_128.svg</file>
-        <file>iconsets/system/default/logo_16.svg</file>
-        <file>iconsets/system/default/logo_32.svg</file>
-        <file>iconsets/system/default/logo_48.svg</file>
-        <file>iconsets/system/default/logo_64.svg</file>
         <file>iconsets/system/default/psilogo.svg</file>
         <file>iconsets/system/default/account.svg</file>
         <file>iconsets/system/default/action_button_send.svg</file>
@@ -122,12 +117,6 @@
         <file>iconsets/system/default/psiplus/action_vcard_save_as.svg</file>
         <file>iconsets/system/default/psiplus/doublebackarrow.svg</file>
         <file>iconsets/system/default/psiplus/doublenextarrow.svg</file>
-        <file>iconsets/system/default/psiplus/icondef.xml</file>
-        <file>iconsets/system/default/psiplus/logo_128.svg</file>
-        <file>iconsets/system/default/psiplus/logo_16.svg</file>
-        <file>iconsets/system/default/psiplus/logo_32.svg</file>
-        <file>iconsets/system/default/psiplus/logo_48.svg</file>
-        <file>iconsets/system/default/psiplus/logo_64.svg</file>
         <file>iconsets/system/default/psiplus/psilogo.svg</file>
         <file>iconsets/system/default/publish_tune.svg</file>
         <file>iconsets/system/default/quit.svg</file>

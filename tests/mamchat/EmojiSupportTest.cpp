@@ -66,22 +66,29 @@ private slots:
         QVERIFY(DefaultIconset::loadSystem(psi, QStringLiteral("psi")));
         QVERIFY(DefaultIconset::loadSystem(plus, QStringLiteral("psi+")));
         QVERIFY(clients.load(QStringLiteral(":/iconsets/clients/default")));
-        for (const auto *key : { "psi/main", "psi/logo", "psi/logo_16", "psi/logo_32", "psi/logo_48",
-                                "psi/logo_64", "psi/logo_128" }) {
-            const auto *a = psi.icon(key);
-            const auto *b = plus.icon(key);
-            QVERIFY2(a && b && a->isScalable() && b->isScalable(), key);
-            QVERIFY2(a->image() != b->image(), key);
+        const auto *psiMark = clients.icon("clients/psi");
+        const auto *plusMark = clients.icon("clients/psiplus");
+        QVERIFY(psiMark && plusMark && psiMark->isScalable() && plusMark->isScalable());
+        QVERIFY(psiMark->image() != plusMark->image());
+        for (auto *system : { &psi, &plus }) {
+            const auto *main = system->icon("psi/main");
+            const auto *banner = system->icon("psi/logo");
+            const auto *cleaner = system->icon("psi/psiplus_logo");
+            QVERIFY(main && banner && cleaner);
+            QCOMPARE(banner->image().size(), QSize(320, 80));
+            QCOMPARE(cleaner->icon().pixmap(48, 48).toImage(), plusMark->icon().pixmap(48, 48).toImage());
+            DefaultIconset::addLegacyLogoAliases(*system);
+            for (int size : { 16, 32, 48, 64, 128 }) {
+                const QSize dimensions(size, size);
+                const auto *alias = system->icon(QStringLiteral("psi/logo_%1").arg(size));
+                QVERIFY(alias && alias->isScalable());
+                const auto expected = (system == &psi ? psiMark : plusMark)->image(dimensions);
+                QCOMPARE(main->pixmap(dimensions).size(), dimensions);
+                QCOMPARE(main->image(dimensions), expected);
+                QCOMPARE(alias->image(dimensions), expected);
+            }
         }
-        for (const auto *name : { "clients/psi", "clients/psiplus" }) {
-            const auto *icon = clients.icon(name);
-            QVERIFY2(icon && icon->isScalable(), name);
-            const auto &system = QString::fromLatin1(name) == QLatin1String("clients/psi") ? psi : plus;
-            const QSize size(32, 32);
-            const auto rendered = icon->image(size);
-            QVERIFY(!rendered.isNull());
-            QCOMPARE(rendered, system.icon("psi/main")->image(size));
-        }
+        QVERIFY(psi.icon("psi/logo")->image() != plus.icon("psi/logo")->image());
     }
 
     void bundledIcons()
@@ -90,7 +97,7 @@ private slots:
             Iconset pack;
             const auto dir = QFINDTESTDATA("../../iconsets") + '/' + kind + "/default";
             QVERIFY2(pack.load(dir), qPrintable(dir));
-            QVERIFY(pack.count() >= (kind == "system" ? 159 : 22));
+            QVERIFY(pack.count() >= (kind == "system" ? 151 : 22));
             for (const auto *icon : pack) {
                 const auto name = icon->name().toUtf8();
                 if (icon->isAnimated()) {

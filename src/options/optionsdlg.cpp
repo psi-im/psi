@@ -35,7 +35,7 @@ OptionsDlg::OptionsDlg(PsiCon *psi, QWidget *parent) : OptionsDlgBase(psi, paren
 
     // tabs - base
     /*tabs.append( new OptionsTabGeneral(this) );
-    //tabs.append( new OptionsTabBase(this, "general",  "", "psi/logo_16",    tr("General"),        tr("General
+    //tabs.append( new OptionsTabBase(this, "general",  "", "psi/main",    tr("General"),        tr("General
     preferences list")) ); tabs.append( new OptionsTabEvents(this) );
     //tabs.append( new OptionsTabBase(this, "events",   "", "psi/system",    tr("Events"),        tr("Change the events
     behaviour")) ); tabs.append( new OptionsTabPresence(this) );

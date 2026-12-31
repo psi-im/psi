@@ -34,7 +34,7 @@ public:
 //----------------------------------------------------------------------------
 
 OptionsTabApplication::OptionsTabApplication(QObject *parent) :
-    OptionsTab(parent, "application", "", tr("Application"), tr("General application options"), "psi/logo_32")
+    OptionsTab(parent, "application", "", tr("Application"), tr("General application options"), "psi/main")
 {
 #ifdef HAVE_FREEDESKTOP
     configPath_ = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation);

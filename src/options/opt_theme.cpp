@@ -187,7 +187,7 @@ void OptionsTabAppearanceTheme::showThemeScreenshot()
         const QPixmap     scr   = unsortedModel->data(index, PsiThemeModel::HasPreviewRole).value<QPixmap>();
 
         screenshotDialog->setWindowTitle(tr("%1 Screenshot").arg(name_));
-        screenshotDialog->setWindowIcon(QIcon(IconsetFactory::iconPtr("psi/logo_128")->icon()));
+        screenshotDialog->setWindowIcon(QIcon(IconsetFactory::iconPtr("psi/main")->icon()));
 
         QBoxLayout *box   = new QBoxLayout(QBoxLayout::LeftToRight, screenshotDialog);
         QLabel     *image = new QLabel(screenshotDialog);
