@@ -27,12 +27,12 @@ static void audio(pa_stream *s, size_t n, void *d) {
     long long t = now();
     if (pa_stream_peek(s, &buf, &n)<0) exit(2);
     if (buf) {
-        const int16_t *v=buf;
-        for (size_t j=0; j<n/2; ++j)
-            if (abs(v[j])>100) {
-                printf("%lld PCM %zu %zu\n", t, j, n/2);
-                break;
-            }
+        static FILE *file;
+        if (!file) file = fopen("capture.raw","wb");
+        long pos = ftell(file);
+        fwrite(buf,1,n,file);
+        fflush(file);
+        printf("%lld PCM %ld %zu\n", t, pos, n);
     }
     if (n) pa_stream_drop(s);
 }

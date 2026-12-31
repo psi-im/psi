@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
+import numpy as np
 import array, os, subprocess as sp, sys, threading, time, wave
 
 for i in (1, 2):
@@ -19,10 +20,32 @@ def monitor():
         b = os.read(rec.stdout.fileno(), 65536)
         t = time.monotonic_ns()
         if not b: break
-        for j, v in enumerate(array.array('h', b)):
-            if abs(v)>100:
-                events.append((t, 'PCM', j, len(b)//2))
-                break
+        events.append((t, 'PCM', b))
+
+# Locate the actual onset by matching the first 100 ms of the sound.
+src = np.fromfile('chat1.raw', dtype='<i2').astype(float)
+offset = np.flatnonzero(abs(src)>100)[0]
+template = src[offset:offset+4410]
+
+def match(segment):
+    pieces = []
+    for t, _, *args in segment:
+        if pw:
+            b = args[0]
+        else:
+            pos,n = map(int,args)
+            capture.seek(pos)
+            b = capture.read(n)
+        pieces.append(np.frombuffer(b,dtype='<i2'))
+    if not pieces: return None,0,None
+    samples = np.concatenate(pieces).astype(float)
+    if len(samples)<len(template): return None,0,None
+    idx = np.correlate(samples,template,mode='valid').argmax()
+    score = np.corrcoef(samples[idx:idx+len(template)],template)[0,1]
+    raw = np.flatnonzero(abs(samples)>100)
+    early = idx-raw[0] if len(raw) else None
+    k = np.searchsorted(np.cumsum([len(a) for a in pieces]),idx,side='right')
+    return segment[k][0],round(score,4),early
 
 pw = sys.argv[1] == 'pipewire'
 observer = sp.Popen(['./observe'] + ([] if pw else ['record']), stdout=sp.PIPE, text=True)
@@ -34,9 +57,10 @@ if pw:
     threading.Thread(target=monitor,daemon=True).start()
 
 errors = []
+if not pw: capture = open("capture.raw","rb", buffering=0)
 for mode in ('effect','player','sink','preroll'):
     time.sleep(7)
-    print('PRE',mode,events[-3:])
+    print("PRE",mode,[e[:2] for e in events[-3:]])
     assert observer.poll() is None and (not pw or rec.poll() is None)
     calls = []
     p = sp.Popen(['./sound',mode], stdout=sp.PIPE,text=True)
@@ -51,12 +75,12 @@ for mode in ('effect','player','sink','preroll'):
         trans = [(round((e[0]-t)/1e6,2),e[1]) for e in segment if e[1]!='PCM']
         pcm = [e for e in segment if e[1]=='PCM']
         start = next((e[0] for e in segment if e[1]=='RUNNING'),None)
-        if not pcm or (prev!='RUNNING' and not start):
+        first,score,early = match(pcm)
+        if not first or score<0.85 or (prev!='RUNNING' and not start):
             errors.append((mode,k))
-        first = pcm[0][0] if pcm else None
         print('MEASURE',mode,k,prev,trans,'signal',round((first-t)/1e6,2) if first else None,
               'delta',round((first-start)/1e6,2) if first and start else None,
-              'frame',pcm[0][2:] if pcm else None,'chunks',len(pcm))
+              'score',score,'earlySamples',early)
 observer.terminate()
 if pw: rec.terminate()
 assert not errors, errors

@@ -29,7 +29,7 @@ jobs:
           useradd -m tester
       - name: Install current Qt
         run: |
-          apt-get install -y --no-install-recommends ffmpeg libva-dev libssl-dev
+          apt-get install -y --no-install-recommends python3-numpy ffmpeg libva-dev libssl-dev
           python3 -m venv /opt/aqt
           /opt/aqt/bin/pip install -q git+https://github.com/miurahr/aqtinstall.git@8c3695d4a4e1ceabf6a74dc6c79681656dc6b74b
           /opt/aqt/bin/aqt install-qt linux desktop 6.11.3 linux_gcc_64 -O /opt/qt -m qtmultimedia
