@@ -658,6 +658,20 @@ void EDBSqLite::requestDeleteLocalMessage(const HistoryArchive::Key &key, qint64
     enqueueRequest(r);
 }
 
+void EDBSqLite::requestDeleteLocalMessages(const HistoryArchive::Key &key, const QList<qint64> &ids, QObject *receiver,
+                                           std::function<void(bool)> finished)
+{
+    if (!receiver)
+        return;
+    auto *r       = new item_query_req;
+    r->id         = genUniqueId();
+    r->type       = item_query_req::Type_deleteLocal;
+    r->archiveKey = key;
+    r->eventIds   = ids;
+    pendingLocalDeletion_.insert(r->id, { receiver, [finished](bool, bool ok) { finished(ok); } });
+    enqueueRequest(r);
+}
+
 void EDBSqLite::requestLocalSuppression(const HistoryArchive::Key &key, HistoryArchive::Entry identity,
                                         QObject *receiver, std::function<void(bool, bool)> finished)
 {
@@ -1203,6 +1217,7 @@ void EDBSqLite::performRequests()
     write.archivePage = r->archivePage;
     write.limit = r->len;
     write.eventId     = r->localBefore;
+    write.eventIds    = std::move(r->eventIds);
     write.identity    = std::move(r->identity);
     if (type == item_query_req::Type_append || type == item_query_req::Type_erase) {
         pendingWrites_.insert(r->id, type == item_query_req::Type_erase ? WriteEffect::Erase

@@ -207,6 +207,7 @@ signals:
     void quoteTextRequested(const QString &text);
     void forwardMessageRequested(const QString &messageId, const QString &sender, const QString &text);
     void editMessageRequested(const QString &messageId, const QString &text);
+    void deleteHistoryMessagesRequested(const QList<qint64> &eventIds);
     void deleteMessageLocallyRequested(qint64 historyId, const QString &clientId, bool local);
     void olderMessagesRequested();
     void newerMessagesRequested();

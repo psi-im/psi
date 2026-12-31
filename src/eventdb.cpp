@@ -364,6 +364,13 @@ void EDB::requestDeleteLocalMessage(const HistoryArchive::Key &, qint64, const Q
         QTimer::singleShot(0, receiver, [finished] { finished(false); });
 }
 
+void EDB::requestDeleteLocalMessages(const HistoryArchive::Key &, const QList<qint64> &, QObject *receiver,
+                                     std::function<void(bool)> finished)
+{
+    if (receiver)
+        QTimer::singleShot(0, receiver, [finished] { finished(false); });
+}
+
 void EDB::requestLocalSuppression(const HistoryArchive::Key &, HistoryArchive::Entry, QObject *receiver,
                                   std::function<void(bool, bool)> finished)
 {

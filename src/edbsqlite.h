@@ -51,6 +51,8 @@ public:
 #endif
     void       requestDeleteLocalMessage(const HistoryArchive::Key &, qint64, const QString &, int, QObject *,
                                          std::function<void(bool)>) override;
+    void       requestDeleteLocalMessages(const HistoryArchive::Key &, const QList<qint64> &, QObject *,
+                                          std::function<void(bool)>) override;
     void       requestLocalSuppression(const HistoryArchive::Key &, HistoryArchive::Entry, QObject *,
                                        std::function<void(bool, bool)>) override;
     void       requestMediaLinks(qint64 position, int limit, QObject *receiver,

@@ -1275,6 +1275,45 @@ private slots:
         QCOMPARE(chat.selectedMessageCount(), 0);
     }
 
+    void historyDeletionRequiresDurableRowsAndSendsOneLocalBatch()
+    {
+        MamChatWidget history;
+        history.setHistoryBrowserMode(true);
+        history.setHistoryLoading(true);
+        auto incoming = message("incoming", "first");
+        auto outgoing = message("outgoing", "second", 1, true);
+        incoming.setHistoryId(101);
+        outgoing.setHistoryId(102);
+        history.appendMessage(incoming);
+        history.appendMessage(outgoing);
+        history.appendMessage(message("client-id-only", "third", 2));
+        history.selectMessageRange(0, 1);
+        QVERIFY(!history.canDeleteSelectedMessagesLocally());
+        history.setLocalDeletionEnabled(true);
+        history.selectMessageRange(0, 2);
+        QVERIFY(!history.canDeleteSelectedMessagesLocally());
+        history.selectMessageRange(0, 1);
+        QVERIFY(history.canDeleteSelectedMessagesLocally());
+        QList<QList<qint64>> requests;
+        connect(&history, &MamChatWidget::deleteHistoryMessagesRequested, &history,
+                [&](const QList<qint64> &ids) { requests.append(ids); });
+        QSignalSpy live(&history, &MamChatWidget::deleteMessageLocallyRequested);
+        QSignalSpy retract(&history, &MamChatWidget::outgoingMessageRetraction);
+        auto *menu = history.createSelectionContextMenu();
+        QVERIFY(!menu->findChild<QAction *>("mamRetractSelectedMessages"));
+        auto *remove = menu->findChild<QAction *>("mamDeleteSelectedMessagesLocally");
+        QVERIFY(remove && remove->isEnabled());
+        remove->trigger();
+        delete menu;
+        QCOMPARE(requests.size(), 1);
+        QCOMPARE(requests.first(), QList<qint64>({ 101, 102 }));
+        QCOMPARE(history.selectedMessageCount(), 2); // No confirmation or commit yet.
+        QCOMPARE(live.size(), 0);
+        QCOMPARE(retract.size(), 0);
+        history.setGroupChat(true);
+        QVERIFY(!history.canDeleteSelectedMessagesLocally());
+    }
+
     void selectedRemoteRetractionUsesOwnMessagesAndVerifiedRoomIds()
     {
         MamChatWidget chat;

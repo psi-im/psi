@@ -64,6 +64,7 @@ bool storePage(QSqlDatabase db, const Key &, const QString &before, int limit, P
 bool scrubStoredMessage(QSqlDatabase db, const Key &, qint64 eventId);
 // All identities are scoped to an account, direct conversation and direction.
 // Delete/check own transactions; a pure match may share the worker's pending batch.
+LocalDeletionResult deleteLocalMessages(QSqlDatabase db, const Key &, const QList<qint64> &eventIds);
 LocalDeletionResult deleteLocalMessage(QSqlDatabase db, const Key &, qint64 eventId, const QString &clientId = {},
                                        int direction = 0);
 LocalDeletionResult checkLocalSuppression(QSqlDatabase db, const Key &, Entry);

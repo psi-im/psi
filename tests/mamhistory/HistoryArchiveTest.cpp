@@ -431,6 +431,30 @@ private slots:
         QCOMPARE(scalar("SELECT count(*) FROM message_suppressions").toInt(), 0);
     }
 
+    void localBatchDeletionIsAtomicAndScopedToOnePeer()
+    {
+        QVERIFY(migrate(db));
+        auto messages = page({ "first", "second", "keep" }, true);
+        QVERIFY(storePage(db, key, "", 3, messages));
+        const auto a = messages.entries[0].eventId;
+        const auto b = messages.entries[1].eventId;
+        auto other = key;
+        other.peer = "other@example.org";
+        auto foreign = page({ "foreign" }, true);
+        QVERIFY(storePage(db, other, "", 1, foreign));
+        QVERIFY(!deleteLocalMessages(db, key, {}).success);
+        QVERIFY(!deleteLocalMessages(db, key, { foreign.entries[0].eventId, a }).success);
+        QCOMPARE(localRecords(db, key.account, key.peer, 0, 10).size(), 3);
+        QCOMPARE(scalar("SELECT count(*) FROM message_suppressions").toInt(), 0);
+        const auto deleted = deleteLocalMessages(db, key, { a, b, a });
+        QVERIFY(deleted.success);
+        QCOMPARE(deleted.hiddenEvents.size(), 2);
+        QCOMPARE(localRecords(db, key.account, key.peer, 0, 10).size(), 1);
+        QCOMPARE(localRecords(db, other.account, other.peer, 0, 10).size(), 1);
+        QVERIFY(checkLocalSuppression(db, key, messages.entries[0]).suppressed);
+        QVERIFY(checkLocalSuppression(db, key, messages.entries[1]).suppressed);
+    }
+
     void anUndecodedArchivedMessageCanBeDeletedBeforeKeysArrive()
     {
         QVERIFY(migrate(db));

@@ -176,6 +176,8 @@ private:
     bool                     updateContactActions();
     void                     configureScope();
     bool                     serverMode() const;
+    bool                     canDeleteLocalMessages() const;
+    void                     deleteLocalMessages(const QList<qint64> &ids);
     bool                     canUseServer() const;
     void                     cancelServerRequest();
     void                     beginServerHistory(const QString &term, const QDateTime &date = {});

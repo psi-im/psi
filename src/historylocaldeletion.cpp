@@ -352,6 +352,19 @@ LocalDeletionResult checkLocalSuppression(QSqlDatabase db, const Key &key, Entry
     return {};
 }
 
+LocalDeletionResult deleteLocalMessages(QSqlDatabase db, const Key &key, const QList<qint64> &ids)
+{
+    if (key.room || key.account.isEmpty() || key.peer.isEmpty() || ids.isEmpty() || !db.transaction())
+        return {};
+    LocalDeletionResult result;
+    if (scrub(db, key, ids, result) && db.commit()) {
+        result.success = result.suppressed = true;
+        return result;
+    }
+    db.rollback();
+    return {};
+}
+
 LocalDeletionResult deleteLocalMessage(QSqlDatabase db, const Key &key, qint64 id, const QString &clientId,
                                        int direction)
 {
