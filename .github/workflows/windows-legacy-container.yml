@@ -37,6 +37,8 @@ jobs:
           git -C "$jdns_dir" checkout --detach "refs/tags/$jdns_tag"
           test "$(git -C "$jdns_dir" rev-parse HEAD)" = "$jdns_commit"
           test -f "$jdns_dir/CMakeLists.txt"
+          # The offline MSYS build must not expand git describe's wildcard arguments.
+          printf '%s\n' "$jdns_tag" > "$jdns_dir/.version"
       - name: Pull immutable toolchain and fetch locked SDK
         shell: pwsh
         env:
