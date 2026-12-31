@@ -2,6 +2,9 @@
 #pragma once
 #include "psicolorscheme.h"
 #include <QApplication>
+#ifdef Q_OS_WIN
+#include <QStyle>
+#endif
 
 // Keep the desktop's light/dark selection independent of the user's editable
 // Base color. A platform palette change supersedes our last application palette.
@@ -26,9 +29,19 @@ public:
     {
         if (!active_)
             return;
+        // A style change can reset the palette. Preserve any newer desktop colors.
+        const bool restoreDesktop = QApplication::palette() == applied_;
+        const auto restore = restoreDesktop ? desktop_ : QApplication::palette();
         active_ = false;
-        if (QApplication::palette() == applied_)
-            QApplication::setPalette(desktop_);
+#ifdef Q_OS_WIN
+        if (!nativeStyle_.isEmpty()) {
+            if (QApplication::style()->objectName() == QLatin1String("fusion"))
+                QApplication::setStyle(nativeStyle_);
+            nativeStyle_.clear();
+        }
+#endif
+        if (restoreDesktop || QApplication::palette() != restore)
+            QApplication::setPalette(restore);
     }
 
     void apply(const PsiColorScheme::Colors &values, const QString &mode = {}, const QString &preferred = {})
@@ -38,7 +51,17 @@ public:
             clear();
             return;
         }
-        desktop_             = desktop();
+        desktop_ = desktop();
+#ifdef Q_OS_WIN
+        // Native Windows styles paint some controls with system brushes even
+        // when the application supplies its own background and text colors.
+        if (!active_) {
+            const auto style = QApplication::style()->objectName();
+            if ((style == QLatin1String("windows11") || style == QLatin1String("windowsvista")
+                 || style == QLatin1String("windows")) && QApplication::setStyle(QStringLiteral("Fusion")))
+                nativeStyle_ = style;
+        }
+#endif
         const auto requested = PsiColorScheme::widgetPalette(values, effective).resolve(desktop_);
         // Style polish can change the palette. Compare both the request and
         // the actual result to avoid reapplying on our own palette events.
@@ -52,6 +75,9 @@ public:
     }
 
 private:
+#ifdef Q_OS_WIN
+    QString nativeStyle_;
+#endif
     QPalette desktop_, applied_, requested_;
     bool     active_ = false;
 };
