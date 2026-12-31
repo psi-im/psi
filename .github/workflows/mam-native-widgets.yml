@@ -208,7 +208,15 @@ jobs:
           cmake --build build-mam-widgets --target mam_chat_widget_test mam_psi_application_palette_test mam_color_scheme_editor_test --parallel 4
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Test Windows theme notifications and palette selection
-        run: ctest --test-dir build-mam-widgets --output-on-failure --no-tests=error -R '^mam_(psi_application_palette|color_scheme_editor)$'
+        run: |
+          foreach ($test in @('mam_color_scheme_editor_test', 'mam_psi_application_palette_test')) {
+            $log = Join-Path $PWD "native-chat-$test.txt"
+            & "./build-mam-widgets/$test.exe" -o "$log,txt"
+            $code = $LASTEXITCODE
+            if (Test-Path $log) { Get-Content $log }
+            else { throw "QtTest did not create $log" }
+            if ($code -ne 0) { exit $code }
+          }
       - name: Test native chat
         id: native-test
         run: |

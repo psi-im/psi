@@ -7,9 +7,12 @@
 #include <QHelpEvent>
 #include <QInputDialog>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QStyle>
+#include <QTabWidget>
 #include <QToolButton>
 #include <QToolTip>
 #include <QTreeView>
@@ -18,6 +21,50 @@
 class ColorSchemeEditorTest : public QObject {
     Q_OBJECT
 private slots:
+#ifdef Q_OS_WIN
+    void nativeStyleFollowsWidgetPalette()
+    {
+        const auto originalStyle = QApplication::style()->objectName();
+        const auto originalPalette = QApplication::palette();
+        // Offscreen tests may already be running Fusion.
+        QVERIFY(QApplication::setStyle(QStringLiteral("Windows")));
+        const auto desktop = QApplication::palette();
+        const auto desktopToolTip = QToolTip::palette();
+        SchemePalette palette;
+        QComboBox combo;
+        QTabWidget tabs;
+        palette.apply({ { "chat.text", Qt::red } });
+        QCOMPARE(combo.style()->objectName(), QStringLiteral("windows"));
+
+        palette.apply({}, "dark");
+        QMenu menu;
+        auto *fusion = QApplication::style();
+        QCOMPARE(fusion->objectName(), QStringLiteral("fusion"));
+        QCOMPARE(combo.style(), fusion);
+        QCOMPARE(tabs.style(), fusion);
+        QCOMPARE(menu.style(), fusion);
+        QCOMPARE(menu.palette().color(QPalette::Window), QApplication::palette().color(QPalette::Window));
+        QCOMPARE(QToolTip::palette().color(QPalette::ToolTipBase), QApplication::palette().color(QPalette::ToolTipBase));
+        QCOMPARE(QToolTip::palette().color(QPalette::ToolTipText), QApplication::palette().color(QPalette::ToolTipText));
+        palette.apply({ { "interface.surface", QColor("#eeeeee") } });
+        QCOMPARE(QApplication::style(), fusion);
+        QCOMPARE(palette.desktop(), desktop);
+        palette.apply({}, "auto");
+        QCOMPARE(QApplication::style()->objectName(), QStringLiteral("windows"));
+        QCOMPARE(QApplication::palette(), desktop);
+        QCOMPARE(QToolTip::palette(), desktopToolTip);
+
+        // A custom light palette also needs Fusion on a light desktop.
+        palette.apply({ { "interface.surface", QColor("#eeeeee") } });
+        QCOMPARE(QApplication::style()->objectName(), QStringLiteral("fusion"));
+        palette.clear();
+        QCOMPARE(QApplication::style()->objectName(), QStringLiteral("windows"));
+
+        QVERIFY(QApplication::setStyle(originalStyle));
+        QApplication::setPalette(originalPalette);
+    }
+#endif
+
     void forestReachesExistingAndNewWidgets()
     {
         const auto    desktop = QApplication::palette();
@@ -82,9 +129,15 @@ private slots:
         auto external = original;
         external.setColor(QPalette::Base, QColor("#334455"));
         QApplication::setPalette(external);
-        QCOMPARE(palette.desktop(), external);
+        // Fusion and the restored native style can polish inherited roles
+        // differently. The explicit desktop override must survive both.
+        QCOMPARE(QApplication::palette().base().color(), QColor("#334455"));
+        QCOMPARE(palette.desktop(), QApplication::palette());
         palette.clear();
-        QCOMPARE(QApplication::palette(), external);
+        const auto restored = QApplication::palette();
+        QCOMPARE(restored.base().color(), QColor("#334455"));
+        QApplication::setPalette(external);
+        QCOMPARE(restored, QApplication::palette());
         QApplication::setPalette(original);
     }
 
