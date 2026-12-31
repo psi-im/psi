@@ -767,7 +767,7 @@
 
     <icon>
         <x xmlns='name'>psi/psiplus_logo</x>
-        <object mime='image/svg+xml'>psiplus/psiplus_logo.svg</object>
+        <object mime='image/svg+xml'>psiplus/logo_48.svg</object>
     </icon>
 
     <icon>

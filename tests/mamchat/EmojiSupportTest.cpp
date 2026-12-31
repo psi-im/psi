@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "anim.h"
+#include "defaulticonset.h"
 #include "qiteanimation.h"
 #include <QBuffer>
 #include <QImageReader>
@@ -59,6 +60,30 @@ class EmojiSupportTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void bundledPsiLogos()
+    {
+        Iconset psi, plus, clients;
+        QVERIFY(DefaultIconset::loadSystem(psi, QStringLiteral("psi")));
+        QVERIFY(DefaultIconset::loadSystem(plus, QStringLiteral("psi+")));
+        QVERIFY(clients.load(QStringLiteral(":/iconsets/clients/default")));
+        for (const auto *key : { "psi/main", "psi/logo", "psi/logo_16", "psi/logo_32", "psi/logo_48",
+                                "psi/logo_64", "psi/logo_128" }) {
+            const auto *a = psi.icon(key);
+            const auto *b = plus.icon(key);
+            QVERIFY2(a && b && a->isScalable() && b->isScalable(), key);
+            QVERIFY2(a->image() != b->image(), key);
+        }
+        for (const auto *name : { "clients/psi", "clients/psiplus" }) {
+            const auto *icon = clients.icon(name);
+            QVERIFY2(icon && icon->isScalable(), name);
+            const auto &system = QString::fromLatin1(name) == QLatin1String("clients/psi") ? psi : plus;
+            const QSize size(32, 32);
+            const auto rendered = icon->image(size);
+            QVERIFY(!rendered.isNull());
+            QCOMPARE(rendered, system.icon("psi/main")->image(size));
+        }
+    }
+
     void bundledIcons()
     {
         for (const auto &kind : { QStringLiteral("system"), QStringLiteral("roster") }) {

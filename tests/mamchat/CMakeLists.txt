@@ -116,7 +116,7 @@ target_link_libraries(mam_archive_peer_policy_test PRIVATE
 add_test(NAME mam_archive_peer_policy COMMAND mam_archive_peer_policy_test)
 
 # Standalone emoji presentation and conservative classic-emoticon matching.
-add_executable(mam_emoji_support_test EmojiSupportTest.cpp
+add_executable(mam_emoji_support_test EmojiSupportTest.cpp ../../iconsets.qrc
     ${PSI_WIDGETS}/emojiregistry.cpp ${PSI_WIDGETS}/emojiregistry.h
     ${PSI_WIDGETS}/EmojiSupport.cpp ${PSI_WIDGETS}/EmojiSupport.h
     ${PSI_WIDGETS}/psirichtext.cpp

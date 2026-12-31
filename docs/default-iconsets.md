@@ -1,8 +1,10 @@
 # Default system and roster artwork
 
-Psi and Psi+ share the same icon names. CMake selects the brand artwork in
-`icondef.xml.in` and `iconsets.qrc.in`. The standalone system manifest is
-the Psi version, with an empty logo prefix.
+Both applications embed the same `iconsets.qrc`. At startup, Psi+ layers
+`iconsets/system/default/psiplus/icondef.xml` over the default Psi system
+icons before applying custom themes. The client icons `clients/psi` and
+`clients/psiplus` are available simultaneously. The remote client name
+determines which icon appears in the roster, independent of the local build.
 
 ## Sources
 
@@ -28,10 +30,10 @@ the Psi version, with an empty logo prefix.
 
 Use the intended logical size for the root width and height, usually 16,
 and keep a viewBox for scaling. Preserve the old action identifiers.
-PNG strips use square frames played by `Anim`. Platform installers also
-use the numbered PNG application logos outside the Qt resource file.
+PNG strips use square frames played by `Anim`. Linux and Haiku install the
+appropriate SVG desktop icon. Linux uses the scalable hicolor directory.
 
-Run the `bundledIcons` case in `mam_emoji_support_test` to load both packs
+Run `bundledPsiLogos` and `bundledIcons` in `mam_emoji_support_test` to load both packs
 and check the scalable and legacy rendering paths.
 
 ## Oxygen source files

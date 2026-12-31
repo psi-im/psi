@@ -1,6 +1,6 @@
 To add the icon edit the following files:
 client_icons.txt
-iconsets.qrc.in
+iconsets.qrc
 iconsets/clients/default/icondef.xml
 
 
