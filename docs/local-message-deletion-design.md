@@ -748,8 +748,14 @@ HTTP sources still require authentication scratch space before exposing any plai
 Automatic downloads never start above this limit, whatever the configured automatic size. Streaming stays in the cache: a leased file may exceed the quota and becomes
 the first eviction candidate after release.
 
-An unknown size counts as small until it crosses the limit. The transfer then fails with an
-offer to save to a destination; a partial file does not migrate in the first version.
+Full downloads reserve capacity across accounts in the active profile. Consumers of one
+shared download reuse its reservation. Each private Open output needs its own space.
+If the remaining budget is insufficient, Open asks for a destination, an explicit save
+uses its chosen destination directly, and automatic downloads are skipped. An unknown
+size reserves up to half the quota or the remaining capacity, whichever is smaller.
+Crossing that limit offers a restart at a chosen destination without migrating partial data.
+Cancellation, failure and completion release reservations. Completed private outputs
+continue to count by their actual size until removed.
 
 Profile-local `sharing-tmp` files reduce the available disk budget for complete and ranged
 cache entries. Active temporary files have their own owners and are never evicted by the

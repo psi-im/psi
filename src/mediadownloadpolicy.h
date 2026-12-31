@@ -4,6 +4,10 @@
 #include <QList>
 #include <QString>
 #include <QtGlobal>
+#include <QPointer>
+#include <QSet>
+#include <memory>
+#include <optional>
 
 // How much of a shared file Psi downloads without being asked. As in
 // Conversations, chats download from contacts in the roster and from oneself;
@@ -14,6 +18,54 @@ inline constexpr quint64 SharesQuota = 256ULL * 1024 * 1024;
 inline constexpr quint64 TemporaryLimit = SharesQuota / 2;
 
 inline bool needsDestination(quint64 bytes) { return bytes > TemporaryLimit; }
+
+// GUI-thread admission for full downloads. Playback reads stay independent.
+// The last consumer releases the reservation, even if its owner is destroyed.
+class DownloadBudget {
+public:
+    struct Reservation {
+        QPointer<QObject> source;
+        quint64           bytes;
+        QString           outputDirectory;
+    };
+    using Lease = std::shared_ptr<const Reservation>;
+
+    QSet<QString> activeOutputs() const
+    {
+        QSet<QString> directories;
+        for (const auto &entry : active_) {
+            const auto lease = entry.lock();
+            if (lease && !lease->outputDirectory.isEmpty())
+                directories.insert(lease->outputDirectory);
+        }
+        return directories;
+    }
+
+    Lease reserve(QObject *source, std::optional<quint64> size, quint64 temporaryBytes = 0,
+                  const QString &outputDirectory = {})
+    {
+        quint64 remaining = SharesQuota - qMin(temporaryBytes, SharesQuota);
+        for (auto it = active_.begin(); it != active_.end();) {
+            if (auto current = it->lock()) {
+                if (source && current->source == source && current->outputDirectory == outputDirectory)
+                    return current;
+                remaining -= qMin(remaining, current->bytes);
+                ++it;
+            } else {
+                it = active_.erase(it);
+            }
+        }
+        const auto bytes = size.value_or(qMin(remaining, TemporaryLimit));
+        if ((!size && !bytes) || needsDestination(bytes) || bytes > remaining)
+            return {};
+        auto lease = std::make_shared<Reservation>(Reservation { source, bytes, outputDirectory });
+        active_.append(lease);
+        return lease;
+    }
+
+private:
+    QList<std::weak_ptr<const Reservation>> active_;
+};
 
 struct Settings {
     bool    previews          = true; // options.ui.chat.show-previews

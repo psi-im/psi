@@ -244,7 +244,9 @@ void FileSharingMediaSave::finish(const QString &error)
     releaseGoal();
     if (!error.isEmpty() && output_.isOpen()) {
         output_.cancelWriting();
+        output_.commit(); // Discard the cancelled staging file before making room for a retry.
     }
+    reservation_.reset(); // Allow a synchronous retry in the completion callback.
     const auto state     = state_;
     const auto completed = std::exchange(onFinished_, {});
     const auto path      = error.isEmpty() ? output_.fileName() : QString();

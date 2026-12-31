@@ -630,6 +630,11 @@ void ChatMediaViewerSource::select(const ChatMedia::Entry &entry, FileSharingIte
         fail({ MediaChunkError::Unavailable, tr("Image exceeds the requested size limit") });
         return;
     }
+    const auto reservation = manager_->reserveDownload(item_);
+    if (!reservation) {
+        fail({ MediaChunkError::StorageUnavailable, tr("Not enough cache space. Use Save As to download this file.") });
+        return;
+    }
     const auto sources = FileSourceSelector::prioritized(item_->uris());
     const bool authenticatedWhole = !sources.isEmpty()
         && std::all_of(sources.cbegin(), sources.cend(),
@@ -638,7 +643,7 @@ void ChatMediaViewerSource::select(const ChatMedia::Entry &entry, FileSharingIte
         if (auto *download = manager_->download(item_)) {
             const QPointer<FileDownload> controller(download);
             const quint64 goal = download->downloadAll(
-                [guard, epoch, onReady](const QString &path, MediaChunkError error) {
+                [guard, epoch, onReady, reservation](const QString &path, MediaChunkError error) {
                     if (guard && guard->contentEpoch_ == epoch)
                         onReady(path, std::move(error));
                 },
@@ -660,7 +665,9 @@ void ChatMediaViewerSource::select(const ChatMedia::Entry &entry, FileSharingIte
             }
         }
     }
-    opening_ = FileSharingChunkSource::openWhole(item_, this, MaxImageBytes, onReady);
+    opening_ = FileSharingChunkSource::openWhole(
+        item_, this, qMin(MaxImageBytes, reservation->bytes),
+        [onReady, reservation](const QString &path, MediaChunkError error) { onReady(path, std::move(error)); });
 }
 void ChatMediaViewerSource::fail(MediaChunkError error)
 {

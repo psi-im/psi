@@ -746,6 +746,9 @@ void FileSharingItem::autoDownload(quint64 limit)
     }
     if (!_fileSize || *_fileSize > limit)
         return;
+    const auto reservation = _manager->reserveDownload(this);
+    if (!reservation)
+        return;
     _autoDownloading = true;
     const QPointer<FileSharingItem> guard(this);
     const auto                      sources       = FileSourceSelector::prioritized(_uris);
@@ -754,7 +757,7 @@ void FileSharingItem::autoDownload(quint64 limit)
                        [](const QString &uri) { return bool(AesGcmUrl::parse(QUrl(uri))); });
     if (!_urlOnly && !encryptedOnly) {
         if (auto controller = _manager->download(this)) {
-            controller->downloadAll([guard](const QString &path, MediaChunkError error) {
+            controller->downloadAll([guard, reservation](const QString &path, MediaChunkError error) {
                 if (!guard)
                     return;
                 guard->_autoDownloading = false;
@@ -767,7 +770,7 @@ void FileSharingItem::autoDownload(quint64 limit)
     }
     _manager->open(
         this, this,
-        [guard](FileReader *reader, MediaChunkError error) {
+        [guard, reservation](FileReader *reader, MediaChunkError error) {
             if (reader) {
                 reader->abort();
                 reader->deleteLater();

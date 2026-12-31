@@ -3,6 +3,7 @@
 
 #include <QDir>
 #include <QDirIterator>
+#include <QSet>
 #include <QStorageInfo>
 
 namespace FileSharingTemp {
@@ -32,7 +33,7 @@ inline void cleanPreviousSession(const QString &path)
         QFile::remove(entry.absoluteFilePath());
 }
 
-inline quint64 bytesUsed(const QString &path)
+inline quint64 bytesUsed(const QString &path, const QSet<QString> &reservedDirectories = {})
 {
     if (path.isEmpty() || QFileInfo(path).isSymLink())
         return 0;
@@ -40,7 +41,9 @@ inline quint64 bytesUsed(const QString &path)
     QDirIterator files(path, QDir::Files | QDir::Hidden | QDir::NoSymLinks, QDirIterator::Subdirectories);
     while (files.hasNext()) {
         files.next();
-        bytes += quint64(files.fileInfo().size());
+        const auto info = files.fileInfo();
+        if (reservedDirectories.isEmpty() || !reservedDirectories.contains(info.absolutePath()))
+            bytes += quint64(info.size());
     }
     return bytes;
 }

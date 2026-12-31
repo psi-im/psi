@@ -2,6 +2,7 @@
 #pragma once
 
 #include "mediachunktypes.h"
+#include "mediadownloadpolicy.h"
 #include <QObject>
 #include <QPointer>
 #include <QSaveFile>
@@ -33,6 +34,7 @@ public:
     // Check each block as it is written. An empty block finalizes the digest before commit.
     using Verify = std::function<bool(const QByteArray &)>;
     void setVerifier(Verify verify) { verify_ = std::move(verify); }
+    void setReservation(MediaDownloadPolicy::DownloadBudget::Lease lease) { reservation_ = std::move(lease); }
     void setExpectedSize(quint64 size) { size_ = size; }
     void validated();
     void sourceClosed();
@@ -47,6 +49,7 @@ private:
     void                    schedule();
     void                    pump();
     void                    finish(const QString &error = {});
+    MediaDownloadPolicy::DownloadBudget::Lease reservation_;
     Verify                  verify_;
     Callback                onFinished_;
     Open                    open_;

@@ -101,6 +101,7 @@ class FileSharingManager::Private {
 public:
     QPointer<EDBSqLite>                                  history;
     FileCache                                           *cache;
+    MediaDownloadPolicy::DownloadBudget                   budget;
     MediaChunkCache                                     *chunkCache = nullptr;
     QHash<FileSharingItem *, FileDownload *>             downloads;
     QHash<QString, FileSharingItem *>                    rangeItems;
@@ -248,6 +249,14 @@ FileDownload *FileSharingManager::download(FileSharingItem *item)
     connect(item->account(), &QObject::destroyed, download, &FileDownload::shutdown);
     emit downloadCreated(item);
     return download;
+}
+
+MediaDownloadPolicy::DownloadBudget::Lease FileSharingManager::reserveDownload(FileSharingItem *item, const QString &outputDirectory)
+{
+    // A just-committed Open file may predate the directory watcher's next sample.
+    // Named QSaveFile staging files are already covered by the active reservation.
+    const auto used = FileSharingTemp::bytesUsed(ApplicationInfo::fileSharingTempDir(), d->budget.activeOutputs());
+    return d->budget.reserve(item, item->fileSize(), used, outputDirectory);
 }
 
 FileDownload *FileSharingManager::currentDownload(FileSharingItem *item) const
@@ -1245,12 +1254,26 @@ bool FileSharingDeviceOpener::saveTo(const QUrl &url, const QString &path, const
         return false;
     auto                  manager = acc->psi()->fileSharingManager();
     const auto            local   = item->isCached() ? item->fileName() : FileSharingChunkSource::localFile(item);
+    const bool temporary = bool(requestDestination);
+    auto reservation = (temporary || (local.isEmpty() && item->fileSize()))
+        ? manager->reserveDownload(item, temporary ? QFileInfo(path).absolutePath() : QString())
+        : MediaDownloadPolicy::DownloadBudget::Lease {};
+    if (temporary && !reservation) {
+        requestDestination();
+        return false;
+    }
     FileSharingMediaSave *save;
-    if (local.isEmpty() && (!item->fileSize() || MediaDownloadPolicy::needsDestination(*item->fileSize()))) {
+    // An explicit destination is already available if admission fails. A new
+    // temporary open needs only its private output, not a second full cache copy.
+    const auto controller = manager->currentDownload(item);
+    const bool freshOpen = temporary && !controller
+        && (item->isUrlOnly() || !item->fileSize() || manager->mediaChunkCache()->cachedRanges(
+                FileSharingChunkSource::identity(item), *item->fileSize()).isEmpty());
+    if (local.isEmpty() && (!reservation || !item->fileSize() || freshOpen)) {
         // Range {0,0} is the sequential, caller-owned stream. No cache goal or second copy.
         auto *input = item->download(FileShareDownloader::Range { 0, 0 });
-        if (requestDestination)
-            input->setMaximumSize(MediaDownloadPolicy::TemporaryLimit);
+        if (temporary)
+            input->setMaximumSize(reservation->bytes);
         const auto done = [source = QPointer<FileShareDownloader>(input), completed, requestDestination](
                               const QString &saved, const QString &error) {
             const bool retry = requestDestination && source && source->exceededSizeLimit();
@@ -1260,6 +1283,7 @@ bool FileSharingDeviceOpener::saveTo(const QUrl &url, const QString &path, const
                 requestDestination();
         };
         save = new FileSharingMediaSave(input, item->fileSize(), true, path, state, item, done, progress);
+        save->setReservation(std::move(reservation));
         save->setObjectName(QStringLiteral("psi-sims-save"));
         const auto verifier = std::make_shared<FileSharingFileJob::StreamVerifier>();
         if (!item->isUrlOnly())
@@ -1295,6 +1319,7 @@ bool FileSharingDeviceOpener::saveTo(const QUrl &url, const QString &path, const
     if (local.isEmpty()) {
         if (auto source = manager->download(item)) {
             save = new FileSharingMediaSave(source, path, state, item, completed, progress);
+            save->setReservation(std::move(reservation));
             save->setObjectName(QStringLiteral("psi-sims-save"));
             return true;
         }
@@ -1312,6 +1337,7 @@ bool FileSharingDeviceOpener::saveTo(const QUrl &url, const QString &path, const
             });
         },
         path, state, item, completed, progress);
+    save->setReservation(std::move(reservation));
     save->setObjectName(QStringLiteral("psi-sims-save"));
     return true;
 }

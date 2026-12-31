@@ -25,6 +25,7 @@
 #include "filesharingitem.h"
 #include "filesharingresponder.h"
 #include "mediachunktypes.h"
+#include "mediadownloadpolicy.h"
 #include "qite.h"
 
 #include <QNetworkReply>
@@ -81,6 +82,7 @@ public:
 
     static QString   cacheDir();
     MediaChunkCache *mediaChunkCache();
+    MediaDownloadPolicy::DownloadBudget::Lease reserveDownload(FileSharingItem *item, const QString &outputDirectory = {});
     FileDownload    *download(FileSharingItem *item);
     // Inspect an existing demand controller without creating or pinning one.
     FileDownload    *currentDownload(FileSharingItem *item) const;
