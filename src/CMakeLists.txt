@@ -602,11 +602,8 @@ if((WIN32 OR APPLE) AND LANGS_EXISTS)
     endforeach()
 endif()
 # Built-in sets are embedded in iconsets.qrc. Only stage external roster packs.
-set(roster_glob_options)
-if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.12)
-    set(roster_glob_options CONFIGURE_DEPENDS)
-endif()
-file(GLOB ROSTER_ICONSETS LIST_DIRECTORIES false ${roster_glob_options} "${PROJECT_SOURCE_DIR}/iconsets/roster/*.jisp")
+file(GLOB ROSTER_ICONSETS LIST_DIRECTORIES false CONFIGURE_DEPENDS
+    "${PROJECT_SOURCE_DIR}/iconsets/roster/*.jisp")
 foreach(iconset IN LISTS ROSTER_ICONSETS)
     copy("${iconset}" "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/iconsets/roster/" prepare-bin)
 endforeach()
