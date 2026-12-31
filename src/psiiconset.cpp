@@ -91,18 +91,8 @@ struct ClientIconCheck {
  *       psi-plus/psi-ny - icon name
  *       fork/plus/ny    - parts of caps/client name
  *
- * Now for example we need to lookup icon for caps node "psiplus.com". The most still matching item here is "psi",
- * (psi+ won't match because psiplus.com doesn't start with psi+). And we don't have anything like "psip" or "psipl"..
- * So we review just "psi" (all its items consequently)
- * Both items in "psi" have clarification list. For the first item we take its clarification list ["fork", "plus"]
- * and review if any item is in "psiplus.com". The "plus" will be found, so the icon "psi-plus" will be returned.
- *
- * Note: It's quite regular for caps node to start with "https" but current client_icons.txt almost never have
- * such records. It just means it relies heavily on discovered client names instead of caps nodes.
- * Client name from its side may be taken from caps node when there is no other way to detect.
- * Example:
- * caps node = https://www.psi-im.org/helloworld/caps
- * resulting client name = psi-im.org/helloworld
+ * Check matching prefixes longest first, then prefer the rules with more
+ * required substrings. A caps URL contributes its host and path.
  */
 typedef QMap<QString, QList<ClientIconCheck>> ClientIconMap;
 
@@ -556,8 +546,6 @@ bool PsiIconset::loadClients()
                           [](const auto &a, const auto &b) { return a.inside.size() > b.inside.size(); });
             }
 
-            // insert end boundary element to make search implementation simple
-            cm.insert(QLatin1String("~"), QList<ClientIconCheck>());
             return true;
         };
 
@@ -972,14 +960,18 @@ void PsiIconset::removeAnimation(Iconset &is)
 
 QString PsiIconset::caps2client(const QString &name)
 {
-    if (d->client2icon.isEmpty()) {
-        return QString();
-    }
+    if (name.isEmpty())
+        return {};
 
-    auto it = d->client2icon.lowerBound(name);
-    // if name starts with found key or with key of previous item
-    if ((it != d->client2icon.end() && name.startsWith(it.key()))
-        || (it != d->client2icon.begin() && name.startsWith((--it).key()))) {
+    // A lexicographic neighbour can hide a shorter prefix (e.g. psi-im vs psi.org).
+    const auto &rules = d->client2icon;
+    auto        it    = rules.upperBound(name);
+    while (it != rules.cbegin()) {
+        --it;
+        if (!it.key().startsWith(name.front()))
+            break;
+        if (!name.startsWith(it.key()))
+            continue;
 
         const auto &ics = it.value();
         for (const ClientIconCheck &ic : ics) {

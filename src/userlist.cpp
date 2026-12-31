@@ -245,19 +245,22 @@ QStringList UserListItem::clients() const
 
 QString UserListItem::findClient(const UserResource &ur) const
 {
-    // passed name is expected to be in lower case
-    QString res;
-    QString name;
-    if (ur.clientName().isEmpty()) {
-        name = QUrl(ur.status().caps().node()).host();
-    } else {
-        name = ur.clientName().toLower();
+    auto *icons = PsiIconset::instance();
+    if (!ur.clientName().isEmpty()) {
+        const auto icon = icons->caps2client(ur.clientName().toLower());
+        if (!icon.isEmpty())
+            return icon;
     }
-    if (!name.isEmpty()) {
-        res = PsiIconset::instance()->caps2client(name);
-        // qDebug("CLIENT: %s RES: %s", qPrintable(name), qPrintable(res));
-    }
-    return res;
+
+    // Some clients share a host and identify themselves only in the node path.
+    const QUrl node(ur.status().caps().node());
+    if (node.host().isEmpty())
+        return {};
+    const auto name = node.host() + node.path().toLower();
+    const auto icon = icons->caps2client(name);
+    if (icon.isEmpty() && name.startsWith(QLatin1String("www.")))
+        return icons->caps2client(name.mid(4));
+    return icon;
 }
 
 void UserListItem::setActivity(const Activity &activity) { v_activity = activity; }
