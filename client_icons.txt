@@ -15,7 +15,7 @@ cheogram cheogram
 coccinella coccinella
 conv6ations conv6ations
 conversations conversations
-converse converse
+converse conversejs.org
 dino dino
 ekg2 ekg2
 emclient emclient
@@ -25,7 +25,6 @@ freeswitch freeswitch
 freize freize
 gajim gajim
 gloox-api gloox
-gtalk android.com#gtalk,google.com#client,talk.google.com,talkgadget.google.com
 habahaba habahaba
 ichat ichat
 isida-bot isida
@@ -57,7 +56,7 @@ mozilla mozilla,thunderbird,instantbird
 omnipresence omnipresence
 palringo palringo
 pandion pandion
-pidgin pidgin,gaim,libpurple,purple,finch
+pidgin pidgin,libpurple,purple,finch
 pix-art pix-art
 poezio poezio,poez.io
 profanity profanity,www#profanity
@@ -72,9 +71,9 @@ rnq rnq
 sawim sawim
 sleekxmpp-api sleekxmpp
 slixmpp-api slixmpp
-smack-api smack,igniterealtime.org#smack
+smack-api smack,igniterealtime.org/projects/smack
 snikket snikket
-spark spark,igniterealtime.org#spark
+spark spark,igniterealtime.org/project/spark/caps
 spectrum spectrum,binarytransport
 stanza-api stanza.io,stanzajs
 strophe-api strophe
