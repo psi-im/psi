@@ -633,7 +633,7 @@ bool MamChatWidget::updateDragSelection(const QPoint &where)
             viewport()->grabMouse();
     }
     QHash<QString, TextEdge> edges;
-    if (compactCopy_ && pressedTextPosition_ >= 0) {
+    if (classicSelection_ && pressedTextPosition_ >= 0) {
         const auto capture = [&](int at, bool start, int position) {
             const auto &entry = items_.at(at);
             auto *content = rowBody(rowWidget(at));
@@ -2952,8 +2952,7 @@ void MamChatWidget::continueSelectionCopy(const std::shared_ptr<SelectionCopy> &
     }
     if (copy->offset >= copy->keys.size()) {
         restoringSelection_ = false;
-        if (!copy->text.isEmpty())
-            QApplication::clipboard()->setText(std::move(copy->text));
+        finishSelectionCopy(*copy);
         return;
     }
     const auto batch = copy->keys.mid(copy->offset, MamHistorySource::MaxRequestEvents);
@@ -2971,9 +2970,7 @@ void MamChatWidget::continueSelectionCopy(const std::shared_ptr<SelectionCopy> &
                 emit historyPayloadUnavailable();
                 return;
             }
-            if (copy->offset++)
-                copy->text += copy->compact ? QStringLiteral("\n") : QStringLiteral("\n\n");
-            copy->text += copiedMessage(items_.at(at), copy->compact);
+            copy->append(copiedMessage(items_.at(at)));
         }
         // Let restored payloads leave the model before hydrating another
         // batch. The copy owns only the clipboard text and row keys.
@@ -4531,11 +4528,11 @@ void MamChatWidget::setReactionsEnabled(bool enabled)
         replaceRow(index);
 }
 
-void MamChatWidget::setTheme(const NativeChatTheme &theme, bool plainQuotes, bool compactCopy)
+void MamChatWidget::setTheme(const NativeChatTheme &theme, bool plainQuotes, bool classicSelection)
 {
     if (!textEdges_.isEmpty())
         cancelMessageSelection();
-    compactCopy_ = compactCopy;
+    classicSelection_ = classicSelection;
     if (plainQuotes_ != plainQuotes) {
         plainQuotes_ = plainQuotes;
         emit plainQuotesChanged(plainQuotes);
@@ -5027,7 +5024,6 @@ void MamChatWidget::copySelectedMessages()
     auto copy = std::make_shared<SelectionCopy>();
     copy->generation = historyGeneration_;
     copy->selectionRevision = selectionRevision_;
-    copy->compact = compactCopy_;
     bool needsRead = false;
     for (const auto &row : items_) {
         if (!selectedKeys_.contains(row.key))
@@ -5040,11 +5036,18 @@ void MamChatWidget::copySelectedMessages()
         continueSelectionCopy(copy);
         return;
     }
-    QStringList blocks;
     for (const auto &key : copy->keys)
-        blocks.append(copiedMessage(items_.at(indexOfKey(key)), copy->compact));
-    if (!blocks.isEmpty())
-        QApplication::clipboard()->setText(blocks.join(copy->compact ? QStringLiteral("\n") : QStringLiteral("\n\n")));
+        copy->append(copiedMessage(items_.at(indexOfKey(key))));
+    finishSelectionCopy(*copy);
+}
+
+void MamChatWidget::finishSelectionCopy(const SelectionCopy &copy)
+{
+    if (copy.text.isEmpty())
+        return;
+    QApplication::clipboard()->setText(copy.text);
+    if (copy.selectionRevision == selectionRevision_)
+        cancelMessageSelection();
 }
 
 bool MamChatWidget::canRetractMessage(const Row &row) const
@@ -5104,7 +5107,8 @@ void MamChatWidget::retractSelectedMessages()
             keys.append(row.key);
     for (const auto &key : std::as_const(keys))
         retractMessage(key);
-    refreshSelection();
+    if (!keys.isEmpty())
+        cancelMessageSelection();
 }
 
 void MamChatWidget::applyModeratedRetraction(const QString &roomStanzaId)
@@ -5155,6 +5159,7 @@ void MamChatWidget::deleteSelectedMessagesLocally()
             messages.append(row.message);
     for (const auto &message : std::as_const(messages))
         emit deleteMessageLocallyRequested(message.historyId(), message.messageId(), message.isLocal());
+    cancelMessageSelection();
 }
 
 QString MamChatWidget::richMessage(const Row &row) const
@@ -5183,25 +5188,19 @@ QString MamChatWidget::plainMessage(const Row &row) const
     return PsiRichText::convertToPlainText(&document).trimmed();
 }
 
-QString MamChatWidget::copiedMessage(const Row &row, bool compact) const
+QString MamChatWidget::copiedMessage(const Row &row) const
 {
     const auto   &message = row.message;
     const QString nick    = message.nick().isEmpty() ? (message.isLocal() ? tr("Me") : tr("Message")) : message.nick();
-    if (compact) {
-        const auto edge = textEdges_.constFind(row.key);
-        if (edge != textEdges_.cend())
-            return edge->revision == row.payloadRevision && !isRetracted(row) ? edge->text : QString();
-        QString line;
-        if (message.dateTime().isValid())
-            line = message.dateTime().toLocalTime().toString(QStringLiteral("[HH:mm:ss] "));
-        if (message.type() == MessageView::Message && (!message.isEmote() || isRetracted(row)))
-            line += QStringLiteral("<") + nick + QStringLiteral("> ");
-        return line + plainMessage(row);
-    }
-    const QString timestamp = message.dateTime().isValid()
-        ? message.dateTime().toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm"))
-        : QString();
-    return QStringLiteral("%1\t[%2]\n%3").arg(nick, timestamp, plainMessage(row));
+    const auto edge = textEdges_.constFind(row.key);
+    if (edge != textEdges_.cend())
+        return edge->revision == row.payloadRevision && !isRetracted(row) ? edge->text : QString();
+    QString line;
+    if (message.dateTime().isValid())
+        line = message.dateTime().toLocalTime().toString(QStringLiteral("[yyyy-MM-dd HH:mm] "));
+    if (message.type() == MessageView::Message && (!message.isEmote() || isRetracted(row)))
+        line += QStringLiteral("<") + nick + QStringLiteral("> ");
+    return line + plainMessage(row);
 }
 
 void MamChatWidget::showReply(MessagePreview *preview, const ChatReply &reply) const
@@ -5535,7 +5534,7 @@ QMenu *MamChatWidget::createMessageContextMenu(const QString &key, QWidget *targ
         else {
             const int at = indexOfKey(key);
             if (at >= 0)
-                QApplication::clipboard()->setText(copiedMessage(items_.at(at), compactCopy_));
+                QApplication::clipboard()->setText(copiedMessage(items_.at(at)));
         }
     });
     if (!historyBrowserMode_) {
@@ -5890,7 +5889,7 @@ void MamChatWidget::refreshSelection()
             if (!row || row->objectName() != QLatin1String("mamMessageRow"))
                 continue;
             updateRowSelection(row, selectedKeys_.contains(items_.at(i).key));
-            if (compactCopy_ || !textEdges_.isEmpty())
+            if (classicSelection_ || !textEdges_.isEmpty())
                 updateTextSearchHighlight(i, row);
         }
     }
@@ -6161,7 +6160,7 @@ bool MamChatWidget::eventFilter(QObject *target, QEvent *event)
                     }
                     // Do not steal drag-selection of text *within* a message.
                     pressedTextPosition_ = -1;
-                    if (compactCopy_) {
+                    if (classicSelection_) {
                         auto *body = rowBody(row);
                         if (body && body->codeBlocks().isEmpty() && target == body->text()->viewport())
                             pressedTextPosition_ = body->text()->cursorForPosition(mouse->pos()).position();

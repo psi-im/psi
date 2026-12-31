@@ -17,6 +17,9 @@ the Psi version, with an empty logo prefix.
   The adaptations use logical dimensions, simplified paths and gradients,
   and omit editor data, unsupported effects and embedded bitmaps.
   Original authors retain their copyrights and license terms.
+* The microphone icons adapt Sergei Ilinykh's
+  [MatterLeast microphone](https://github.com/Ri0n/MatterLeast/blob/8c431feae0a803128b1abac6474d9bae95b3c98b/img/voice-microphone.svg)
+  (LGPL-3.0-or-later) with separate idle and recording colors.
 * The existing OMEMO, XMPP and topic artwork keeps its original credits.
   Other new artwork is drawn for Psi. The original Crystal and Stellar3
   credits in the manifests also cover the retained PNG animation strips.
@@ -58,7 +61,6 @@ and check the scalable and legacy rendering paths.
 | `eye_blue.svg` | `users/layer-visible-on.svgz` |
 | `gstreamer-logo-50.svg` | `logos/gstreamer-logo.svg` |
 | `help.svg` | `main/help-contextual.svgz` |
-| `history.svg` | `common/view-history.svgz` |
 | `info.svg` | `common/dialog-information.svgz` |
 | `jabber.svg` | `im-jabber.svgz` |
 | `key.svg` | `encryption/gpg-yes.svg` |
@@ -86,7 +88,6 @@ and check the scalable and legacy rendering paths.
 | `smile.svg` | `chat/smile.svgz` |
 | `start-chat.svg` | `view-conversation-balloon.svgz` |
 | `stop.svg` | `users/process-stop.svgz` |
-| `text.svg` | `chat/preferences-desktop-font.svgz` |
 | `time.svg` | `clock.svgz` |
 | `vcard.svg` | `users/view-pim-contacts.svgz` |
 | `voice.svg` | `chat/call-start.svgz` |
