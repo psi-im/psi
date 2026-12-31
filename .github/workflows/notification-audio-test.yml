@@ -1,0 +1,36 @@
+name: Compare notification audio streams
+on:
+  push:
+    branches: [ai/notification-audio-test]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['debian:trixie','ubuntu:24.04']
+        audio: [pulse,pipewire]
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Qt and audio server
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update -qq
+          server=pulseaudio
+          if [ "${{ matrix.audio }}" = pipewire ]; then server="pipewire pipewire-pulse wireplumber"; fi
+          apt-get install -y --no-install-recommends g++ pkg-config qt6-base-dev qt6-multimedia-dev gstreamer1.0-plugins-good gstreamer1.0-plugins-base gstreamer1.0-pulseaudio pulseaudio-utils dbus-daemon python3 $server
+          useradd -m tester
+      - name: Compile and compare
+        run: |
+          cp sound/chat[12].wav tests/soundbench/* /home/tester/
+          cd /home/tester
+          g++ -O2 -std=c++17 -fPIC sound.cpp $(pkg-config --cflags --libs Qt6Multimedia) -o sound
+          runuser -u tester -- dbus-run-session -- bash run.sh ${{ matrix.audio }}
