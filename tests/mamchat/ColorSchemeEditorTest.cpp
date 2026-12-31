@@ -129,9 +129,15 @@ private slots:
         auto external = original;
         external.setColor(QPalette::Base, QColor("#334455"));
         QApplication::setPalette(external);
-        QCOMPARE(palette.desktop(), external);
+        // Fusion and the restored native style can polish inherited roles
+        // differently. The explicit desktop override must survive both.
+        QCOMPARE(QApplication::palette().base().color(), QColor("#334455"));
+        QCOMPARE(palette.desktop(), QApplication::palette());
         palette.clear();
-        QCOMPARE(QApplication::palette(), external);
+        const auto restored = QApplication::palette();
+        QCOMPARE(restored.base().color(), QColor("#334455"));
+        QApplication::setPalette(external);
+        QCOMPARE(restored, QApplication::palette());
         QApplication::setPalette(original);
     }
 
