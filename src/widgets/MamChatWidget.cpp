@@ -5197,17 +5197,15 @@ QString MamChatWidget::copiedMessage(const Row &row, bool compact) const
         const auto edge = textEdges_.constFind(row.key);
         if (edge != textEdges_.cend())
             return edge->revision == row.payloadRevision && !isRetracted(row) ? edge->text : QString();
-        QString line;
-        if (message.dateTime().isValid())
-            line = message.dateTime().toLocalTime().toString(QStringLiteral("[HH:mm:ss] "));
-        if (message.type() == MessageView::Message && (!message.isEmote() || isRetracted(row)))
-            line += QStringLiteral("<") + nick + QStringLiteral("> ");
-        return line + plainMessage(row);
     }
-    const QString timestamp = message.dateTime().isValid()
-        ? message.dateTime().toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm"))
-        : QString();
-    return QStringLiteral("%1\t[%2]\n%3").arg(nick, timestamp, plainMessage(row));
+    QString line;
+    if (message.dateTime().isValid()) {
+        const auto format = compact ? QStringLiteral("[HH:mm:ss] ") : QStringLiteral("[yyyy-MM-dd HH:mm] ");
+        line = message.dateTime().toLocalTime().toString(format);
+    }
+    if (message.type() == MessageView::Message && (!message.isEmote() || isRetracted(row)))
+        line += QStringLiteral("<") + nick + QStringLiteral("> ");
+    return line + plainMessage(row);
 }
 
 void MamChatWidget::showReply(MessagePreview *preview, const ChatReply &reply) const

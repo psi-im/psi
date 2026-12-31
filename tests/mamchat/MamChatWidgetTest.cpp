@@ -3788,7 +3788,7 @@ private slots:
         QSignalSpy changes(&chat, &MamChatWidget::plainQuotesChanged);
         chat.setTheme(NativeChatBuiltins::classic(), true, true);
         QCOMPARE(changes.size(), 1);
-        auto first = message("first", "First");
+        auto first = message("first", "First\ncontinued");
         auto reply = message("reply", "Answer", 1, true);
         reply.setReply({ "missing", {}, "Peer", "one\n<two>" });
         chat.appendMessage(first);
@@ -3804,13 +3804,15 @@ private slots:
         chat.copySelectedMessages();
         const auto time = [](const MessageView &m) { return m.dateTime().toLocalTime().toString("HH:mm:ss"); };
         QCOMPARE(QApplication::clipboard()->text(),
-                 QString("[%1] <Peer> First\n[%2] <Me> Answer").arg(time(first), time(reply)));
+                 QString("[%1] <Peer> First\ncontinued\n[%2] <Me> Answer").arg(time(first), time(reply)));
         chat.setTheme(NativeChatBuiltins::classic());
         QCOMPARE(changes.size(), 2);
         QVERIFY(!changes.last().first().toBool());
         chat.selectMessageRange(0, 1);
         chat.copySelectedMessages();
-        QVERIFY(QApplication::clipboard()->text().contains("First\nMe\t["));
+        const auto stamp = [](const MessageView &m) { return m.dateTime().toLocalTime().toString("yyyy-MM-dd HH:mm"); };
+        QCOMPARE(QApplication::clipboard()->text(),
+                 QString("[%1] <Peer> First\ncontinued\n[%2] <Me> Answer").arg(stamp(first), stamp(reply)));
     }
 
     void classicTextDragAcrossRows()
