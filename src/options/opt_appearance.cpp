@@ -44,10 +44,6 @@ FontLabel::FontLabel(QWidget *parent, const char *name) : QLineEdit(parent)
     setObjectName(name);
     setReadOnly(true);
 
-    QPalette palette = this->palette();
-    palette.setColor(backgroundRole(), parent->palette().color(parent->backgroundRole()));
-    setPalette(palette);
-
     m_defaultHeight = QLineEdit::sizeHint().height();
 }
 
