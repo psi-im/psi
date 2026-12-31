@@ -741,15 +741,20 @@ names it.
 ### Large files
 
 A non-streaming download larger than half of the `shares` quota first asks for a destination,
-as a rule in `MediaDownloadPolicy`. The file is then written to `<destination>.part` with
-external placement and renamed at completion, so nothing is written twice, the quota is
-unaffected and an existing destination survives failure. A player started meanwhile reads
-the same record. Automatic downloads never start above this limit, whatever the configured
-automatic size. Streaming stays in the cache: a leased file may exceed the quota and becomes
+as a rule in `MediaDownloadPolicy`. Sequential saves use a `QSaveFile` next to the destination,
+check the advertised hashes as bytes arrive and commit only after transport validation.
+The destination survives failure. The export does not fill the playback cache. Encrypted
+HTTP sources still require authentication scratch space before exposing any plaintext.
+Automatic downloads never start above this limit, whatever the configured automatic size. Streaming stays in the cache: a leased file may exceed the quota and becomes
 the first eviction candidate after release.
 
 An unknown size counts as small until it crosses the limit. The transfer then fails with an
 offer to save to a destination; a partial file does not migrate in the first version.
+
+Profile-local `sharing-tmp` files reduce the available disk budget for complete and ranged
+cache entries. Active temporary files have their own owners and are never evicted by the
+cache. After locking the profile, Psi removes leftover transfer files from the previous
+session. Explicit save destinations remain user-owned.
 
 ### Retention, removal and trash
 

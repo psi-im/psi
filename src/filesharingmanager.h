@@ -171,7 +171,7 @@ public:
     bool saveAs(const QUrl &url, QWidget *parent, const SaveCallback &completed = {},
                 const ProgressCallback &progress = {});
     bool saveTo(const QUrl &url, const QString &path, const SaveCallback &completed = {},
-                const ProgressCallback &progress = {});
+                const ProgressCallback &progress = {}, const std::function<void()> &requestDestination = {});
     void cancelSave(const QUrl &url);
 
     FileSharingItem         *sharedItem(const QString &id);

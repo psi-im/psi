@@ -18,6 +18,7 @@
  */
 
 #include "filesharingdownloader.h"
+#include "filesharingtemp.h"
 #include "aesgcmurl.h"
 #include "applicationinfo.h"
 #include "filesharingfilejob.h"
@@ -119,6 +120,7 @@ signals:
     void success();
     void fileMetadataReceived(const XMPP::Jingle::FileTransfer::File &file);
     void integrityFailure();
+    void sizeLimitExceeded();
 };
 
 class JingleFileShareDownloader : public AbstractFileShareDownloader {
@@ -403,7 +405,13 @@ class NAMFileShareDownloader : public AbstractFileShareDownloader {
             const auto count = reply->read(data, sizeof(data));
             if (count > 0 && maximum && quint64(ciphertext->size()) + quint64(count) > 16
                 && quint64(ciphertext->size()) + quint64(count) - 16 > *maximum) {
+                emit sizeLimitExceeded();
                 namFailed(tr("Media exceeds the requested size limit"));
+                return false;
+            }
+            if (count > 0 && ciphertext->size() % (4 * 1024 * 1024) < count
+                && !FileSharingTemp::hasSpace(QFileInfo(ciphertext->fileName()).absolutePath(), quint64(count))) {
+                namFailed(tr("Not enough free disk space"));
                 return false;
             }
             if (count < 0 || (count > 0 && ciphertext->write(data, count) != count)) {
@@ -708,6 +716,7 @@ public:
     bool                                      failureSignalled = false;
     bool                                      selfDelete       = false;
     bool                                      integrityFailure = false;
+    bool                                      oversized        = false;
 
     void finishWithError(const QString &errStr)
     {
@@ -795,13 +804,14 @@ public:
 
         connect(downloader, &AbstractFileShareDownloader::failed, q, [this]() {
             success = false;
-            if (metaReady || integrityFailure) {
+            if (metaReady || integrityFailure || oversized) {
                 finishWithError(downloader->lastError());
                 return;
             }
             startNextDownloader();
         });
 
+        connect(downloader, &AbstractFileShareDownloader::sizeLimitExceeded, q, [this] { oversized = true; });
         connect(downloader, &AbstractFileShareDownloader::integrityFailure, q, [this] { integrityFailure = true; });
 
         connect(downloader, &AbstractFileShareDownloader::metaDataChanged, q, [this]() {
@@ -814,6 +824,7 @@ public:
                                     << (responseRange ? responseRange->start : 0) << "length"
                                     << (responseRange ? responseRange->size : 0);
             if (maximumSize && actualSize && *actualSize > *maximumSize) {
+                oversized = true;
                 // Fail first, so the aborted source reports nothing of its own.
                 finishWithError(FileShareDownloader::tr("The file is larger than the automatic download limit"));
                 downloader->abort();
@@ -907,6 +918,7 @@ FileShareDownloader::~FileShareDownloader()
 std::optional<quint64> FileShareDownloader::responseSize() const { return d->actualSize; }
 
 bool FileShareDownloader::isSuccess() const { return d->success; }
+bool FileShareDownloader::exceededSizeLimit() const { return d->oversized; }
 bool FileShareDownloader::hasIntegrityError() const { return d->integrityFailure; }
 
 bool FileShareDownloader::isConnected() const { return d->downloader ? d->downloader->isConnected() : false; }
@@ -986,6 +998,7 @@ qint64 FileShareDownloader::readData(char *data, qint64 maxSize)
     }
     d->bytesReceived += quint64(bytesRead);
     if (d->maximumSize && d->bytesReceived > *d->maximumSize) {
+        d->oversized = true;
         // A response without a declared size ran past the limit.
         d->finishWithError(tr("The file is larger than the automatic download limit"));
         d->downloader->abort();
@@ -1017,6 +1030,7 @@ void FileShareDownloader::setMaximumSize(std::optional<quint64> bytes)
     if (d->downloader)
         d->downloader->setMaximumSize(bytes);
     if (bytes && ((d->actualSize && *d->actualSize > *bytes) || d->bytesReceived > *bytes) && !d->failureSignalled) {
+        d->oversized = true;
         const QPointer<FileShareDownloader> guard(this);
         d->finishWithError(tr("Media exceeds the requested size limit"));
         if (guard && d->downloader)

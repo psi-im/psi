@@ -678,6 +678,15 @@ bool FileCache::persist(const XMPP::Hash &id)
 
 bool ctimeLessThan(FileCacheItem *a, FileCacheItem *b) { return a->created() < b->created(); }
 
+void FileCache::setTemporaryBytes(quint64 bytes)
+{
+    if (bytes == _temporaryBytes)
+        return;
+    _temporaryBytes = bytes;
+    if (!_syncTimer->isActive())
+        lazySync();
+}
+
 void FileCache::sync() { sync(false); }
 
 void FileCache::lazySync() { _syncTimer->start(1000); }
@@ -722,6 +731,7 @@ void FileCache::sync(bool finishSession)
         }
     }
     std::sort(onDiskItems.begin(), onDiskItems.end(), ctimeLessThan);
+    diskSize += _temporaryBytes;
     const quint64 rangeBytes     = _rangeStore ? _rangeStore->diskBytes() : 0;
     const quint64 completeBudget = rangeBytes >= _fileCacheSize ? 0 : _fileCacheSize - rangeBytes;
     for (auto item : std::as_const(onDiskItems)) {

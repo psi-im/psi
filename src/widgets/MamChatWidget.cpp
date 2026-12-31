@@ -13,6 +13,7 @@
 #include "filesharingmanager.h"
 #include "fileutil.h"
 #include "iconset.h"
+#include "mediadownloadpolicy.h"
 #include "mucmessageauthor.h"
 #include "psirichtext.h"
 #include "qiteanimation.h"
@@ -4048,16 +4049,19 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
                     transfer->setDownload(true, fraction);
             };
             const auto started = [progress] { progress(-1); };
-            connect(download, &QToolButton::clicked, this, [this, accountId, source, finished, progress, started] {
+            const auto saveAs = [this, accountId, source, finished, progress, started](bool openAfter) {
                 auto *opener = mediaOpener_ ? mediaOpener_->forAccount(accountId) : nullptr;
-                if (opener && opener->saveAs(source, this,
-                                           [finished](const QString &path, const QString &error) {
-                                               finished(path, error, true);
-                                           }, progress))
+                const auto saved = [finished, openAfter](const QString &path, const QString &error) {
+                    finished(path, error, true);
+                    if (openAfter && error.isEmpty() && QFileInfo(path).isFile())
+                        QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+                };
+                if (opener && opener->saveAs(source, this, saved, progress))
                     started();
-            });
+            };
+            connect(download, &QToolButton::clicked, this, [saveAs] { saveAs(false); });
             connect(open, &QToolButton::clicked, this,
-                    [this, item, accountId, source, finished, progress, started] {
+                    [this, item, accountId, source, finished, progress, started, saveAs] {
                 if (!item)
                     return;
                 QString existing = item->property("_psiSavedFilePath").toString();
@@ -4070,6 +4074,18 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
                 auto *opener = mediaOpener_ ? mediaOpener_->forAccount(accountId) : nullptr;
                 if (!opener)
                     return;
+                if (MediaDownloadPolicy::needsDestination(item->fileSize().value_or(0))) {
+                    saveAs(true);
+                    return;
+                }
+                // A chunked response may only reveal its size during the transfer.
+                const auto retry = [chat = QPointer<MamChatWidget>(this), item, saveAs] {
+                    if (chat && item)
+                        QTimer::singleShot(0, chat, [item, saveAs] {
+                            if (item)
+                                saveAs(true);
+                        });
+                };
                 auto directory = std::make_shared<QTemporaryDir>(
                     QDir(ApplicationInfo::fileSharingTempDir()).filePath(QStringLiteral("open-XXXXXX")));
                 if (!directory->isValid()) {
@@ -4083,7 +4099,7 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
                         finished(saved, error, false);
                         if (error.isEmpty() && QFileInfo(saved).isFile())
                             QDesktopServices::openUrl(QUrl::fromLocalFile(saved));
-                    }, progress)) {
+                    }, progress, retry)) {
                     openedTemporaryFiles_.append(directory);
                     started();
                 }

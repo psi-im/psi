@@ -162,6 +162,7 @@ list(APPEND HEADERS
     filesharingfilejob.h
     filesharingmanager.h
     oobmediapolicy.h
+    filesharingtemp.h
     mediadownloadpolicy.h
     mediaplaybackpolicy.h
     messagefileshares.h

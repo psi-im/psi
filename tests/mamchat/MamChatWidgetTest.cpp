@@ -5,6 +5,7 @@
 #include "widgets/KeyTreeWidget.h"
 #include "desktopcolorpalette.h"
 #include "filesharingmanager.h"
+#include "mediadownloadpolicy.h"
 #include "messagestyling.h"
 #include "qiteaudio.h"
 #include "qiteanimation.h"
@@ -2425,6 +2426,51 @@ private slots:
             QCOMPARE(item->remoteChecks_, 0);
         }
         QCOMPARE(opener.opens, 0);
+    }
+
+    void fileCardDestination_data()
+    {
+        QTest::addColumn<quint64>("size");
+        QTest::addColumn<bool>("askFirst");
+        QTest::newRow("half") << MediaDownloadPolicy::TemporaryLimit << false;
+        QTest::newRow("above-half") << (MediaDownloadPolicy::TemporaryLimit + 1) << true;
+        QTest::newRow("unknown") << quint64(0) << false;
+    }
+
+    void fileCardDestination()
+    {
+        QFETCH(quint64, size);
+        QFETCH(bool, askFirst);
+        QTemporaryDir cache;
+        QVERIFY(cache.isValid());
+        QScopedValueRollback<QString> restore(sharingTempDir, cache.path());
+        FileSharingDeviceOpener opener;
+        FileSharingItem archive(QStringLiteral("application/x-7z-compressed"));
+        archive.cached_ = false;
+        archive.size_ = size ? std::optional<quint64>(size) : std::nullopt;
+        opener.items.insert(QStringLiteral("archive"), &archive);
+        MamChatWidget chat;
+        chat.resize(620, 520);
+        chat.setHistoryLoading(true);
+        chat.setMediaOpener(&opener);
+        chat.appendMessage(message(QStringLiteral("file"), QStringLiteral("<share id=\"archive\"/>")));
+        chat.show();
+        QTRY_VERIFY(chat.itemWidget(0));
+        auto *card = chat.itemWidget(0)->findChild<MessagePreview *>(QStringLiteral("mamFilePreview"));
+        QVERIFY(card);
+        for (auto *button : card->findChildren<QToolButton *>())
+            if (button->toolTip() == QStringLiteral("Open file"))
+                button->click();
+        QCOMPARE(opener.saves, 1);
+        QCOMPARE(bool(opener.saveAsFinished), askFirst);
+        QCOMPARE(opener.savePath.isEmpty(), askFirst);
+        QCOMPARE(QDir(cache.path()).isEmpty(), askFirst);
+        if (!size) {
+            QVERIFY(opener.requestDestination);
+            opener.requestDestination();
+            QTRY_COMPARE(opener.saves, 2);
+            QVERIFY(opener.saveAsFinished);
+        }
     }
 
     void fileCardOpensOnlyInProfileCache()

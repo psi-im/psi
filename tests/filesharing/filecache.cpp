@@ -1016,6 +1016,23 @@ private slots:
         QVERIFY(!cache->get(hash));
     }
 
+    void temporaryBytesReduceTheSharedBudgetUntilReleased()
+    {
+        auto cache = open();
+        cache->setFileCacheSize(250);
+        const QByteArray first(100, 'a'), second(100, 'b');
+        cache->append(hashOf(first), first);
+        cache->sync();
+        cache->setTemporaryBytes(151);
+        cache->sync();
+        QVERIFY(!cache->get(hashOf(first)));
+        cache->setTemporaryBytes(0);
+        cache->append(hashOf(second), second);
+        cache->sync();
+        cache->sync();
+        QVERIFY(cache->get(hashOf(second)));
+    }
+
     void oldestItemsAreEvictedOverQuota()
     {
         const QByteArray oldest(100, 'a'), middle(100, 'b'), newest(100, 'c');

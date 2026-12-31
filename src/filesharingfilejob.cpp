@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "filesharingfilejob.h"
+#include "filesharingtemp.h"
 #include "iris/xmpp_file-sharing.h"
 
 #include <QCoreApplication>
@@ -15,7 +16,7 @@
 #include <QtConcurrentRun>
 
 #include <QPointer>
-#include <QSet>
+#include <algorithm>
 #include <atomic>
 #include <memory>
 #include <utility>
@@ -176,6 +177,8 @@ void decryptTemporaryFile(const QString &path, const QByteArray &key, const QByt
     watcher->setFuture(QtConcurrent::run([ciphertext, key, iv, cancelled] {
         CancellableFile input(ciphertext->path, cancelled);
         QTemporaryFile  output(QFileInfo(ciphertext->path).dir().filePath(QStringLiteral("psi-media-plain-XXXXXX")));
+        if (!FileSharingTemp::hasSpace(QFileInfo(ciphertext->path).absolutePath(), quint64(input.size())))
+            return Result { {}, { MediaChunkError::StorageUnavailable, QObject::tr("Not enough free disk space") } };
         if (!input.open(QIODevice::ReadOnly) || !output.open())
             return Result { {}, { MediaChunkError::StorageUnavailable, QObject::tr("Cannot open encrypted media") } };
         if (!XMPP::StatelessFileSharing::decryptToDevice(XMPP::StatelessFileSharing::Cipher::Aes256Gcm, &input, &output,
@@ -191,6 +194,47 @@ void decryptTemporaryFile(const QString &path, const QByteArray &key, const QByt
         return Result { std::make_shared<TemporaryFile>(output.fileName()), {} };
     }));
 }
+
+StreamVerifier::StreamVerifier()
+{
+    hashes_.push_back(std::make_unique<XMPP::StreamHash>(XMPP::Hash::Sha256));
+}
+
+void StreamVerifier::add(const QList<XMPP::Hash> &expected)
+{
+    for (const auto &claim : expected) {
+        if (claim.type() != XMPP::Hash::Sha256
+            && std::none_of(expected_.cbegin(), expected_.cend(),
+                         [&claim](const XMPP::Hash &other) { return other.type() == claim.type(); }))
+            hashes_.push_back(std::make_unique<XMPP::StreamHash>(claim.type()));
+        if (!expected_.contains(claim))
+            expected_.append(claim);
+    }
+}
+
+bool StreamVerifier::update(const QByteArray &block)
+{
+    for (const auto &hash : hashes_)
+        if (!hash->addData(block))
+            return false;
+    return true;
+}
+
+QList<XMPP::Hash> StreamVerifier::finish()
+{
+    QList<XMPP::Hash> result;
+    for (const auto &hash : hashes_) {
+        const auto value = hash->final();
+        if (!value.isValid() || value.data().isEmpty())
+            return {};
+        result.append(value);
+    }
+    for (const auto &claim : expected_)
+        if (!result.contains(claim))
+            return {};
+    return result;
+}
+
 void verifyTemporaryFile(const QString &path, const QList<XMPP::Hash> &expected, QObject *receiver,
                          std::function<void(QList<XMPP::Hash>, MediaChunkError)> complete)
 {
@@ -213,31 +257,18 @@ void verifyTemporaryFile(const QString &path, const QList<XMPP::Hash> &expected,
         CancellableFile input(temporary->path, cancelled);
         if (!input.open(QIODevice::ReadOnly))
             return Result { {}, input.errorString() };
-        QSet<int> algorithms { int(XMPP::Hash::Sha256) };
-        for (const auto &h : expected)
-            algorithms.insert(int(h.type()));
-        std::vector<std::unique_ptr<XMPP::StreamHash>> hashes;
-        for (const auto type : algorithms)
-            hashes.push_back(std::make_unique<XMPP::StreamHash>(XMPP::Hash::Type(type)));
+        StreamVerifier verifier;
+        verifier.add(expected);
         while (!input.atEnd()) {
             const auto bytes = input.read(64 * 1024);
             if (bytes.isEmpty())
                 return Result { {}, input.errorString() };
-            for (const auto &h : hashes)
-                if (!h->addData(bytes))
-                    return Result { {},
-                                    { MediaChunkError::IntegrityError, QObject::tr("Cannot verify media checksum") } };
-        }
-        Result result;
-        for (const auto &h : hashes) {
-            const auto hash = h->final();
-            if (!hash.isValid() || hash.data().isEmpty())
+            if (!verifier.update(bytes))
                 return Result { {}, { MediaChunkError::IntegrityError, QObject::tr("Cannot verify media checksum") } };
-            result.hashes.append(hash);
         }
-        for (const auto &claim : expected)
-            if (!result.hashes.contains(claim))
-                return Result { {}, { MediaChunkError::IntegrityError, QObject::tr("Media checksum mismatch") } };
+        Result result { verifier.finish(), {} };
+        if (result.hashes.isEmpty())
+            return Result { {}, { MediaChunkError::IntegrityError, QObject::tr("Media checksum mismatch") } };
         return result;
     }));
 }

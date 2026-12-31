@@ -16,6 +16,19 @@ class MediaDownloadPolicyTest final : public QObject {
     }
 
 private slots:
+    void onlyFilesAboveHalfTheQuotaRequireADestination()
+    {
+        const auto half = MediaDownloadPolicy::SharesQuota / 2;
+        QVERIFY(!MediaDownloadPolicy::needsDestination(half));
+        QVERIFY(MediaDownloadPolicy::needsDestination(half + 1));
+        QVERIFY(MediaDownloadPolicy::needsDestination(quint64(1) << 34));
+        auto policy = settings();
+        policy.groupchatLimit = policy.chatLimit = half + 1;
+        QCOMPARE(MediaDownloadPolicy::limit(policy, true, false), half);
+        QCOMPARE(MediaDownloadPolicy::limit(policy, false, true), half);
+        QCOMPARE(MediaDownloadPolicy::limit(policy, false, false), quint64(0));
+    }
+
     void playbackBackendsKeepTheSupportedBaselinesUsable()
     {
         QVERIFY(!MediaPlaybackPolicy::deviceStreaming(QT_VERSION_CHECK(5, 15, 0), {}));

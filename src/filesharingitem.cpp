@@ -18,6 +18,7 @@
  */
 
 #include "filesharingitem.h"
+#include "filesharingtemp.h"
 #include "aesgcmurl.h"
 #include "applicationinfo.h"
 #include <QUuid>
@@ -34,6 +35,7 @@
 #include "iris/xmpp_reference.h"
 #include "iris/xmpp_thumbs.h"
 #include "mediachunkcache.h"
+#include "mediadownloadpolicy.h"
 #include "networkaccessmanager.h"
 #include "psiaccount.h"
 #include "psicon.h"
@@ -144,7 +146,10 @@ bool FileSharingItem::initPublication(const HashSums &hashes)
 
 static QString writeTemporaryShare(const QString &pattern, const QByteArray &data)
 {
-    QTemporaryFile file(QDir(ApplicationInfo::fileSharingTempDir()).filePath(pattern));
+    const auto directory = ApplicationInfo::fileSharingTempDir();
+    if (!FileSharingTemp::hasSpace(directory, quint64(data.size())))
+        return {};
+    QTemporaryFile file(QDir(directory).filePath(pattern));
     if (!file.open() || file.write(data) != data.size() || !file.flush()) {
         qWarning("Cannot stage shared file: %s", qPrintable(file.errorString()));
         return {};
@@ -593,7 +598,12 @@ FileShareDownloader *FileSharingItem::download(std::optional<FileShareDownloader
         for (auto const &h : std::as_const(_sums))
             file.addHash(h);
 
-    auto downloader = new FileShareDownloader(_acc, _urlOnly ? HashSums() : _sums, file, _jids, _uris, this);
+    auto sources = _uris;
+    if (!_urlOnly && range && !range->start && !range->size && preferredSource.isEmpty()) {
+        sources += _manager->knownSources(_acc, _sums);
+        sources.removeDuplicates();
+    }
+    auto downloader = new FileShareDownloader(_acc, _urlOnly ? HashSums() : _sums, file, _jids, sources, this);
     if (!range)
         _downloadError = {};
     if (!preferredSource.isEmpty())
@@ -718,12 +728,13 @@ bool FileSharingItem::downloadsItself(quint64 limit) const
     if (!limit || _autoFailed)
         return false;
     if (_fileSize)
-        return *_fileSize <= limit;
+        return *_fileSize <= qMin(limit, MediaDownloadPolicy::TemporaryLimit);
     return _urlOnly && _remoteCheck != RemoteCheck::Done;
 }
 
 void FileSharingItem::autoDownload(quint64 limit)
 {
+    limit = qMin(limit, MediaDownloadPolicy::TemporaryLimit);
     if (!limit || _autoDownloading || _autoFailed || isCached())
         return;
     if (_urlOnly && !_fileSize) {

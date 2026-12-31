@@ -146,6 +146,9 @@ public:
     }
     inline unsigned int fileCacheSize() const { return _fileCacheSize; }
 
+    // Session files count towards the quota but only their owners may remove them.
+    void setTemporaryBytes(quint64 bytes);
+
     inline void         setDefaultMaxAge(unsigned int maxAge) { _defaultMaxAge = maxAge; }
     inline unsigned int defaultMaxAge() const { return _defaultMaxAge; }
 
@@ -231,6 +234,7 @@ private:
     PinPolicy                          _pins;
     FileCacheMemory                    _memory;
     unsigned int                       _fileCacheSize;
+    quint64                            _temporaryBytes = 0;
     unsigned int                       _defaultMaxAge;
     SyncPolicy                         _syncPolicy;
     QTimer                            *_syncTimer;

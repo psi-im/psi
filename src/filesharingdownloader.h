@@ -56,6 +56,7 @@ public:
     bool                        isSuccess() const;
     bool                        isConnected() const;
     bool                        hasIntegrityError() const;
+    bool                        exceededSizeLimit() const;
     bool                        open(QIODevice::OpenMode mode = QIODevice::ReadOnly) override;
     void                        abort();
     void                        setRequestRange(const std::optional<Range> &range);

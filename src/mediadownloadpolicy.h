@@ -10,6 +10,11 @@
 // group chats download from everyone. Each has its own size limit, and what
 // the user asks for is never limited.
 namespace MediaDownloadPolicy {
+inline constexpr quint64 SharesQuota = 256ULL * 1024 * 1024;
+inline constexpr quint64 TemporaryLimit = SharesQuota / 2;
+
+inline bool needsDestination(quint64 bytes) { return bytes > TemporaryLimit; }
+
 struct Settings {
     bool    previews          = true; // options.ui.chat.show-previews
     bool    groupchatPreviews = true; // options.ui.muc.show-previews
@@ -27,9 +32,8 @@ inline quint64 limit(const Settings &settings, bool groupchat, bool trustedSende
 {
     if (!previewsEnabled(settings, groupchat))
         return 0;
-    if (groupchat)
-        return settings.groupchatLimit;
-    return trustedSender ? settings.chatLimit : 0;
+    const auto configured = groupchat ? settings.groupchatLimit : (trustedSender ? settings.chatLimit : 0);
+    return qMin(configured, TemporaryLimit);
 }
 
 // A fresh save needs one Jingle request. Keep seekable playback and partial

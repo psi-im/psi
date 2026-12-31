@@ -2,6 +2,7 @@
 #include "filedownload.h"
 #include "filereader.h"
 #include "filesharingmediasave.h"
+#include "filesharingtemp.h"
 #include "mediachunkcache.h"
 #include "qitemedia.h"
 #include <QBuffer>
@@ -38,6 +39,74 @@ class MediaSaveTest : public QObject {
         return file.readAll();
     }
 private slots:
+    void scratchUsageAndStartupCleanup()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        QVERIFY(QDir(root.path()).mkdir("open-ABC123"));
+        for (const auto name : { "open-ABC123/report", "psi-media-cipher-ABC123", "unrelated" }) {
+            QFile file(root.filePath(name));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write("data"), qint64(4));
+        }
+        QCOMPARE(FileSharingTemp::bytesUsed(root.path()), quint64(12));
+        FileSharingTemp::cleanPreviousSession(root.path());
+        QCOMPARE(FileSharingTemp::bytesUsed(root.path()), quint64(4));
+        QCOMPARE(read(root.filePath("unrelated")), QByteArray("data"));
+    }
+
+    void cancelledDirectSaveLeavesOriginalIntact()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto path = dir.filePath("out");
+        QFile original(path);
+        QVERIFY(original.open(QIODevice::WriteOnly));
+        original.write("keep");
+        original.close();
+        ITEMediaState state;
+        auto *input = new QBuffer;
+        input->setData("partial");
+        QPointer<FileSharingMediaSave> job = new FileSharingMediaSave(input, {}, true, path, &state, this);
+        QTRY_COMPARE(input->pos(), qint64(7));
+        job->cancel();
+        QTRY_VERIFY(!job);
+        QCOMPARE(read(path), QByteArray("keep"));
+        QVERIFY(!state.downloading());
+        QVERIFY(!state.errorString().isEmpty());
+    }
+
+    void directSavePublishesOnlyVerifiedData()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto path = dir.filePath("out");
+        for (bool valid : { false, true }) {
+            QFile old(path);
+            QVERIFY(old.open(QIODevice::WriteOnly));
+            old.write("original");
+            old.close();
+            ITEMediaState state;
+            auto *input = new QBuffer;
+            const QByteArray data(512 * 1024 + 1, 'x');
+            input->setData(data);
+            QByteArray verified;
+            QPointer<FileSharingMediaSave> save = new FileSharingMediaSave(input, {}, true, path, &state, this);
+            save->setVerifier([&](const QByteArray &block) {
+                if (block.isEmpty())
+                    return valid && verified == data;
+                verified += block;
+                return true;
+            });
+            QTRY_COMPARE(verified.size(), data.size());
+            QCOMPARE(read(path), QByteArray("original"));
+            save->validated();
+            QTRY_VERIFY(!save);
+            QCOMPARE(state.errorString().isEmpty(), valid);
+            QCOMPARE(read(path), valid ? data : QByteArray("original"));
+        }
+    }
+
     void asynchronousPreparationExportsThroughTheSameSaveJob()
     {
         QTemporaryDir directory;

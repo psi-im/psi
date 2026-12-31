@@ -6,6 +6,8 @@
 
 #include <QString>
 #include <functional>
+#include <memory>
+#include <vector>
 
 class QFileInfo;
 class QObject;
@@ -16,6 +18,19 @@ class QIODevice;
 // If the receiver dies before the callback, the worker retains cleanup ownership
 // until its last read finishes. Never block on the hashing worker in a destructor.
 namespace FileSharingFileJob {
+// Whole-file checks for both streaming exports and temporary files.
+class StreamVerifier {
+public:
+    StreamVerifier();
+    void add(const QList<XMPP::Hash> &expected);
+    bool update(const QByteArray &block);
+    QList<XMPP::Hash> finish();
+
+private:
+    QList<XMPP::Hash> expected_;
+    std::vector<std::unique_ptr<XMPP::StreamHash>> hashes_;
+};
+
 // Compute the primary hash and the compatibility hash in one pass.
 QList<XMPP::Hash> publicationHashes(QIODevice &source, const std::function<void(qint64)> &progress = {});
 
