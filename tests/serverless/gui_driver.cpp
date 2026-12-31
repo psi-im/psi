@@ -327,6 +327,23 @@ public:
         if (!edit->document()->isEmpty() || isCorrection())
             return false;
 
+        // Once edited, reaching the end must not turn Down into a destructive shortcut.
+        QTest::keyClick(edit, Qt::Key_Up, Qt::ControlModifier);
+        QTest::keyClicks(edit, "x");
+        QTest::keyClick(edit, Qt::Key_Down);
+        if (!isCorrection() || !preview->isVisible() || edit->toPlainText() != sent + QStringLiteral("x"))
+            return false;
+        QTest::keyClick(edit, Qt::Key_Down, Qt::ControlModifier);
+        if (!isCorrection() || edit->toPlainText() != sent + QStringLiteral("x"))
+            return false;
+        QTest::keyClick(edit, Qt::Key_Backspace);
+        QTest::keyClick(edit, Qt::Key_Down);
+        if (!isCorrection() || edit->toPlainText() != sent)
+            return false;
+        QTest::keyClick(edit, Qt::Key_Escape);
+        if (!dialog || !dialog->isVisible() || !edit->document()->isEmpty() || isCorrection() || preview->isVisible())
+            return false;
+
         // Ctrl+Up behaves like Up and Ctrl+Down behaves like Down.
         QTest::keyClick(edit, Qt::Key_Up, Qt::ControlModifier);
         if (edit->toPlainText() != sent || !isCorrection() || !preview->isVisible())

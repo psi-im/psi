@@ -144,6 +144,7 @@ private:
     QAction                  *actPasteAsQuote_     = nullptr;
     QString                   currentText;
     QString                   correctionDraft_;
+    bool                      correctionEdited_ = false;
     EmojiSupport::ClassicSmileyConversion classicSmileyConversion_;
     HTMLTextController       *controller_  = nullptr;
     CapitalLettersController *capitalizer_ = nullptr;

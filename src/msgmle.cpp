@@ -303,7 +303,11 @@ void ChatEdit::initActions()
     addAction(act_cancelCorrection);
     connect(act_cancelCorrection, &QAction::triggered, this, &ChatEdit::cancelCorrection);
 
-    connect(this, &QTextEdit::textChanged, this, &ChatEdit::updateCorrectionActions);
+    connect(this, &QTextEdit::textChanged, this, [this] {
+        if (isCorrection())
+            correctionEdited_ = true;
+        updateCorrectionActions();
+    });
     connect(this, &QTextEdit::cursorPositionChanged, this, &ChatEdit::updateCorrectionActions);
     connect(this, &QTextEdit::selectionChanged, this, &ChatEdit::updateCorrectionActions);
     updateCorrectionActions();
@@ -901,11 +905,11 @@ void ChatEdit::updateCorrectionActions()
 {
     // Unmodified arrows must retain their normal cursor-navigation behavior
     // while typing or selecting text. Only an empty editor starts an edit;
-    // Down cancels an edit at the end of the message.
+    // Down only cancels an untouched correction at the end of the message.
     act_editLastMessage->setEnabled(!isCorrection() && document()->isEmpty()
                                     && !lastId.isEmpty() && !typedMsgsHistory.isEmpty());
     const auto cursor = textCursor();
-    act_cancelCorrection->setEnabled(isCorrection() && cursor.atEnd() && !cursor.hasSelection());
+    act_cancelCorrection->setEnabled(isCorrection() && !correctionEdited_ && cursor.atEnd() && !cursor.hasSelection());
 }
 
 void ChatEdit::editLastMessage()
@@ -941,6 +945,8 @@ void ChatEdit::startCorrection(const QString messageId, const QString &text)
     _correctionId = messageId;
     setProperty("correction", true);
     setEditText(text);
+    // Loading the original also emits textChanged. Only subsequent edits count.
+    correctionEdited_ = false;
     updateCorrectionActions();
     emit correctionChanged(text);
     setFocus(Qt::OtherFocusReason);
