@@ -419,10 +419,13 @@ void HistorySqlReadWorker::write(HistoryWriteRequest request)
         flushPendingAppends();
     result.changedKey = request.archiveKey;
     if (request.type == HistoryWriteRequest::DeleteLocal || request.type == HistoryWriteRequest::CheckSuppression) {
-        result.localDeletion     = request.type == HistoryWriteRequest::DeleteLocal
-                ? HistoryArchive::deleteLocalMessage(db_, request.archiveKey, request.eventId, request.identity.messageId,
-                                                     request.identity.direction)
-                : HistoryArchive::checkLocalSuppression(db_, request.archiveKey, request.identity);
+        if (request.type == HistoryWriteRequest::CheckSuppression)
+            result.localDeletion = HistoryArchive::checkLocalSuppression(db_, request.archiveKey, request.identity);
+        else if (!request.eventIds.isEmpty())
+            result.localDeletion = HistoryArchive::deleteLocalMessages(db_, request.archiveKey, request.eventIds);
+        else
+            result.localDeletion = HistoryArchive::deleteLocalMessage(db_, request.archiveKey, request.eventId,
+                                                                      request.identity.messageId, request.identity.direction);
         result.success           = result.localDeletion.success;
         result.mediaLinksRemoved = result.success && !result.localDeletion.hiddenEvents.isEmpty();
         emit writeCompleted(result);

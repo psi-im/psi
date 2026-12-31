@@ -5224,8 +5224,8 @@ void MamChatWidget::applyModeratedRetraction(const QString &roomStanzaId)
 
 bool MamChatWidget::canDeleteMessageLocally(const Row &row) const
 {
-    return !historyBrowserMode_ && localDeletionEnabled_ && !groupChat_ && row.message.type() == MessageView::Message
-        && (row.message.historyId() > 0 || !row.message.messageId().isEmpty());
+    return localDeletionEnabled_ && !groupChat_ && row.message.type() == MessageView::Message
+        && (row.message.historyId() > 0 || (!historyBrowserMode_ && !row.message.messageId().isEmpty()));
 }
 
 bool MamChatWidget::canDeleteSelectedMessagesLocally() const
@@ -5253,6 +5253,13 @@ void MamChatWidget::deleteSelectedMessagesLocally()
     for (const auto &row : items_)
         if (selectedKeys_.contains(row.key) && canDeleteMessageLocally(row))
             messages.append(row.message);
+    if (historyBrowserMode_) {
+        QList<qint64> ids;
+        for (const auto &message : std::as_const(messages))
+            ids.append(message.historyId());
+        emit deleteHistoryMessagesRequested(ids);
+        return; // Preserve selection if the user cancels or the transaction fails.
+    }
     for (const auto &message : std::as_const(messages))
         emit deleteMessageLocallyRequested(message.historyId(), message.messageId(), message.isLocal());
     cancelMessageSelection();
@@ -5553,7 +5560,7 @@ QMenu *MamChatWidget::createSelectionContextMenu()
     auto *copy = menu->addAction(tr("Copy selected messages"));
     copy->setObjectName(QStringLiteral("mamCopySelectedMessages"));
     connect(copy, &QAction::triggered, this, &MamChatWidget::copySelectedMessages);
-    if (!historyBrowserMode_ && localDeletionEnabled_ && !groupChat_) {
+    if (localDeletionEnabled_ && !groupChat_) {
         auto *remove = menu->addAction(tr("Delete locally"));
         remove->setObjectName(QStringLiteral("mamDeleteSelectedMessagesLocally"));
         remove->setToolTip(tr("Remove selected messages from this device. Cached files are kept."));
@@ -5668,23 +5675,26 @@ QMenu *MamChatWidget::createMessageContextMenu(const QString &key, QWidget *targ
                     emit editMessageRequested(message.messageId(), plainMessage(items_.at(index)));
             });
         }
-        if (canDeleteMessageLocally(items_.at(at))) {
-            auto *remove = menu->addAction(tr("Delete locally"));
-            remove->setObjectName(QStringLiteral("mamDeleteLocally"));
-            remove->setToolTip(tr("Remove this message from this device. Cached files are kept."));
-            connect(remove, &QAction::triggered, this, [this, key] {
-                const int at = indexOfKey(key);
-                if (at < 0)
-                    return;
-                const auto message = items_.at(at).message;
-                emit       deleteMessageLocallyRequested(message.historyId(), message.messageId(), message.isLocal());
-            });
-        }
         if (canRetractMessage(items_.at(at))) {
             auto *retract = menu->addAction(tr("Retract message"));
             retract->setObjectName(QStringLiteral("mamRetractContextMessage"));
             connect(retract, &QAction::triggered, this, [this, key] { retractMessage(key); });
         }
+    }
+    if (canDeleteMessageLocally(items_.at(at))) {
+        auto *remove = menu->addAction(tr("Delete locally"));
+        remove->setObjectName(QStringLiteral("mamDeleteLocally"));
+        remove->setToolTip(tr("Remove this message from this device. Cached files are kept."));
+        connect(remove, &QAction::triggered, this, [this, key] {
+            const int at = indexOfKey(key);
+            if (at < 0 || !canDeleteMessageLocally(items_.at(at)))
+                return;
+            const auto message = items_.at(at).message;
+            if (historyBrowserMode_)
+                emit deleteHistoryMessagesRequested({ message.historyId() });
+            else
+                emit deleteMessageLocallyRequested(message.historyId(), message.messageId(), message.isLocal());
+        });
     }
     auto *select = menu->addAction(tr("Select message"));
     select->setObjectName(QStringLiteral("mamSelectMessage"));
@@ -5996,7 +6006,7 @@ void MamChatWidget::refreshSelection()
         return;
     }
     if (auto *remove = selectionToolbar_->findChild<QPushButton *>(QStringLiteral("mamDeleteSelectedLocally"))) {
-        remove->setVisible(!historyBrowserMode_ && localDeletionEnabled_ && !groupChat_);
+        remove->setVisible(localDeletionEnabled_ && !groupChat_);
         remove->setEnabled(canDeleteSelectedMessagesLocally());
     }
     if (auto *retract = selectionToolbar_->findChild<QPushButton *>(QStringLiteral("mamRetractSelected"))) {

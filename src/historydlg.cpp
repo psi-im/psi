@@ -597,7 +597,9 @@ HistoryDlg::HistoryDlg(const Jid &jid, PsiAccount *pa) :
 
     connect(ui_.searchField, SIGNAL(returnPressed()), SLOT(findMessages()));
     connect(ui_.searchField, &QLineEdit::textChanged, this, &HistoryDlg::highlightBlocks);
+    connect(ui_.msgLog, &MamChatWidget::deleteHistoryMessagesRequested, this, &HistoryDlg::deleteLocalMessages);
     connect(ui_.archiveMode, qOverload<int>(&QComboBox::currentIndexChanged), this, [this] {
+        ui_.msgLog->setLocalDeletionEnabled(canDeleteLocalMessages());
         searchProxy->invalidate();
         displayProxy->invalidate();
         cancelServerRequest();
@@ -839,6 +841,7 @@ void HistoryDlg::restoreFocus()
 
 void HistoryDlg::resetWidgets()
 {
+    ui_.msgLog->setLocalDeletionEnabled(false);
     searchProxy->invalidate();
     displayProxy->invalidate();
     cancelServerRequest();
@@ -1126,6 +1129,31 @@ void HistoryDlg::setButtons()
     ui_.msgLog->setHistoryContextEnabled(remote && !d->serverContext && !d->serverTerm.isEmpty());
 }
 
+bool HistoryDlg::canDeleteLocalMessages() const
+{
+    return !serverMode() && !d->room && !d->jid.isEmpty() && d->jid.resource().isEmpty() && d->pa
+        && d->pa->id() == getCurrentAccountId() && (d->pa->edb()->features() & EDB::LocalDeletion);
+}
+
+void HistoryDlg::deleteLocalMessages(const QList<qint64> &ids)
+{
+    if (!canDeleteLocalMessages() || ids.isEmpty())
+        return;
+    const HistoryArchive::Key key { d->pa->id(), d->pa->jid().bare(), d->jid.bare(), false };
+    const auto answer = QMessageBox::question(
+        this, tr("Delete locally"),
+        tr("Delete %n selected message(s) from this device? The server archive and cached files will be kept.",
+           nullptr, ids.size()), QMessageBox::Ok | QMessageBox::Cancel, QMessageBox::Cancel);
+    if (answer != QMessageBox::Ok || !canDeleteLocalMessages() || key.account != d->pa->id()
+        || key.archive != d->pa->jid().bare() || key.peer != d->jid.bare())
+        return;
+    // The normal localMessagesDeleted notification refreshes this view after commit.
+    d->pa->edb()->requestDeleteLocalMessages(key, ids, this, [this, key](bool ok) {
+        if (!ok && getCurrentAccountId() == key.account && d->jid.bare() == key.peer)
+            QMessageBox::warning(this, tr("Delete locally"), tr("Could not delete the selected messages. Refresh history and try again."));
+    });
+}
+
 bool HistoryDlg::serverMode() const { return ui_.archiveMode->currentIndex() != 0; }
 
 bool HistoryDlg::canUseServer() const
@@ -1161,6 +1189,7 @@ void HistoryDlg::configureScope()
         d->accountDestroyedConnection = connect(d->pa.data(), &QObject::destroyed, this, [this] {
             cancelServerRequest();
             d->pa.clear();
+            ui_.msgLog->setLocalDeletionEnabled(false);
             ui_.msgLog->clearMessages();
             ui_.msgLog->setMediaOpener(nullptr);
             if (serverMode()) {
@@ -1189,6 +1218,7 @@ void HistoryDlg::configureScope()
         ui_.archiveMode->setCurrentIndex(0);
     }
     ui_.archiveMode->setEnabled(canUseServer());
+    ui_.msgLog->setLocalDeletionEnabled(canDeleteLocalMessages());
 }
 
 void HistoryDlg::cancelServerRequest()

@@ -186,6 +186,8 @@ public:
                                          std::function<void(HistoryArchive::Page, bool)> finished);
     virtual void requestDeleteLocalMessage(const HistoryArchive::Key &, qint64 eventId, const QString &clientId,
                                            int direction, QObject *, std::function<void(bool)>);
+    virtual void requestDeleteLocalMessages(const HistoryArchive::Key &, const QList<qint64> &, QObject *,
+                                            std::function<void(bool)>);
     virtual void requestLocalSuppression(const HistoryArchive::Key &, HistoryArchive::Entry, QObject *,
                                          std::function<void(bool suppressed, bool success)>);
 

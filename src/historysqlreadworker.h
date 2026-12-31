@@ -87,6 +87,7 @@ struct HistoryWriteRequest {
     QString before;
     int limit = 0;
     qint64                       eventId = 0;
+    QList<qint64>                eventIds;
     HistoryArchive::Entry        identity;
 };
 Q_DECLARE_METATYPE(HistoryWriteRequest)
