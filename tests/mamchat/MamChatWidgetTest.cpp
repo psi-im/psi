@@ -5041,6 +5041,7 @@ private slots:
             QVERIFY(indicator);
             QCOMPARE(indicator->property("deliveryState").toString(), QString("read"));
             QVERIFY(row->findChild<QWidget *>("mamEditedIndicator"));
+            QVERIFY(row->findChild<QWidget *>("mamRetractedIndicator"));
             auto *body = row->findChild<ChatMessageText *>();
             QVERIFY(body);
             QCOMPARE(body->toPlainText(), QString("Message retracted"));

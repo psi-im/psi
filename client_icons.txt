@@ -1,4 +1,5 @@
 adium adium
+anotherim another.im,anotherim,another im
 aqq aqq
 asterisk asterisk
 atalk atalk,android#atalk

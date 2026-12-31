@@ -127,10 +127,10 @@
        <item>
         <widget class="URLLabel" name="uRLLabel1" native="true">
          <property name="url" stdset="0">
-          <string>https://psi-im.org</string>
+          <string notr="true">https://psi-im.org/</string>
          </property>
          <property name="title" stdset="0">
-          <string>psi-im.org</string>
+          <string>Website: https://psi-im.org/</string>
          </property>
         </widget>
        </item>
@@ -140,7 +140,7 @@
           <string>xmpp:psi@conference.psi-im.org?join</string>
          </property>
          <property name="title" stdset="0">
-          <string>psi@conference.psi-im.org</string>
+          <string>MUC Room: psi@conference.psi-im.org</string>
          </property>
         </widget>
        </item>

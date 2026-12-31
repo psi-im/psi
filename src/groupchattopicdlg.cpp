@@ -163,6 +163,17 @@ void GroupchatTopicDlg::setSubjectMap(const QMap<LanguageManager::LangId, QStrin
     }
 }
 
+void GroupchatTopicDlg::setEditable(bool editable)
+{
+    if (!editable && addLangDlg)
+        addLangDlg->reject();
+    m_ui->twLang->cornerWidget()->setVisible(editable);
+    m_ui->twLang->setTabsClosable(editable);
+    m_ui->buttonBox->button(QDialogButtonBox::Ok)->setVisible(editable);
+    for (int i = 0; i < m_ui->twLang->count(); ++i)
+        static_cast<QPlainTextEdit *>(m_ui->twLang->widget(i))->setReadOnly(!editable);
+}
+
 void GroupchatTopicDlg::setEncryptionSelected(bool selected)
 {
     m_ui->lbEncryptionWarning->setVisible(selected);

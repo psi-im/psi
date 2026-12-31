@@ -3503,6 +3503,7 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
         separator->setForegroundRole(QPalette::Highlight);
         canvas.add(NativeChatMessageCanvas::UnreadSeparator, separator);
     }
+    const bool retracted = !draft && isRetracted(entry);
     const bool    inText = row->options.header == NativeChatPartOptions::HeaderInText;
     const QString nick   = mv.nick().isEmpty() ? (mv.isLocal() ? tr("Me") : tr("Message")) : mv.nick();
     const bool    read   = !draft && message && mv.isLocal() && !groupChat_
@@ -3568,7 +3569,7 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
         time->setToolTip(fullTimestamp(mv.dateTime()));
         time->setForegroundRole(QPalette::Text);
         time->installEventFilter(this);
-        if (draft || mv.isEdited() || read || delivered || securityKnown) {
+        if (draft || mv.isEdited() || retracted || read || delivered || securityKnown) {
             // One semantic timestamp slot: time, delivery/read state, edit mark.
             // Do not append glyphs to the time QLabel itself: its text is
             // refreshed for relative-time display and themes can reposition it.
@@ -3607,6 +3608,13 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
                 pencil->setToolTip(status);
                 pencil->setAccessibleName(status);
                 timeLayout->addWidget(pencil, 0, Qt::AlignVCenter);
+            }
+            if (retracted) {
+                auto *mark = new IconMark(QStringLiteral("psi/remove"), time, timeGroup);
+                mark->setObjectName(QStringLiteral("mamRetractedIndicator"));
+                mark->setToolTip(tr("Message retracted"));
+                mark->setAccessibleName(mark->toolTip());
+                timeLayout->addWidget(mark, 0, Qt::AlignVCenter);
             }
             canvas.add(NativeChatMessageCanvas::Timestamp, timeGroup);
         } else {
@@ -3656,7 +3664,6 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
                     && guard->mediaPlayerTransferHandler_(source, player, std::move(restore), fullscreen);
             });
     }
-    const bool retracted = !draft && isRetracted(entry);
     QString richText = draft ? mv.text().toHtmlEscaped().replace(QLatin1Char('\n'), QStringLiteral("<br>"))
                              : richMessage(entry);
     // The legacy text log: icon, time and nickname at the start of the text,
@@ -3722,6 +3729,8 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
                     ? icon(QStringLiteral("psi/typing"), liveDrafts_.at(draftIndex).synchronized
                                ? tr("Typing") : tr("Waiting for refresh"))
                     : icon(QStringLiteral("psi/action_templates_edit"), tr("The message was corrected")));
+            if (retracted)
+                trailer += QLatin1Char(' ') + icon(QStringLiteral("psi/remove"), tr("Message retracted"));
         }
         // A message that starts with a quote starts it on a line of its own,
         // where it is shown as a quote.
