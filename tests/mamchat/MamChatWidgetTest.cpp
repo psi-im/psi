@@ -3788,7 +3788,7 @@ private slots:
         QSignalSpy changes(&chat, &MamChatWidget::plainQuotesChanged);
         chat.setTheme(NativeChatBuiltins::classic(), true, true);
         QCOMPARE(changes.size(), 1);
-        auto first = message("first", "First\ncontinued");
+        auto first = message("first", "First<br>continued");
         auto reply = message("reply", "Answer", 1, true);
         reply.setReply({ "missing", {}, "Peer", "one\n<two>" });
         chat.appendMessage(first);
