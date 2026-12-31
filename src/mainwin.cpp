@@ -329,7 +329,7 @@ MainWin::MainWin(bool _onTop, bool _asTool, PsiCon *psi) :
         });
     }
 
-    setWindowIcon(PsiIconset::instance()->system().icon("psi/logo_128")->icon());
+    setWindowIcon(PsiIconset::instance()->system().icon("psi/main")->icon());
 
     d->onTop  = _onTop;
     d->asTool = _asTool;

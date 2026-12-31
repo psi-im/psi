@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "anim.h"
+#include "defaulticonset.h"
 #include "qiteanimation.h"
 #include <QBuffer>
 #include <QImageReader>
@@ -59,13 +60,44 @@ class EmojiSupportTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void bundledPsiLogos()
+    {
+        Iconset psi, plus, clients;
+        QVERIFY(DefaultIconset::loadSystem(psi, QStringLiteral("psi")));
+        QVERIFY(DefaultIconset::loadSystem(plus, QStringLiteral("psi+")));
+        QVERIFY(clients.load(QStringLiteral(":/iconsets/clients/default")));
+        const auto *psiMark = clients.icon("clients/psi");
+        const auto *plusMark = clients.icon("clients/psiplus");
+        QVERIFY(psiMark && plusMark && psiMark->isScalable() && plusMark->isScalable());
+        QVERIFY(psiMark->image() != plusMark->image());
+        for (auto *system : { &psi, &plus }) {
+            const auto *main = system->icon("psi/main");
+            const auto *banner = system->icon("psi/logo");
+            const auto *cleaner = system->icon("psi/psiplus_logo");
+            QVERIFY(main && banner && cleaner);
+            QCOMPARE(banner->image().size(), QSize(320, 80));
+            QCOMPARE(cleaner->icon().pixmap(48, 48).toImage(), plusMark->icon().pixmap(48, 48).toImage());
+            DefaultIconset::addLegacyLogoAliases(*system);
+            for (int size : { 16, 32, 48, 64, 128 }) {
+                const QSize dimensions(size, size);
+                const auto *alias = system->icon(QStringLiteral("psi/logo_%1").arg(size));
+                QVERIFY(alias && alias->isScalable());
+                const auto expected = (system == &psi ? psiMark : plusMark)->image(dimensions);
+                QCOMPARE(main->pixmap(dimensions).size(), dimensions);
+                QCOMPARE(main->image(dimensions), expected);
+                QCOMPARE(alias->image(dimensions), expected);
+            }
+        }
+        QVERIFY(psi.icon("psi/logo")->image() != plus.icon("psi/logo")->image());
+    }
+
     void bundledIcons()
     {
         for (const auto &kind : { QStringLiteral("system"), QStringLiteral("roster") }) {
             Iconset pack;
             const auto dir = QFINDTESTDATA("../../iconsets") + '/' + kind + "/default";
             QVERIFY2(pack.load(dir), qPrintable(dir));
-            QVERIFY(pack.count() >= (kind == "system" ? 159 : 22));
+            QVERIFY(pack.count() >= (kind == "system" ? 151 : 22));
             for (const auto *icon : pack) {
                 const auto name = icon->name().toUtf8();
                 if (icon->isAnimated()) {

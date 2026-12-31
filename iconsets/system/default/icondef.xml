@@ -252,11 +252,6 @@
     </icon>
 
     <icon>
-        <x xmlns='name'>psi/main</x>
-        <object mime='image/svg+xml'>logo_16.svg</object>
-    </icon>
-
-    <icon>
         <x xmlns='name'>psi/quit</x>
         <object mime='image/svg+xml'>quit.svg</object>
     </icon>
@@ -334,36 +329,6 @@
     <icon>
         <x xmlns='name'>psi/xml</x>
         <object mime='image/svg+xml'>xml.svg</object>
-    </icon>
-
-    <icon>
-        <x xmlns='name'>psi/logo_16</x>
-        <object mime='image/svg+xml'>logo_16.svg</object>
-    </icon>
-
-    <icon>
-        <x xmlns='name'>psi/logo_32</x>
-        <object mime='image/svg+xml'>logo_32.svg</object>
-    </icon>
-
-    <icon>
-        <x xmlns='name'>psi/logo_48</x>
-        <object mime='image/svg+xml'>logo_48.svg</object>
-    </icon>
-
-    <icon>
-        <x xmlns='name'>psi/logo_64</x>
-        <object mime='image/svg+xml'>logo_64.svg</object>
-    </icon>
-
-    <icon>
-        <x xmlns='name'>psi/logo_128</x>
-        <object mime='image/svg+xml'>logo_128.svg</object>
-    </icon>
-
-    <icon>
-        <x xmlns='name'>psi/logo</x>
-        <object mime='image/svg+xml'>psilogo.svg</object>
     </icon>
 
     <icon>
@@ -763,11 +728,6 @@
     <icon>
         <x xmlns='name'>psi/action_vcard_save_as</x>
         <object mime='image/svg+xml'>psiplus/action_vcard_save_as.svg</object>
-    </icon>
-
-    <icon>
-        <x xmlns='name'>psi/psiplus_logo</x>
-        <object mime='image/svg+xml'>psiplus/psiplus_logo.svg</object>
     </icon>
 
     <icon>

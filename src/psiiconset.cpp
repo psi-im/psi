@@ -22,6 +22,7 @@
 #include "anim.h"
 #include "applicationinfo.h"
 #include "common.h"
+#include "defaulticonset.h"
 #include "fileutil.h"
 #include "psievent.h"
 #include "psioptions.h"
@@ -231,7 +232,7 @@ public:
     Iconset systemIconset(bool *ok)
     {
         Iconset def;
-        *ok = def.load(":/iconsets/system/default");
+        *ok = DefaultIconset::loadSystem(def, ApplicationInfo::sname());
 
         if (PsiOptions::instance()->getOption("options.iconsets.system").toString() != "default") {
             Iconset is;
@@ -240,6 +241,7 @@ public:
             loadIconset(def, is);
         }
 
+        DefaultIconset::addLegacyLogoAliases(def);
         stripFirstAnimFrame(def);
 
         return def;

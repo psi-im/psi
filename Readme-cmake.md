@@ -4,7 +4,7 @@ This guide is the reference for Psi's CMake configuration and common build profi
 
 ## Prepare the sources and toolchain
 
-Qt 6 is the default (Qt 6.4 or later); the maintained Windows legacy CI requires Qt 5.15. C++20 is needed for current PsiMedia. Use a recent CMake (the top-level script declares 3.10, but newer Qt and bundled dependencies may require newer versions), Git and a suitable compiler. Ninja is recommended. The official modern Windows profile uses MSVC 2022 and Qt 6.12; Linux packaging uses Ubuntu 24.04 and CMake 4.3.5.
+Qt 6 is the default (Qt 6.4 or later); the maintained Windows legacy CI requires Qt 5.15. C++20 is needed for current PsiMedia. Use a recent CMake (the top-level script declares 3.12, but newer Qt and bundled dependencies may require newer versions), Git and a suitable compiler. Ninja is recommended. The official modern Windows profile uses MSVC 2022 and Qt 6.12; Linux packaging uses Ubuntu 24.04 and CMake 4.3.5.
 
 For a Git checkout:
 

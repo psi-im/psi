@@ -131,7 +131,7 @@ endif()
 if(CMAKE_VERSION GREATER_EQUAL 4.2.0)
     if(CPACK_APPIMAGE_TOOL_EXECUTABLE AND CPACK_APPIMAGE_PATCHELF_EXECUTABLE)
         list(APPEND _PSI_CPACK_GENERATORS "AppImage")
-        set(CPACK_PACKAGE_ICON "${CPACK_PSI_ICON}")
+        set(CPACK_PACKAGE_ICON "${_CPACK_PACKAGE_NAME}.svg")
         # Create qt.conf file in bin catalog
         cpack_generate_qconf(${CMAKE_INSTALL_BINDIR})
         # Create custom AppRun

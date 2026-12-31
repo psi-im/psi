@@ -52,7 +52,7 @@ PsiIcon *OptionsTab::psiIcon() const
         // if ( tabIcon() )
         //    return tabIcon();
 
-        return const_cast<PsiIcon *>(IconsetFactory::iconPtr("psi/logo_32"));
+        return const_cast<PsiIcon *>(IconsetFactory::iconPtr("psi/main"));
     }
 
     return const_cast<PsiIcon *>(IconsetFactory::iconPtr(v_iconName));

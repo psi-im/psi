@@ -168,7 +168,12 @@
 
     <icon>
         <x xmlns='name'>clients/psi</x>
-        <object mime='image/png'>psi.png</object>
+        <object mime='image/svg+xml'>psi.svg</object>
+    </icon>
+
+    <icon>
+        <x xmlns='name'>clients/psiplus</x>
+        <object mime='image/svg+xml'>psiplus.svg</object>
     </icon>
 
     <icon>
