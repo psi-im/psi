@@ -3780,7 +3780,7 @@ private slots:
         menu->close();
     }
 
-    void classicPlainQuotesAndCompactCopy()
+    void classicPlainQuotesAndThemeIndependentCopy()
     {
         MamChatWidget chat;
         chat.resize(620, 420);
@@ -3800,19 +3800,21 @@ private slots:
         QCOMPARE(preview->findChild<QLabel *>("previewTitle")->text(), QString("> Peer:"));
         QCOMPARE(preview->findChild<QTextEdit *>("previewText")->toPlainText(), QString("> one\n> <two>"));
         QVERIFY(preview->findChild<QFrame *>("previewBar")->isHidden());
-        chat.selectMessageRange(0, 1);
-        chat.copySelectedMessages();
-        const auto time = [](const MessageView &m) { return m.dateTime().toLocalTime().toString("HH:mm:ss"); };
-        QCOMPARE(QApplication::clipboard()->text(),
-                 QString("[%1] <Peer> First\ncontinued\n[%2] <Me> Answer").arg(time(first), time(reply)));
+        const auto stamp = [](const MessageView &m) { return m.dateTime().toLocalTime().toString("yyyy-MM-dd HH:mm"); };
+        const auto expected = QString("[%1] <Peer> First\ncontinued\n[%2] <Me> Answer").arg(stamp(first), stamp(reply));
+        const auto checkCopy = [&] {
+            QApplication::clipboard()->clear();
+            chat.selectMessageRange(0, 1);
+            chat.copySelectedMessages();
+            QCOMPARE(QApplication::clipboard()->text(), expected);
+        };
+        checkCopy();
         chat.setTheme(NativeChatBuiltins::classic());
         QCOMPARE(changes.size(), 2);
         QVERIFY(!changes.last().first().toBool());
-        chat.selectMessageRange(0, 1);
-        chat.copySelectedMessages();
-        const auto stamp = [](const MessageView &m) { return m.dateTime().toLocalTime().toString("yyyy-MM-dd HH:mm"); };
-        QCOMPARE(QApplication::clipboard()->text(),
-                 QString("[%1] <Peer> First\ncontinued\n[%2] <Me> Answer").arg(stamp(first), stamp(reply)));
+        checkCopy();
+        chat.setTheme(NativeChatBuiltins::bubble({ 50, true }));
+        checkCopy();
     }
 
     void classicTextDragAcrossRows()

@@ -28,7 +28,8 @@ QString chatPrefix(bool groupChat)
 }
 
 const QString plainQuotesKey = QStringLiteral("classic.plain-quotes");
-const QString compactCopyKey = QStringLiteral("classic.compact-copy");
+// Keep the original key for existing profiles. Only drag selection is theme-specific.
+const QString classicSelectionKey = QStringLiteral("classic.compact-copy");
 const QString classicGapKey = QStringLiteral("classic.message-gap");
 
 int classicGap(const QString &prefix)
@@ -51,12 +52,11 @@ public:
         form->addRow(NativeChatViewThemeProvider::tr("Space between messages:"), gap_);
         connect(gap_, qOverload<int>(&QSpinBox::valueChanged), this, &OptionsTab::dataChanged);
         plainQuotes_ = new QCheckBox(NativeChatViewThemeProvider::tr("Show quotes with > in messages and replies"), panel);
-        compactCopy_ = new QCheckBox(
-            NativeChatViewThemeProvider::tr("Use Classic text selection and compact copying"), panel);
-        compactCopy_->setToolTip(NativeChatViewThemeProvider::tr(
-            "Drag between messages to select parts of the first and last lines. "
-            "Copy whole messages with the time and nickname on the same line."));
-        for (auto *box : { plainQuotes_, compactCopy_ }) {
+        classicSelection_ = new QCheckBox(
+            NativeChatViewThemeProvider::tr("Use Classic text selection"), panel);
+        classicSelection_->setToolTip(NativeChatViewThemeProvider::tr(
+            "Drag between messages to select parts of the first and last lines."));
+        for (auto *box : { plainQuotes_, classicSelection_ }) {
             form->addRow(box);
             connect(box, &QCheckBox::toggled, this, &OptionsTab::dataChanged);
         }
@@ -65,9 +65,9 @@ public:
 
     void restoreOptions() override
     {
-        const QSignalBlocker blocker(gap_), quotes(plainQuotes_), copy(compactCopy_);
+        const QSignalBlocker blocker(gap_), quotes(plainQuotes_), selection(classicSelection_);
         plainQuotes_->setChecked(PsiOptions::instance()->getOption(prefix_ + plainQuotesKey).toBool());
-        compactCopy_->setChecked(PsiOptions::instance()->getOption(prefix_ + compactCopyKey).toBool());
+        classicSelection_->setChecked(PsiOptions::instance()->getOption(prefix_ + classicSelectionKey).toBool());
         gap_->setValue(classicGap(prefix_));
     }
 
@@ -76,14 +76,14 @@ public:
         auto *options = PsiOptions::instance();
         options->setOption(prefix_ + classicGapKey, gap_->value());
         options->setOption(prefix_ + plainQuotesKey, plainQuotes_->isChecked());
-        options->setOption(prefix_ + compactCopyKey, compactCopy_->isChecked());
+        options->setOption(prefix_ + classicSelectionKey, classicSelection_->isChecked());
     }
 
 private:
     const QString prefix_;
     QSpinBox  *gap_ = nullptr;
     QCheckBox *plainQuotes_ = nullptr;
-    QCheckBox *compactCopy_ = nullptr;
+    QCheckBox *classicSelection_ = nullptr;
 };
 
 BubbleOptions bubbleOptions(const QString &prefix)
@@ -263,7 +263,7 @@ void configureNativeChat(MamChatWidget *view, PsiAccount *account, bool groupCha
         if (id == QLatin1String("classic"))
             view->setTheme(NativeChatBuiltins::classic(classicGap(prefix())),
                            PsiOptions::instance()->getOption(prefix() + plainQuotesKey).toBool(),
-                           PsiOptions::instance()->getOption(prefix() + compactCopyKey).toBool());
+                           PsiOptions::instance()->getOption(prefix() + classicSelectionKey).toBool());
         else if (id == QLatin1String("bubble"))
             view->setTheme(NativeChatBuiltins::bubble(bubbleOptions(prefix())));
         else

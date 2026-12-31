@@ -127,7 +127,7 @@ public:
     bool           isGroupChat() const { return groupChat_; }
     // Without a renderer, the theme is laid out from its description alone.
     // A renderer must outlive the rows it builds (see nativechatrenderer.h).
-    void           setTheme(const NativeChatTheme &theme, bool plainQuotes = false, bool compactCopy = false);
+    void           setTheme(const NativeChatTheme &theme, bool plainQuotes = false, bool classicSelection = false);
     void           setReactionsEnabled(bool enabled);
     void           setTimestampMode(ChatTimestamp::Mode mode);
     ChatTimestamp::Mode timestampMode() const { return timestampMode_; }
@@ -274,7 +274,7 @@ private:
     QPixmap                   scaledBackground_;
     bool                      reactionsEnabled_ = true;
     bool                      plainQuotes_ = false;
-    bool                      compactCopy_ = false;
+    bool                      classicSelection_ = false;
     bool                      messageIcons_ = true;
     QColor                    sentColor_;
     QColor                    receivedColor_;
@@ -366,7 +366,7 @@ private:
     void                                          updateRowPalette(QFrame *row, bool selected);
     QString plainMessage(const Row &) const;
     QString searchablePlainText(const Row &);
-    QString copiedMessage(const Row &, bool compact) const;
+    QString copiedMessage(const Row &) const;
     QMenu *createMessageContextMenu(const QString &key, QWidget *target, const QPoint &globalPosition);
     QMenu *createSelectionContextMenu();
     bool canDeleteMessageLocally(const Row &row) const;
@@ -434,7 +434,6 @@ private:
     struct SelectionCopy {
         QStringList keys;
         QString text;
-        bool compact = false;
         quint64 generation = 0, selectionRevision = 0;
         int offset = 0;
 
