@@ -117,8 +117,12 @@ private slots:
             };
             QTRY_VERIFY(!reply().isNull());
             QCOMPARE(reply().firstChildElement("name").text(), name);
-            QCOMPARE(reply().firstChildElement("version").text(), version);
-            QCOMPARE(reply().firstChildElement("os").text().trimmed(), os);
+            const auto versionElement = reply().firstChildElement("version");
+            const auto osElement = reply().firstChildElement("os");
+            QVERIFY(!versionElement.isNull());
+            QCOMPARE(versionElement.text(), version);
+            QCOMPARE(osElement.isNull(), os.isEmpty());
+            QCOMPARE(osElement.text(), os);
         };
 
         AccountClientIdentity::apply(client, {}, defaults);
@@ -165,6 +169,7 @@ private slots:
         AccountClientIdentity::apply(client, restricted, defaults);
         QTRY_VERIFY(!presence().isNull());
         verify(presence(), "XMPP", "https://xmpp.org/");
+        verifyVersion("XMPP", {}, {});
         QVERIFY(presence().attribute("ver") != changed.attribute("ver"));
         QVERIFY(presence().attribute("ver") != original.attribute("ver"));
 

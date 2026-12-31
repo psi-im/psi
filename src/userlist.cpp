@@ -69,15 +69,15 @@ const QString &UserResource::clientOS() const { return v_clientOS; }
 
 void UserResource::setClient(const QString &name, const QString &version, const QString &os)
 {
-    v_clientName    = name;
-    v_clientVersion = version;
-    v_clientOS      = os;
+    v_clientName    = name.trimmed();
+    v_clientVersion = version.trimmed();
+    v_clientOS      = os.trimmed();
+    v_ver           = v_clientName;
     if (!v_clientName.isEmpty()) {
-        v_ver = v_clientName + " " + v_clientVersion;
+        if (!v_clientVersion.isEmpty())
+            v_ver += QLatin1Char(' ') + v_clientVersion;
         if (!v_clientOS.isEmpty())
             v_ver += " / " + v_clientOS;
-    } else {
-        v_ver = "";
     }
 }
 
