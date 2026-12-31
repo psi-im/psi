@@ -28,8 +28,16 @@ private slots:
         }
     }
 
+    void switchProfile_data()
+    {
+        QTest::addColumn<QString>("clientName");
+        QTest::newRow("Psi") << QStringLiteral("Psi");
+        QTest::newRow("Psi+") << QStringLiteral("Psi+");
+    }
+
     void switchProfile()
     {
+        QFETCH(QString, clientName);
         NoNetworkConnector connector;
         RecordingStream stream(&connector);
         Client client;
@@ -40,7 +48,7 @@ private slots:
         identity.category = "client";
         identity.type = "pc";
         client.setIdentity(identity);
-        const AccountClientIdentity::Defaults defaults { "Psi", "2.1", "Linux", "6", "https://psi.test/caps" };
+        const AccountClientIdentity::Defaults defaults { clientName, "2.1", "Linux", "6", "https://psi.test/caps" };
         const auto presence = [&] {
             for (const auto &stanza : stream.written)
                 if (stanza.tagName() == "presence")
@@ -91,11 +99,34 @@ private slots:
             qInfo() << name << node << ver;
         };
 
+        const auto verifyVersion = [&](const QString &name, const QString &version, const QString &os) {
+            QDomDocument request;
+            auto iq = request.createElementNS("jabber:client", "iq");
+            request.appendChild(iq);
+            iq.setAttribute("from", "bob@example.test/mobile");
+            iq.setAttribute("type", "get");
+            const auto id = QString::number(++serial);
+            iq.setAttribute("id", id);
+            iq.appendChild(request.createElementNS("jabber:iq:version", "query"));
+            stream.inject(iq);
+            const auto reply = [&] {
+                for (const auto &stanza : stream.written)
+                    if (stanza.attribute("id") == id && stanza.attribute("type") == "result")
+                        return stanza.firstChildElement("query");
+                return QDomElement();
+            };
+            QTRY_VERIFY(!reply().isNull());
+            QCOMPARE(reply().firstChildElement("name").text(), name);
+            QCOMPARE(reply().firstChildElement("version").text(), version);
+            QCOMPARE(reply().firstChildElement("os").text().trimmed(), os);
+        };
+
         AccountClientIdentity::apply(client, {}, defaults);
         client.setPresence(Status());
         QTRY_VERIFY(!presence().isNull());
         const auto original = presence();
-        verify(original, defaults.name, defaults.node);
+        verify(original, clientName, defaults.node);
+        verifyVersion(clientName, defaults.version, "Linux 6");
 
         stream.written.clear();
         QVariantMap profile { { "client-name", "Other" }, { "caps-node", "" } };
@@ -121,24 +152,7 @@ private slots:
         QTRY_VERIFY(!presence().isNull());
         verify(presence(), "XMPP", defaults.node);
 
-        QDomDocument request;
-        auto iq = request.createElementNS("jabber:client", "iq");
-        request.appendChild(iq);
-        iq.setAttribute("from", "bob@example.test/mobile");
-        iq.setAttribute("type", "get");
-        iq.setAttribute("id", "version-request");
-        iq.appendChild(request.createElementNS("jabber:iq:version", "query"));
-        stream.inject(iq);
-        const auto reply = [&] {
-            for (const auto &stanza : stream.written)
-                if (stanza.attribute("id") == "version-request" && stanza.attribute("type") == "result")
-                    return stanza.firstChildElement("query");
-            return QDomElement();
-        };
-        QTRY_VERIFY(!reply().isNull());
-        QCOMPARE(reply().firstChildElement("name").text(), QStringLiteral("XMPP"));
-        QVERIFY(reply().firstChildElement("version").text().isEmpty());
-        QVERIFY(reply().firstChildElement("os").text().trimmed().isEmpty());
+        verifyVersion("XMPP", {}, {});
 
         // Client Switcher deliberately supplies empty, non-null strings here.
         // Falling back to the account defaults would publish the original OS.
@@ -158,6 +172,7 @@ private slots:
         AccountClientIdentity::apply(client, {}, defaults);
         QTRY_VERIFY(!presence().isNull());
         verify(presence(), defaults.name, defaults.node);
+        verifyVersion(clientName, defaults.version, "Linux 6");
         QCOMPARE(presence().attribute("ver"), original.attribute("ver"));
     }
 };

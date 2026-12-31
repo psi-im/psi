@@ -60,7 +60,7 @@ pix-art pix-art
 poezio poezio,poez.io
 profanity profanity,www#profanity
 psi psi,psi-im
-psiplus psi+,psi-plus,psi-dev,psiplus
+psiplus psi+,psi-plus,psi-dev
 qip qip,2010.qip.ru
 quicksy quicksy
 qutim qutim
