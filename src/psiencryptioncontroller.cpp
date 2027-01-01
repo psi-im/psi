@@ -8,6 +8,9 @@
  * of the License, or (at your option) any later version.
  */
 
+#ifdef PSI_ENABLE_PQOMEMO
+#include "psipqomemo.h"
+#endif
 #include "contactsettings.h"
 #include "psiencryptioncontroller.h"
 #include "pluginmethodadapter.h"
@@ -418,6 +421,9 @@ PsiEncryptionController::PsiEncryptionController(PsiAccount *account, XMPP::Clie
     if (account_->isServerless())
         return;
 #ifdef IRIS_ENABLE_OMEMO
+#ifdef PSI_ENABLE_PQOMEMO
+    pqOmemo_ = std::make_unique<PsiPqOmemo>(this, account_, client_, profileDataPath, accountId);
+#endif
     omemoStorage_ = std::make_unique<PsiOmemoStorage>(profileDataPath, accountId);
     if (omemoStorage_->isOpen()) {
         auto *settings = account_->contactSettings();
@@ -448,6 +454,9 @@ PsiEncryptionController::~PsiEncryptionController()
     // observers may already be going away during account/application shutdown.
     disconnect(client_->encryptionManager(), nullptr, this, nullptr);
 
+#ifdef PSI_ENABLE_PQOMEMO
+    pqOmemo_.reset();
+#endif
     const auto providers = pluginMethods_.keys();
     for (auto *provider : providers)
         unregisterPluginMethod(provider);
@@ -495,6 +504,10 @@ PsiEncryptionController::methods(XMPP::EncryptionMethod::Capabilities capabiliti
         info.name         = name;
         info.capabilities = client_->encryptionManager()->method(id)->capabilities();
 
+#ifdef PSI_ENABLE_PQOMEMO
+        if (id == XMPP::PqOmemoEncryption::namespaceUri())
+            info.icon = IconsetFactory::icon("psi/omemo").icon();
+#endif
         if (auto *provider = pluginProvider(id)) {
             info.pluginProvided = true;
             info.icon           = provider->icon();
@@ -665,6 +678,13 @@ QMenu *PsiEncryptionController::populateMethodMenu(
             && ready.testFlag(XMPP::OmemoProtocol::Legacy);
         const bool modern = ready.testFlag(XMPP::OmemoProtocol::Omemo2);
         preselect = profile == XMPP::OmemoProtocol::Legacy ? (!legacy && modern) : (!modern && legacy);
+    }
+#endif
+#ifdef PSI_ENABLE_PQOMEMO
+    if (pqOmemo_ && !groupchat && !account_->isRoomPrivatePeer(jid)) {
+        auto *devices = menu->addAction(tr("PQ-OMEMO devices…"));
+        connect(devices, &QAction::triggered, pqOmemo_.get(),
+                [this, jid, parent = menu->parentWidget()] { pqOmemo_->manage(parent, jid); });
     }
 #endif
     if (current.isEmpty() && !preselect)
@@ -1020,8 +1040,43 @@ void PsiEncryptionController::adoptIncomingMethod(const XMPP::Jid &peer, const Q
         setSelectedMethod(peer, methodId);
 }
 
+#ifdef PSI_ENABLE_PQOMEMO
+void PsiEncryptionController::managePqOmemo(QWidget *parent)
+{
+    if (pqOmemo_)
+        pqOmemo_->manage(parent);
+}
+#endif
+
+void PsiEncryptionController::observeDecryption(const QString &methodId, XMPP::EncryptionJob *job)
+{
+#ifdef PSI_ENABLE_PQOMEMO
+    if (pqOmemo_ && methodId == XMPP::PqOmemoEncryption::namespaceUri())
+        pqOmemo_->decrypted(job);
+#else
+    Q_UNUSED(methodId)
+    Q_UNUSED(job)
+#endif
+}
+
+QString PsiEncryptionController::sendPolicyError(const QString &methodId, const XMPP::Jid &peer) const
+{
+#ifdef PSI_ENABLE_PQOMEMO
+    if (pqOmemo_ && methodId == XMPP::PqOmemoEncryption::namespaceUri())
+        return pqOmemo_->sendError(peer);
+#else
+    Q_UNUSED(methodId)
+    Q_UNUSED(peer)
+#endif
+    return {};
+}
+
 void PsiEncryptionController::accountDiscovered()
 {
+#ifdef PSI_ENABLE_PQOMEMO
+    if (pqOmemo_)
+        pqOmemo_->online();
+#endif
 #ifdef IRIS_ENABLE_OMEMO
     setUpOmemo();
 #endif
@@ -1095,6 +1150,9 @@ QString PsiEncryptionController::checkMessageSend(const QString &methodId, const
     const auto peer = prepareMessageRoute(methodId, jid, operation);
     if (!peer.isValid())
         return tr("Cannot encrypt a private message without a verified real JID for this room participant.");
+    const auto error = sendPolicyError(methodId, peer);
+    if (!error.isEmpty())
+        return error;
     return client_->encryptionManager()->checkMessageSend(methodId, capabilityJid(peer));
 }
 

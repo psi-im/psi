@@ -27,6 +27,7 @@
 #include <functional>
 #include <memory>
 
+class PsiPqOmemo;
 class PsiAccount;
 class QWidget;
 class QMenu;
@@ -108,6 +109,11 @@ public:
                                 XMPP::EncryptionMethod::Capabilities required);
 
     void accountDiscovered();
+    void observeDecryption(const QString &methodId, XMPP::EncryptionJob *job);
+    QString sendPolicyError(const QString &methodId, const XMPP::Jid &peer) const;
+#ifdef PSI_ENABLE_PQOMEMO
+    void managePqOmemo(QWidget *parent);
+#endif
     XMPP::Jid prepareMessageRoute(const QString &methodId, const XMPP::Jid &address,
                                   XMPP::EncryptionContext &operation) const;
     XMPP::Jid    capabilityJid(const XMPP::Jid &jid) const;
@@ -195,6 +201,9 @@ private:
 
 #ifdef IRIS_ENABLE_OMEMO
     QPointer<TrustReviewDialog> trustReview_;
+#ifdef PSI_ENABLE_PQOMEMO
+    std::unique_ptr<PsiPqOmemo> pqOmemo_;
+#endif
     std::unique_ptr<PsiOmemoStorage> omemoStorage_;
     XMPP::OmemoEncryption           *omemo_ = nullptr;
 #endif

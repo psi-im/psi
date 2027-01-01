@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "pqomemovault.h"
+#include <QDir>
+#include <QFile>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QtCrypto>
+
+using namespace XMPP;
+class PqTest : public QObject {
+    Q_OBJECT
+private slots:
+    void persistence()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const Jid        alice("alice@example.org"), bob("bob@example.org");
+        const QByteArray password("test passphrase");
+        PqOmemoVault     a(dir.path(), "a", alice);
+        QVERIFY(a.open(password, true));
+        QVERIFY(!PqOmemoVault(dir.path(), "a", alice).open(password, false));
+        QVERIFY(!PqOmemoVault(dir.path(), "b", alice).exists());
+        QVERIFY(!PqOmemoVault(dir.path(), "a", bob).exists());
+        const auto   caps = EncryptionMethod::XmppStanza | EncryptionMethod::FullContent;
+        QDomDocument doc;
+        auto         msg = doc.createElementNS("jabber:client", "message");
+        doc.appendChild(msg);
+        msg.setAttribute("type", "chat");
+        msg.setAttribute("from", alice.bare());
+        msg.setAttribute("to", bob.bare());
+        auto body = doc.createElementNS("jabber:client", "body");
+        body.appendChild(doc.createTextNode("secret"));
+        msg.appendChild(body);
+        QByteArray                        fingerprint;
+        quint32                           id = 0;
+        std::unique_ptr<EncryptedSession> tx;
+        {
+            PqOmemoVault b(dir.path(), "b", bob);
+            QVERIFY(b.open(password, true));
+            id          = b.method()->deviceId();
+            fingerprint = b.method()->fingerprint();
+            QVERIFY(!a.method()->setBundles(bob, { { id, b.method()->bundle() } }));
+            QVERIFY(a.approve(bob, { fingerprint }));
+            QVERIFY(b.approve(alice, { a.method()->fingerprint() }));
+            QVERIFY(a.method()->setBundles(bob, { { id, b.method()->bundle() } }));
+            QVERIFY(b.method()->setBundles(alice, { { a.method()->deviceId(), a.method()->bundle() } }));
+            tx.reset(a.method()->startSession(caps, { }));
+            std::unique_ptr<EncryptedSession> rx(b.method()->startSession(caps, { }));
+            QVERIFY(tx && rx);
+            auto *sent = tx->encrypt(msg);
+            QVERIFY(sent->success());
+            QVERIFY(!sent->stanza().text().contains("secret"));
+            auto *opened = rx->decrypt(sent->stanza());
+            QVERIFY2(opened->success(), qPrintable(opened->errorString()));
+            QCOMPARE(opened->stanza().firstChildElement("body").text(), QString("secret"));
+        }
+        QVERIFY(!PqOmemoVault(dir.path(), "b", bob).open("incorrect", false));
+        QVERIFY(!PqOmemoVault(dir.path(), "b", bob).open(password, true));
+        {
+            PqOmemoVault b(dir.path(), "b", bob);
+            QVERIFY(b.open(password, false));
+            QCOMPARE(b.method()->deviceId(), id);
+            QCOMPARE(b.method()->fingerprint(), fingerprint);
+            QCOMPARE(b.trustLevel(b.method()->id(), alice, a.method()->fingerprint()),
+                     EncryptionTrustLevel::Authenticated);
+            std::unique_ptr<EncryptedSession> rx(b.method()->startSession(caps, { }));
+            auto                             *sent = tx->encrypt(msg);
+            QVERIFY(sent->success());
+            QVERIFY(rx->decrypt(sent->stanza())->success());
+            QVERIFY(b.approve(alice, { }));
+            QCOMPARE(b.method()->availability(alice), EncryptionMethod::Availability::Unavailable);
+        }
+        for (const auto &file : QDir(dir.path()).entryInfoList({ "pqomemo-*" }, QDir::Files)) {
+            if (file.fileName().endsWith(".lock"))
+                continue;
+            QFile f(file.filePath());
+            QVERIFY(f.open(QIODevice::ReadWrite));
+            auto data = f.readAll();
+            QVERIFY(!data.contains(fingerprint));
+            data[data.size() - 1] = char(data.at(data.size() - 1) ^ 1);
+            QVERIFY(f.seek(0));
+            QCOMPARE(f.write(data), qint64(data.size()));
+        }
+        QVERIFY(!PqOmemoVault(dir.path(), "b", bob).open(password, false));
+    }
+};
+
+int main(int argc, char **argv)
+{
+    QCoreApplication app(argc, argv);
+    QCA::Initializer qca;
+    PqTest           test;
+    return QTest::qExec(&test, argc, argv);
+}
+#include "pqomemo.moc"
