@@ -3,6 +3,7 @@
 #include "clienticonrules.h"
 #include "defaulticonset.h"
 #include "qiteanimation.h"
+#include "tooltipicon.h"
 #include <QBuffer>
 #include <QImageReader>
 #include <QPainter>
@@ -435,6 +436,86 @@ private slots:
         verify(icon(tree + tree + tree), tree, 2);
         verify(icon(tree + tree) + QStringLiteral("!"), tree, 1.3);
         verify(QStringLiteral("hello ") + icon(tree), tree, 1.3);
+    }
+
+    void tooltipEmoji()
+    {
+        const QFontMetrics metrics(QFont(EmojiSupport::platformFamily()));
+        for (const auto &kind : { QStringLiteral("moods"), QStringLiteral("activities"),
+                                  QStringLiteral("affiliations") }) {
+            Iconset pack;
+            QVERIFY(pack.load(QStringLiteral(":/iconsets/%1/default").arg(kind)));
+            pack.addToFactory();
+            QVERIFY(pack.count() > 0);
+            for (const auto *icon : pack) {
+                const auto emoji = icon->defaultText();
+                QVERIFY2(EmojiRegistry::instance().isEmoji(emoji), qPrintable(icon->name()));
+                QVERIFY(!icon->impix().isNull());
+                QTextDocument doc;
+                PsiRichText::install(&doc);
+                PsiRichText::setText(&doc, TooltipIcon::tag(icon->name()));
+                if (metrics.inFontUcs4(emoji.toUcs4().first()))
+                    QCOMPARE(doc.toPlainText(), emoji);
+                else
+                    QCOMPARE(doc.toPlainText(), QString(QChar::ObjectReplacementCharacter));
+            }
+            pack.removeFromFactory();
+        }
+    }
+
+    void inlineIconsFollowDocumentFont()
+    {
+        Iconset pack;
+        QVERIFY(DefaultIconset::loadSystem(pack, QStringLiteral("psi")));
+        PsiIcon wide;
+        wide.setName(QStringLiteral("test/wide-svg"));
+        const QByteArray svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 120'>"
+                               "<rect width='240' height='120'/></svg>";
+        QVERIFY(wide.loadFromData(QStringLiteral("image/svg+xml"), svg, false, true));
+        wide.setText({ PsiIcon::IconText(QString(), QString::fromUtf8("\xf0\x9f\x98\xb4")) });
+        pack.setIcon(wide.name(), wide);
+        QPixmap avatar(96, 96);
+        avatar.fill(Qt::red);
+        PsiIcon photo;
+        photo.setName(QStringLiteral("avatars/test"));
+        photo.setImpix(Impix(avatar));
+        pack.setIcon(photo.name(), photo);
+        PsiIcon small;
+        small.setName(QStringLiteral("test/tooltip-png"));
+        small.setImpix(Impix(avatar.scaled(8, 8)));
+        small.setText({ PsiIcon::IconText(QString(), QStringLiteral("ordinary alias")) });
+        pack.setIcon(small.name(), small);
+        pack.addToFactory();
+
+        QCOMPARE(TooltipIcon::tag(wide.name()), QStringLiteral(R"(<icon name="test/wide-svg">)"));
+        QCOMPARE(TooltipIcon::tag(small.name()), QStringLiteral(R"(<icon name="test/tooltip-png">)"));
+
+        const auto check = [](const QString &tag, int pixels, const QSizeF &expected) {
+            QTextDocument doc;
+            QFont font;
+            font.setPixelSize(pixels);
+            doc.setDefaultFont(font);
+            PsiRichText::install(&doc);
+            const auto html = QStringLiteral(R"(<qt><table><tr><td><icon %1> Last Status</td></tr></table></qt>)");
+            PsiRichText::setText(&doc, html.arg(tag));
+            const auto format = doc.find(QString(QChar::ObjectReplacementCharacter)).charFormat();
+            auto *handler = doc.documentLayout()->handlerForObject(format.objectType());
+            QVERIFY(handler);
+            QCOMPARE(handler->intrinsicSize(&doc, 0, format), expected);
+        };
+        // The same tooltip markup must work for every icon pack and font size.
+        const auto *info = pack.icon(QStringLiteral("psi/info"));
+        QVERIFY(info);
+        const QSizeF infoSize = info->size();
+        for (int pixels : { 12, 24 }) {
+            check(QStringLiteral(R"(name="psi/info")"), pixels, infoSize.scaled(pixels, pixels, Qt::KeepAspectRatio));
+            check(QStringLiteral(R"(name="psi/xmpp")"), pixels, QSizeF(pixels, pixels));
+            check(QStringLiteral(R"(name="test/wide-svg")"), pixels, QSizeF(pixels, pixels / 2));
+            check(QStringLiteral(R"(name="test/tooltip-png")"), pixels, QSizeF(8, 8));
+        }
+        check(QStringLiteral(R"(name="test/wide-svg" height="32")"), 12, QSizeF(64, 32));
+        check(QStringLiteral(R"(name="avatars/test" max-width="64")"), 12, QSizeF(64, 64));
+        pack.removeFromFactory();
     }
 
     void messageGraphicsRespectSourceResolution()

@@ -12,6 +12,18 @@ client name, independent of the local build.
 See [Client icons in the roster](client-icons.md) for discovery, matching rules,
 custom packs and troubleshooting.
 
+## Contact and room participant tooltips
+
+Named inline symbols fit within one em of the document font. SVGs render at
+the display pixel density and bitmaps only shrink. Explicit size constraints
+(for example, the avatar limit) and chat smileys have separate sizing rules.
+
+For moods, activities and room affiliations, a pack can provide a single
+emoji in the icon's `<text>` element, optionally with the emoji presentation
+selector U+FE0F. Tooltips use it when the platform emoji font supports the
+glyph. Keep the graphic for other views and for systems missing the glyph.
+An SVG override always takes precedence.
+
 ## Sources
 
 * Tigase, Inc. client icons. The [Stork](https://github.com/tigase/stork/blob/1d892d6cf42dee19eee45e0d7883d4ae8d84fc85/graphics/app_logo.svg)
