@@ -22,6 +22,11 @@
 #include <algorithm>
 
 namespace {
+QDateTime archiveTimestamp(const QDomElement &forwarded)
+{
+    return XMLHelper::parseXmppDateTime(forwarded.firstChildElement("delay").attribute("stamp"));
+}
+
 bool parseXml(QDomDocument &doc, const QString &xml)
 {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
@@ -266,9 +271,7 @@ XMPP::Message HistorySync::message(const QString &uid) const
         // same OMEMO ciphertext a second time (ratchets may reject duplicates).
         const auto saved = context_.lookupAsync
             ? cachedLookups_.value(uid)
-            : context_.lookup(key_, uid,
-                              QDateTime::fromString(forwarded.firstChildElement("delay").attribute("stamp"),
-                                                    Qt::ISODate));
+            : context_.lookup(key_, uid, archiveTimestamp(forwarded));
         const auto &plain = saved.message;
         if (!plain.isNull()
             && (!plain.body().isEmpty() || MessageForward::hasQuote(plain) || saved.protocolOnly
@@ -364,9 +367,7 @@ void HistorySync::processSavedPage(HistoryArchive::Page saved)
                 if (entry.suppressed)
                     continue;
                 const auto element = readResult(entry.xml);
-                const QDateTime stamp = QDateTime::fromString(
-                    element.firstChildElement("forwarded").firstChildElement("delay").attribute("stamp"),
-                    Qt::ISODate);
+                const QDateTime stamp = archiveTimestamp(element.firstChildElement("forwarded"));
                 context_.lookupAsync(key_, entry.uid, stamp, this,
                                      [this, uid = entry.uid](CachedMessage cached, bool ok) {
                                          if (cancelled_ || savedLookupsRemaining_ == 0)
@@ -401,11 +402,7 @@ void HistorySync::processSavedPage(HistoryArchive::Page saved)
                 xml.append(element);
                 const auto row = context_.lookupAsync
                     ? cachedLookups_.value(entry.uid)
-                    : context_.lookup(
-                          key_, entry.uid,
-                          QDateTime::fromString(
-                              element.firstChildElement("forwarded").firstChildElement("delay").attribute("stamp"),
-                              Qt::ISODate));
+                    : context_.lookup(key_, entry.uid, archiveTimestamp(element.firstChildElement("forwarded")));
                 if (!row.message.isNull()) {
                     if (!context_.lookupAsync && key_.room)
                         cachedLookups_.insert(entry.uid, row);
@@ -619,7 +616,7 @@ void HistorySync::decodeNext()
                 continue;
             }
         }
-        const auto stamp = QDateTime::fromString(forwarded.firstChildElement("delay").attribute("stamp"), Qt::ISODate);
+        const auto stamp = archiveTimestamp(forwarded);
         if (context_.lookupAsync && !cachedLookups_.contains(uid)) {
             context_.lookupAsync(key_, uid, stamp, this, [this, uid](CachedMessage cached, bool ok) {
                 if (cancelled_)

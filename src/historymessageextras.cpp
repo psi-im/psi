@@ -4,6 +4,7 @@
 #include "iris/xmpp_htmlelement.h"
 #include "iris/xmpp_reference.h"
 #include "iris/xmpp_stanza.h"
+#include "iris/xmpp_xmlcommon.h"
 #include "messageforward.h"
 #include "oobmediapolicy.h"
 #include <QCoreApplication>
@@ -58,7 +59,7 @@ XMPP::Forwarding decodeQuote(const QJsonObject &quote)
     const auto inner = XMPP::Forwarding::projectMessage(source);
     if (inner.isNull())
         return {};
-    const auto stamp = QDateTime::fromString(quote.value("stamp").toString(), Qt::ISODateWithMs);
+    const auto stamp = XMLHelper::parseXmppDateTime(quote.value("stamp").toString());
     if (quote.contains("stamp") && !stamp.isValid())
         return {};
     XMPP::Forwarding forward;

@@ -144,6 +144,23 @@ private slots:
         QVERIFY(MessageForward::quote(outer, "fr_CA").contentFingerprint != exact.contentFingerprint);
     }
 
+    void storedQuoteUsesXmppTimestampRules()
+    {
+        const auto restore = [](const QString &stamp) {
+            const QJsonObject quote { { "body", "quoted" }, { "stamp", stamp } };
+            const QJsonObject extra { { "psi:decoded", true }, { "urn:xmpp:forward:0", quote } };
+            Message message;
+            message.setBody("comment");
+            HistoryMessageExtras::restore(QString::fromUtf8(QJsonDocument(extra).toJson()), message);
+            return message;
+        };
+        const auto valid = restore("2026-01-01T02:30:00.125+02:30");
+        QCOMPARE(valid.forwarded().timeStamp().toUTC().toString(Qt::ISODateWithMs), QString("2026-01-01T00:00:00.125Z"));
+        const auto invalid = restore("2026-01-01T02:30Z");
+        QVERIFY(!MessageForward::hasQuote(invalid));
+        QCOMPARE(invalid.body(), QString("comment"));
+    }
+
     void subjectOnlyAndLegacyQuotes()
     {
         Message outer;
