@@ -3834,30 +3834,19 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
         // if(m.type() == "chat" && (!m.urlList().isEmpty() || !m.subject().isEmpty()))
         //    m.setType("");
 
-        if (dm2.messageReceipt() == ReceiptRequest) {
-            QString id;
-            switch (m.forwarded().type()) {
-            case Forwarding::ForwardedNone:
-            case Forwarding::ForwardedMessage:
-            case Forwarding::ForwardedCarbonsReceived:
-                id = dm2.id();
-                break;
-            default:
-                break;
-            }
-            if (!id.isEmpty() && PsiOptions::instance()->getOption("options.ui.notifications.send-receipts").toBool()) {
-                UserListItem *u;
-                if (dj.compare(d->self.jid(), false) || groupchats().contains(dj.bare())
-                    || (!d->loginStatus.isInvisible() && (u = d->userList.find(dj))
-                        && (u->subscription().type() == Subscription::To
-                            || u->subscription().type() == Subscription::Both))) {
-                    incoming.sendReceipt(
-                        d->client, [guard = QPointer<PsiAccount>(this)](const Message &receipt,
-                                                                        const QString &fingerprint) {
-                            if (guard)
-                                guard->finishSentMessage(receipt, true, fingerprint);
-                        });
-                }
+        if (dm2.messageReceipt() == ReceiptRequest
+            && PsiOptions::instance()->getOption("options.ui.notifications.send-receipts").toBool()) {
+            UserListItem *u;
+            if (dj.compare(d->self.jid(), false) || groupchats().contains(dj.bare())
+                || (!d->loginStatus.isInvisible() && (u = d->userList.find(dj))
+                    && (u->subscription().type() == Subscription::To
+                        || u->subscription().type() == Subscription::Both))) {
+                incoming.sendReceipt(
+                    d->client, [guard = QPointer<PsiAccount>(this)](const Message &receipt,
+                                                                    const QString &fingerprint) {
+                        if (guard)
+                            guard->finishSentMessage(receipt, true, fingerprint);
+                    });
             }
         }
 

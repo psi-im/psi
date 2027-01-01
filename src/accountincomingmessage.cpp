@@ -102,11 +102,6 @@ bool AccountIncomingMessage::isMarkedRoomPrivate(const XMPP::Message &message)
     return dm.type() == XMPP::Message::Type::Chat && dm.hasMUCUser() && !message.displayJid().resource().isEmpty();
 }
 
-bool AccountIncomingMessage::isReceivedRoomPrivateCarbon() const
-{
-    return message.forwarded().type() == XMPP::Forwarding::ForwardedCarbonsReceived && isMarkedRoomPrivate(message);
-}
-
 XMPP::Message AccountIncomingMessage::errorNotice() const
 {
     const auto original = message.displayMessage();
@@ -215,8 +210,8 @@ bool AccountIncomingMessage::isLivePlaintextProtocolMessage() const
 
 void AccountIncomingMessage::sendReceipt(XMPP::Client *client, ReceiptSent encryptedSent) const
 {
-    // The original recipient resource owns the delivery receipt.
-    if (isReceivedRoomPrivateCarbon())
+    // A request inside a carbon, forwarded message or archive result belongs to the original delivery.
+    if (message.forwarded().type() != XMPP::Forwarding::ForwardedNone || message.mamResult().isValid())
         return;
     const auto request = message.displayMessage();
     if (!client || !client->hasStream() || request.messageReceipt() != XMPP::ReceiptRequest || request.id().isEmpty())
@@ -240,8 +235,7 @@ void AccountIncomingMessage::sendReceipt(XMPP::Client *client, ReceiptSent encry
     if (policy == Manager::NotificationPolicy::Plaintext) {
         // Only acknowledge successfully decrypted live direct messages.
         // This is an explicit protocol reply, never a fallback on failure.
-        if (!liveEncryption() || !isLiveDirectMessage()
-            || message.forwarded().type() != XMPP::Forwarding::ForwardedNone)
+        if (!liveEncryption() || !isLiveDirectMessage())
             return;
         receipt.setCarbonsPrivate(true);
         receipt.setProcessingHints(XMPP::Message::NoCopy | XMPP::Message::NoPermanentStore);
