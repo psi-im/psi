@@ -17,7 +17,7 @@ done
 python3 "$driver/macos_macho.py" "$ARCH" "$target" "$qca/lib/libqca3-qt6.3.dylib" \
     "$qca/lib/libssl.3.dylib" "$qca/lib/libcrypto.3.dylib" "$qca/lib/qca3-qt6/crypto/libqca-ossl.dylib"
 
-export OSXCROSS_EXTRA_ROOTS="$qca;$openssl"
+export OSXCROSS_EXTRA_ROOTS="$qca;$openssl;$PWD/pqomemo-sdk"
 export PKG_CONFIG_LIBDIR="$openssl/lib/pkgconfig"
 source_dir=$PWD
 args=()
@@ -49,6 +49,8 @@ bash "$driver/configure.sh" "$ARCH" "$target" \
     -DCMAKE_INSTALL_PREFIX="$PWD/stage" -DOPENSSL_ROOT_DIR="$openssl" \
     -DPKG_CONFIG_EXECUTABLE=/usr/bin/pkg-config -DPKG_CONFIG_USE_CMAKE_PREFIX_PATH=FALSE \
     -DQca3-qt6_DIR="$qca/lib/cmake/Qca3-qt6" -DUSE_CCACHE=OFF \
+    -DPSI_REQUIRE_PQOMEMO=ON "-DPQOmemo_DIR=$PWD/pqomemo-sdk/lib/cmake/PQOmemo" \
+    -DOPENSSL_CRYPTO_LIBRARY="$openssl/lib/libcrypto.3.dylib" -DOPENSSL_INCLUDE_DIR="$openssl/include" \
     -DUSE_QT6=ON -DQT_DEFAULT_MAJOR_VERSION=6 -DBUNDLED_IRIS=ON \
     -DIRIS_BUNDLED_QCA=OFF -DIRIS_SYSTEM_QCA=3 -DIRIS_BUNDLED_USRSCTP=ON \
     -DIRIS_BUNDLED_OMEMO_C=ON -DENABLE_PLUGINS=OFF -DUSE_KEYCHAIN=OFF \
@@ -56,6 +58,7 @@ bash "$driver/configure.sh" "$ARCH" "$target" \
 cmake --build build-cross --parallel 3
 binary=$(find build-cross -path '*/Psi.app/Contents/MacOS/Psi' -print -quit)
 test -x "$binary"
+python3 .github/scripts/pqomemo.py --verify "$binary"
 python3 - "$(dirname "$binary")/../Info.plist" <<'PYTHON'
 import plistlib, sys
 with open(sys.argv[1], 'rb') as f:
@@ -73,8 +76,11 @@ test -x "$tool"
 export PYTHONPATH="$driver"
 deploy=(python3 mac/cross/stage.py "$app" /opt/qt-target/current "$ARCH" "$target" "$tool" "$VERSION")
 "${deploy[@]}"
+mkdir -p "$app/Contents/Resources/licenses"
+cp pqomemo-sdk/LICENSE "$app/Contents/Resources/licenses/PQOmemo-LICENSE.txt"
 rcodesign sign "$app"
 "${deploy[@]}" --verify-only
+python3 .github/scripts/pqomemo.py --verify "$app/Contents/MacOS/Psi"
 mkdir release-assets
 dmg="$PWD/release-assets/psi-$VERSION-macos-$ARCH.dmg"
 zapp dmg --no-config --app "$app" --title Psi --format udzo --out "$dmg"

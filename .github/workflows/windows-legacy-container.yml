@@ -22,6 +22,8 @@ jobs:
           git submodule sync --recursive
           git submodule update --init --recursive --depth=1
           bash .github/scripts/ensure-iris-version-history.sh
+      - name: Install pinned PQ-OMEMO SDK
+        run: python .github/scripts/pqomemo.py --install mingw-x64
       - name: Resolve dependency SDK
         id: deps
         uses: ./.github/actions/load-dependencies

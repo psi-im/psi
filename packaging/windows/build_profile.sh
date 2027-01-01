@@ -167,6 +167,7 @@ cmake -S . "${version_args[@]}" -B "$build_dir" -G Ninja \
     -DIRIS_SYSTEM_QCA=3 \
     -DIRIS_BUNDLED_USRSCTP=OFF \
     -DIRIS_BUNDLED_OMEMO_C="$bundled_omemo" \
+    -DPSI_REQUIRE_PQOMEMO=ON "-DPQOmemo_DIR=$(cygpath -am "$source_dir/pqomemo-sdk/lib/cmake/PQOmemo")" \
     -DENABLE_OMEMO=ON \
     -DUSRSCTP_INCLUDE_DIR=$MINGW_PREFIX/include \
     -DUSRSCTP_LIB_DIR=$MINGW_PREFIX/lib \
@@ -204,6 +205,7 @@ if [[ $crash == ON ]]; then
 fi
 if [[ "$build_testing" == ON ]]; then
     test_path="$sdk_dir/bin:$MINGW_PREFIX/bin:$PATH"
+    PATH="$test_path" ctest --test-dir "$build_dir" --output-on-failure --no-tests=error -R '^account_pqomemo$'
     echo "CTest runtime PATH: $sdk_dir/bin;$MINGW_PREFIX/bin"
     # Relocatable QCA no longer searches the SDK's original install prefix.
     # Tests execute outside the deployed application tree.
@@ -246,6 +248,7 @@ ccache --show-stats
 
 cmake --install "$build_dir"
 test -f "$stage_dir/$app.exe"
+python .github/scripts/pqomemo.py --verify "$stage_dir/$app.exe"
 if [[ "$package_enabled" != ON ]]; then
     cmake --build "$build_dir" --target windeploy
     echo "CI deployment verified; archive and installer disabled."
@@ -269,6 +272,7 @@ test -n "$(find "$stage_dir/translations" -maxdepth 1 -type f -name 'psi_*.qm' -
 # Keep the portable tree useful on its own. The NSIS installer consumes exactly
 # the same tree, so these files are automatically present there as well.
 cp "$source_dir/COPYING" "$stage_dir/COPYING"
+cp "$source_dir/pqomemo-sdk/LICENSE" "$stage_dir/PQOmemo-LICENSE.txt"
 cp "$source_dir/README.html" "$stage_dir/README.html"
 
 cmake --build "$build_dir" --target windeploy

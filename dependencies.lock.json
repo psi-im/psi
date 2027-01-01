@@ -2,6 +2,36 @@
   "iris": {
     "minimum_version": "1.6.3"
   },
+  "pqomemo_sdks": {
+    "tag": "v0.1.0",
+    "commit": "32d2786c18714e4f767cef952b6777c621a936bf",
+    "targets": {
+      "linux-x64": {
+        "target": "x86_64-unknown-linux-gnu",
+        "sha256": "76ed779557dbef13ca01614eb97263d5f2c36f5824afd96521b25d801c9feb24"
+      },
+      "mingw-x86": {
+        "target": "i686-win7-windows-gnu",
+        "sha256": "95cefd686e5d1ab83aac343a03cbd62944dd0da5e69047c1182d9b928a879ce1"
+      },
+      "mingw-x64": {
+        "target": "x86_64-win7-windows-gnu",
+        "sha256": "dbefbc7f376ce96fc79c6e612f5d946dc7a895fb91f8335fcb21ec157e03a9ac"
+      },
+      "msvc-x64": {
+        "target": "x86_64-pc-windows-msvc",
+        "sha256": "5f8841c1a776297f9784dd08c3d0e944ef2eb1ceb2def9457289e76e6babde5e"
+      },
+      "macos-x86_64": {
+        "target": "x86_64-apple-darwin",
+        "sha256": "8408f22b0fe165c4e74efc4c9a5b460f10ade21163f11c075aaab2a134767218"
+      },
+      "macos-arm64": {
+        "target": "aarch64-apple-darwin",
+        "sha256": "7153e0c37981f44ce403aff11205ff0777057b873741255f0a8fb50eaa78d461"
+      }
+    }
+  },
   "psimedia": {
     "repository": "psi-im/psimedia",
     "commit": "4a03b63e568630da49320fe8dd75bd6aae3e2517",

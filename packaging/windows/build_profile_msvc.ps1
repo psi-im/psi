@@ -113,7 +113,8 @@ $configureArgs = @(
     # Not in the MSVC SDK and not shared with plugins: keep them in Iris.
     '-DIRIS_BUNDLED_USRSCTP=ON',
     '-DIRIS_BUNDLED_OMEMO_C=ON',
-    '-DENABLE_OMEMO=ON',
+    '-DENABLE_OMEMO=ON', '-DPSI_REQUIRE_PQOMEMO=ON',
+    "-DPQOmemo_DIR=$sourceDir/pqomemo-sdk/lib/cmake/PQOmemo",
     '-DUSE_HUNSPELL=ON',
     '-DUSE_KEYCHAIN=ON',
     '-DBUNDLED_KEYCHAIN=OFF',
@@ -228,7 +229,7 @@ if ($RunTests) {
     $configureArgs += '-DIRIS_BUILD_TESTS=ON'
     Invoke-Checked cmake $configureArgs
     $testTargets = @(
-        'account_chat_message_content_test', 'console_output_test',
+        'account_pqomemo_test', 'account_chat_message_content_test', 'console_output_test',
         'avcallpolicy_test', 'avcall_backend_lifecycle_test', 'avcall_capability_refresh_test',
         'discovery_items_test', 'crypto_native_provider_test',
         'omemo_element_test', 'omemo_bundle_item_test', 'omemo_jet_test',
@@ -245,7 +246,7 @@ if ($RunTests) {
         '--test-dir', $buildDir,
         '--output-on-failure',
         '--no-tests=error',
-        '-R', '^(console_output|account_chat_message_content|avcall(policy|_(backend_lifecycle|capability_refresh))_test|discovery_items|crypto_native_provider|omemo_(element|bundle_item|jet)|jingle_(jetcipher|jet_connection))$',
+        '-R', '^(account_pqomemo|console_output|account_chat_message_content|avcall(policy|_(backend_lifecycle|capability_refresh))_test|discovery_items|crypto_native_provider|omemo_(element|bundle_item|jet)|jingle_(jetcipher|jet_connection))$',
         '-j', '1'
     )
     & cmake @testArgs
@@ -278,6 +279,7 @@ if ($BuildOnly) {
     if ($ReleaseVersion) { throw 'BuildOnly must not set a release version' }
     Invoke-Checked cmake @('--install', $buildDir)
     Invoke-Checked cmake @('--build', $buildDir, '--target', 'windeploy')
+    Invoke-Checked python @('.github/scripts/pqomemo.py', '--verify', (Join-Path $stageDir 'psi.exe'))
     Write-Host 'CI deployment verified; archive and installer disabled.'
     return
 }
@@ -300,6 +302,7 @@ $binary = if ($PsiPlus) { 'psi-plus.exe' } else { 'psi.exe' }
 Copy-Item "$buildDir\psi\psi-crash.id" $stageDir
 if (-not (Test-Path "$stageDir\PsiCrashReporter.exe")) { throw 'Missing crash reporter' }
 $psiExe = Join-Path $stageDir $binary
+Invoke-Checked python @('.github/scripts/pqomemo.py', '--verify', $psiExe)
 if (-not (Test-Path $psiExe)) {
     throw "Installed Psi executable is missing: $psiExe"
 }
@@ -311,6 +314,7 @@ if (-not $translation) {
 }
 
 Copy-Item (Join-Path $sourceDir 'COPYING') (Join-Path $stageDir 'COPYING')
+Copy-Item (Join-Path $sourceDir 'pqomemo-sdk/LICENSE') (Join-Path $stageDir 'PQOmemo-LICENSE.txt')
 Copy-Item (Join-Path $sourceDir 'README.html') (Join-Path $stageDir 'README.html')
 
 Invoke-Checked cmake @('--build', $buildDir, '--target', 'windeploy')

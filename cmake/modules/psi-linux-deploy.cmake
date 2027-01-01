@@ -116,6 +116,10 @@ set(PSI_APPIMAGE_SRTP_LIBRARY "" CACHE FILEPATH "OpenSSL-backed SRTP library wit
 set(PSI_APPIMAGE_SRTP_SOURCES "" CACHE FILEPATH "Corresponding SRTP source archive")
 
 function(install_appimage_runtime_deps)
+    if(PSI_REQUIRE_PQOMEMO AND PQOmemo_DIR)
+        get_filename_component(_pq_root "${PQOmemo_DIR}/../../.." ABSOLUTE)
+        install(FILES "${_pq_root}/LICENSE" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/${PROJECT_NAME}/pqomemo")
+    endif()
     set(_output_dir "${CMAKE_CURRENT_BINARY_DIR}/psi")
     set(_app "${_output_dir}/${_CPACK_PACKAGE_NAME}")
     set(_psi_plugin_dir "${_output_dir}/plugins")

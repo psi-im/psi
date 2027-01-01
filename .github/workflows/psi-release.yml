@@ -14,6 +14,7 @@ on:
   pull_request:
     paths:
       - '.github/workflows/psi-release.yml'
+      - '.github/scripts/pqomemo.py'
       - '.github/workflows/macos-packaging.yml'
       - '.github/workflows/macos-profile.yml'
       - 'admin/psibuild-macos.sh'
@@ -134,6 +135,11 @@ jobs:
             release_asset psi-im/qca "$qca_tag" "qca3-qt6-macos-$arch.zip"
           done
           release_asset psi-im/iris "$iris_tag" iris-qt6-windows-x64.zip
+          pq_tag=$(jq -er .pqomemo_sdks.tag dependencies.lock.json)
+          for target in linux-x64 mingw-x86 mingw-x64 msvc-x64 macos-x86_64 macos-arm64; do
+            triple=$(jq -er --arg target "$target" '.pqomemo_sdks.targets[$target].target' dependencies.lock.json)
+            release_asset psi-im/pqomemo "$pq_tag" "pqomemo-$triple.tar.gz"
+          done
           release_asset psi-im/jdns "$jdns_tag" "jdns-${jdns_tag#v}-windows-msvc-x64-qt6.zip"
           release_asset psi-im/psimedia "$media_tag" psimedia-windows-msvc-modern.zip
           release_asset psi-im/plugins "$plugins_tag" "psi-plugins-$plugins_tag-qt612-windows-x64.zip"

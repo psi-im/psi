@@ -265,7 +265,7 @@ class DependencyLockTests(unittest.TestCase):
         self.assertNotIn("steps.plan.outputs.package", profile)
         self.assertIn("RELEASE_VERSION: ${{ inputs.release_version }}", profile)
         x86 = (root / "windows-win7-x86.yml").read_text()
-        self.assertIn("package: ${{ !inputs.only_if_sdk_missing }}", x86)
+        self.assertIn("package: ${{ !inputs.only_if_sdk_missing && github.event_name != 'pull_request' }}", x86)
         self.assertIn("release_version: ${{ inputs.release_version || '' }}", x86)
         self.assertNotIn("pull_request:", x86)
         self.assertNotIn("  push:", x86)

@@ -42,6 +42,11 @@ if [[ "$package" == psi-plus ]]; then
     test -f /usr/share/applications/psi.desktop
 fi
 test -x /usr/bin/"$package"
+if [[ -f deb-build/source/src/psipqomemo.cpp ]]; then
+    ldd "/usr/bin/$package" | tee linked-libraries
+    grep -E 'libpqomemo[.]so[.]0 => /' linked-libraries
+    grep -aFq 'PQ-OMEMO devices' "/usr/bin/$package"
+fi
 plugin_dir="/usr/lib/$(dpkg-architecture -qDEB_HOST_MULTIARCH)/$package/plugins"
 test -s "$plugin_dir/libmediaplugin.so"
 test -s "$plugin_dir/libotrplugin.so"
