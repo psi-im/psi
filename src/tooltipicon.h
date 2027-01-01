@@ -4,8 +4,11 @@
 #include "iconset.h"
 #include "widgets/EmojiSupport.h"
 #include "widgets/emojiregistry.h"
+#include <QBuffer>
 #include <QFont>
+#include <QFontInfo>
 #include <QFontMetrics>
+#include <QImage>
 
 namespace TooltipIcon {
 // A pack may supply a single emoji as its text alternative. Keep the
@@ -23,5 +26,23 @@ inline QString tag(const QString &name)
         }
     }
     return QStringLiteral(R"(<icon name="%1">)").arg(name.toHtmlEscaped());
+}
+
+// Keep the named SVG for normal status icons. A transport or contact can
+// override the same name with different artwork, so embed that frame.
+inline QString statusTag(const PsiIcon &icon, const QFont &font)
+{
+    if (IconsetFactory::iconPtr(icon.name()) == &icon)
+        return QStringLiteral(R"(<icon name="%1">)").arg(icon.name().toHtmlEscaped());
+
+    const int side = qRound(QFontInfo(font).pixelSize() * EmojiSupport::InlineScale);
+    auto image = icon.image(QSize(side, side));
+    if (image.width() > side || image.height() > side)
+        image = image.scaled(side, side, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    QBuffer buffer;
+    if (!image.save(&buffer, "PNG"))
+        return {};
+    return QStringLiteral(R"(<img src="data:image/png;base64,%1" style="vertical-align:bottom" alt=""/>)")
+        .arg(QString::fromLatin1(buffer.data().toBase64()));
 }
 } // namespace TooltipIcon

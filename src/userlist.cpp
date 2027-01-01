@@ -30,8 +30,6 @@
 #include "tooltipicon.h"
 
 #include <QApplication>
-#include <QBuffer>
-#include <QFontInfo>
 #include <QList>
 #include <QPixmap>
 // for TextUtil::escape()
@@ -431,6 +429,7 @@ QString UserListItem::makeBareTip(bool trim, bool doLinkify, const QString &room
 
     QString str;
     str += QString("<style type='text/css'> \
+        .contact-info > div { margin-top:2px; } \
         .layer1 { white-space:pre; } \
         .layer2 { white-space:normal;} \
     </style>");
@@ -459,12 +458,12 @@ QString UserListItem::makeBareTip(bool trim, bool doLinkify, const QString &room
         str += QString(R"(<icon name="avatars/%1" max-width="64">)").arg(mucItem ? jid().full() : jid().bare());
         str += "</td><td width=\"5\"></td>";
     }
-    str += "<td>";
 
     // A room roster resource describes our own presence.
     if (!roomProfileHtml.isEmpty())
-        return str + roomProfileHtml + QStringLiteral("</td></tr></table>");
+        return str + QStringLiteral("<td>") + roomProfileHtml + QStringLiteral("</td></tr></table>");
 
+    str += "<td class='contact-info'>";
     const QString nick = displayName();
     if (!mucItem) {
         if (jid().full() != nick)
@@ -544,19 +543,8 @@ QString UserListItem::makeBareTip(bool trim, bool doLinkify, const QString &room
                 hr = "<hr/>";
             str += hr + "<div style='white-space:pre'>";
 
-            auto     fontPixelSize = QFontInfo(qApp->font()).pixelSize();
-            PsiIcon *statusIcon    = PsiIconset::instance()->statusPtr(jid(), makeSTATUS(r.status()));
-            if (statusIcon) {
-                QByteArray imageArray;
-                QBuffer    buff(&imageArray);
-
-                auto image = statusIcon->image(QSize(fontPixelSize, fontPixelSize));
-                if (image.height() > fontPixelSize * 1.3)
-                    image = image.scaled(fontPixelSize, fontPixelSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-                image.save(&buff, "png");
-                QString imgBase64(QUrl::toPercentEncoding(imageArray.toBase64()));
-                str += QString(R"(<img src="data:image/png;base64,%1" alt="img"/>)").arg(imgBase64);
-            }
+            if (const auto *icon = PsiIconset::instance()->statusPtr(jid(), makeSTATUS(r.status())))
+                str += TooltipIcon::statusTag(*icon, qApp->font());
 
             str += QString(" <b>%1</b> ").arg(TextUtil::escape(name)) + QString("(%1)").arg(r.priority());
             if (!r.status().mucItem().jid().isEmpty())
