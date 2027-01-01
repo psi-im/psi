@@ -49,9 +49,8 @@ p, li { white-space: pre-wrap; }
       <number>0</number>
      </property>
      <item>
-      <widget class="AccountLabel" name="lb_ident">
-       <property name="textFormat"><enum>Qt::PlainText</enum></property>
-       <property name="wordWrap"><bool>true</bool></property>
+      <widget class="AccountsComboBox" name="cb_ident">
+       <property name="accessibleName"><string>Account</string></property>
       </widget>
      </item>
      <item>
@@ -336,9 +335,9 @@ p, li { white-space: pre-wrap; }
  <layoutdefault spacing="6" margin="11"/>
  <customwidgets>
   <customwidget>
-   <class>AccountLabel</class>
-   <extends>QLabel</extends>
-   <header>accountlabel.h</header>
+   <class>AccountsComboBox</class>
+   <extends>QComboBox</extends>
+   <header>accountscombobox.h</header>
   </customwidget>
   <customwidget>
    <class>BusyWidget</class>
@@ -357,6 +356,7 @@ p, li { white-space: pre-wrap; }
   </customwidget>
  </customwidgets>
  <tabstops>
+  <tabstop>cb_ident</tabstop>
   <tabstop>cb_service</tabstop>
   <tabstop>le_transPrompt</tabstop>
   <tabstop>pb_transGet</tabstop>

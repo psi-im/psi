@@ -4479,26 +4479,7 @@ void PsiAccount::openAddUserDlg() { openAddUserDlg(QString(), QString(), QString
 
 void PsiAccount::openAddUserDlg(const Jid &jid, const QString &nick, const QString &group)
 {
-    QStringList gl, services, names;
-    UserListIt  it(d->userList);
-    for (UserListItem *u : std::as_const(d->userList)) {
-        if (u->isTransport()) {
-            services += u->jid().full();
-            names += JIDUtil::nickOrJid(u->name(), u->jid().full());
-        }
-        for (const QString &group : u->groups()) {
-            if (!gl.contains(group))
-                gl.append(group);
-        }
-    }
-
-    AddUserDlg *w;
-    if (jid.isEmpty()) {
-        w = new AddUserDlg(services, names, gl, this);
-    } else {
-        w = new AddUserDlg(jid, nick, group, gl, this);
-    }
-    connect(w, &AddUserDlg::add, this, &PsiAccount::dj_add);
+    auto *w = new AddUserDlg(this, jid, nick, group);
     w->show();
 }
 

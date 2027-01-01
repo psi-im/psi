@@ -127,7 +127,7 @@ function add_contact(account_name, contact_jid)
     add_contact_to_group(account_name, contact_jid, '', '', true);
 }
 
-function add_contact_to_group(account_name, contact_jid, contact_name, group_name, request_auth)
+function add_contact_to_group(account_name, contact_jid, contact_name, group_name, request_auth, target_account)
 {
     waitForObjectItem(":Psi_PsiContactListView", account_name);
     openItemContextMenu(":Psi_PsiContactListView", account_name, 102, 6, 2);
@@ -143,6 +143,16 @@ function add_contact_to_group(account_name, contact_jid, contact_name, group_nam
         type(":Psi: Add Contact.le_nick_QLineEdit", contact_name);
     }
     waitForObject(":Psi: Add Contact.le_nick_QLineEdit");
+    var identity = waitForObject(":Psi: Add Contact.cb_ident_AccountsComboBox");
+    test.verify(String(identity.currentText).indexOf(account_name + " (") === 0);
+    if (target_account) {
+        type(identity, "<Home>");
+        for (var i = 1; i < identity.count && String(identity.currentText).indexOf(target_account + " (") !== 0; ++i)
+            type(identity, "<Down>");
+        test.verify(String(identity.currentText).indexOf(target_account + " (") === 0);
+        test.compare(String(waitForObject(":Psi: Add Contact.le_jid_QLineEdit").text), contact_jid);
+        test.compare(String(waitForObject(":Psi: Add Contact.le_nick_QLineEdit").text), contact_name);
+    }
     type(":Psi: Add Contact.le_nick_QLineEdit", "<Tab>");
     if (group_name.length) {
         waitForObject(":Psi: Add Contact.cb_group_QComboBox");
@@ -300,7 +310,7 @@ function tst_remove_groups()
     remove_group('user-66.Test');
     remove_contact("user-66.General.user02");
 
-    add_contact_to_group('user-66', 'user02@localhost', 'user02', 'Test', false);
+    add_contact_to_group('user01', 'user02@localhost', 'user02', 'Test', false, 'user-66');
     remove_contact("user-66.Test.user02");
 }
 

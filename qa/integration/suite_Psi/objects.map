@@ -19,6 +19,7 @@
 :Psi: Add Account_AccountAddDlg    {name='AccountAdd' type='AccountAddDlg' visible='1' windowTitle='Psi: Add Account'}
 :Psi: Add Contact.Add_IconButton    {name='pb_add' text='Add' type='IconButton' visible='1' window=':Psi: Add Contact_AddUserDlg'}
 :Psi: Add Contact.Request authorization when adding_QCheckBox    {name='ck_authreq' text='Request authorization when adding' type='QCheckBox' visible='1' window=':Psi: Add Contact_AddUserDlg'}
+:Psi: Add Contact.cb_ident_AccountsComboBox    {name='cb_ident' type='AccountsComboBox' visible='1' window=':Psi: Add Contact_AddUserDlg'}
 :Psi: Add Contact.cb_group_QComboBox    {name='cb_group' type='QComboBox' visible='1' window=':Psi: Add Contact_AddUserDlg'}
 :Psi: Add Contact.le_jid_QLineEdit    {name='le_jid' type='QLineEdit' visible='1' window=':Psi: Add Contact_AddUserDlg'}
 :Psi: Add Contact.le_nick_QLineEdit    {name='le_nick' type='QLineEdit' visible='1' window=':Psi: Add Contact_AddUserDlg'}
