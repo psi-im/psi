@@ -155,6 +155,7 @@ public:
     MainWin             *mainWin;
     RosterAvatarFrame   *rosterAvatar;
     QPointer<PsiAccount> defaultAccount;
+    QList<QMetaObject::Connection> defaultAccountConnections;
 
     QLineEdit   *searchText;
     QToolButton *searchPb;
@@ -1857,23 +1858,25 @@ void MainWin::numAccountsChanged()
     PsiAccount *acc = d->psi->contactList()->defaultAccount();
     if (acc == d->defaultAccount && acc)
         return;
-    if (d->defaultAccount) {
-        disconnect(d->defaultAccount, &PsiAccount::nickChanged, this, &MainWin::nickChanged);
-        disconnect(d->defaultAccount, &PsiAccount::updatedActivity, this, &MainWin::updateNickEditor);
-        disconnect(d->defaultAccount, &PsiAccount::nickPublicationStateChanged, this, &MainWin::updateNickEditor);
-        disconnect(d->defaultAccount, &PsiAccount::nickPublicationFinished, this, &MainWin::nickPublicationFinished);
-        disconnect(d->defaultAccount->avatarFactory(), &AvatarFactory::avatarChanged, this, &MainWin::avatarChanged);
-    }
+
+    // PsiAccount unlinks after deleting its avatar factory. Disconnect by
+    // handle without querying either sender during account teardown.
+    for (const auto &connection : std::as_const(d->defaultAccountConnections))
+        disconnect(connection);
+    d->defaultAccountConnections.clear();
+
     d->defaultAccount = acc;
     avatarChanged(acc ? acc->jid() : Jid());
     nickChanged();
     d->rosterAvatar->setStatusMessage(acc ? acc->status().status() : QString());
     if (acc) {
-        connect(acc->avatarFactory(), &AvatarFactory::avatarChanged, this, &MainWin::avatarChanged);
-        connect(acc, &PsiAccount::nickChanged, this, &MainWin::nickChanged);
-        connect(acc, &PsiAccount::updatedActivity, this, &MainWin::updateNickEditor);
-        connect(acc, &PsiAccount::nickPublicationStateChanged, this, &MainWin::updateNickEditor);
-        connect(acc, &PsiAccount::nickPublicationFinished, this, &MainWin::nickPublicationFinished);
+        d->defaultAccountConnections = {
+            connect(acc->avatarFactory(), &AvatarFactory::avatarChanged, this, &MainWin::avatarChanged),
+            connect(acc, &PsiAccount::nickChanged, this, &MainWin::nickChanged),
+            connect(acc, &PsiAccount::updatedActivity, this, &MainWin::updateNickEditor),
+            connect(acc, &PsiAccount::nickPublicationStateChanged, this, &MainWin::updateNickEditor),
+            connect(acc, &PsiAccount::nickPublicationFinished, this, &MainWin::nickPublicationFinished),
+        };
     }
 }
 
