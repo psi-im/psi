@@ -183,6 +183,51 @@ private slots:
         QCOMPARE(overlay->value(), 10);
     }
 
+    void idleRosterStaysFadedAfterLayout_data()
+    {
+        QTest::addColumn<bool>("perPixel");
+        QTest::newRow("contact-roster") << true;
+        QTest::newRow("muc-roster") << false;
+    }
+
+    void idleRosterStaysFadedAfterLayout()
+    {
+        QFETCH(bool, perPixel);
+        QStandardItemModel model(100, 1);
+        QTreeView roster;
+        roster.setModel(&model);
+        roster.setHeaderHidden(true);
+        roster.setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        if (perPixel)
+            roster.setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+        else {
+            roster.setRootIsDecorated(false);
+            roster.setIndentation(0);
+        }
+        Mattermost::OverlayScrollBarManager::attach(roster);
+        roster.resize(320, 240);
+        roster.show();
+        settleEvents();
+        QCursor::setPos(roster.viewport()->mapToGlobal(roster.viewport()->rect().center()));
+        auto *overlay = roster.findChild<QScrollBar *>(QStringLiteral("mattermostOverlayVerticalScrollBar"));
+        QVERIFY(overlay);
+        auto *opacity = qobject_cast<QGraphicsOpacityEffect *>(overlay->graphicsEffect());
+        QVERIFY(opacity);
+        auto *source = roster.verticalScrollBar();
+        QVERIFY(source->maximum() > 2);
+        source->setValue(1);
+        QTRY_VERIFY(opacity->opacity() > 0.9);
+        QTRY_COMPARE(opacity->opacity(), 0.0);
+
+        // Hiding the edge buttons can post a layout request after the last fade frame.
+        QSignalSpy changes(opacity, &QGraphicsOpacityEffect::opacityChanged);
+        QCoreApplication::postEvent(&roster, new QEvent(QEvent::LayoutRequest));
+        QVERIFY(!changes.wait(250));
+        QCOMPARE(source->value(), 1);
+        source->setValue(2);
+        QTRY_VERIFY(opacity->opacity() > 0.9);
+    }
+
     void leavingDuringRevealCancelsTheRevealAnimation()
     {
         QAbstractScrollArea area;
