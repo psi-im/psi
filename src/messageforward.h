@@ -53,7 +53,11 @@ inline ChatReply quote(const XMPP::Message &message, const QString &language = Q
     result.author = source.from().isValid() && !source.from().isEmpty()
         ? QCoreApplication::translate("MessageForward", "Forwarded from %1").arg(source.from().full())
         : QCoreApplication::translate("MessageForward", "Forwarded message");
-    result.text      = visibleText(source, language);
+    result.text = visibleText(source, language);
+    result.unstyled = source.stylingDisabled();
+    const auto styles = XMPP::Forwarding::textStyles(source);
+    if (!styles.isEmpty() && result.text.endsWith(source.body()))
+        result.styles = QByteArray(result.text.size() - styles.size(), 0) + styles;
     // Include undisplayed variants but never translated UI labels or theme markup.
     QByteArray bytes;
     QDataStream stream(&bytes, QIODevice::WriteOnly);
@@ -65,7 +69,7 @@ inline ChatReply quote(const XMPP::Message &message, const QString &language = Q
         for (auto it = fields.cbegin(); it != fields.cend(); ++it)
             stream << normalized(it.key()) << normalized(it.value());
     }
-    stream << source.stylingDisabled() << forward.timeStamp().toUTC();
+    stream << styles << source.stylingDisabled() << forward.timeStamp().toUTC();
     result.contentFingerprint = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
     result.timestamp = forward.timeStamp().toLocalTime();
     return result;
@@ -77,7 +81,11 @@ inline QString plainText(const XMPP::Message &message, const QString &language =
     if (!quoted.isValid())
         return message.body();
     quoted.text.replace(QLatin1Char('\n'), QStringLiteral("\n> "));
-    auto text = quoted.author + QStringLiteral("\n> ") + quoted.text;
+    // Bound attribution, not the user's text. Flatten only the one passive quote.
+    auto author = quoted.author.left(256);
+    if (!author.isEmpty() && author.at(author.size() - 1).isHighSurrogate())
+        author.chop(1);
+    auto text = author + QStringLiteral("\n> ") + quoted.text;
     if (!message.body().isEmpty())
         text += QLatin1Char('\n') + message.body();
     return text;
@@ -103,13 +111,21 @@ inline QString sourceText(const XMPP::Message &message, bool filtered, bool rich
 {
     if (filtered || restricted(message) || (hasQuote(message) && restricted(message.forwarded().message())))
         return QStringLiteral("");
-    if (rich)
-        return {};
-    return hasQuote(message) ? plainText(message, language) : messageReplyBody(message);
+    if (rich && XMPP::Forwarding::textStyles(message).isEmpty())
+        return message.containsHTML() ? QStringLiteral("") : QString();
+    if (hasQuote(message))
+        return plainText(message, language);
+    const auto answer = messageReplyBody(message);
+    // Keep only a compatibility excerpt carried by this very message. Never
+    // consult the timeline's resolved reply, which can contain private text.
+    if (answer != message.body() && !answer.trimmed().isEmpty() && !messageReply(message).text.isEmpty())
+        return message.body();
+    return answer;
 }
 
 inline XMPP::Message compose(const XMPP::Jid &to, const XMPP::Jid &from, const QString &originalId,
-                             const QString &text, const QDateTime &timestamp, bool structured)
+                             const QString &text, const QDateTime &timestamp, bool structured,
+                             bool unstyled = false, const QByteArray &styles = {})
 {
     if (text.trimmed().isEmpty() || MessageFileShares::containsKey(text))
         return {};
@@ -118,6 +134,9 @@ inline XMPP::Message compose(const XMPP::Jid &to, const XMPP::Jid &from, const Q
     original.setId(originalId);
     original.setOriginId({});
     original.setBody(text);
+    original.setStylingDisabled(unstyled);
+    if (structured && !styles.isEmpty())
+        XMPP::Forwarding::setTextStyles(original, styles);
     if (structured && XMPP::Forwarding::projectMessage(original).isNull())
         return {};
     XMPP::Forwarding forward;
@@ -130,6 +149,7 @@ inline XMPP::Message compose(const XMPP::Jid &to, const XMPP::Jid &from, const Q
     message.setForwarded(forward);
     if (!structured) {
         message.setBody(plainText(message));
+        message.setStylingDisabled(unstyled);
         message.setForwarded({});
     }
     return message;

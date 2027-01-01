@@ -111,11 +111,22 @@ QString MessageView::reactionTarget(const XMPP::Message &message)
     return message.originId().isEmpty() ? message.id() : message.originId();
 }
 
+void MessageView::setForwardSource(const XMPP::Message &message, bool filtered, bool rich)
+{
+    const auto language = TranslationManager::instance()->currentXMLLanguage();
+    const auto source = MessageForward::sourceText(message, filtered, rich, language);
+    payload().forwardSource = source;
+    payload().forwardStyles = rich && !source.isEmpty() && source == message.body()
+        ? XMPP::Forwarding::textStyles(message) : QByteArray();
+}
+
 void MessageView::setReplyMetadata(const XMPP::Message &message)
 {
-    if (MessageForward::hasQuote(message))
-        payload().forwarded = QSharedPointer<ChatReply>::create(MessageForward::quote(message, TranslationManager::instance()->currentXMLLanguage()));
-    else if (payload_ && payload_->forwarded)
+    if (MessageForward::hasQuote(message)) {
+        auto quote = MessageForward::quote(message, TranslationManager::instance()->currentXMLLanguage());
+        quote.unstyled |= !PsiOptions::instance()->getOption("options.ui.chat.legacy-formatting").toBool();
+        payload().forwarded = QSharedPointer<ChatReply>::create(quote);
+    } else if (payload_ && payload_->forwarded)
         payload().forwarded.clear();
     _thread = message.thread();
     setStylingDisabled(message.stylingDisabled());

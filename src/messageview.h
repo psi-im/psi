@@ -114,7 +114,8 @@ public:
 
     Type type() const { return _type; }
     const QString &forwardSource() const { return payload_ ? payload_->forwardSource : emptyString(); }
-    void setForwardSource(const QString &source) { payload().forwardSource = source; }
+    QByteArray forwardStyles() const { return payload_ ? payload_->forwardStyles : QByteArray(); }
+    void setForwardSource(const XMPP::Message &message, bool filtered, bool rich);
     const QString &text() const { return payload_ ? payload_->text : emptyString(); }
     void setText(const QString &text) { payload().text = text; }
     const QString &userText() const { return payload_ ? payload_->userText : emptyString(); }
@@ -265,6 +266,7 @@ private:
     };
     struct Payload : QSharedData {
         QString text, userText, forwardSource;
+        QByteArray forwardStyles;
         QList<FileSharingItem *> references;
         QSharedDataPointer<ReplyData> reply;
         QSharedPointer<const ChatReply> forwarded;

@@ -18,6 +18,8 @@ struct ChatReply {
     QDateTime timestamp; // Local UI context only; XEP-0461 does not carry this field.
     QString thread;
     QByteArray contentFingerprint; // Passive forward only, never a navigable reference.
+    bool unstyled = false;
+    QByteArray styles; // Inert per-character formatting for a forwarded body.
     // A reply normally references the quoted message by id (XEP-0461). In
     // rooms that do not assign stanza-ids (e.g. old ejabberd without MAM) a
     // quote may have no usable id; it is then sent as plain quoted body text.

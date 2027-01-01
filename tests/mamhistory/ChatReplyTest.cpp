@@ -30,6 +30,72 @@ private slots:
         QVERIFY(restored.processingHints().testFlag(Message::NoCopy));
     }
 
+    void forwardingReplyKeepsOnlyTheIncludedExcerpt()
+    {
+        Message reply;
+        const auto excerpt = QString::fromUtf8("🦊 e\u0301");
+        const auto answer = QStringLiteral("> literal\nmy answer");
+        reply.setBody(answer);
+        applyMessageReply(reply, ChatReply { "private-reply-id", "peer@example.org", "Nick", excerpt });
+        QCOMPARE(messageReplyBody(reply), answer);
+        const auto text = MessageForward::sourceText(reply, false, false);
+        QCOMPARE(text.count(excerpt), 1);
+        QVERIFY(text.endsWith(answer));
+        QVERIFY(!text.contains("private-reply-id"));
+        const auto sent = MessageForward::compose(Jid("b@example.org"), Jid("a@example.org"), "outer", text, {}, true);
+        QVERIFY(!sent.forwarded().message().reply().isValid());
+        QVERIFY(sent.forwarded().message().fallbacks().isEmpty());
+        QCOMPARE(MessageForward::plainText(sent).count(excerpt), 1);
+        Message missing;
+        missing.setBody(answer);
+        missing.setReply(reply.reply());
+        QCOMPARE(MessageForward::sourceText(missing, false, false), answer);
+        missing.setFallbacks({ { "urn:xmpp:reply:0", { { 0, 10000 } }, {} } });
+        QCOMPARE(MessageForward::sourceText(missing, false, false), answer);
+    }
+
+    void forwardFormattingSurvivesHistoryWithoutActiveMarkup()
+    {
+        const auto text = QString::fromUtf8("Hi 🦊");
+        const auto styles = QByteArray::fromHex("0101000606");
+        Message rich;
+        rich.setBody(text);
+        QVERIFY(Forwarding::setTextStyles(rich, styles));
+        QCOMPARE(MessageForward::sourceText(rich, false, true), text);
+        QVERIFY(MessageForward::sourceText(rich, true, true).isEmpty());
+        const Jid to("bob@example.org"), author("alice@example.org");
+        const auto sent = MessageForward::compose(to, author, "id", text, {}, true, false, styles);
+        const auto saved = HistoryMessageExtras::encode(sent);
+        QVERIFY(!saved.contains("<strong>"));
+        Message restored;
+        HistoryMessageExtras::restore(saved, restored);
+        QCOMPARE(MessageForward::quote(restored).styles, styles);
+        QCOMPARE(MessageForward::quote(restored).text, text);
+        QVERIFY(!Forwarding::setTextStyles(rich, QByteArray::fromHex("0101000601")));
+        QVERIFY(!Forwarding::setTextStyles(rich, QByteArray(text.size(), char(8))));
+        for (bool structured : { true, false }) {
+            const auto literal = MessageForward::compose(to, author, "id", "*literal*", {}, structured, true);
+            QVERIFY(structured ? MessageForward::quote(literal).unstyled : literal.stylingDisabled());
+            Message archived;
+            HistoryMessageExtras::restore(HistoryMessageExtras::encode(literal), archived);
+            QVERIFY(structured ? MessageForward::quote(archived).unstyled : archived.stylingDisabled());
+            QVERIFY(MessageForward::plainText(literal).contains("*literal*"));
+        }
+    }
+
+    void flattenNestedForwardOnce()
+    {
+        auto msg = MessageForward::compose(Jid("a@example.org"), Jid("room@example.org/" + QString(400, 'x')),
+                                           "inner", "original", {}, true);
+        msg.setBody("comment");
+        const auto text = MessageForward::sourceText(msg, false, false);
+        QCOMPARE(text.count("original"), 1);
+        QVERIFY(text.endsWith("> original\ncomment"));
+        QVERIFY(text.indexOf('\n') <= 256);
+        const auto sent = MessageForward::compose(Jid("b@example.org"), Jid("a@example.org"), "outer", text, {}, true);
+        QVERIFY(!MessageForward::hasQuote(sent.forwarded().message()));
+    }
+
     void forwardOnlyApprovedText()
     {
         Message m;

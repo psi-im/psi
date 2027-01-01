@@ -7,7 +7,6 @@
 #include "iris/xmpp_htmlelement.h"
 #include "messagefileshares.h"
 #include "messageforward.h"
-#include "translationmanager.h"
 #include "messageview.h"
 #include "mucmessageauthor.h"
 #include "psiaccount.h"
@@ -117,7 +116,7 @@ MessageView nativeHistoryMessage(PsiAccount *account, const XMPP::Jid &peer, con
         view.setDisplayedSyncId(message.stanzaId(issuer).id);
     }
     view.setReplyMetadata(message);
-    view.setForwardSource(MessageForward::sourceText(message, content.changedByFilter, content.renderHtml, TranslationManager::instance()->currentXMLLanguage()));
+    view.setForwardSource(message, content.changedByFilter, content.renderHtml);
     return view;
 }
 

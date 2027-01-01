@@ -1311,7 +1311,7 @@ bool storePage(QSqlDatabase db, const Key &key, const QString &before, int limit
                     merged.insert("psi:legacy-extra", originalExtra);
                 // Replace known protocol fields, retaining extension/plugin data.
                 for (const auto &name : { "psi:message", "psi:events", "psi:html", "psi:ids", "psi:origin",
-                                          "psi:encrypted", "psi:encryption-protocol", "psi:decoded", "psi:has-body",
+                                          "psi:encrypted", "psi:encryption-protocol", "psi:decoded", "psi:has-body", "psi:unstyled",
                                           "psi:moderation", "psi:mam-tombstone",
                                           "psi:decryption-error", "psi:decryption-not-for-device", "psi:protocol-only", "psi:media-refs", "psi:media-resources",
                                           "urn:xmpp:forward:0", "urn:xmpp:reference:0", "urn:xmpp:sfs:0", "jabber:x:oob" })

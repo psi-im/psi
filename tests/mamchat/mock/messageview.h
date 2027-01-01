@@ -119,6 +119,7 @@ public:
     const QString   &text() const { return body_; }
     void             setText(const QString &text) { body_ = text; }
     void             setPlainText(const QString &body) { body_ = body; }
+    QByteArray forwardStyles() const { return {}; }
     QString forwardSource_;
     const QString &forwardSource() const { return forwardSource_; }
     void setForwardSource(const QString &source) { forwardSource_ = source; }

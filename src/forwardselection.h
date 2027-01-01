@@ -15,5 +15,7 @@ struct ForwardSelection {
     QDateTime timestamp;
     bool local = false;
     std::function<bool()> current;
+    bool unstyled = false;
+    QByteArray styles;
 };
 Q_DECLARE_METATYPE(ForwardSelection)

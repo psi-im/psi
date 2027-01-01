@@ -1259,6 +1259,11 @@ public:
             for (auto *dialog : QApplication::topLevelWidgets()) {
                 if (!dialog->isVisible() || dialog->windowTitle() != "Forward...")
                     continue;
+                auto *preview = dialog->findChild<QPlainTextEdit *>("forwardSourcePreview");
+                if (!preview || !preview->isReadOnly() || preview->toPlainText() != source) {
+                    fail("Forward picker does not show the selected source");
+                    return;
+                }
                 for (auto *view : dialog->findChildren<QTreeView *>()) {
                     if (!view->isVisible() || !view->model())
                         continue;
