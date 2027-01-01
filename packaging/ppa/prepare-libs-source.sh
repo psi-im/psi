@@ -5,13 +5,14 @@ if [[ $# != 6 ]]; then
     echo "Usage: $0 COMPONENT TAG COMMIT SERIES REVISION OUTPUT_DIRECTORY" >&2
     exit 2
 fi
+here=$(cd "$(dirname "$0")" && pwd)
 component=$1
 tag=$2
 commit=$3
 series=$4
 revision=$5
 output=$(realpath -m "$6")
-[[ "$component" == jdns || "$component" == qca || "$component" == iris ]]
+[[ "$component" == jdns || "$component" == qca || "$component" == iris || "$component" == pqomemo ]]
 [[ "$series" == noble || "$series" == resolute ]]
 [[ "$revision" =~ ^[1-9][0-9]*~ubuntu(24|26)\.04\.1$ ]]
 [[ -z "$commit" || "$commit" =~ ^[0-9a-f]{40}$ ]]
@@ -23,6 +24,7 @@ trap 'rm -rf "$work"' EXIT
 checkout() {
     local name=$1 ref=$2 expected=$3 major=3
     [[ "$name" == iris ]] && major=1
+    [[ "$name" == pqomemo ]] && major=0
     if [[ -z "$ref" ]]; then
         ref=$(gh api "repos/psi-im/$name/releases/latest" --jq .tag_name)
     fi
@@ -46,13 +48,17 @@ checkout "$component" "$tag" "$commit"
 components=("$component")
 if [[ "$component" == iris ]]; then
     lock="$work/iris/dependencies.lock.json"
-    for name in jdns qca; do
+    components=(jdns qca)
+    if jq -e 'has("pqomemo")' "$lock" >/dev/null; then
+        components+=(pqomemo)
+    fi
+    for name in "${components[@]}"; do
         ref=$(jq -er --arg name "$name" '.[$name].tag' "$lock")
         sha=$(jq -er --arg name "$name" '.[$name].commit' "$lock")
         [[ "$sha" =~ ^[0-9a-f]{40}$ && -n "$ref" ]]
         checkout "$name" "$ref" "$sha"
     done
-    components=(jdns qca iris)
+    components+=(iris)
 fi
 
 manifest='[]'
@@ -60,6 +66,7 @@ for name in "${components[@]}"; do
     case "$name" in
         jdns) package=libjdns ;;
         qca) package=qca3 ;;
+        pqomemo) package=pqomemo ;;
         iris) package=iris ;;
     esac
     ref=$(cat "$work/$name.tag")
@@ -72,7 +79,24 @@ for name in "${components[@]}"; do
     version="$upstream-$package_revision"
     dest="$output/$name"
     mkdir "$dest"
-    (cd "$work/$name" && debian/prepare-source "$ref" "$series" "$package_revision" "$dest")
+    (
+        if [[ "$name" == pqomemo ]]; then
+            # Both distributions must upload byte-identical upstream sources.
+            archive="pqomemo_${upstream}.orig.tar.gz"
+            if [[ "$component" == iris ]]; then
+                digest=$(jq -er --arg file "$archive" '.pqomemo.sha256[$file]' "$lock")
+            else
+                digest=$(jq -er --arg file "$archive" --arg tag "$ref" --arg sha "$sha" \
+                    'select(.tag == $tag and .commit == $sha) | .sha256[$file]' "$here/pqomemo.json")
+            fi
+            [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+            export PQOMEMO_ORIG="$work/$archive"
+            gh release download "$ref" --repo psi-im/pqomemo --pattern "$archive" --output "$PQOMEMO_ORIG"
+            echo "$digest  $PQOMEMO_ORIG" | sha256sum --check
+        fi
+        cd "$work/$name"
+        debian/prepare-source "$ref" "$series" "$package_revision" "$dest"
+    )
     dsc="$dest/${package}_${version}.dsc"
     changes="$dest/${package}_${version}_source.changes"
     test -s "$dsc"

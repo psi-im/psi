@@ -97,7 +97,15 @@ def build(archive, info, item, output, release):
             control = control.replace("@IRIS_DEP@", f"libiris-qt6-dev (>= {release}),")
         else:
             print(f"{series}: bundled Iris {revisions['iris']}", flush=True)
-            control = control.replace("@IRIS_DEP@ ", "")
+            if "pqomemo" in deps:
+                version_pq = deps["pqomemo"]["tag"].removeprefix("v")
+                if not re.fullmatch(r"0\.[0-9]+\.[0-9]+", version_pq):
+                    raise ValueError("Invalid PQOmemo version")
+                versions["pqomemo"] = version_pq
+                control = control.replace("@IRIS_DEP@", f"libpqomemo-dev (>= {version_pq}),")
+                (debian / "enable-pqomemo").touch()
+            else:
+                control = control.replace("@IRIS_DEP@ ", "")
             (debian / "bundled-iris").write_text(revisions["iris"] + "\n")
         for name, value in versions.items():
             control = control.replace("@" + name.upper() + "@", value)

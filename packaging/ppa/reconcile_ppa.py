@@ -39,6 +39,8 @@ def psi_dependencies_ready(data, libs):
     deps = data.get("dependencies", {})
     bundled = data["component"] == "psi-plus" and "iris" not in deps
     required = ("jdns", "qca") if bundled else ("jdns", "qca", "iris")
+    if bundled and "pqomemo" in deps:
+        required += ("pqomemo",)
     if set(deps) != set(required):
         raise ValueError("Psi request lacks exact release dependency versions")
     ready = True
@@ -64,7 +66,7 @@ def attempt_key(target, series, entry):
 
 def next_action(data, archive, libs, attempts, now):
     entries = data["packages"]
-    groups = [entries[:2], entries[2:]] if data["component"] == "iris" else [entries]
+    groups = [entries[:-1], entries[-1:]] if data["component"] == "iris" else [entries]
     for group in groups:
         missing = []
         pending = False
@@ -198,9 +200,9 @@ def reconcile(libs_target, psi_target):
     for series in SERIES:
         libs, psi = Archive(libs_target, series), Archive(psi_target, series)
         # At most one library dispatch per series per pass. Prefer Iris,
-        # whose request also includes its exact JDNS/QCA dependencies.
+        # whose request also includes its locked library dependencies.
         submitted = False
-        for component in ("iris", "jdns", "qca", "psi"):
+        for component in ("iris", "jdns", "qca", "pqomemo", "psi"):
             archive = psi if component == "psi" else libs
             try:
                 data = requests.get((component, series))

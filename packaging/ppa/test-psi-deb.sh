@@ -16,7 +16,7 @@ add_archive() {
 add_archive libs
 if [[ "$package" == psi-plus ]]; then add_archive ppa; fi
 sudo apt-get -o Acquire::Retries=3 update
-apt-cache policy libiris-qt6-dev libqca3-qt6-dev libqjdns-qt6-dev
+apt-cache policy libpqomemo-dev libiris-qt6-dev libqca3-qt6-dev libqjdns-qt6-dev
 dsc="$(realpath ppa-source/"$package"/*.dsc)"
 sudo apt-get build-dep -y "$dsc"
 mkdir -p deb-build
@@ -35,6 +35,9 @@ if [[ "$package" == psi-plus ]]; then
     iris=OFF
     if [[ -f deb-build/source/debian/bundled-iris ]]; then iris=ON; fi
     grep -Fx "BUNDLED_IRIS:BOOL=$iris" "$(find deb-build/source -maxdepth 2 -name CMakeCache.txt -print -quit)"
+    if [[ -f deb-build/source/debian/enable-pqomemo ]]; then
+        grep -Fx 'IRIS_ENABLE_PQOMEMO:BOOL=ON' "$(find deb-build/source -maxdepth 2 -name CMakeCache.txt -print -quit)"
+    fi
     test -f /usr/share/applications/psi-plus.desktop
     test -f /usr/share/applications/psi.desktop
 fi

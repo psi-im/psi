@@ -1,5 +1,8 @@
 name: PPA publication reconciliation
 on:
+  push:
+    branches: [master]
+    paths: ['packaging/ppa/pqomemo.json']
   schedule:
     - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
@@ -10,8 +13,25 @@ concurrency:
   group: ppa-reconcile
   cancel-in-progress: false
 jobs:
+  request-pqomemo:
+    if: github.event_name == 'push' && github.repository == 'psi-im/psi' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Request the reviewed PQOmemo release through the library queue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          lock=packaging/ppa/pqomemo.json
+          tag=$(jq -er .tag "$lock")
+          sha=$(jq -er .commit "$lock")
+          [[ $tag =~ ^v0\.[0-9]+\.[0-9]+$ && $sha =~ ^[0-9a-f]{40}$ ]]
+          gh workflow run ppa-libs-source.yml --ref master -f component=pqomemo \
+            -f tag="$tag" -f commit="$sha" -f series=all -f publish=true
   reconcile:
-    if: github.repository == 'psi-im/psi' && github.ref == 'refs/heads/master'
+    if: github.event_name != 'push' && github.repository == 'psi-im/psi' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: ppa-publish
