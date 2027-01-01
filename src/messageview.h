@@ -28,6 +28,7 @@
 #include <QDateTime>
 #include <QVariantMap>
 #include <QSharedDataPointer>
+#include <QSharedPointer>
 
 class MessageView {
 public:
@@ -104,6 +105,8 @@ public:
     // XEP-0393 sender-requested suppression of styling.
     bool stylingDisabled() const { return _stylingDisabled; }
     void setStylingDisabled(bool disabled) { _stylingDisabled = disabled; }
+    // XEP-0297 carries a quotation, never a reference to a local message.
+    const ChatReply &forwardedQuote() const;
     const ChatReply &reply() const;
     void setReply(const ChatReply &);
     const QString &replyFormattedText() const;
@@ -262,6 +265,7 @@ private:
         QString text, userText;
         QList<FileSharingItem *> references;
         QSharedDataPointer<ReplyData> reply;
+        QSharedPointer<const ChatReply> forwarded;
     };
     struct Protocol : QSharedData {
         QString quoteId, retractionId, reactionsId;

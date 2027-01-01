@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "historysync.h"
 #include "historymessageextras.h"
+#include "messageforward.h"
 #include "mucmessageauthor.h"
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -14,6 +15,7 @@
 #include <iris/xmpp_client.h>
 #include <iris/xmpp_clientstream.h>
 #include <iris/xmpp_encryption.h>
+#include <iris/xmpp_forwarding.h>
 #include <iris/xmpp_tasks.h>
 #ifdef PSI_TEST_REAL_OMEMO
 #include "../../iris/tests/omemo/fixture.h"
@@ -256,6 +258,7 @@ public:
     bool         replay      = false;
     bool         fail        = false;
     bool         duplicate   = false;
+    QDomElement  authenticatedQuote;
     QString      correctionTarget;
     QString      mucRealSender;
     QString      id() const override { return "test-archive"; }
@@ -295,15 +298,21 @@ public:
             auto         plain = doc.importNode(stanza, true).toElement();
             doc.appendChild(plain);
             plain.removeChild(plain.firstChildElement("encrypted"));
-            auto body = doc.createElementNS("jabber:client", "body");
-            body.appendChild(doc.createTextNode("decrypted"));
-            plain.appendChild(body);
+            EncryptionMetadata metadata;
+            if (!method->authenticatedQuote.isNull()) {
+                plain.appendChild(doc.importNode(method->authenticatedQuote, true));
+                metadata.fullContentAuthenticated = true;
+            } else {
+                auto body = doc.createElementNS("jabber:client", "body");
+                body.appendChild(doc.createTextNode("decrypted"));
+                plain.appendChild(body);
+            }
             if (!method->correctionTarget.isEmpty()) {
                 auto replace = doc.createElementNS("urn:xmpp:message-correct:0", "replace");
                 replace.setAttribute("id", method->correctionTarget);
                 plain.appendChild(replace);
             }
-            QTimer::singleShot(0, job, [job, plain] { job->complete(plain); });
+            QTimer::singleShot(0, job, [job, plain, metadata] { job->complete(plain, metadata); });
             return job;
         }
     };
@@ -939,6 +948,99 @@ private slots:
         QVERIFY(sync.success());
         QCOMPARE(cipher->decryptions, 0);
         QCOMPARE(sync.message("own-cipher").body(), QString("sent once"));
+    }
+
+    void sentForwardReusesLocalPlaintextWithoutDecryptingAgain()
+    {
+        Fixture f;
+        auto   *cipher = new ArchiveCipher;
+        cipher->setParent(&f.client);
+        QVERIFY(f.client.encryptionManager()->registerMethod(cipher));
+        auto sent = MessageForward::compose(Jid(f.key.peer), Jid("carol@example.test"), "inner", "quoted", {}, true);
+        sent.setFrom(f.client.jid());
+        sent.setId("outer");
+        sent.setWasEncrypted(true);
+        sent.setTimeStamp(QDateTime::fromString("2026-10-18T10:00:01Z", Qt::ISODate));
+        QVERIFY(f.logLiveMessage(sent, true));
+        auto raw    = f.result("uid", 1, "<encrypted xmlns='urn:psi:test:cipher'/>", "outer");
+        auto stanza = raw.firstChildElement("forwarded").firstChildElement("message");
+        stanza.setAttribute("from", sent.from().full());
+        stanza.setAttribute("to", sent.to().full());
+        HistorySync sync(f.context(), f.key.peer, false, {});
+        QSignalSpy  done(&sync, &HistorySync::finished);
+        sync.go();
+        QTRY_COMPARE(f.wire.sent.size(), 1);
+        QVERIFY(f.reply(f.wire.sent.last(), { raw }));
+        QTRY_COMPARE(done.size(), 1);
+        QVERIFY(sync.success());
+        QCOMPARE(cipher->decryptions, 0);
+        QVERIFY(!sync.protocolOnly("uid"));
+        const auto message = sync.message("uid");
+        QVERIFY(MessageForward::hasQuote(message));
+        QCOMPARE(message.forwarded().message().body(), QStringLiteral("quoted"));
+        QVERIFY(!message.forwarded().timeStamp().isValid());
+    }
+
+    void archivedForwardTrustsOnlyAuthenticatedContent_data()
+    {
+        QTest::addColumn<bool>("encrypted");
+        QTest::addColumn<bool>("injected");
+        QTest::newRow("plain-quote") << false << false;
+        QTest::newRow("protected-quote") << true << false;
+        QTest::newRow("outside-body-only-encryption") << true << true;
+    }
+
+    void archivedForwardTrustsOnlyAuthenticatedContent()
+    {
+        QFETCH(bool, encrypted);
+        QFETCH(bool, injected);
+        Fixture f;
+        auto   *cipher = new ArchiveCipher;
+        cipher->setParent(&f.client);
+        QVERIFY(f.client.encryptionManager()->registerMethod(cipher));
+        const auto quote = QStringLiteral(
+            "<forwarded xmlns='urn:xmpp:forward:0'><delay xmlns='urn:xmpp:delay' stamp='2025-09-01T09:00:00Z'/>"
+            "<message xmlns='jabber:client' id='inner' from='carol@example.test'><body>quoted</body>"
+            "<retract xmlns='urn:xmpp:message-retract:1' id='other'/></message></forwarded>");
+        QString payload;
+        if (encrypted)
+            payload = QStringLiteral("<encrypted xmlns='urn:psi:test:cipher'/>");
+        if (encrypted && !injected)
+            cipher->authenticatedQuote = f.xml(quote);
+        else
+            payload += quote;
+
+        for (bool online : { true, false }) {
+            f.online = online;
+            if (!online)
+                f.client.close();
+            HistorySync sync(f.context(), f.key.peer, false, {});
+            QSignalSpy  done(&sync, &HistorySync::finished);
+            sync.go();
+            if (online) {
+                QTRY_COMPARE(f.wire.sent.size(), 1);
+                QVERIFY(f.reply(f.wire.sent.last(), { f.result("uid", 1, payload, "outer") }));
+            }
+            QTRY_COMPARE(done.size(), 1);
+            QVERIFY(sync.success());
+            QCOMPARE(cipher->decryptions, encrypted ? 1 : 0);
+            QVERIFY(!sync.protocolOnly("uid"));
+            const auto message = sync.message("uid");
+            QCOMPARE(message.id(), QStringLiteral("outer"));
+            QCOMPARE(message.from().bare(), f.key.peer);
+            QVERIFY(message.retraction().isEmpty());
+            if (injected) {
+                QCOMPARE(message.body(), QStringLiteral("decrypted"));
+                QCOMPARE(message.forwarded().type(), Forwarding::ForwardedNone);
+            } else {
+                QVERIFY(message.body().isEmpty());
+                QCOMPARE(message.forwarded().type(), Forwarding::ForwardedMessage);
+                QCOMPARE(message.forwarded().message().body(), QStringLiteral("quoted"));
+                QVERIFY(message.forwarded().message().retraction().isEmpty());
+            }
+            QCOMPARE(HistoryArchive::recentChats(f.db).value({ f.key.account, f.key.peer }),
+                     QDateTime::fromString("2026-10-18T10:00:01Z", Qt::ISODate).toMSecsSinceEpoch());
+        }
     }
 
     void protocolOnlyArchiveFailureIsNotAChatMessage()

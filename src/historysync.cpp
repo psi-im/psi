@@ -10,6 +10,7 @@
 #include "iris/xmpp_stream.h"
 #include "iris/xmpp_xmlcommon.h"
 #include "messagefileshares.h"
+#include "messageforward.h"
 #include "mucmessageauthor.h"
 #include "widgets/MamArchivePeerPolicy.h"
 #include "widgets/MamHistorySourcePolicy.h"
@@ -191,7 +192,7 @@ bool HistorySync::parseResults(const QList<QDomElement> &results, HistoryArchive
             extra.insert("psi:decryption-error", true);
         const bool textless = !stanza.isNull() && !hasBody && stanza.firstChildElement("subject").isNull()
             && stanza.firstChildElement("html").isNull() && !MessageFileShares::hasFileShares(message)
-            && message.body().isEmpty();
+            && message.body().isEmpty() && !MessageForward::hasQuote(message);
         const bool failedProtocolOnly = decryptionFailures_.contains(entry.uid)
             && context_.client->encryptionManager()
             && context_.client->encryptionManager()->isProtocolOnlyStanza(stanza);
@@ -270,7 +271,8 @@ XMPP::Message HistorySync::message(const QString &uid) const
                                                     Qt::ISODate));
         const auto &plain = saved.message;
         if (!plain.isNull()
-            && (!plain.body().isEmpty() || saved.protocolOnly || plain.messageReceipt() == XMPP::ReceiptReceived
+            && (!plain.body().isEmpty() || MessageForward::hasQuote(plain) || saved.protocolOnly
+                || plain.messageReceipt() == XMPP::ReceiptReceived
                 || !plain.displayedMarkerId().isEmpty() || !plain.reactions().targetId.isEmpty()
                 || !plain.retraction().isEmpty()))
             return plain;
@@ -773,11 +775,15 @@ void HistorySync::decodeNext()
             wrapper.fromXml(results_.at(decodeIndex_ - 1).firstChildElement("forwarded"), context_.client);
             XMPP::Message plain = wrapper.message();
             if (job->success()) {
+                bool parsed = false;
                 if (!job->stanza().isNull()) {
-                    plain.fromStanza(XMPP::Stanza::fromXml(job->stanza()));
+                    parsed = plain.fromStanza(XMPP::Stanza::fromXml(job->stanza()));
                     if (!job->stanza().firstChildElement("body").isNull())
                         bodyElements_.insert(uid);
                 }
+                // A body-only decryption may leave untrusted outer extensions in the result.
+                if (!parsed || !job->metadata().fullContentAuthenticated)
+                    plain.setForwarded({});
                 plain.setWasEncrypted(true);
                 plain.setEncryptionProtocol(job->metadata().methodId);
                 const auto fingerprint = HistoryArchive::ciphertextIdentity(job->metadata().methodId,

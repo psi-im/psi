@@ -18,6 +18,7 @@
  */
 
 #include "psievent.h"
+#include "messageforward.h"
 #ifdef PSI_RC_MUC_RUNTIME_TEST
 #include <atomic>
 #endif
@@ -326,8 +327,9 @@ QString MessageEvent::description() const
     const XMPP::Message d_m = v_m.displayMessage();
     if (!d_m.subject().isEmpty())
         result << d_m.subject();
-    if (!d_m.body().isEmpty())
-        result << d_m.body();
+    const auto body = MessageForward::plainText(d_m);
+    if (!body.isEmpty())
+        result << body;
     const auto &urls = d_m.urlList();
     for (const Url &url : urls) {
         QString text = url.url();

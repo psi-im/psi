@@ -404,6 +404,8 @@ def run(args, base):
                        LANG="C.UTF-8", PSI_UI_OMEMO_ROLE=role,
                        PSI_UI_OMEMO_PROFILE=args.profile, PSI_UI_OMEMO_BARRIERS=str(barriers),
                        QT_LOGGING_RULES="psi.omemo.trust.debug=true")
+            if args.forward:
+                env["PSI_UI_FORWARD"] = "1"
             if args.self_chat:
                 env["PSI_UI_SELF_CHAT"] = "1"
                 if role == "bob":
@@ -571,7 +573,28 @@ def run(args, base):
         for client in clients:
             client.close()
         clients.clear()
+        missing_forwards = []
+
+        def check_forward(phase):
+            wait_for(lambda: marker("FORWARD READY " + phase), phase + " chats ready for forwarding", processes)
+            (barriers / ("forward-" + phase)).touch()
+            wait_for(lambda: "FORWARD SUBMITTED " + phase in (logs / "bob.log").read_text(),
+                     phase + " sender chose the recipient", processes, 15)
+            # Record both outcomes before failing so broken plaintext forwarding
+            # does not mask a separate failure in the encrypted path.
+            deadline = time.monotonic() + 8
+            while not marker("FORWARD VERIFIED " + phase):
+                if time.monotonic() >= deadline:
+                    missing_forwards.append(phase)
+                    break
+                time.sleep(0.1)
+            print(f"FORWARD_RESULT profile={args.profile} phase={phase} both_verified={phase not in missing_forwards}",
+                  flush=True)
+            (barriers / ("forward-" + phase + "-done")).touch()
+
         (barriers / "chat").touch()
+        if args.forward:
+            check_forward("plain")
         wait_for(lambda: marker("UI-PROBE OMEMO CHAT READY"), "both new chats", processes)
         (barriers / "send").touch()
         if otr:
@@ -588,6 +611,8 @@ def run(args, base):
                      "both authenticated drafts before Send", processes, 45)
             (barriers / "commit-rtt").touch()
         wait_for(lambda: marker("UI-PROBE OMEMO ROUNDTRIP"), "trust approval and encrypted replies", processes, 75)
+        if args.forward:
+            check_forward("encrypted")
         for role in roles:
             log = (logs / (role + ".log")).read_text()
             if pgp:
@@ -910,6 +935,8 @@ def run(args, base):
         for process in processes:
             if process.wait(timeout=15):
                 raise RuntimeError("Psi exited unsuccessfully")
+        if missing_forwards:
+            raise RuntimeError(f"Missing forwarded messages: {missing_forwards}")
         if not marker("UI-PROBE PASS: first-contact OMEMO"):
             raise RuntimeError("Missing GUI pass marker")
         if otr or ox:
@@ -971,6 +998,7 @@ def main():
     parser.add_argument("--profile", choices=("legacy", "omemo2", "openpgp", "openpgp-ox", "otr"), required=True)
     parser.add_argument("--plugin", type=Path, help="Real plugin library for OpenPGP or OTR")
     parser.add_argument("--self-chat", action="store_true")
+    parser.add_argument("--forward", action="store_true", help="Forward messages in a plain and then an OMEMO chat")
     parser.add_argument("--history", action="store_true",
                         help="Assert committed encrypted history eviction and restoration (OMEMO profiles)")
     parser.add_argument("--session-only", action="store_true",

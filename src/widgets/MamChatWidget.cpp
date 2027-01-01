@@ -1445,8 +1445,20 @@ bool MamChatWidget::sameSender(const MessageView &a, const MessageView &b) const
 }
 
 namespace {
-quint64 historyTextHash(const QString &text)
+bool sameForward(const MessageView &a, const MessageView &b)
 {
+    const auto &left = a.forwardedQuote();
+    const auto &right = b.forwardedQuote();
+    return left.author == right.author && left.text == right.text && left.timestamp == right.timestamp;
+}
+
+quint64 historyTextHash(const MessageView &message)
+{
+    auto text = message.text();
+    const auto &quote = message.forwardedQuote();
+    if (quote.isValid())
+        text += QLatin1Char('\0') + quote.author + QLatin1Char('\0') + quote.timestamp.toString(Qt::ISODateWithMs)
+            + QLatin1Char('\0') + quote.text;
     const auto bytes = QByteArray::fromRawData(reinterpret_cast<const char *>(text.utf16()),
                                               text.size() * sizeof(QChar));
     const auto hash = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
@@ -1493,8 +1505,8 @@ bool MamChatWidget::canMergeDelivery(const Row &row, const MessageView &incoming
     }
     if (!previous.archiveId().isEmpty() && !incoming.archiveId().isEmpty() && !sameArchive)
         return false;
-    return row.payloadEvicted ? historyTextHash(incoming.text()) == row.evictedTextHash
-                              : incoming.formattedText() == previous.formattedText();
+    return row.payloadEvicted ? historyTextHash(incoming) == row.evictedTextHash
+                              : incoming.formattedText() == previous.formattedText() && sameForward(incoming, previous);
 }
 
 int MamChatWidget::findRelatedMessage(const MessageView &incoming, bool allowHistory) const
@@ -1555,8 +1567,8 @@ int MamChatWidget::findRelatedMessage(const MessageView &incoming, bool allowHis
         const auto &oldTime = previous.dateTime();
         if (!time.isValid() || !oldTime.isValid() || qAbs(oldTime.secsTo(time)) > 300)
             continue;
-        if (row.payloadEvicted ? historyTextHash(incoming.text()) == row.evictedTextHash
-                               : incoming.formattedText() == previous.formattedText())
+        if (row.payloadEvicted ? historyTextHash(incoming) == row.evictedTextHash
+                               : incoming.formattedText() == previous.formattedText() && sameForward(incoming, previous))
             found = *it;
     }
     return found;
@@ -1588,8 +1600,8 @@ quint64 MamChatWidget::mergeMessage(int index, const MessageView &incoming, cons
     // revision with the old text or the raw JID nick from history.
     const bool projectionChanged = !sourceKey.isEmpty() && incoming.messageId() == previous.messageId()
         && incoming.revisionTime() == previous.revisionTime()
-        && (row.payloadEvicted ? historyTextHash(incoming.text()) != row.evictedTextHash
-            : incoming.formattedText() != previous.formattedText()
+        && (row.payloadEvicted ? historyTextHash(incoming) != row.evictedTextHash
+            : incoming.formattedText() != previous.formattedText() || !sameForward(incoming, previous)
                 || incoming.formattedUserText() != previous.formattedUserText()
                 || (incoming.reply().isValid() && (incoming.reply().id != previous.reply().id
                                                    || incoming.reply().to != previous.reply().to)));
@@ -2388,7 +2400,7 @@ QString MamChatWidget::rcMemoryStats() const
     };
     qint64 bodyUnits = 0, userTextUnits = 0, searchUnits = 0, rowIds = 0, displayedIds = 0;
     for (const auto &row : items_) {
-        bodyUnits += row.message.text().size();
+        bodyUnits += row.message.text().size() + row.message.forwardedQuote().text.size();
         userTextUnits += row.message.userText().size();
         row.forEachStanzaId([&](const QString &) { ++rowIds; });
         row.forEachDisplayedId([&](const QString &) { ++displayedIds; });
@@ -2809,7 +2821,7 @@ void MamChatWidget::trimHistoryPayloads()
             }
             discarded.append(at);
         } else {
-            row.evictedTextHash = historyTextHash(row.message.text());
+            row.evictedTextHash = historyTextHash(row.message);
             row.message.discardHistoryPayload();
             row.payloadEvicted = true;
             searchPlainTextCache_.remove(row.key);
@@ -2944,7 +2956,7 @@ void MamChatWidget::restorePayloadBatch(const QStringList &keys, std::function<v
             // the displayed version, even if the revision token still matches.
             if (!ok || it == results.cend() || it->type() != MessageView::Message
                 || it->messageId() != row.message.messageId()
-                || historyTextHash(it->text()) != row.evictedTextHash) {
+                || historyTextHash(*it) != row.evictedTextHash) {
                 if (intent == guard->archiveIntentSerial_)
                     guard->failedPayloadKeys_.insert(request.key);
                 complete = false;
@@ -4185,17 +4197,32 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
         bodyPart->column()->addWidget(chips);
     }
 
-    if (!retracted && mv.reply().isValid()) {
+    for (const bool forwarded : { true, false }) {
+        const auto &quote = forwarded ? mv.forwardedQuote() : mv.reply();
+        if (retracted || !quote.isValid())
+            continue;
         auto *preview = new MessagePreview(quoteColor_, quoteColor_, bodyPart);
         preview->setLinkColor(palette().color(QPalette::Link));
-        preview->setObjectName(QStringLiteral("mamReplyPreview"));
         preview->setFont(font());
-        preview->setMediaOpener(mediaOpener_);
-        showReply(preview, mv.reply());
-        // Navigation can evict the clicked widget. Queue it until the mouse
-        // release has completed, and resolve the stable ID again then.
-        connect(preview, &MessagePreview::activated, this,
-                [this, reply = mv.reply()] { navigateToReply(reply); }, Qt::QueuedConnection);
+        if (forwarded) {
+            // A claimed original sender or ID must never activate an unrelated local message.
+            preview->setObjectName(QStringLiteral("mamForwardedQuote"));
+            preview->setActivatable(false);
+            preview->setContent(quote.author, quote.text, plainQuotes_);
+            const auto full = ChatTimestamp::full(quote.timestamp);
+            preview->setProperty("_psiQuotedAt", quote.timestamp);
+            preview->setProperty("_psiQuotedFullTime", full);
+            preview->setTimestamp(ChatTimestamp::formatPattern(quote.timestamp, theme_.timestampFormat, timestampMode_),
+                                  full);
+        } else {
+            preview->setObjectName(QStringLiteral("mamReplyPreview"));
+            preview->setMediaOpener(mediaOpener_);
+            showReply(preview, quote);
+            // Navigation can evict the clicked widget. Queue it until the mouse
+            // release has completed, and resolve the stable ID again then.
+            connect(preview, &MessagePreview::activated, this,
+                    [this, quote] { navigateToReply(quote); }, Qt::QueuedConnection);
+        }
         connect(preview, &MessagePreview::heightChanged, this, [this, key = entry.key] {
             const int at = indexOfKey(key);
             if (at >= 0) {
@@ -4466,7 +4493,7 @@ void MamChatWidget::updateTimestamps(bool forcePreferenceChange)
             }
             // While a replacement is staged the old row remains visible.
             // Refresh its quoted timestamp using the NEW theme's policy.
-            if (auto *preview = row->findChild<MessagePreview *>(QStringLiteral("mamReplyPreview"))) {
+            for (auto *preview : row->findChildren<MessagePreview *>()) {
                 const auto quotedAt = preview->property("_psiQuotedAt").toDateTime();
                 if (quotedAt.isValid()) {
                     preview->setTimestamp(ChatTimestamp::formatPattern(quotedAt, theme_.timestampFormat,
@@ -4519,8 +4546,10 @@ void MamChatWidget::updateTimestamps(bool forcePreferenceChange)
                     label->setText(value);
             });
         }
-        if (auto *preview = row->findChild<MessagePreview *>(QStringLiteral("mamReplyPreview"))) {
+        for (auto *preview : row->findChildren<MessagePreview *>()) {
             const auto quoteTime = preview->property("_psiQuotedAt").toDateTime();
+            if (!quoteTime.isValid())
+                continue;
             refresh(quoteTime, theme_.timestampFormat, [preview](const QString &value) {
                 preview->setTimestamp(value, preview->property("_psiQuotedFullTime").toString());
             });
@@ -4600,6 +4629,8 @@ void MamChatWidget::refreshPalette()
     for (int index : materializedRows())
         if (auto *row = rowWidget(index)) {
             if (auto *preview = row->findChild<MessagePreview *>(QStringLiteral("mamReplyPreview")))
+                preview->setLinkColor(palette().color(QPalette::Link));
+            if (auto *preview = row->findChild<MessagePreview *>(QStringLiteral("mamForwardedQuote")))
                 preview->setLinkColor(palette().color(QPalette::Link));
             for (auto *fileCard : row->findChildren<MessagePreview *>(QStringLiteral("mamFilePreview"))) {
                 fileCard->setColors(palette().color(QPalette::Link));
@@ -5289,11 +5320,23 @@ QString MamChatWidget::richMessage(const Row &row) const
     return rich;
 }
 
-QString MamChatWidget::plainMessage(const Row &row) const
+QString MamChatWidget::plainMessage(const Row &row, bool forwarding) const
 {
     QTextDocument document;
-    PsiRichText::setText(&document, richMessage(row));
-    return PsiRichText::convertToPlainText(&document).trimmed();
+    // Preserve /me and the source text without inserting a private roster alias or display styling.
+    const auto &message = row.message;
+    const auto rich = forwarding ? (message.hasReplyFallback() ? message.replyFormattedText() : message.text())
+                                 : richMessage(row);
+    PsiRichText::setText(&document, rich);
+    auto text = PsiRichText::convertToPlainText(&document).trimmed();
+    const auto &forwarded = row.message.forwardedQuote();
+    if (forwarded.isValid() && !isRetracted(row)) {
+        QString quoted = forwarded.text;
+        quoted.replace(QLatin1Char('\n'), QStringLiteral("\n> "));
+        text = forwarded.author + QStringLiteral("\n> ") + quoted
+            + (text.isEmpty() ? QString() : QLatin1Char('\n') + text);
+    }
+    return text;
 }
 
 QString MamChatWidget::copiedMessage(const Row &row) const
@@ -5721,12 +5764,15 @@ QMenu *MamChatWidget::createMessageContextMenu(const QString &key, QWidget *targ
     if (!historyBrowserMode_) {
         auto *forward = menu->addAction(tr("Forward"));
         forward->setObjectName(QStringLiteral("mamForwardMessage"));
-        forward->setEnabled(!isRetracted(items_.at(at)));
+        forward->setEnabled(!isRetracted(items_.at(at)) && !plainMessage(items_.at(at), true).isEmpty());
         connect(forward, &QAction::triggered, this, [this, key] {
             const int at = indexOfKey(key);
             if (at >= 0 && !isRetracted(items_.at(at))) {
                 const auto &message = items_.at(at).message;
-                emit forwardMessageRequested(message.messageId(), message.userId(), plainMessage(items_.at(at)));
+                const auto text = plainMessage(items_.at(at), true);
+                if (!text.isEmpty())
+                    emit forwardMessageRequested(message.messageId(), message.userId(), text, message.dateTime(),
+                                                 message.isLocal());
             }
         });
     }
@@ -5863,6 +5909,8 @@ void MamChatWidget::setQuoteColor(const QColor &color)
     for (int index : materializedRows())
         if (auto *row = rowWidget(index)) {
             if (auto *preview = row->findChild<MessagePreview *>(QStringLiteral("mamReplyPreview")))
+                preview->setColors(color, color);
+            if (auto *preview = row->findChild<MessagePreview *>(QStringLiteral("mamForwardedQuote")))
                 preview->setColors(color, color);
             if (auto *body = rowBody(row))
                 body->setQuoteColor(color);

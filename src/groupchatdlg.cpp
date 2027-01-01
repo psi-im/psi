@@ -48,6 +48,7 @@
 #include "mcmdmanager.h"
 #include "mcmdsimplesite.h"
 #include "messagefileshares.h"
+#include "messageforward.h"
 #include "messageview.h"
 #include "msgmle.h"
 #include "mucalertpolicy.h"
@@ -1084,9 +1085,11 @@ GCMainDlg::GCMainDlg(PsiAccount *pa, const Jid &j, TabManager *tabManager) :
     connect(nativeTimeline_, &MamChatWidget::replyRequested, ui_.mle, &ChatEditProxy::setReply);
     connect(nativeTimeline_, &MamChatWidget::quoteTextRequested, ui_.mle, &ChatEditProxy::insertAsQuote);
     connect(nativeTimeline_, &MamChatWidget::forwardMessageRequested, this,
-            [this](const QString &id, const QString &sender, const QString &text) {
-        account()->psi()->invokeForwardMessage(id, XMPP::Jid(sender), text);
-    });
+            [this](const QString &id, const QString &sender, const QString &text, const QDateTime &timestamp) {
+                const XMPP::Jid from(sender);
+                if (from.compare(jid(), false))
+                    account()->psi()->invokeForwardMessage(id, from, text, timestamp);
+            });
     // Preserve Psi's established per-nickname coloring policy in both native
     // layouts, including fixed/hash palettes and muted MAM/history records.
     nativeTimeline_->setNicknameColorResolver([this](const MessageView &message) -> QColor {
@@ -2781,8 +2784,8 @@ void GCMainDlg::message(const Message &_m, const PsiEvent::Ptr &e)
         return;
     }
 
-    // An attachment-only stanza is visible even with no ordinary <body>.
-    if (dm.body().isEmpty() && !MessageFileShares::hasFileShares(dm))
+    // Both a share and a forwarded quote can stand alone without an outer body.
+    if (dm.body().isEmpty() && !MessageFileShares::hasFileShares(dm) && !MessageForward::hasQuote(dm))
         return;
 
     // Do not mistake a nickname mentioned inside somebody else's quote for

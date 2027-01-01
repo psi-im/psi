@@ -170,6 +170,7 @@ namespace {
             && event.extra.value("psi:moderation").toObject().value("kind").toString() == QLatin1String("tombstone");
         event.content      = effects.isEmpty() && !event.extra.value("psi:protocol-only").toBool()
             && (tombstone || row.value("has_body").toBool() || row.value("has_subject").toBool() || event.extra.contains("psi:html")
+                || event.extra.contains("urn:xmpp:forward:0")
                 || event.extra.contains("urn:xmpp:reference:0") || event.extra.contains("urn:xmpp:sfs:0")
                 || event.extra.contains("jabber:x:oob"));
         auto add = [&event](int kind, const QString &target) {

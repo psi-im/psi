@@ -48,6 +48,7 @@ class PsiContact;
 class PsiContactList;
 class PsiThemeManager;
 class PsiToolBar;
+class QDateTime;
 class QMenuBar;
 class QThread;
 class TabDlg;
@@ -140,7 +141,8 @@ public:
     PopupManager *popupManager() const;
     QStringList   xmppFatures() const;
 
-    void invokeForwardMessage(const QString &fromMessageId, const Jid &from, const QString &text);
+    void invokeForwardMessage(const QString &fromMessageId, const Jid &from, const QString &text,
+                              const QDateTime &timestamp);
 signals:
     void quit(int);
     void accountAdded(PsiAccount *);

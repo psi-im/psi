@@ -1,9 +1,11 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "chatreply.h"
 #include "historymessageextras.h"
+#include "messageforward.h"
 #include <QtTest>
 #include <iris/xmpp.h>
 #include <iris/xmpp_clientstream.h>
+#include <iris/xmpp_forwarding.h>
 #include <iris/xmpp_message.h>
 using namespace XMPP;
 
@@ -18,6 +20,90 @@ public:
 class ChatReplyTest : public QObject {
     Q_OBJECT
 private slots:
+    void composeForwardUsesEitherStructuredQuoteOrPlainText()
+    {
+        const Jid recipient("peer@example.org");
+        const Jid author("room@example.org/Alice");
+        const auto time = QDateTime::fromString("2026-01-02T03:04:05.678Z", Qt::ISODateWithMs);
+        const auto text = QStringLiteral("one\ntwo");
+        const auto structured = MessageForward::compose(recipient, author, "source", text, time, true);
+        QVERIFY(MessageForward::hasQuote(structured));
+        QVERIFY(structured.requiresFullContentEncryption());
+        QCOMPARE(structured.to().full(), recipient.full());
+        QVERIFY(structured.id().isEmpty());
+        QVERIFY(structured.body().isEmpty());
+        QCOMPARE(structured.forwarded().message().id(), QStringLiteral("source"));
+        QCOMPARE(structured.forwarded().message().from().full(), author.full());
+        QCOMPARE(structured.forwarded().timeStamp(), time);
+        const auto quote = MessageForward::quote(structured);
+        QCOMPARE(quote.text, text);
+        QVERIFY(!quote.hasReference());
+
+        const auto fallback = MessageForward::compose(recipient, author, "source", text, time, false);
+        QVERIFY(!MessageForward::hasQuote(fallback));
+        QVERIFY(!fallback.requiresFullContentEncryption());
+        QCOMPARE(fallback.body(), MessageForward::plainText(structured));
+        QVERIFY(fallback.body().contains(author.full()));
+        QVERIFY(fallback.body().endsWith(QStringLiteral("\n> one\n> two")));
+        ReplyConnector connector;
+        ClientStream   stream(&connector);
+        QVERIFY(fallback.toStanza(&stream).element().firstChildElement("forwarded").isNull());
+    }
+
+    void encryptedForwardWithoutCommentRestoresOnlyQuotedTextAndProvenance()
+    {
+        Message inner;
+        inner.setFrom(Jid("room@example.org/Alice"));
+        inner.setId("quoted");
+        inner.setBody(QString::fromUtf8("Первая строка 🦊\n<second>"));
+        inner.setRetraction("unrelated");
+        inner.setMarkable(true);
+        Forwarding quote;
+        quote.setType(Forwarding::ForwardedMessage);
+        quote.setMessage(inner);
+        quote.setTimeStamp(QDateTime::fromString("2026-01-02T03:04:05.678Z", Qt::ISODateWithMs));
+
+        Message outer(Jid("me@example.org"));
+        outer.setFrom(Jid("peer@example.org/mobile"));
+        outer.setId("outer");
+        outer.setWasEncrypted(true);
+        outer.setForwarded(quote);
+        Message restored;
+        HistoryMessageExtras::restore(HistoryMessageExtras::encode(outer), restored);
+        QVERIFY(restored.wasEncrypted());
+        QCOMPARE(restored.id(), outer.id());
+        QCOMPARE(restored.from().full(), outer.from().full());
+        QVERIFY(restored.body().isEmpty());
+        QVERIFY(!restored.reply().isValid());
+        QVERIFY(restored.retraction().isEmpty());
+        QCOMPARE(restored.forwarded().type(), Forwarding::ForwardedMessage);
+        QCOMPARE(restored.forwarded().timeStamp(), quote.timeStamp());
+        const auto text = restored.forwarded().message();
+        QCOMPARE(text.from().full(), inner.from().full());
+        QCOMPARE(text.id(), inner.id());
+        QCOMPARE(text.body(), inner.body());
+        QVERIFY(text.originId().isEmpty());
+        QVERIFY(text.retraction().isEmpty());
+        QVERIFY(!text.isMarkable());
+    }
+
+    void carbonsAndFailedDecryptionAreNotArchivedAsQuotes()
+    {
+        Message inner;
+        inner.setBody("untrusted");
+        Forwarding forwarding;
+        forwarding.setType(Forwarding::ForwardedCarbonsReceived);
+        forwarding.setMessage(inner);
+        Message outer(Jid("me@example.org"));
+        outer.setForwarded(forwarding);
+        QVERIFY(!HistoryMessageExtras::encode(outer).contains(inner.body()));
+
+        forwarding.setType(Forwarding::ForwardedMessage);
+        outer.setForwarded(forwarding);
+        outer.setDecryptionFailure(Message::DecryptionFailure::Failed);
+        QVERIFY(!HistoryMessageExtras::encode(outer).contains(inner.body()));
+    }
+
     void explicitReplyUsesTargetThread()
     {
         ReplyConnector connector;

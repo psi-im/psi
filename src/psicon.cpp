@@ -45,7 +45,6 @@
 #include "edbsqlite.h"
 #include "eventdlg.h"
 #include "globalshortcut/globalshortcutmanager.h"
-#include "iris/xmpp-im/xmpp_forwarding.h"
 #ifdef GROUPCHAT
 #include "groupchatdlg.h"
 #endif
@@ -952,6 +951,7 @@ QStringList PsiCon::xmppFatures() const
                                          << "urn:ietf:params:xml:ns:vcard-4.0"
                                          << "urn:xmpp:avatar:data"
                                          << "urn:xmpp:avatar:metadata"
+                                         << "urn:xmpp:forward:0"
                                          << "urn:xmpp:bookmarks:1+notify";
 
     static QList<OptFeatureMap> fmap = QList<OptFeatureMap>()
@@ -2081,38 +2081,18 @@ int PsiCon::idle() const { return d->idleSettings_.secondsIdle; }
 
 ContactUpdatesManager *PsiCon::contactUpdatesManager() const { return contactUpdatesManager_; }
 
-void PsiCon::invokeForwardMessage(const QString &fromMessageId, const Jid &from, const QString &text)
+void PsiCon::invokeForwardMessage(const QString &fromMessageId, const Jid &from, const QString &text,
+                                  const QDateTime &timestamp)
 {
-    Message m, dm;
-    dm.setFrom(from);
-    dm.setBody(text);
-    dm.setId(fromMessageId);
-
-    Forwarding fwd;
-    fwd.setMessage(dm);
-    fwd.setType(Forwarding::ForwardedMessage);
-
-    m.setType(Message::Type::Chat);
-    m.setForwarded(fwd);
-
-    auto sender = [m = std::move(m)](const QList<PsiContact *> &destinationsContacts) {
-        QHash<PsiAccount *, QList<PsiContact *>> perAcc;
-        for (auto contact : destinationsContacts) {
-            if (contact->account()->isAvailable()) {
-                perAcc[contact->account()].append(contact);
-            }
-        }
-        for (auto it = perAcc.begin(); it != perAcc.end(); ++it) {
-            for (auto c : it.value()) {
-                Message m_ = m;
-                m_.setTo(c->jid());
-                it.key()->dj_sendMessage(m_);
-            }
+    auto sender = [fromMessageId, from, text, timestamp](const QList<PsiContact *> &contacts) {
+        for (auto *contact : contacts) {
+            auto *account = contact->account();
+            if (account->isAvailable())
+                account->sendForwardedMessage(contact->jid(), from, fromMessageId, text, timestamp);
         }
     };
 
     auto dlg = new QDialog(d->mainwin);
-    dlg->setAttribute(Qt::WA_DeleteOnClose, true);
     dlg->resize(200, 600);
     dlg->setAttribute(Qt::WA_DeleteOnClose);
     dlg->setWindowIcon(IconsetFactory::icon("psi/action_contacts_manager").icon());

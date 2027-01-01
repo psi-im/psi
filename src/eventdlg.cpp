@@ -35,6 +35,7 @@
 #include "psiaccount.h"
 #include "psicon.h"
 #include "psicontactlist.h"
+#include "messageforward.h"
 #include "psievent.h"
 #include "psiiconset.h"
 #include "psioptions.h"
@@ -1690,9 +1691,9 @@ void EventDlg::updateEvent(const PsiEvent::Ptr &e)
             d->pb_http_deny->show();
         }
 
-        bool xhtml = dm.containsHTML() && PsiOptions::instance()->getOption("options.html.chat.render").toBool()
+        bool xhtml = !MessageForward::hasQuote(dm) && dm.containsHTML() && PsiOptions::instance()->getOption("options.html.chat.render").toBool()
             && !dm.html().text().isEmpty();
-        QString txt = xhtml ? dm.html().toString("div") : TextUtil::plain2rich(dm.body());
+        QString txt = xhtml ? dm.html().toString("div") : TextUtil::plain2rich(MessageForward::plainText(dm));
 
         // show subject line if the incoming message has one
         if (!dm.subject().isEmpty() && !PsiOptions::instance()->getOption("options.ui.message.show-subjects").toBool())

@@ -206,7 +206,8 @@ signals:
     void contactMenuRequested(const QString &nick, const QPoint &globalPosition);
     void replyRequested(const ChatReply &reply);
     void quoteTextRequested(const QString &text);
-    void forwardMessageRequested(const QString &messageId, const QString &sender, const QString &text);
+    void forwardMessageRequested(const QString &messageId, const QString &sender, const QString &text,
+                                 const QDateTime &timestamp, bool local);
     void editMessageRequested(const QString &messageId, const QString &text);
     void deleteHistoryMessagesRequested(const QList<qint64> &eventIds);
     void deleteMessageLocallyRequested(qint64 historyId, const QString &clientId, bool local);
@@ -366,7 +367,7 @@ private:
     void                                          restyleRows();
     void                                          updateRowSelection(QFrame *row, bool selected);
     void                                          updateRowPalette(QFrame *row, bool selected);
-    QString plainMessage(const Row &) const;
+    QString plainMessage(const Row &, bool forwarding = false) const;
     QString searchablePlainText(const Row &);
     QString copiedMessage(const Row &) const;
     QMenu *createMessageContextMenu(const QString &key, QWidget *target, const QPoint &globalPosition);
