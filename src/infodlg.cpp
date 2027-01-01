@@ -358,6 +358,7 @@ InfoWidget::InfoWidget(int type, const Jid &j, const VCard4::VCard &vcard, PsiAc
     }
 
     if (type == MucView || type == MucAdm) {
+        setStatusVisibility(true);
         connect(pa, &PsiAccount::updatedAccount, this, &InfoWidget::updateStatus);
         if (auto *room = pa->findDialog<GCMainDlg *>(j))
             connect(room, &GCMainDlg::roomInfoChanged, this, &InfoWidget::updateStatus);
@@ -1283,14 +1284,18 @@ void InfoWidget::updateStatus()
  */
 void InfoWidget::setStatusVisibility(bool visible)
 {
-    // Add/remove tab if necessary
-    int index = m_ui.tabwidget->indexOf(m_ui.tab_status);
-    if (index == -1) {
-        if (visible)
-            m_ui.tabwidget->addTab(m_ui.tab_status, tr("Status"));
-    } else if (!visible) {
-        m_ui.tabwidget->removeTab(index);
+    const int index = m_ui.tabwidget->indexOf(m_ui.tab_status);
+    if (!visible) {
+        if (index >= 0)
+            m_ui.tabwidget->removeTab(index);
+        return;
     }
+
+    const auto title = (d->type == MucView || d->type == MucAdm) ? tr("Room Info") : tr("Status");
+    if (index < 0)
+        m_ui.tabwidget->addTab(m_ui.tab_status, title);
+    else
+        m_ui.tabwidget->setTabText(index, title);
 }
 
 /**
