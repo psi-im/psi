@@ -7936,29 +7936,58 @@ private slots:
         QTRY_VERIFY(list.itemWidget(0)->findChild<QLabel *>(QStringLiteral("mamEditedIndicator")));
     }
 
-    void sendingNewMessageScrollsToLiveTailButEditingDoesNot()
+    void scrollOnSend_data()
     {
+        QTest::addColumn<bool>("room");
+        QTest::newRow("direct") << false;
+        QTest::newRow("room") << true;
+    }
+
+    void scrollOnSend()
+    {
+        QFETCH(bool, room);
         MamChatWidget chat;
-        chat.resize(400,220);
+        chat.setGroupChat(room);
+        chat.resize(400, 220);
         chat.setHistoryLoading(true);
-        for (int i=0;i<44;++i)
-            chat.appendMessage(message(QString::number(i),QStringLiteral("Earlier message"),i));
+        for (int i = 0; i < 44; ++i)
+            chat.appendMessage(message(QString::number(i), QStringLiteral("Earlier message"), i));
         chat.show();
-        QTRY_VERIFY(chat.verticalScrollBar()->maximum()>0);
+        QTRY_VERIFY(chat.verticalScrollBar()->maximum() > 0);
         chat.verticalScrollBar()->triggerAction(QAbstractSlider::SliderToMinimum);
         QTRY_VERIFY(!chat.isAtEnd());
-        auto outgoing=message(QStringLiteral("my-new"),QStringLiteral("Sent"),100,true);
+
+        auto first = message(QStringLiteral("first"), QStringLiteral("Sent"), 99, true);
+        if (room)
+            first.setMucAuthor(QStringLiteral("o:me"));
+        chat.appendMessage(first);
+        chat.appendMessage(first); // The echo takes the merge path.
+        QCoreApplication::processEvents();
+        QCOMPARE(chat.messageCount(), 45);
+        QCOMPARE(chat.verticalScrollBar()->value(), 0);
+        QVERIFY(!chat.isAtEnd());
+
+        chat.setScrollOnSend(true);
+        auto outgoing = message(QStringLiteral("my-new"), QStringLiteral("Sent again"), 100, true);
+        outgoing.setMucAuthor(first.mucAuthor());
         chat.appendMessage(outgoing);
         QTRY_VERIFY(chat.isAtEnd());
-        QCOMPARE(chat.messageCount(),45);
+        QCOMPARE(chat.messageCount(), 46);
 
-        chat.scrollToIndex(0,Mattermost::LongListWidget::Alignment::Top);
+        chat.scrollToIndex(0, Mattermost::LongListWidget::Alignment::Top);
         QTRY_VERIFY(!chat.isAtEnd());
-        auto corrected=message(QStringLiteral("my-edit"),QStringLiteral("Edited"),101,true);
+        auto corrected = message(QStringLiteral("my-edit"), QStringLiteral("Edited"), 101, true);
+        corrected.setMucAuthor(outgoing.mucAuthor());
         corrected.setReplaceId(outgoing.messageId());
         chat.appendMessage(corrected);
         QVERIFY(!chat.isAtEnd());
-        QCOMPARE(chat.messageCount(),45);
+        QCOMPARE(chat.messageCount(), 46);
+
+        chat.setScrollOnSend(false);
+        chat.scrollToEnd();
+        QTRY_VERIFY(chat.isAtEnd());
+        chat.appendMessage(message(QStringLiteral("at-end"), QStringLiteral("At the bottom"), 102, true));
+        QTRY_VERIFY(chat.isAtEnd());
     }
 
     void archivedCorrectionChainMergesInBothLoadOrders()

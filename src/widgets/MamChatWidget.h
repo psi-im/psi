@@ -175,6 +175,7 @@ public:
     // Copy selection from native message texts or code blocks when the composer
     // owns keyboard focus but has no selection of its own.
     bool copyCurrentTextSelection();
+    void setScrollOnSend(bool enabled) { scrollOnSend_ = enabled; }
     void setAutoCopySelectedText(bool enabled) { autoCopySelectedText_ = enabled; }
     bool autoCopyTextSelection() const { return autoCopySelectedText_ && selectedKeys_.isEmpty(); }
     void cancelMessageSelection();
@@ -541,6 +542,7 @@ private:
     bool          mousePressed_        = false;
     bool          selectingByDrag_     = false;
     bool          swallowMouseRelease_ = false;
+    bool          scrollOnSend_         = false;
     bool          autoCopySelectedText_ = false;
     QPointer<ChatMessageText> pressedImageBody_;
     QPoint                  pressedImagePoint_;
