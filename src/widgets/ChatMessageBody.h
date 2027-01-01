@@ -27,6 +27,7 @@ public:
         // Do not infer OMEMO verification from "encrypted" alone.
         bool messageEncrypted = false;
         bool verifiedOmemo    = false;
+        qreal emojiScale      = 0; // Zero derives the scale from the rendered body.
     };
 
     explicit ChatMessageBody(QWidget *parent = nullptr);

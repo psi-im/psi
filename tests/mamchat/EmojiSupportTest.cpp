@@ -11,6 +11,7 @@
 #include "widgets/psirichtext.h"
 #include "iconset.h"
 #include <QAbstractButton>
+#include <QAbstractTextDocumentLayout>
 #include <QAction>
 #include <QLineEdit>
 #include <QScrollArea>
@@ -366,6 +367,35 @@ private slots:
         QCOMPARE(composer.first().first().toString(), QStringLiteral(":face1999:"));
     }
 
+    void messageEmojiSizes()
+    {
+        const auto icon = [](const QString &text) {
+            return QStringLiteral(R"(<icon text="%1" type="smiley">)").arg(text);
+        };
+        const auto tree = QStringLiteral("🎄");
+        const auto developer = QStringLiteral("👩🏽‍💻");
+        const auto verify = [&](const QString &html, const QString &emoji, qreal scale) {
+            QTextDocument doc;
+            PsiRichText::setText(&doc, html);
+            QFont font;
+            for (int pixels : { 10, 20, 20 }) {
+                font.setPixelSize(pixels);
+                PsiRichText::applyBaseFont(&doc, font);
+                const auto match = doc.find(emoji);
+                QVERIFY(!match.isNull());
+                QCOMPARE(match.charFormat().font().pixelSize(), qRound(pixels * scale));
+            }
+        };
+        verify(icon(tree), tree, 3);
+        verify(icon(developer), developer, 3);
+        verify(icon(QStringLiteral("🇧🇾")), QStringLiteral("🇧🇾"), 3);
+        verify(icon(tree + tree), tree, 2);
+        verify(icon(tree) + QStringLiteral(" &nbsp;<br>") + icon(developer), developer, 2);
+        verify(icon(tree + tree + tree), tree, 2);
+        verify(icon(tree + tree) + QStringLiteral("!"), tree, 1.3);
+        verify(QStringLiteral("hello ") + icon(tree), tree, 1.3);
+    }
+
     void inlineSmileysPreserveTextAndSharePlayback()
     {
         QImage strip(40, 20, QImage::Format_RGB32);
@@ -387,7 +417,22 @@ private slots:
         QTextEdit message, composer;
         PsiRichText::installAnimatedIcons(&message);
         PsiRichText::installAnimatedIcons(&composer);
-        PsiRichText::setText(message.document(), QStringLiteral(R"(<icon name="test/wave" text=":wave:" type="smiley">)"));
+        const auto wave = QStringLiteral(R"(<icon name="test/wave" text=":wave:" min-height="1.25em" max-height="1.7em" type="smiley">)");
+        const auto checkSize = [&](const QString &html, int height) {
+            auto *doc = message.document();
+            PsiRichText::setText(doc, html);
+            QFont font;
+            font.setPixelSize(20);
+            PsiRichText::applyBaseFont(doc, font);
+            const auto format = doc->find(QString(QChar::ObjectReplacementCharacter)).charFormat();
+            auto *handler = doc->documentLayout()->handlerForObject(format.objectType());
+            QVERIFY(handler);
+            QCOMPARE(handler->intrinsicSize(doc, 0, format).height(), qreal(height));
+        };
+        checkSize(wave + QStringLiteral(" hi"), 26);
+        checkSize(wave + QStringLiteral(R"(<icon text="🎄" type="smiley">)"), 40);
+        checkSize(wave, 60);
+        QCOMPARE(PsiRichText::convertToPlainText(message.document()), QStringLiteral(":wave:"));
         composer.setAcceptRichText(false);
         composer.setPlainText(QStringLiteral("hi"));
         composer.moveCursor(QTextCursor::End);

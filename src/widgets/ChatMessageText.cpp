@@ -375,8 +375,9 @@ void ChatMessageText::synchronizeBaseFont(const QFont &base)
         applyDocumentFont();
 }
 
-void ChatMessageText::setRichText(const QString &text)
+void ChatMessageText::setRichText(const QString &text, qreal emojiScale)
 {
+    emojiScale_ = emojiScale;
     hasMediaMarkup_ = text.contains(QLatin1String("<share"))
         || text.contains(QLatin1String("<img"))
         || text.contains(QLatin1String("<icon"));
@@ -416,7 +417,7 @@ void ChatMessageText::isolateLargeMedia()
             if (!fragment.isValid())
                 continue;
             const QTextCharFormat format = fragment.charFormat();
-            if (format.objectType() == QTextFormat::NoObject)
+            if (format.objectType() == QTextFormat::NoObject || PsiRichText::isSmiley(format))
                 continue;
 
             const QString fragmentText = fragment.text();
@@ -512,7 +513,7 @@ void ChatMessageText::setWholeMessageSelectionMode(bool active)
 void ChatMessageText::applyDocumentFont()
 {
     resetMeasuring();
-    PsiRichText::applyBaseFont(document(), font());
+    PsiRichText::applyBaseFont(document(), font(), emojiScale_);
     updateGeometry();
 }
 
@@ -721,6 +722,7 @@ void ChatMessageText::resizeEvent(QResizeEvent *event)
 }
 void ChatMessageText::setPlainMessage(const QString &text)
 {
+    emojiScale_ = 0;
     hasMediaMarkup_ = false;
     document()->setPlainText(text);
     clearQuoteFormatting();
