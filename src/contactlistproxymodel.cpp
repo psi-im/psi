@@ -41,6 +41,7 @@ void ContactListProxyModel::setSourceModel(QAbstractItemModel *model)
     QSortFilterProxyModel::setSourceModel(model);
     connect(model, SIGNAL(showOfflineChanged()), SLOT(filterParametersChanged()));
     connect(model, SIGNAL(showAwayChanged()), SLOT(filterParametersChanged()));
+    connect(model, SIGNAL(showBusyChanged()), SLOT(filterParametersChanged()));
     connect(model, SIGNAL(showSelfChanged()), SLOT(filterParametersChanged()));
     connect(model, SIGNAL(showTransportsChanged()), SLOT(filterParametersChanged()));
     connect(model, SIGNAL(showHiddenChanged()), SLOT(filterParametersChanged()));
@@ -55,6 +56,11 @@ bool ContactListProxyModel::showOffline() const
 bool ContactListProxyModel::showAway() const
 {
     return qobject_cast<ContactListModel *>(sourceModel())->showAway();
+}
+
+bool ContactListProxyModel::showBusy() const
+{
+    return qobject_cast<ContactListModel *>(sourceModel())->showBusy();
 }
 
 bool ContactListProxyModel::showSelf() const { return qobject_cast<ContactListModel *>(sourceModel())->showSelf(); }
@@ -103,7 +109,9 @@ bool ContactListProxyModel::filterAcceptsRow(int sourceRow, const QModelIndex &s
             show = showHidden();
         }
 
-        if (!showAway() && psiContact->status().isAway())
+        const auto type = psiContact->status().type();
+        if ((!showAway() && (type == XMPP::Status::Away || type == XMPP::Status::XA))
+            || (!showBusy() && type == XMPP::Status::DND))
             return false;
         if (!showOffline()) {
             return show && psiContact->isOnline();
@@ -126,7 +134,7 @@ bool ContactListProxyModel::filterAcceptsRow(int sourceRow, const QModelIndex &s
             show = showHidden();
         }
 
-        if (!showAway() && show) {
+        if (show && (!showAway() || !showBusy())) {
             const int count = sourceModel()->rowCount(index);
             for (int row = 0; row < count; ++row) {
                 if (filterAcceptsRow(row, index))

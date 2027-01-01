@@ -98,6 +98,7 @@ public:
 
     bool    showOffline() const;
     bool    showAway() const;
+    bool    showBusy() const;
     bool    showSelf() const;
     bool    showTransports() const;
     bool    showHidden() const;
@@ -120,6 +121,7 @@ public:
 signals:
     void showOfflineChanged();
     void showAwayChanged();
+    void showBusyChanged();
     void showSelfChanged();
     void showTransportsChanged();
     void showHiddenChanged();

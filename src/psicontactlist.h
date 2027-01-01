@@ -48,6 +48,7 @@ public:
     bool    showSelf() const;
     bool    showOffline() const;
     bool    showAway() const;
+    bool    showBusy() const;
     QString contactSortStyle() const;
 
     bool accountsLoaded() const;
@@ -91,6 +92,7 @@ public slots:
     void setShowSelf(bool);
     void setShowOffline(bool);
     void setShowAway(bool);
+    void setShowBusy(bool);
     void setContactSortStyle(QString);
 
 signals:
@@ -99,6 +101,7 @@ signals:
     void showSelfChanged(bool);
     void showOfflineChanged(bool);
     void showAwayChanged(bool);
+    void showBusyChanged(bool);
     void contactSortStyleChanged(QString);
     void gracefulDeinitFinished();
 
@@ -178,6 +181,7 @@ private:
     bool    showSelf_;
     bool    showOffline_;
     bool    showAway_;
+    bool    showBusy_;
     bool    accountsLoaded_;
     QString contactSortStyle_;
     int     deinitAccCounter_;

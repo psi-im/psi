@@ -43,6 +43,7 @@ protected:
 
     bool showOffline() const;
     bool showAway() const;
+    bool showBusy() const;
     bool showSelf() const;
     bool showTransports() const;
     bool showHidden() const;

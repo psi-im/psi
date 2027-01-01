@@ -210,6 +210,7 @@ QToolBar {
                 <show>
                     <agent-contacts type="bool">true</agent-contacts>
                     <away-contacts type="bool">true</away-contacts>
+                    <busy-contacts type="bool">true</busy-contacts>
                     <hidden-contacts-group type="bool">true</hidden-contacts-group>
                     <offline-contacts type="bool">true</offline-contacts>
                     <self-contact type="bool">true</self-contact>
@@ -643,6 +644,7 @@ QToolBar {
                 <show_activity type="QKeySequence" comment="Toggle Activity"></show_activity>
                 <show_offline type="QKeySequence" comment="Show Offline Contacts"></show_offline>
                 <show_away type="QKeySequence" comment="Show Away Contacts"></show_away>
+                <show_busy type="QKeySequence" comment="Show Busy Contacts"></show_busy>
                 <show_hidden type="QKeySequence" comment="Show Hidden Contacts"></show_hidden>
                 <show_agents type="QKeySequence" comment="Show Agents"></show_agents>
                 <show_self type="QKeySequence" comment="Show Self"></show_self>

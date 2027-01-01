@@ -183,9 +183,13 @@ void PsiActionList::Private::createMainWin()
                                                  tr("Show Offline Contacts"), 0, viewGroups, nullptr, true);
         showOffline->setToolTip(tr("Toggles visibility of offline contacts in roster"));
 
-        IconAction *showAway = new IconAction(tr("Show Away/XA/DnD Contacts"), "psi/show_away",
-                                              tr("Show Away/XA/DnD Contacts"), 0, viewGroups, nullptr, true);
-        showAway->setToolTip(tr("Show contacts who are away, extended away or busy"));
+        IconAction *showAway = new IconAction(tr("Show Away Contacts"), "psi/show_away", tr("Show Away Contacts"), 0,
+                                              viewGroups, nullptr, true);
+        showAway->setToolTip(tr("Show contacts who are away or extended away"));
+
+        IconAction *showBusy = new IconAction(tr("Show Busy Contacts"), "status/dnd", tr("Show Busy Contacts"), 0,
+                                              viewGroups, nullptr, true);
+        showBusy->setToolTip(tr("Show contacts who have set Do Not Disturb"));
 
         IconAction *showHidden = new IconAction(tr("Show Hidden Contacts"), "psi/show_hidden",
                                                 tr("Show Hidden Contacts"), 0, viewGroups, nullptr, true);
@@ -211,6 +215,7 @@ void PsiActionList::Private::createMainWin()
                                   { "enable_groups", actEnableGroups },
                                   { "show_offline", showOffline },
                                   { "show_away", showAway },
+                                  { "show_busy", showBusy },
                                   { "show_hidden", showHidden },
                                   { "show_agents", showAgents },
                                   { "show_self", showSelf },

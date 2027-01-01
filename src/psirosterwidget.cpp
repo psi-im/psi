@@ -58,6 +58,7 @@
 static const QString contactSortStyleOptionPath   = "options.ui.contactlist.contact-sort-style";
 static const QString showOfflineOptionPath        = "options.ui.contactlist.show.offline-contacts";
 static const QString showAwayOptionPath           = "options.ui.contactlist.show.away-contacts";
+static const QString showBusyOptionPath           = "options.ui.contactlist.show.busy-contacts";
 static const QString showHiddenOptionPath         = "options.ui.contactlist.show.hidden-contacts-group";
 static const QString showAgentsOptionPath         = "options.ui.contactlist.show.agent-contacts";
 static const QString showSelfOptionPath           = "options.ui.contactlist.show.self-contact";
@@ -300,11 +301,13 @@ void PsiRosterWidget::setContactList(PsiContactList *contactList)
     connect(contactList_, SIGNAL(showSelfChanged(bool)), SLOT(showSelfChanged(bool)));
     connect(contactList_, SIGNAL(showOfflineChanged(bool)), SLOT(showOfflineChanged(bool)));
     connect(contactList_, SIGNAL(showAwayChanged(bool)), SLOT(showAwayChanged(bool)));
+    connect(contactList_, SIGNAL(showBusyChanged(bool)), SLOT(showBusyChanged(bool)));
     optionChanged(showAgentsOptionPath);
     optionChanged(showHiddenOptionPath);
     optionChanged(showSelfOptionPath);
     optionChanged(showOfflineOptionPath);
     optionChanged(showAwayOptionPath);
+    optionChanged(showBusyOptionPath);
     optionChanged(contactSortStyleOptionPath);
     optionChanged(allowAutoResizeOptionPath);
 
@@ -386,6 +389,8 @@ void PsiRosterWidget::optionChanged(const QString &option)
         contactList_->setShowOffline(PsiOptions::instance()->getOption(showOfflineOptionPath).toBool());
     } else if (option == showAwayOptionPath) {
         contactList_->setShowAway(PsiOptions::instance()->getOption(showAwayOptionPath).toBool());
+    } else if (option == showBusyOptionPath) {
+        contactList_->setShowBusy(PsiOptions::instance()->getOption(showBusyOptionPath).toBool());
     } else if (option == allowAutoResizeOptionPath) {
         contactListPageView_->setAutoResizeEnabled(
             PsiOptions::instance()->getOption(allowAutoResizeOptionPath).toBool());
@@ -414,6 +419,7 @@ void PsiRosterWidget::showOfflineChanged(bool enabled)
 }
 
 void PsiRosterWidget::showAwayChanged(bool enabled) { PsiOptions::instance()->setOption(showAwayOptionPath, enabled); }
+void PsiRosterWidget::showBusyChanged(bool enabled) { PsiOptions::instance()->setOption(showBusyOptionPath, enabled); }
 
 void PsiRosterWidget::setShowStatusMsg(bool enabled)
 {

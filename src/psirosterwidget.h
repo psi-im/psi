@@ -63,6 +63,7 @@ private slots:
     void showSelfChanged(bool);
     void showOfflineChanged(bool);
     void showAwayChanged(bool);
+    void showBusyChanged(bool);
 
 protected:
     bool eventFilter(QObject *obj, QEvent *e);
