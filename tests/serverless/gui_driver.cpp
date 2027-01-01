@@ -711,6 +711,28 @@ public:
         return nullptr;
     }
 
+    bool checkGroupchatOptions(bool firstRun)
+    {
+        for (auto *list : options->findChildren<QListWidget *>())
+            for (int row = 0; row < list->count(); ++row)
+                if (list->item(row)->data(Qt::UserRole).toString() == "chat")
+                    list->setCurrentRow(row);
+        for (auto *tabs : options->findChildren<QTabWidget *>())
+            for (int index = 0; index < tabs->count(); ++index)
+                if (tabs->tabText(index) == "Groupchat")
+                    tabs->setCurrentIndex(index);
+
+        auto *roles = options->findChild<QCheckBox *>("ck_showRoleAffiliation");
+        auto *kicks = options->findChild<QCheckBox *>("ck_showTechnicalKicks");
+        if (!roles || !kicks || roles->isChecked() != firstRun || kicks->isChecked() == firstRun)
+            return false;
+        if (firstRun) {
+            roles->click();
+            kicks->click();
+        }
+        return true;
+    }
+
     bool checkComposerAutoResize(QWidget *widget)
     {
         QPointer<QTextEdit> editor = composer(widget);
@@ -1681,6 +1703,10 @@ public:
                 options = widget;
                 if (qEnvironmentVariableIsSet("PSI_UI_OVERSIZED_OPTIONS")) {
                     const QRect area = options->screen()->availableGeometry();
+                    if (!checkGroupchatOptions(qEnvironmentVariableIsSet("PSI_UI_CHAT_TEST"))) {
+                        fail("Incorrect default or restored groupchat notification settings");
+                        return;
+                    }
                     if (!area.contains(options->frameGeometry())) {
                         fail("Restored Options frame exceeds the screen work area");
                         return;

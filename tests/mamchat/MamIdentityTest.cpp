@@ -8,6 +8,16 @@
 class MamIdentityTest : public QObject {
     Q_OBJECT
 private slots:
+    void openfirePingTimeout()
+    {
+        const auto reason = QStringLiteral("User seems to be unreachable (didn't respond to a ping request).");
+        QVERIFY(MucAlertPolicy::isOpenfirePingTimeout(reason, false));
+        QVERIFY(!MucAlertPolicy::isOpenfirePingTimeout(reason, true));
+        QVERIFY(!MucAlertPolicy::isOpenfirePingTimeout(reason + " More context", false));
+        QVERIFY(!MucAlertPolicy::isOpenfirePingTimeout("Spam", false));
+        QVERIFY(!MucAlertPolicy::isOpenfirePingTimeout({}, false));
+    }
+
     void roomAuthorDependsOnDiscoveryAndPresence()
     {
         using namespace MucMessageAuthor;
