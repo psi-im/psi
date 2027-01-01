@@ -207,11 +207,14 @@ jobs:
                 -v "$GITHUB_WORKSPACE/qa/integration/mam-live/muc-prosody.cfg.lua:/etc/prosody/prosody.cfg.lua:ro" \
                 prosodyim/prosody:13.0
               trap 'docker logs otr-prosody || true; docker rm -f otr-prosody || true' EXIT
-              docker exec otr-prosody prosodyctl register user01 localhost ci-pass-01
+              # Exercise both password endings from #622 with the same Psi account and server.
+              suffix='='
+              if [[ "$direction" == incoming ]]; then suffix='*'; fi
+              docker exec otr-prosody prosodyctl register user01 localhost "ci-pass-01${suffix}"
               docker exec otr-prosody prosodyctl register user02 localhost ci-pass-02
               flags=()
               if [[ "$direction" == incoming ]]; then flags+=(--incoming); fi
-              python3 tests/serverless/otr_prosody.py --psi build/psi/psi \
+              python3 tests/serverless/otr_prosody.py --password-suffix="$suffix" --psi build/psi/psi \
                 --peer build/psi/otr_prosody_peer --probe build/tests/serverless \
                 --plugin "$plugin" --output "$RUNNER_TEMP/otr-prosody" --mode "$mode" --gdb "${flags[@]}" || failed=1
               mkdir -p "$RUNNER_TEMP/otr-prosody/$mode-$direction"

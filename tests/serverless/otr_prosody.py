@@ -57,8 +57,8 @@ def wait_subscription(client, jid, expected):
             raise RuntimeError(f"Roster {jid}: expected {expected}, got {actual}")
         time.sleep(.05)
 
-def seed_roster(port):
-    alice = FixtureClient(port)
+def seed_roster(port, password):
+    alice = FixtureClient(port, password=password)
     bob = None
     try:
         bob = FixtureClient(port, "user02", "ci-pass-02", "otr-fixture")
@@ -87,10 +87,11 @@ def run(args, mode, incoming):
     name = f"{mode}-{'incoming' if incoming else 'outgoing'}"
     logs = args.output / name
     logs.mkdir(parents=True, exist_ok=False)
-    seed_roster(args.port)
+    password = "ci-pass-01" + args.password_suffix
+    seed_roster(args.port, password)
     with tempfile.TemporaryDirectory(prefix="psi-otr-prosody-") as temporary:
         base = Path(temporary)
-        profile(base, args.port, "default")
+        profile(base, args.port, "default", password=password)
         (base / "psirc").write_text("[General]\nlast_profile=default\nauto_open=true\nlast_lang=en\n")
         plugins = base / "plugins"
         plugins.mkdir()
@@ -167,6 +168,8 @@ def main():
         parser.add_argument("--" + key, type=Path, required=True)
     parser.add_argument("--port", type=int, default=55323)
     parser.add_argument("--mode", choices=("qca", "libotr"), required=True)
+    parser.add_argument("--password-suffix", choices=("=", "*"), default="",
+                        help="Suffix used when registering the disposable user01 account for #622")
     parser.add_argument("--incoming", action="store_true")
     parser.add_argument("--gdb", action="store_true", help="Capture backtraces if Psi crashes")
     args = parser.parse_args()
