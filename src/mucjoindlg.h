@@ -28,6 +28,7 @@
 #include <QPointer>
 #include <QTimer>
 
+class MucUniqueRoom;
 class PsiCon;
 class PsiAccount;
 class QString;
@@ -76,6 +77,9 @@ private:
     QTimer       *timer_;
     bool          nickAlreadyCompleted_;
 
+    QPointer<MucUniqueRoom> uniqueRoom_;
+    void                    requestUniqueRoom();
+    void                    cancelUniqueRoom();
     QTimer *historyLookup_ = nullptr;
     void cancelHistoryLookup();
     XMPP::Jid normalizeRoomAddress();

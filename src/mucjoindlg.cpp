@@ -24,13 +24,17 @@
 #include "eventdb.h"
 #include "groupchatdlg.h"
 #include "iconset.h"
+#include "iris/xmpp_client.h"
 #include "jidutil.h"
 #include "mucroomaddress.h"
+#include "mucuniqueroom.h"
 #include "psiaccount.h"
 #include "psicon.h"
 #include "psicontactlist.h"
 #include "psiiconset.h"
 
+#include <QAction>
+#include <QInputDialog>
 #include <QString>
 #include <QStringList>
 
@@ -47,6 +51,10 @@ MUCJoinDlg::MUCJoinDlg(PsiCon *psi, PsiAccount *pa) : QDialog(nullptr), nickAlre
                    | Qt::CustomizeWindowHint);
     setModal(false);
     ui_.setupUi(this);
+    auto *unique = ui_.le_room->addAction(IconsetFactory::icon("psi/add").icon(), QLineEdit::TrailingPosition);
+    unique->setText(tr("Generate a unique room address"));
+    unique->setToolTip(unique->text());
+    connect(unique, &QAction::triggered, this, &MUCJoinDlg::requestUniqueRoom);
     connect(ui_.le_room, &QLineEdit::textEdited, this, [this](const QString &text) {
         // Never reuse a favorite's password when the user changes rooms.
         ui_.le_pass->clear();
@@ -152,6 +160,7 @@ void MUCJoinDlg::lwFavorites_customContextMenuRequested(const QPoint &pos)
 
 MUCJoinDlg::~MUCJoinDlg()
 {
+    cancelUniqueRoom();
     if (controller_)
         controller_->dialogUnregister(this);
     if (account_)
@@ -160,6 +169,7 @@ MUCJoinDlg::~MUCJoinDlg()
 
 void MUCJoinDlg::done(int r)
 {
+    cancelUniqueRoom();
     cancelHistoryLookup();
     if (ui_.busy->isActive()) {
         // int n = QMessageBox::information(0, tr("Warning"), tr("Are you sure you want to cancel joining groupchat?"),
@@ -172,6 +182,7 @@ void MUCJoinDlg::done(int r)
 
 void MUCJoinDlg::updateIdentity(PsiAccount *pa)
 {
+    cancelUniqueRoom();
     cancelHistoryLookup();
     if (account_)
         disconnect(account_, SIGNAL(disconnected()), this, SLOT(pa_disconnected()));
@@ -266,6 +277,7 @@ void MUCJoinDlg::updateFavorites()
 
 void MUCJoinDlg::pa_disconnected()
 {
+    cancelUniqueRoom();
     cancelHistoryLookup();
     if (ui_.busy->isActive()) {
         ui_.busy->stop();
@@ -303,9 +315,70 @@ void MUCJoinDlg::favoritesItemDoubleClicked(QListWidgetItem *lwi)
     doJoin();
 }
 
+void MUCJoinDlg::requestUniqueRoom()
+{
+    if (!account_ || !account_->checkConnected(this) || uniqueRoom_)
+        return;
+    QStringList services;
+    const auto  current = MucRoomAddress::parse(ui_.le_room->text()).jid;
+    const auto service = current.isValid() ? Jid(current.domain()) : MucUniqueRoom::serviceAddress(ui_.le_room->text());
+    if (service.isValid())
+        services.append(service.domain());
+    for (int i = 0; i < ui_.lwFavorites->count(); ++i) {
+        const auto domain = Jid(ui_.lwFavorites->item(i)->data(FavoritesJidRole).toString()).domain();
+        if (!domain.isEmpty() && !services.contains(domain))
+            services.append(domain);
+    }
+    auto *dialog = new QInputDialog(this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowTitle(tr("Generate a unique room address"));
+    dialog->setLabelText(tr("Conference service"));
+    dialog->setComboBoxItems(services);
+    dialog->setComboBoxEditable(true);
+    dialog->setOkButtonText(tr("Generate"));
+    connect(dialog, &QInputDialog::textValueSelected, this, [this, account = account_](const QString &text) {
+        if (!account || account != account_ || !account->isConnected() || uniqueRoom_)
+            return;
+        const auto target = MucUniqueRoom::serviceAddress(text);
+        if (!target.isValid()) {
+            showError(tr("Enter a conference service domain, for example conference.example.org."));
+            return;
+        }
+        ui_.lb_error->hide();
+        setWidgetsEnabled(false);
+        ui_.busy->start();
+        auto *task  = new MucUniqueRoom(account->client()->rootTask(), target);
+        uniqueRoom_ = task;
+        connect(task, &XMPP::Task::finished, this, [this, task] {
+            if (uniqueRoom_ != task)
+                return;
+            uniqueRoom_.clear();
+            ui_.busy->stop();
+            setWidgetsEnabled(true);
+            if (!task->success() || !account_ || !account_->isConnected())
+                return;
+            ui_.le_pass->clear();
+            setJid(task->room());
+            ui_.le_nick->setFocus();
+        });
+        task->go(true);
+    });
+    dialog->open();
+}
+
+void MUCJoinDlg::cancelUniqueRoom()
+{
+    if (uniqueRoom_) {
+        uniqueRoom_->safeDelete();
+        uniqueRoom_.clear();
+        ui_.busy->stop();
+        setWidgetsEnabled(true);
+    }
+}
+
 void MUCJoinDlg::doJoin(MucJoinReason r)
 {
-    if (historyLookup_ || !account_ || !account_->checkConnected(this))
+    if (uniqueRoom_ || historyLookup_ || !account_ || !account_->checkConnected(this))
         return;
 
     ui_.lb_error->clear();
