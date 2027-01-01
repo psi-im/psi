@@ -3,6 +3,7 @@ anotherim another.im,anotherim,another im
 aqq aqq
 asterisk asterisk
 atalk atalk,android#atalk
+beagle beagle
 beem beem
 bitlbee bitlbee
 blabber blabber
@@ -15,7 +16,7 @@ cheogram cheogram
 coccinella coccinella
 conv6ations conv6ations
 conversations conversations
-converse conversejs.org
+converse converse
 dino dino
 ekg2 ekg2
 emclient emclient
@@ -69,6 +70,7 @@ qxmpp-api qxmpp
 riddim riddim
 rnq rnq
 sawim sawim
+siskin siskin
 sleekxmpp-api sleekxmpp
 slixmpp-api slixmpp
 smack-api smack,igniterealtime.org/projects/smack
@@ -76,11 +78,12 @@ snikket snikket
 spark spark,igniterealtime.org/project/spark/caps
 spectrum spectrum,binarytransport
 stanza-api stanza.io,stanzajs
+stork stork
 strophe-api strophe
 swift swift
 talkonaut talkonaut
 telepathy telepathy,empathy
-tigase tigase,stork,beagle,siskin
+tigase tigase
 tkabber tkabber
 trillian trillian
 uwpx uwpx

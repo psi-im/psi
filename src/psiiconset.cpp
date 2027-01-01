@@ -21,6 +21,7 @@
 
 #include "anim.h"
 #include "applicationinfo.h"
+#include "clienticonrules.h"
 #include "common.h"
 #include "defaulticonset.h"
 #include "fileutil.h"
@@ -36,75 +37,46 @@
 
 using namespace XMPP;
 
-struct ClientIconCheck {
-    QString     icon;   // icon name w/o client/ part
-    QStringList inside; // search for texts inside provided name to be sure
-};
-
 /*
- * Main client icon search struct.
- * <left part of caps/clientName> =>  <list of icons with caps/clientName clarifications>
+ * Client icon lookup in client_icons.txt
+ * See docs/client-icons.md for the discovery and cache workflow, rule
+ * precedence, pack loading, local overrides and troubleshooting.
+ *
+ * Each line starts with an icon name from the selected pack, followed by
+ * comma-separated alternatives. Each alternative starts with a prefix.
+ * Every substring after a '#' must occur after that prefix, in any order.
  *
  * Example:
- * client_icons.txt contents:
- *   psi-plus psi+,psi#fork#plus
+ *   psi-plus psi+,psi#fork,psi#plus
  *   psi-ny psi#ny
+ *   psi psi
  *
- * The first column is an icon name in the iconpack and the remaining is a set of caps/clientName search spec.
- * This mean for clients with caps node or client name (i.e. taken from disco#info or other sources) starting
- * with: `psi+` and also for nodes/names starting with `psi` and having words "fork" or "plus" somewhere inside,
- * "psi-plus" icons will be used. For psi-ny (New Year edition) icon caps/client-name whould start with "psi"
- * and have "ny" somewhere in the middle.
+ * "psiplus.com" does not start with the literal "psi+". Under "psi" it
+ * matches the "plus" alternative, so it gets psi-plus. "psi fork" also
+ * gets psi-plus. With psi#fork#plus instead, neither would match that
+ * rule: both words are required, as in "psi plus fork".
+ *
+ * Longer prefixes are tried first. For a given prefix, rules with more
+ * requirements come first, then file order breaks ties. Thus "psi ny"
+ * selects psi-ny before the plain psi fallback.
+ *
+ * Iris prefers software and disco identity names. When neither is available,
+ * CapsManager::clientName() derives a name from the caps node, for example
+ * https://www.psi-im.org/helloworld/caps becomes psi-im.org/helloworld.
+ * If the name doesn't match, UserListItem::findClient() also checks the
+ * original host and path so rules ending in /caps still work.
  *
  * === How to add new icons ===
- * In general you are gonna need to discover the client name and update one of iconpacks.
- *
- * To discover the client do next:
- * 1. Find any alive contact using interested you client
- * 2. Open XMPP Console and insert the current JID together with its current online resource into the filter line
- * 3. Press Dump Ringbuf to see some stanzas.
- * 4. Find <presence....> stanza and remember "ver" attribute from <c> element
- * 5. Open caps.xml file (~/.cache/psi/caps.xml, "C:/Users/<USER>/AppData/Local/psi/cache") and search for
- *    value of `ver`.
- * 6. You should see a line like <identity name="TheClientName 1.0 O_o" category="client" ...>
- * 7. You can take the most important unique part of "TheClientName 1.0 O_o" from the beginning (e.g. TheClient)
- * 8. Come up with an icon name in lower case (e.g. "theclient")
- * 9. Add a line to client_icons.txt with the format described above, all in lower case.
- *    "theclient theclient"
- * 10. If it conflicts with anything else try to add something unique from its name/node to the client lookup spec.
- *     "theclient theclient#O_o"
- * 11. Next you need to update an iconpack. We have at least two iconpacks for icons. One comes in this repo and
- *     it's quite minimal just co cover popular clients. And there is also a larger iconpack in resources repo.
- *     Choose one wisely and and the new "theclient" icon there.
- *
- *
- * The QMap below will look like:
- * {
- *   "psi"  => [
- *                {"psi-plus",["fork", "plus"]}
- *                {"psi-ny",["ny"]}
- *             ]
- *   "psi+" => [{"psi-plus",[]}]
- * }
- *
- * Where psi/psi+        - caps/client name (or its beginning) as it comes from client_icons.txt.
- *       psi-plus/psi-ny - icon name
- *       fork/plus/ny    - parts of caps/client name
- *
- * Now for example we need to lookup icon for caps node "psiplus.com". The most still matching item here is "psi",
- * (psi+ won't match because psiplus.com doesn't start with psi+). And we don't have anything like "psip" or "psipl"..
- * So we review just "psi" (all its items consequently)
- * Both items in "psi" have clarification list. For the first item we take its clarification list ["fork", "plus"]
- * and review if any item is in "psiplus.com". The "plus" will be found, so the icon "psi-plus" will be returned.
- *
- * Note: It's quite regular for caps node to start with "https" but current client_icons.txt almost never have
- * such records. It just means it relies heavily on discovered client names instead of caps nodes.
- * Client name from its side may be taken from caps node when there is no other way to detect.
- * Example:
- * caps node = https://www.psi-im.org/helloworld/caps
- * resulting client name = psi-im.org/helloworld
+ * 1. Filter the XML console by the contact's full JID. Check the discovery
+ *    response for the software name or <identity name="...">. If discovery
+ *    was cached, inspect the <c node="..."> in the contact's presence.
+ * 2. Choose a distinctive lowercase prefix (e.g. "theclient") and add
+ *    "theclient theclient" to client_icons.txt. For shared prefixes use
+ *    a distinguishing substring, e.g. "theclient theclient#edition".
+ * 3. Add the matching clients/theclient icon to the appropriate pack.
+ *    Keep the bundled set small. Larger packs live in the resources repo.
+ *    For bundled icons update icondef.xml and iconsets.qrc as well.
  */
-typedef QMap<QString, QList<ClientIconCheck>> ClientIconMap;
 
 //----------------------------------------------------------------------------
 // PsiIconset
@@ -116,7 +88,7 @@ private:
 
 public:
     Iconset                system, moods, clients, activities, affiliations;
-    ClientIconMap          client2icon;
+    ClientIconRules::Map   client2icon;
     QString                cur_system, cur_status, cur_moods, cur_clients, cur_activity, cur_affiliations;
     QStringList            cur_emoticons;
     QMap<QString, QString> cur_service_status;
@@ -514,50 +486,13 @@ bool PsiIconset::loadClients()
             iconNames.insert(it.next()->name().section('/', 1, 1));
         }
 
-        ClientIconMap cm; // start part, spec[spec2[spec3]]
+        ClientIconRules::Map cm;
 
         auto readClientsDesc = [&](const QString &filePath) {
             QStringList lines = FileUtil::readFileLines(filePath);
             if (lines.isEmpty())
                 return false;
-            /* file format: <icon res name> <left_part_of_cap1#inside1#inside2>,<left_part_of_cap2>
-                next line the same.
-            */
-            for (const auto &line : lines) {
-                QString iconName = line.trimmed().section(QLatin1Char(' '), 0, 0);
-                if (iconName.isEmpty() || !iconNames.contains(iconName)) {
-                    continue;
-                }
-                ClientIconCheck ic   = { iconName, QStringList() };
-                QString         caps = line.mid(iconName.length());
-                const auto &cList = caps.split(QLatin1Char(','), Qt::SkipEmptyParts);
-                for (const QString &c : cList) {
-                    QString ct = c.trimmed();
-                    if (ct.length()) {
-                        QStringList spec = ct.split('#');
-                        if (spec.size() > 1) {
-                            ic.inside = spec.mid(1);
-                        } else {
-                            ic.inside.clear();
-                        }
-                        ClientIconMap::Iterator it = cm.find(spec[0]);
-                        if (it == cm.end()) {
-                            cm.insert(spec[0], QList<ClientIconCheck>() << ic);
-                        } else {
-                            it.value().append(ic);
-                        }
-                    }
-                }
-            }
-
-            // do some sorting to keep elements with a lot of # first
-            for (auto &checkList : cm) {
-                std::sort(checkList.begin(), checkList.end(),
-                          [](const auto &a, const auto &b) { return a.inside.size() > b.inside.size(); });
-            }
-
-            // insert end boundary element to make search implementation simple
-            cm.insert(QLatin1String("~"), QList<ClientIconCheck>());
+            cm = ClientIconRules::parse(lines, iconNames);
             return true;
         };
 
@@ -970,36 +905,7 @@ void PsiIconset::removeAnimation(Iconset &is)
     }
 }
 
-QString PsiIconset::caps2client(const QString &name)
-{
-    if (d->client2icon.isEmpty()) {
-        return QString();
-    }
-
-    auto it = d->client2icon.lowerBound(name);
-    // if name starts with found key or with key of previous item
-    if ((it != d->client2icon.end() && name.startsWith(it.key()))
-        || (it != d->client2icon.begin() && name.startsWith((--it).key()))) {
-
-        const auto &ics = it.value();
-        for (const ClientIconCheck &ic : ics) {
-            if (ic.inside.isEmpty()) {
-                return ic.icon;
-            }
-            bool matched = true;
-            for (const QString &s : ic.inside) {
-                if (name.indexOf(s, it.key().size()) == -1) {
-                    matched = false;
-                    break;
-                }
-            }
-            if (matched) {
-                return ic.icon;
-            }
-        }
-    }
-    return QString();
-}
+QString PsiIconset::caps2client(const QString &name) { return ClientIconRules::match(d->client2icon, name); }
 
 PsiIconset *PsiIconset::instance()
 {
