@@ -115,10 +115,11 @@ inline QString sourceText(const XMPP::Message &message, bool filtered, bool rich
         return message.containsHTML() ? QStringLiteral("") : QString();
     if (hasQuote(message))
         return plainText(message, language);
-    const auto answer = messageReplyBody(message);
+    const auto reply  = parseMessageReply(message);
+    const auto answer = reply.bodyWithoutQuote(message.body());
     // Keep only a compatibility excerpt carried by this very message. Never
     // consult the timeline's resolved reply, which can contain private text.
-    if (answer != message.body() && !answer.trimmed().isEmpty() && !messageReply(message).text.isEmpty())
+    if (answer != message.body() && !answer.trimmed().isEmpty() && !reply.quote.text.isEmpty())
         return message.body();
     return answer;
 }

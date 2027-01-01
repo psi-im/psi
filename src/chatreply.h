@@ -2,7 +2,9 @@
 #ifndef CHATREPLY_H
 #define CHATREPLY_H
 #include <QDateTime>
+#include <QList>
 #include <QMetaType>
+#include <QPair>
 #include <QString>
 
 namespace XMPP {
@@ -28,7 +30,14 @@ struct ChatReply {
 };
 Q_DECLARE_METATYPE(ChatReply)
 
-ChatReply messageReply(const XMPP::Message &);
+struct ParsedMessageReply {
+    ChatReply              quote;
+    QList<QPair<int, int>> ranges; // Sorted, merged UTF-16 intervals in the original body.
+    QString                bodyWithoutQuote(QString body) const;
+};
+
+ParsedMessageReply parseMessageReply(const XMPP::Message &);
+inline ChatReply messageReply(const XMPP::Message &message) { return parseMessageReply(message).quote; }
 QString   messageReplyBody(const XMPP::Message &);
 void      applyMessageReply(XMPP::Message &, const ChatReply &);
 // Recognizes a leading plain-text quote ("> Nick:" then "> line"...), as sent

@@ -526,6 +526,20 @@ private slots:
         QCOMPARE(quote.text, QString("first\nsecond"));
     }
 
+    void adjacentReplyRangesUseTheSameUnicodeOffsetsForQuoteAndAnswer()
+    {
+        Message message;
+        message.setBody(QString::fromUtf8("> 🦊\nanswer"));
+        message.setReply({ {}, "target" });
+        message.setFallbacks({ { "urn:xmpp:reply:0", { { 2, 4 }, { 0, 2 }, { 0, 999 } }, {} } });
+        const auto parsed = parseMessageReply(message);
+        QCOMPARE(parsed.ranges.size(), 1);
+        QCOMPARE(parsed.ranges.first(), qMakePair(0, 5));
+        QCOMPARE(parsed.quote.text, QString::fromUtf8("🦊"));
+        QCOMPARE(parsed.bodyWithoutQuote(message.body()), QString("answer"));
+        QCOMPARE(MessageForward::sourceText(message, false, false), message.body());
+    }
+
     void invalidFallbackDoesNotEraseMessageAndOverlapsAreMerged()
     {
         Message message;

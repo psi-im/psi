@@ -88,6 +88,11 @@ private slots:
             QCOMPARE(files.last().disposition(), StatelessFileSharing::Disposition::Inline);
             const auto ranges = received.bodyFallbacks(StatelessFileSharing::NS);
             QCOMPARE(ranges.size(), 3);
+            const auto offsets = received.bodyFallbackRangesUtf16(StatelessFileSharing::NS);
+            QCOMPARE(offsets.size(), 3);
+            QCOMPARE(offsets.at(1).second, offsets.at(2).first);
+            QCOMPARE(expected.mid(offsets.at(1).first, offsets.at(1).second - offsets.at(1).first), b);
+            QCOMPARE(expected.mid(offsets.at(2).first, offsets.at(2).second - offsets.at(2).first), a);
             QCOMPARE(ranges.first().start, pos - 1);
             QCOMPARE(ranges.first().end, pos - 1 + a.size());
             QCOMPARE(ranges.last().start, ranges.at(1).end);
