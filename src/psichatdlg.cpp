@@ -1333,7 +1333,7 @@ void PsiChatDlg::updateJidWidget(const QList<UserListItem *> &ul, int status, bo
         if (!u)
             return;
         UserResourceList resList  = u->userResourceList();
-        const QString    name     = u->name();
+        const QString    name     = u->displayNick();
         QComboBox       *jidCombo = ui_.le_jid;
         if (!u->isPrivate()) {
             // If no conference private chat
@@ -1428,7 +1428,7 @@ void PsiChatDlg::updateJidWidget(const QList<UserListItem *> &ul, int status, bo
             //-
             jidCombo->setCurrentIndex(0);
         }
-        jidCombo->setToolTip(jidCombo->currentText());
+        jidCombo->setToolTip(Qt::convertFromPlainText(jidCombo->currentText()));
     }
 }
 

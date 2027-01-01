@@ -1523,6 +1523,17 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
     // Apply retractions before replacements from the same notification.
     connect(d->client->pubSubManager(), &PubSubManager::eventReceived, this,
             [this](const Jid &service, const PubSubEvent &event) {
+                if (event.node() == QLatin1String("http://jabber.org/protocol/nick")) {
+                    // XEP-0163 notifications originate from the owner's bare JID.
+                    if (!service.isValid() || !service.resource().isEmpty())
+                        return;
+                    if (!service.compare(jid(), false)) {
+                        auto *contact = d->userList.find(service);
+                        if (contact && contact->applyNickname(event))
+                            cpUpdate(*contact);
+                        return;
+                    }
+                }
                 if (event.type() != PubSubEvent::Type::Items)
                     return;
                 if (!event.retractions().isEmpty()) {

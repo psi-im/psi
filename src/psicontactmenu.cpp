@@ -483,7 +483,7 @@ void PsiContactMenu::Private::inviteToGroupchat(PsiAccount *account, QString gro
         return;
     account->actionInvite(contact_->jid(), groupchat);
     QMessageBox::information(nullptr, tr("Invitation"),
-                             tr("Sent groupchat invitation to <b>%1</b>.").arg(contact_->name()));
+                             tr("Sent groupchat invitation to <b>%1</b>.").arg(contact_->name().toHtmlEscaped()));
 }
 
 void PsiContactMenu::Private::setContactGroup(QString group)
@@ -521,7 +521,7 @@ void PsiContactMenu::Private::addAuth()
         contact_->account()->actionAdd(j);
 
     QMessageBox::information(nullptr, tr("Add"),
-                             tr("Added/Authorized <b>%1</b> to the contact list.").arg(contact_->name()));
+                             tr("Added/Authorized <b>%1</b> to the contact list.").arg(contact_->name().toHtmlEscaped()));
 }
 
 void PsiContactMenu::Private::receiveIncomingEvent()
@@ -585,7 +585,7 @@ void PsiContactMenu::Private::authResend()
     if (!contact_)
         return;
     contact_->account()->actionAuth(contact_->jid());
-    QMessageBox::information(nullptr, tr("Authorize"), tr("Sent authorization to <b>%1</b>.").arg(contact_->name()));
+    QMessageBox::information(nullptr, tr("Authorize"), tr("Sent authorization to <b>%1</b>.").arg(contact_->name().toHtmlEscaped()));
 }
 
 void PsiContactMenu::Private::authRerequest()
@@ -594,7 +594,7 @@ void PsiContactMenu::Private::authRerequest()
         return;
     contact_->account()->actionAuthRequest(contact_->jid());
     QMessageBox::information(nullptr, tr("Authorize"),
-                             tr("Rerequested authorization from <b>%1</b>.").arg(contact_->name()));
+                             tr("Rerequested authorization from <b>%1</b>.").arg(contact_->name().toHtmlEscaped()));
 }
 
 void PsiContactMenu::Private::authRemove()
@@ -604,7 +604,7 @@ void PsiContactMenu::Private::authRemove()
 
     int n = QMessageBox::information(
         nullptr, tr("Remove"),
-        tr("Are you sure you want to remove authorization from <b>%1</b>?").arg(contact_->name()),
+        tr("Are you sure you want to remove authorization from <b>%1</b>?").arg(contact_->name().toHtmlEscaped()),
         QMessageBox::Yes | QMessageBox::No);
 
     if (n == 0)

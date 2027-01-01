@@ -405,7 +405,7 @@ QVariant ContactListItem::value(int role) const
             Q_ASSERT(_contact);
             switch (role) {
             case Qt::EditRole:
-                res = _contact->name();
+                res = _contact->userListItem().name();
                 break;
             case Qt::DisplayRole:
                 res = _contact->name();
