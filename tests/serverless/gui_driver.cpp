@@ -1637,16 +1637,27 @@ public:
                 fail("Chat disappeared");
                 return;
             }
-            if (!otrRenderedMessages().contains(alice ? reply : first))
-                return;
             if (alice && !pgp && !otr) {
+                // Replaced timeline widgets live until deleteLater runs. Count only
+                // actual, visible message bodies, excluding any preview copies.
+                const auto bodies = visibleRoomBodies().join(QLatin1Char('\n'));
+                if (!bodies.contains(reply))
+                    return;
                 auto *edit = composer(chat);
-                if (!edit || edit->toPlainText() != draft || otrRenderedMessages().count(first) != 1) {
-                    fail("Retry changed the next draft or duplicated the original OMEMO message");
+                if (!edit || edit->toPlainText() != draft) {
+                    fail("Retry changed the next OMEMO draft");
+                    return;
+                }
+                const int copies = bodies.count(first);
+                if (copies != 1) {
+                    qCritical("UI-PROBE OMEMO RETRY visible copies=%d", copies);
+                    fail("Expected exactly one original OMEMO message after retry");
                     return;
                 }
                 edit->clear();
                 qInfo("UI-PROBE OMEMO EXPLICIT RETRY");
+            } else if (!otrRenderedMessages().contains(alice ? reply : first)) {
+                return;
             }
             auto *menu = encryptionMenu(chat);
             if (!menu || !QMetaObject::invokeMethod(menu, "aboutToShow", Qt::DirectConnection)
