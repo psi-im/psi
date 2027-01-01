@@ -163,6 +163,9 @@ public:
                      (o.state & QStyle::State_Selected) ? palette.color(QPalette::Highlight)
                                                         : palette.color(QPalette::Base));
 
+        const int margin = 6 * computeScaleFactor(view);
+        rect.adjust(margin, 0, -margin, 0);
+
         if (showAvatar_) {
             QPixmap ava = index.data(GCUserModel::AvatarRole).value<QPixmap>();
             if (ava.isNull()) {
@@ -174,12 +177,11 @@ public:
             avaRect.setHeight(ava.height());
             if (!avatarAtLeft_) {
                 avaRect.moveTopRight(rect.topRight());
-                avaRect.translate(-1, 1);
                 rect.setRight(avaRect.left() - gap);
             } else {
-                avaRect.translate(1, 1);
                 rect.setLeft(avaRect.right() + gap);
             }
+            avaRect.translate(0, 1);
             mp->drawPixmap(avaRect, ava);
         }
 
@@ -195,7 +197,7 @@ public:
                 statusRect = status.rect();
             }
             statusRect.moveTop(rect.top() + (rect.height() - statusRect.height()) / 2);
-            statusRect.moveLeft(rect.left() + 2);
+            statusRect.moveLeft(rect.left());
             mp->drawImage(statusRect, status);
             rect.setLeft(statusRect.right() + gap);
         }
