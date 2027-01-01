@@ -57,6 +57,7 @@ private:
     struct InlineObjectHit {
         QTextCharFormat format;
         QRectF rect;
+        bool inGrid = false;
     };
     std::optional<InlineObjectHit> objectHitAt(const QPoint &point) const;
 
