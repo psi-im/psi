@@ -40,6 +40,11 @@
       </spacer>
      </item>
      <item>
+      <widget class="QPushButton" name="fileLogging">
+       <property name="text"><string>File logging...</string></property>
+      </widget>
+     </item>
+     <item>
       <widget class="QCheckBox" name="onTop">
        <property name="text"><string>Always on top</string></property>
       </widget>
@@ -149,7 +154,7 @@
    </item>
    <item>
     <widget class="QLabel" name="outputNotice">
-     <property name="text"><string>Output may contain private data from all accounts. Capture stops on close. The log keeps up to 5,000 lines.</string></property>
+     <property name="text"><string>Output may contain private data from all accounts. Live display stops on close. File logging is independent. The log keeps up to 5,000 lines.</string></property>
      <property name="wordWrap"><bool>true</bool></property>
     </widget>
    </item>
