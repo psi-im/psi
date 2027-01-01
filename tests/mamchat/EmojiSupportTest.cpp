@@ -22,6 +22,7 @@
 #include <QSet>
 #include <QFont>
 #include <QKeyEvent>
+#include <QTextBlock>
 #include <QTextBoundaryFinder>
 #include <QTextCharFormat>
 #include <QTextEdit>
@@ -519,6 +520,41 @@ private slots:
         check(QStringLiteral(R"(name="psi/xmpp" valign="middle")"), 13, QSizeF(17, 17), QTextCharFormat::AlignMiddle);
         check(QStringLiteral(R"(name="test/wide-svg" height="32")"), 12, QSizeF(64, 32), QTextCharFormat::AlignNormal);
         check(QStringLiteral(R"(name="avatars/test" max-width="64")"), 12, QSizeF(64, 64), QTextCharFormat::AlignNormal);
+        pack.removeFromFactory();
+    }
+
+    void tooltipIconColumn()
+    {
+        // Exercise the graphic fallback even on hosts with an emoji font.
+        Iconset pack;
+        PsiIcon badge;
+        badge.setName(QStringLiteral("test/affiliation"));
+        QPixmap pixmap(16, 16);
+        pixmap.fill(Qt::green);
+        badge.setImpix(Impix(pixmap));
+        pack.setIcon(badge.name(), badge);
+        pack.addToFactory();
+
+        QTextDocument doc;
+        QFont font;
+        font.setPixelSize(12);
+        doc.setDefaultFont(font);
+        doc.setDocumentMargin(0);
+        PsiRichText::install(&doc);
+        const auto details = QStringLiteral("<div style='white-space:pre'>Role: participant</div>"
+                                            "<div style='white-space:pre'>Affiliation: registered member of a room "
+                                            "with a long localized name</div>");
+        const auto html = QStringLiteral("<qt><table cellspacing='3'><tr><td><div>Client</div>"
+                                         "<div style='white-space:normal'>%1</div></td></tr></table></qt>");
+        PsiRichText::setText(&doc, html.arg(TooltipIcon::detailTable(badge.name(), details)));
+        doc.adjustSize();
+        PsiRichText::ensureTextLayouted(&doc, int(doc.idealWidth()) + 2);
+        const auto icon = doc.find(QString(QChar::ObjectReplacementCharacter));
+        const auto role = doc.find(QStringLiteral("Role:"));
+        QVERIFY(!icon.isNull() && !role.isNull());
+        const auto iconRect = doc.documentLayout()->blockBoundingRect(icon.block());
+        const auto roleRect = doc.documentLayout()->blockBoundingRect(role.block());
+        QVERIFY(roleRect.left() >= iconRect.left() + pixmap.width());
         pack.removeFromFactory();
     }
 

@@ -28,6 +28,14 @@ inline QString tag(const QString &name)
     return QStringLiteral(R"(<icon name="%1">)").arg(name.toHtmlEscaped());
 }
 
+// Qt 5 can collapse a wrappable icon column to one pixel when the adjacent
+// text determines the table width. Keep the icon and its trailing space together.
+inline QString detailTable(const QString &iconName, const QString &detailsHtml)
+{
+    return QStringLiteral("<table cellspacing='0'><tr><td style='white-space:pre'>%1 </td><td>%2</td></tr></table>")
+        .arg(tag(iconName), detailsHtml);
+}
+
 // Keep the named SVG for normal status icons. A transport or contact can
 // override the same name with different artwork, so embed that frame.
 inline QString statusTag(const PsiIcon &icon, const QFont &font)

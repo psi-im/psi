@@ -518,10 +518,18 @@ QString UserListItem::makeBareTip(bool trim, bool doLinkify, const QString &room
 
     // User Geolocation
     if (!geoLocation().isNull()
-        && PsiOptions::instance()->getOption("options.ui.contactlist.tooltip.geolocation").toBool())
-        str += QString("<div style='white-space:pre'><table cellspacing=\"0\"><tr><td><%1=\"%2\"> "
-                       "</td><td><div>%3</div></td></tr></table></div>")
-                   .arg(imgTag, "pep/geolocation", TextUtil::escape(geoLocation().toString().trimmed()));
+        && PsiOptions::instance()->getOption("options.ui.contactlist.tooltip.geolocation").toBool()) {
+        const auto location = TextUtil::escape(geoLocation().toString().trimmed());
+        const auto details  = QStringLiteral("<div>%1</div>").arg(location);
+        str += QStringLiteral("<div style='white-space:pre'>%1</div>")
+                   .arg(TooltipIcon::detailTable(QStringLiteral("pep/geolocation"), details));
+    }
+
+    const auto statusRow = [](const QString &head, const QString &body) {
+        const auto details = QStringLiteral("<div><u>%1</u>: %2</div>").arg(head, body);
+        return QStringLiteral("<div class='layer2'>%1</div>")
+            .arg(TooltipIcon::detailTable(QStringLiteral("psi/action_templates_edit"), details));
+    };
 
     // resources
     if (!userResourceList().isEmpty()) {
@@ -598,15 +606,14 @@ QString UserListItem::makeBareTip(bool trim, bool doLinkify, const QString &room
                     aff = "affiliation/noaffiliation";
 
                 if (r.status().mucItem().role() != MUCItem::NoRole) {
-                    str += QString(R"(<div class='layer2'><table cellspacing="0"><tr><td>%1 </td><td>)")
-                               .arg(TooltipIcon::tag(aff));
-                    str += QString("<div style='white-space:pre'>")
-                        + QObject::tr("Role: %1").arg(MUCManager::roleToString(r.status().mucItem().role()))
-                        + QString("</div>");
-                    str += QString("<div style='white-space:pre'>")
-                        + QObject::tr("Affiliation: %1")
-                              .arg(MUCManager::affiliationToString(r.status().mucItem().affiliation()))
-                        + QString("</div></td></tr></table></div>");
+                    const auto role = QObject::tr("Role: %1")
+                                          .arg(MUCManager::roleToString(r.status().mucItem().role()));
+                    const auto affiliation = QObject::tr("Affiliation: %1").arg(MUCManager::affiliationToString(a));
+                    const auto details = QStringLiteral("<div style='white-space:pre'>%1</div>"
+                                                        "<div style='white-space:pre'>%2</div>")
+                                             .arg(role, affiliation);
+                    str += QStringLiteral("<div class='layer2'>%1</div>")
+                               .arg(TooltipIcon::detailTable(aff, details));
                 }
             }
 
@@ -633,9 +640,7 @@ QString UserListItem::makeBareTip(bool trim, bool doLinkify, const QString &room
                 if (!doLinkify && PsiOptions::instance()->getOption("options.ui.chat.legacy-formatting").toBool())
                     s = TextUtil::legacyFormat(s);
 
-                str += QString("<div class='layer2'><table cellspacing=\"0\"><tr><td><%1=\"%2\"> "
-                               "</td><td><div><u>%3</u>: %4</div></td></tr></table></div>")
-                           .arg(imgTag, "psi/action_templates_edit", head, s);
+                str += statusRow(head, s);
             }
         }
     } else {
@@ -667,9 +672,7 @@ QString UserListItem::makeBareTip(bool trim, bool doLinkify, const QString &room
                 if (doLinkify)
                     s = TextUtil::linkify(s);
             }
-            str += QString("<div class='layer2'><table cellspacing=\"0\"><tr><td><%1=\"%2\"> </td><td><div><u>%3</u>: "
-                           "%4</div></td></tr></table></div>")
-                       .arg(imgTag, "psi/action_templates_edit", head, s);
+            str += statusRow(head, s);
         }
     }
 
