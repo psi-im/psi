@@ -28,3 +28,24 @@ int macosCommonFirstWeekday()
     firstDay        = ([cal firstWeekday] + 5) % 7 + 1;
     return firstDay;
 }
+
+void macosSetDefaultXmppHandler()
+{
+    NSBundle *bundle = [NSBundle mainBundle];
+    if (@available(macOS 12.0, *)) {
+        [[NSWorkspace sharedWorkspace] setDefaultApplicationAtURL:[bundle bundleURL]
+                                            toOpenURLsWithScheme:@"xmpp"
+                                               completionHandler:^(NSError *error) {
+            if (error) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    [[NSApplication sharedApplication] presentError:error];
+                });
+            }
+        }];
+    } else if ([bundle bundleIdentifier]) {
+        OSStatus result = LSSetDefaultHandlerForURLScheme(CFSTR("xmpp"), (__bridge CFStringRef)[bundle bundleIdentifier]);
+        if (result != noErr)
+            [[NSApplication sharedApplication] presentError:[NSError errorWithDomain:NSOSStatusErrorDomain
+                                                                                code:result userInfo:nil]];
+    }
+}

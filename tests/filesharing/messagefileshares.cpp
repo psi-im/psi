@@ -221,6 +221,43 @@ private slots:
         }
     }
 
+    void multipleMediaLinksKeepOriginalRanges()
+    {
+        const auto image = QStringLiteral("https://example.org/picture.png?sig=a%2Bb&n=2");
+        const auto video = QStringLiteral("https://example.org/clip.mp4#t=5");
+        const auto body = QStringLiteral("📷  ") + image + QStringLiteral("\t\r\n\u00a0\u2003") + video
+            + QStringLiteral(" caption https://example.org/page\n") + image;
+        Message message;
+        message.setBody(body);
+        QVERIFY(!MessageFileShares::addMediaLinkOob(message));
+        QVERIFY(MessageFileShares::collect(message).files.isEmpty());
+        const auto files = MessageFileShares::forDisplay(message).files;
+        QCOMPARE(files.size(), 3);
+        int offset = 0;
+        const QStringList urls { image, video, image };
+        for (int i = 0; i < files.size(); ++i) {
+            const auto &file = files.at(i);
+            const auto &ref = file.reference;
+            const auto expected = urls.at(i);
+            QCOMPARE(ref.uri(), expected);
+            QCOMPARE(ref.begin(), body.indexOf(expected, offset));
+            QCOMPARE(ref.end(), ref.begin() + int(expected.size()) - 1);
+            QCOMPARE(file.manualFetch, expected == video);
+            QVERIFY(file.previewOnly);
+            offset = ref.end() + 1;
+        }
+        QCOMPARE(message.body(), body);
+        message.setBody(image + QStringLiteral("\u2003") + video);
+        QVERIFY(!MessageFileShares::addMediaLinkOob(message));
+        QCOMPARE(MessageFileShares::forDisplay(message).files.size(), 2);
+        message.setBody(image + QStringLiteral(" https://example.org/page https://user:pass@host/video.mp4"));
+        QCOMPARE(MessageFileShares::forDisplay(message).files.size(), 1);
+        message.addFileSharing(sharing({ image }, false));
+        const auto explicitFiles = MessageFileShares::forDisplay(message).files;
+        QCOMPARE(explicitFiles.size(), 1);
+        QVERIFY(!explicitFiles.first().previewOnly);
+    }
+
     void standaloneVideoDoesNotOverrideTextOrProtocolPolicy()
     {
         for (const auto &body : { "Watch https://example.org/movie.mp4", "https://example.org/movie.mp4 caption",

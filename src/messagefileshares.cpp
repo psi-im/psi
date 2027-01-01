@@ -19,14 +19,18 @@ namespace {
 
     // A filename hint is enough to offer a preview. Do not probe arbitrary
     // URLs or promote links embedded in prose to file announcements.
-    MediaLink standaloneMedia(const XMPP::Message &message, const QString &text)
+    QUrl httpLink(QStringView text)
     {
-        if ((!text.startsWith(QLatin1String("https://"), Qt::CaseInsensitive)
-             && !text.startsWith(QLatin1String("http://"), Qt::CaseInsensitive))
-            || hasFileShares(message))
-            return MediaLink::None;
-        const auto url = OobMediaPolicy::normalizedHttpSource(text);
-        if (!url.isValid() || !url.userInfo().isEmpty() || url.fileName().isEmpty())
+        if (!text.startsWith(QLatin1String("https://"), Qt::CaseInsensitive)
+            && !text.startsWith(QLatin1String("http://"), Qt::CaseInsensitive))
+            return {};
+        const auto url = OobMediaPolicy::normalizedHttpSource(text.toString());
+        return url.userInfo().isEmpty() ? url : QUrl();
+    }
+
+    MediaLink mediaKind(const QUrl &url)
+    {
+        if (!url.isValid() || url.fileName().isEmpty())
             return MediaLink::None;
         const auto mime = QMimeDatabase().mimeTypeForFile(url.fileName(), QMimeDatabase::MatchExtension).name();
         if (mime.startsWith(QLatin1String("image/")))
@@ -424,7 +428,8 @@ Result collect(const XMPP::Message &message)
 bool addMediaLinkOob(XMPP::Message &message)
 {
     const auto text = message.body().trimmed();
-    if (standaloneMedia(message, text) == MediaLink::None)
+    if (hasFileShares(message) || std::any_of(text.cbegin(), text.cend(), [](QChar c) { return c.isSpace(); })
+        || mediaKind(httpLink(text)) == MediaLink::None)
         return false;
     // Preserve the complete original URL, including signed query strings.
     message.urlAdd(XMPP::Url(text));
@@ -438,17 +443,38 @@ Result forDisplay(const XMPP::Message &message)
     // A body-only client may omit XEP-0066. Do not alter stored protocol
     // ordinals or reinterpret a rejected attachment as an ordinary URL.
     if (result.files.isEmpty()) {
-        const auto text = body.trimmed();
-        const auto kind = standaloneMedia(message, text);
-        if (kind != MediaLink::None) {
+        if (hasFileShares(message))
+            return result;
+
+        // Keep inclusive UTF-16 positions in the original body, including
+        // repeated URLs and arbitrary Unicode whitespace between links.
+        int links = 0;
+        for (int pos = 0; pos < body.size();) {
+            if (body.at(pos).isSpace()) {
+                ++pos;
+                continue;
+            }
+            const int start = pos;
+            while (pos < body.size() && !body.at(pos).isSpace())
+                ++pos;
+            const auto token = QStringView(body).mid(start, pos - start);
+            const auto url = httpLink(token);
+            if (!url.isValid())
+                continue;
+            ++links;
+            const auto kind = mediaKind(url);
+            if (kind == MediaLink::None)
+                continue;
             FileShare preview;
-            preview.reference = XMPP::Reference(XMPP::Reference::Data, text);
-            const int at = body.indexOf(text);
-            preview.reference.setRange(at, at + int(text.size()) - 1);
+            preview.reference = XMPP::Reference(XMPP::Reference::Data, token.toString());
+            preview.reference.setRange(start, pos - 1);
             preview.manualFetch = kind == MediaLink::Player;
             preview.previewOnly = true;
             result.files.append(preview);
         }
+        // Preserve the existing single-link-in-prose behavior.
+        if (links == 1 && !result.files.isEmpty() && body.trimmed() != result.files.first().reference.uri())
+            result.files.clear();
         return result;
     }
     for (auto it = result.files.begin(); it != result.files.end();) {

@@ -180,7 +180,8 @@ void ChatMediaViewerSource::setFilter(MediaFilter filter)
 }
 void ChatMediaViewerSource::refresh()
 {
-    if (liveMode_) {
+    if (liveMode_ || (!browser_ && !loadedFiles_.isEmpty())) {
+        liveMode_ = true;
         refreshLive();
         return;
     }
@@ -725,8 +726,8 @@ void ChatMediaViewerSource::install(MamChatWidget *chat, PsiAccount *account, co
     chat->setMediaOpenHandler([acc, manager, key, currentChat](const QImage &image, const QString &path,
                                                                 const QString &source, qint64 position,
                                                                 bool fullscreen) {
-        auto loaded = key.room && currentChat ? currentChat->loadedMediaItems()
-                                              : QList<QPointer<FileSharingItem>> {};
+        // Body-only previews have no attachment row in the history index.
+        auto loaded = currentChat ? currentChat->loadedMediaItems() : QList<QPointer<FileSharingItem>> {};
         auto viewer = acc && manager && !source.isEmpty()
             ? new ChatMediaViewerSource(manager, acc, key, source, image, path, position, std::move(loaded))
             : nullptr;

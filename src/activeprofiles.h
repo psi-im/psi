@@ -38,7 +38,7 @@ public:
 
     bool recvNextEvent(const QString &profile) const;
     bool setStatus(const QString &profile, const QString &status, const QString &message) const;
-    bool openUri(const QString &profile, const QString &uri) const;
+    bool openUri(const QString &profile, const QString &uri, const QString &account) const;
     bool raise(const QString &profile, bool withUI) const;
     bool quit(const QString &profile) const;
 
@@ -47,7 +47,7 @@ public:
 signals:
     void recvNextEventRequested();
     void setStatusRequested(const QString &status, const QString &message);
-    void openUriRequested(const QString &uri);
+    void openUriRequested(const QString &uri, const QString &account);
     void raiseRequested();
     void quitRequested();
 

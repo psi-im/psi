@@ -31,6 +31,16 @@ try {
     }
 
     $launcher = Join-Path $installDir 'PsiLauncher.exe'
+    $brand = if ($PsiPlus) { 'Psi+' } else { 'Psi' }
+    $progId = if ($PsiPlus) { 'PsiPlus.XMPP' } else { 'Psi.XMPP' }
+    $software = 'HKCU:\Software'
+    $caps = (Get-Item "$software\RegisteredApplications").GetValue($brand)
+    if ($caps -ne "Software\psi-im.org\$brand\Capabilities" -or
+        (Get-Item "HKCU:\$caps\URLAssociations").GetValue('xmpp') -ne $progId) {
+        throw "Missing XMPP capability for $brand"
+    }
+    $command = (Get-Item "$software\Classes\$progId\shell\open\command").GetValue('')
+    if ($command -ne ('"{0}" --uri="%1"' -f $launcher)) { throw "Unexpected XMPP handler: $command" }
     $identity = (Get-Content (Join-Path $installDir 'current.version') -Raw).Trim()
     $runtime = Join-Path $installDir "versions/$identity/Psi/bin"
     $processName = if ($PsiPlus) { 'psi-plus' } else { 'psi' }

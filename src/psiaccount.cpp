@@ -24,6 +24,7 @@
  */
 
 #include "contactsettings.h"
+#include "mucroomaddress.h"
 #include "historyhints.h"
 #include "psiaccount.h"
 #include "Certificates/CertificateDisplayDialog.h"
@@ -5591,7 +5592,7 @@ void PsiAccount::actionUnassignPgpKey(const Jid &j)
     }
 }
 
-void PsiAccount::openUri(const QUrl &uriToOpen)
+void PsiAccount::openUri(const QUrl &uriToOpen, bool joinImmediately)
 {
     // entity
     QString path = uriToOpen.path();
@@ -5618,7 +5619,17 @@ void PsiAccount::openUri(const QUrl &uriToOpen)
         actionJoin(entity, uri.queryItemValue("password"));
         // jid
     } else if (querytype == "join") {
-        actionJoin(entity, uri.queryItemValue("password"));
+        if (joinImmediately) {
+            const auto room = MucRoomAddress::parse(uriToOpen.toString(QUrl::FullyEncoded));
+            if (!room.jid.isValid()) {
+                QMessageBox::warning(nullptr, tr("Invalid URI"), tr("Invalid conference address."));
+                return;
+            }
+            actionJoin(ConferenceBookmark(QString(), Jid(room.jid.bare()), ConferenceBookmark::Never,
+                                          room.jid.resource(), room.password), true);
+        } else {
+            actionJoin(entity, uri.queryItemValue("password", QUrl::FullyDecoded));
+        }
     } else if (querytype == "message") {
         QString subject = uri.queryItemValue("subject", QUrl::FullyDecoded);
         QString body    = uri.queryItemValue("body", QUrl::FullyDecoded);

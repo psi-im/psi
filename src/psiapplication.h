@@ -44,10 +44,14 @@ public:
     QString preferredColorMode() const;
 
 #ifdef Q_OS_MACOS
+    QStringList takeXmppLinks();
     bool macEventFilter(EventHandlerCallRef, EventRef);
 #endif
 
 signals:
+#ifdef Q_OS_MACOS
+    void xmppLinkReceived();
+#endif
     void dockActivated();
     void applicationPaletteChanged();
 
@@ -55,6 +59,9 @@ protected:
     bool event(QEvent *event) override;
 
 private:
+#ifdef Q_OS_MACOS
+    QStringList pendingXmppLinks_;
+#endif
     void init(bool GUIenabled);
     void schedulePaletteNotification(bool afterSystemThemeChange = false);
 

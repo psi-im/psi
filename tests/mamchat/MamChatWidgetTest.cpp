@@ -5256,6 +5256,52 @@ private slots:
         QVERIFY(body.heightForWidth(500) >= 140 + 2 * body.fontMetrics().height());
     }
 
+    void videoTilesUseViewerAndKeepLinks()
+    {
+        FileSharingDeviceOpener opener;
+        opener.accounts.insert(QStringLiteral("account-a"), &opener);
+        FileSharingItem image(QStringLiteral("image/png")), video(QStringLiteral("video/mp4"));
+        image.preview_ = QImage(240, 140, QImage::Format_RGB32);
+        image.preview_.fill(Qt::green);
+        video.source_ = QUrl(QStringLiteral("https://example.org/movie.mp4?sig=a%2Bb"));
+        video.cached_ = false;
+        opener.items.insert(QStringLiteral("photo"), &image);
+        opener.items.insert(QStringLiteral("movie"), &video);
+
+        ChatMessageText body;
+        body.setMediaOpener(&opener);
+        QUrl opened;
+        body.setVideoOpenHandler([&opened](const QUrl &url, qint64, bool) {
+            opened = url;
+            return true;
+        });
+        const auto photo = QStringLiteral("<share id=\"photo\" account=\"account-a\"/>");
+        const auto movie = QStringLiteral("<share id=\"movie\" account=\"account-a\"/>");
+        body.setRichText(photo + QStringLiteral("&nbsp;<br/>") + movie + QStringLiteral(" caption ")
+                         + movie + QStringLiteral(" ") + movie);
+        auto *doc = body.document();
+        QCOMPARE(doc->blockCount(), 3);
+        QCOMPARE(doc->begin().text(), QString(QChar::ObjectReplacementCharacter));
+        QCOMPARE(doc->begin().next().text().trimmed(), QStringLiteral("caption"));
+        QCOMPARE(doc->lastBlock().text(), QString(QChar::ObjectReplacementCharacter));
+        body.resize(520, body.heightForWidth(520) + 4);
+        body.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&body));
+        Psi::ImageGridLayout::Options options;
+        options.maxWidth = qMin(options.maxWidth, int(doc->textWidth()));
+        const auto grid = Psi::ImageGridLayout::calculate({image.preview_.size(), QSize(320, 180)}, options);
+        const QPoint origin = body.cursorRect(QTextCursor(doc)).topLeft();
+        const QPoint point = origin + grid.items.at(1).center();
+        QVERIFY(body.imageAt(origin + grid.items.first().center()));
+        QVERIFY(!body.imageAt(point));
+        QVERIFY(body.objectAt(point));
+        QCOMPARE(body.objectAt(point)->stringProperty(PsiTextView::VideoLink), video.source_.toString(QUrl::FullyEncoded));
+        QVERIFY(opened.isEmpty());
+        QCOMPARE(opener.opens, 0);
+        QTest::mouseClick(body.viewport(), Qt::LeftButton, Qt::NoModifier, point);
+        QCOMPARE(opened, QUrl(QStringLiteral("share:movie?account=account-a")));
+    }
+
     void adjacentLargeImagesUseResponsiveGrid()
     {
         FileSharingDeviceOpener opener;
@@ -5411,6 +5457,24 @@ private slots:
                 }
             }
         }
+    }
+
+    void repeatedPendingImagesJoinGallery()
+    {
+        FileSharingDeviceOpener opener;
+        FileSharingItem photo(QStringLiteral("image/png"));
+        photo.cached_ = false;
+        photo.preview_ = QImage(24, 24, QImage::Format_RGB32);
+        photo.preview_.fill(Qt::red);
+        opener.items.insert(QStringLiteral("photo"), &photo);
+        ChatMessageText body;
+        body.setMediaOpener(&opener);
+        const auto tag = QStringLiteral("<share id=\"photo\" auto=\"1048576\"/>");
+        body.setRichText(tag + QStringLiteral("<br/><br/>") + tag);
+        QCOMPARE(body.toPlainText().count(QStringLiteral("test.7z")), 2);
+        photo.cached_ = true;
+        emit photo.downloadFinished();
+        QTRY_COMPARE(body.toPlainText(), QString(QChar::ObjectReplacementCharacter));
     }
 
     void galleryIncludesImagesDecodedLater()

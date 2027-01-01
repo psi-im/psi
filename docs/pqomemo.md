@@ -24,7 +24,7 @@ before redistributing a build with PQ enabled.
    its owner over a trusted independent channel. Tick only verified devices and
    save. For additional devices on your account, load your own bare address and
    verify the other devices as well.
-3. Select **PQ-OMEMO2** in the encryption menu and exchange messages in both
+3. Select **PQ-OMEMO** in the encryption menu and exchange messages in both
    directions. An unknown or changed device blocks sending until verified.
    To revoke trust, clear the relevant checkbox and save.
 4. Lock one device. Sending with that method should fail. Unlock with the same

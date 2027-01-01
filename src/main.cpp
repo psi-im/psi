@@ -157,7 +157,8 @@ bool PsiMain::useActiveInstance()
 
         bool raise = true;
         if (cmdline.contains("uri")) {
-            ActiveProfiles::instance()->openUri(cmdline.value("profile"), cmdline.value("uri"));
+            ActiveProfiles::instance()->openUri(cmdline.value("profile"), cmdline.value("uri"),
+                                                cmdline.value("account"));
             raise = false;
         }
         if (cmdline.contains("status")) {
@@ -321,8 +322,19 @@ void PsiMain::sessionStart()
     }
     connect(pcon, SIGNAL(quit(int)), SLOT(sessionQuit(int)));
 
+#ifdef Q_OS_MACOS
+    auto *app = static_cast<PsiApplication *>(qApp);
+    auto deliverLinks = [app] {
+        const auto links = app->takeXmppLinks();
+        for (const auto &link : links)
+            emit ActiveProfiles::instance()->openUriRequested(link, QString());
+    };
+    connect(app, &PsiApplication::xmppLinkReceived, pcon, deliverLinks);
+    deliverLinks();
+#endif
+
     if (cmdline.contains("uri")) {
-        emit ActiveProfiles::instance() -> openUriRequested(cmdline.value("uri"));
+        emit ActiveProfiles::instance()->openUriRequested(cmdline.value("uri"), cmdline.take("account"));
         cmdline.remove("uri");
     }
     if (cmdline.contains("status") || cmdline.contains("status-message")) {
@@ -506,6 +518,13 @@ PSI_EXPORT_FUNC int main(int argc, char *argv[])
     PsiCli cli;
 
     QHash<QByteArray, QByteArray> cmdline = cli.parse(argc, argv, QList<QByteArray>() << "uri", &argc);
+
+    if (cmdline.contains("account")
+        && (cmdline.value("account").trimmed().isEmpty()
+            || (!cmdline.contains("uri") && !cmdline.contains("encuri")))) {
+        qWarning("--account requires a bare JID and must precede --uri");
+        return 1;
+    }
 
     if (cmdline.contains("uri")) {
 #ifdef URI_RESTART
