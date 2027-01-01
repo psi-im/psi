@@ -34,7 +34,6 @@ struct AccountIncomingMessage {
     XMPP::Message errorNotice() const;
     bool isRoomDecline() const;
     static bool isMarkedRoomPrivate(const XMPP::Message &message);
-    bool isReceivedRoomPrivateCarbon() const;
     // True for live direct messages carrying ordinary user text.
     bool isLiveDirectMessage() const;
     bool isPlaintextDirectMessage() const;

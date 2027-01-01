@@ -385,7 +385,6 @@ private slots:
         QVERIFY(pm.fromStanza(stanza));
         AccountIncomingMessage direct(pm);
         QVERIFY(direct.isMarkedRoomPrivate(pm));
-        QVERIFY(!direct.isReceivedRoomPrivateCarbon());
         direct.sendReceipt(&f.client);
         QTRY_COMPARE(f.stream.written.size(), 1);
         QCOMPARE(f.stream.written.first().attribute(QStringLiteral("to")), occupant);
@@ -400,7 +399,6 @@ private slots:
         outer.setForwarded(carbon);
         QVERIFY(!outer.hasMUCUser());
         AccountIncomingMessage copy(outer);
-        QVERIFY(copy.isReceivedRoomPrivateCarbon());
         QVERIFY(copy.content().normal);
         QCOMPARE(copy.message.displayJid().full(), occupant);
         QCOMPARE(copy.message.displayMessage().id(), QStringLiteral("second-private-id"));
@@ -413,13 +411,40 @@ private slots:
         carbon.setType(Forwarding::ForwardedCarbonsSent);
         outer.setForwarded(carbon);
         QVERIFY(AccountIncomingMessage::isMarkedRoomPrivate(outer));
-        QVERIFY(!AccountIncomingMessage(outer).isReceivedRoomPrivateCarbon());
-        auto ordinary = f.request();
-        ordinary.setType(Message::Type::Chat);
-        carbon.setType(Forwarding::ForwardedCarbonsReceived);
-        carbon.setMessage(ordinary);
-        outer.setForwarded(carbon);
-        QVERIFY(!AccountIncomingMessage(outer).isReceivedRoomPrivateCarbon());
+        AccountIncomingMessage(outer).sendReceipt(&f.client);
+        QCoreApplication::processEvents();
+        QCOMPARE(f.stream.written.size(), 1);
+    }
+
+    void onlyOriginalDeliveryGetsAReceipt()
+    {
+        Fixture f;
+        auto request = f.request();
+        request.setType(Message::Type::Chat);
+        const Jid other("alice@example.test/phone");
+        for (auto type : { Forwarding::ForwardedCarbonsReceived, Forwarding::ForwardedCarbonsSent,
+                           Forwarding::ForwardedMessage }) {
+            auto inner = request;
+            inner.setTo(other);
+            if (type == Forwarding::ForwardedCarbonsSent) {
+                inner.setFrom(other);
+                inner.setTo(request.from());
+            }
+            Forwarding copy;
+            copy.setType(type);
+            copy.setMessage(inner);
+            Message outer(f.client.jid());
+            outer.setFrom(Jid(f.client.jid().bare()));
+            outer.setForwarded(copy);
+            AccountIncomingMessage(outer).sendReceipt(&f.client);
+            QCoreApplication::processEvents();
+            QVERIFY(f.stream.written.isEmpty());
+        }
+
+        request.setTo(Jid(f.client.jid().bare()));
+        AccountIncomingMessage(request).sendReceipt(&f.client);
+        QTRY_COMPARE(f.stream.written.size(), 1);
+        QCOMPARE(f.stream.written.first().attribute("to"), request.from().full());
     }
 
     void bodylessInvitationDeclineComesFromRoom()
