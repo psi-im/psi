@@ -41,7 +41,7 @@ jobs:
     with:
       profile: legacy-win7
       arch: x86
-      package: ${{ !inputs.only_if_sdk_missing }}
+      package: ${{ !inputs.only_if_sdk_missing && github.event_name != 'pull_request' }}
       run_tests: true
       release_version: ${{ inputs.release_version || '' }}
       use_sdk_artifact: ${{ needs.sdk.result == 'success' }}

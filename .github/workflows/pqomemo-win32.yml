@@ -14,9 +14,4 @@ concurrency:
   cancel-in-progress: true
 jobs:
   win32:
-    uses: ./.github/workflows/windows-msys2-qt5-profile.yml
-    with:
-      profile: legacy-win7
-      arch: x86
-      package: false
-      run_tests: true
+    uses: ./.github/workflows/windows-win7-x86.yml
