@@ -27,6 +27,7 @@
 #include "psiiconset.h"
 #include "psioptions.h"
 #include "textutil.h"
+#include "tooltipicon.h"
 
 #include <QApplication>
 #include <QBuffer>
@@ -487,7 +488,7 @@ QString UserListItem::makeBareTip(bool trim, bool doLinkify, const QString &room
 
     // User Mood
     if (!mood().isNull()) {
-        str += QString("<div style='white-space:pre'><%1=\"mood/%2\"> ").arg(imgTag, mood().typeValue())
+        str += QString("<div style='white-space:pre'>%1 ").arg(TooltipIcon::tag("mood/" + mood().typeValue()))
             + QObject::tr("Mood") + ": " + mood().typeText();
         if (!mood().text().isEmpty())
             str += QString(" (") + TextUtil::escape(mood().text()) + QString(")");
@@ -496,7 +497,7 @@ QString UserListItem::makeBareTip(bool trim, bool doLinkify, const QString &room
 
     // User Activity
     if (!activity().isNull()) {
-        str += QString("<div style='white-space:pre'><%1=\"%2\"> ").arg(imgTag, activityIconName(activity()))
+        str += QString("<div style='white-space:pre'>%1 ").arg(TooltipIcon::tag(activityIconName(activity())))
             + QObject::tr("Activity") + ": " + activity().typeText();
         if (activity().specificType() != Activity::UnknownSpecific) {
             str += QString(" - ") + activity().specificTypeText();
@@ -609,8 +610,8 @@ QString UserListItem::makeBareTip(bool trim, bool doLinkify, const QString &room
                     aff = "affiliation/noaffiliation";
 
                 if (r.status().mucItem().role() != MUCItem::NoRole) {
-                    str += QString(R"(<div class='layer2'><table cellspacing="0"><tr><td><%1="%2"> </td><td>)")
-                               .arg(imgTag, aff);
+                    str += QString(R"(<div class='layer2'><table cellspacing="0"><tr><td>%1 </td><td>)")
+                               .arg(TooltipIcon::tag(aff));
                     str += QString("<div style='white-space:pre'>")
                         + QObject::tr("Role: %1").arg(MUCManager::roleToString(r.status().mucItem().role()))
                         + QString("</div>");

@@ -368,6 +368,16 @@ QSizeF TextIconHandler::intrinsicSize(QTextDocument *doc, int posInDocument, con
     auto propMaxWidth  = charFormat.property(TextIconFormat::IconMaxWidth);
     auto propMaxHeight = charFormat.property(TextIconFormat::IconMaxHeight);
 
+    // An SVG canvas is not a layout size. Fit inline symbols in one em,
+    // leaving smileys and explicitly sized objects (e.g. avatars) alone.
+    if (icon && !format.boolProperty(TextIconFormat::Smiley) && !propWidth.isValid() && !propHeight.isValid()
+        && !propMinWidth.isValid() && !propMinHeight.isValid() && !propMaxWidth.isValid() && !propMaxHeight.isValid()) {
+        const int side = QFontInfo(charFormat.font().resolve(doc->defaultFont())).pixelSize();
+        if (icon->isVector() || ret.width() > side || ret.height() > side)
+            ret.scale(QSizeF(side, side), Qt::KeepAspectRatio);
+        return ret;
+    }
+
     std::optional<int> width;
     std::optional<int> height;
     std::optional<int> minWidth;
@@ -477,11 +487,11 @@ void TextIconHandler::drawObject(QPainter *painter, const QRectF &rect, QTextDoc
         const bool smiley = format.boolProperty(TextIconFormat::Smiley);
         if (smiley && view_ && doc == view_->document())
             pixmap = frame(iconName, painter->worldTransform().mapRect(rect).toAlignedRect());
-        if (pixmap.isNull() && format.hasProperty(TextIconFormat::MessageHeight)) {
+        if (pixmap.isNull()) {
             // Render SVGs at the backing store resolution. Keep raster frames
             // at source resolution until the painter does the final downscale.
             const auto *icon = IconsetFactory::iconPtr(iconName);
-            if (icon) {
+            if (icon && (icon->isVector() || format.hasProperty(TextIconFormat::MessageHeight))) {
                 const auto pixels = (rect.size() * painter->device()->devicePixelRatioF()).toSize();
                 pixmap = IconsetFactory::iconPixmap(iconName, icon->isVector() ? pixels : QSize());
             }

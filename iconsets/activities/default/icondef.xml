@@ -14,51 +14,61 @@
 
     <icon>
         <x xmlns='name'>activities/doing_chores</x>
+        <text>🧹</text>
         <object mime='image/png'>doing_chores.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/doing_chores_buying_groceries</x>
+        <text>🛒</text>
         <object mime='image/png'>doing_chores_buying_groceries.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/doing_chores_cleaning</x>
+        <text>🧽</text>
         <object mime='image/png'>doing_chores_cleaning.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/doing_chores_cooking</x>
+        <text>🍳</text>
         <object mime='image/png'>doing_chores_cooking.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/doing_chores_doing_maintenance</x>
+        <text>🔧</text>
         <object mime='image/png'>doing_chores_doing_maintenance.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/doing_chores_doing_the_dishes</x>
+        <text>🍽️</text>
         <object mime='image/png'>doing_chores_doing_the_dishes.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/doing_chores_doing_the_laundry</x>
+        <text>🧺</text>
         <object mime='image/png'>doing_chores_doing_the_laundry.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/doing_chores_gardening</x>
+        <text>🌱</text>
         <object mime='image/png'>doing_chores_gardening.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/doing_chores_running_an_errand</x>
+        <text>🏃</text>
         <object mime='image/png'>doing_chores_running_an_errand.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/doing_chores_walking_the_dog</x>
+        <text>🐕</text>
         <object mime='image/png'>doing_chores_walking_the_dog.png</object>
     </icon>
 
@@ -66,21 +76,25 @@
 
     <icon>
         <x xmlns='name'>activities/drinking</x>
+        <text>🥤</text>
         <object mime='image/png'>drinking.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/drinking_having_a_beer</x>
+        <text>🍺</text>
         <object mime='image/png'>drinking_having_a_beer.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/drinking_having_coffee</x>
+        <text>☕</text>
         <object mime='image/png'>drinking_having_coffee.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/drinking_having_tea</x>
+        <text>🍵</text>
         <object mime='image/png'>drinking_having_tea.png</object>
     </icon>
 
@@ -88,26 +102,31 @@
 
     <icon>
         <x xmlns='name'>activities/eating</x>
+        <text>🍽️</text>
         <object mime='image/png'>eating.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/eating_having_a_snack</x>
+        <text>🍪</text>
         <object mime='image/png'>eating_having_a_snack.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/eating_having_breakfast</x>
+        <text>🥐</text>
         <object mime='image/png'>eating_having_breakfast.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/eating_having_dinner</x>
+        <text>🍝</text>
         <object mime='image/png'>eating_having_dinner.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/eating_having_lunch</x>
+        <text>🥪</text>
         <object mime='image/png'>eating_having_lunch.png</object>
     </icon>
 
@@ -115,51 +134,61 @@
 
     <icon>
         <x xmlns='name'>activities/exercising</x>
+        <text>💪</text>
         <object mime='image/png'>exercising.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/exercising_cycling</x>
+        <text>🚴</text>
         <object mime='image/png'>exercising_cycling.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/exercising_dancing</x>
+        <text>💃</text>
         <object mime='image/png'>exercising_dancing.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/exercising_hiking</x>
+        <text>🥾</text>
         <object mime='image/png'>exercising_hiking.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/exercising_jogging</x>
+        <text>👟</text>
         <object mime='image/png'>exercising_jogging.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/exercising_playing_sports</x>
+        <text>⚽</text>
         <object mime='image/png'>exercising_playing_sports.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/exercising_running</x>
+        <text>🏃</text>
         <object mime='image/png'>exercising_running.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/exercising_skiing</x>
+        <text>🎿</text>
         <object mime='image/png'>exercising_skiing.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/exercising_swimming</x>
+        <text>🏊</text>
         <object mime='image/png'>exercising_swimming.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/exercising_working_out</x>
+        <text>🏋️</text>
         <object mime='image/png'>exercising_working_out.png</object>
     </icon>
 
@@ -167,36 +196,43 @@
 
     <icon>
         <x xmlns='name'>activities/grooming</x>
+        <text>🪞</text>
         <object mime='image/png'>grooming.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/grooming_at_the_spa</x>
+        <text>💆</text>
         <object mime='image/png'>grooming_at_the_spa.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/grooming_brushing_teeth</x>
+        <text>🪥</text>
         <object mime='image/png'>grooming_brushing_teeth.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/grooming_getting_a_haircut</x>
+        <text>💇</text>
         <object mime='image/png'>grooming_getting_a_haircut.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/grooming_shaving</x>
+        <text>🪒</text>
         <object mime='image/png'>grooming_shaving.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/grooming_taking_a_bath</x>
+        <text>🛁</text>
         <object mime='image/png'>grooming_taking_a_bath.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/grooming_taking_a_shower</x>
+        <text>🚿</text>
         <object mime='image/png'>grooming_taking_a_shower.png</object>
     </icon>
 
@@ -204,6 +240,7 @@
 
     <icon>
         <x xmlns='name'>activities/having_appointment</x>
+        <text>📅</text>
         <object mime='image/png'>having_appointment.png</object>
     </icon>
 
@@ -211,46 +248,55 @@
 
     <icon>
         <x xmlns='name'>activities/inactive</x>
+        <text>⏸️</text>
         <object mime='image/png'>inactive.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/inactive_day_off</x>
+        <text>🛋️</text>
         <object mime='image/png'>inactive_day_off.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/inactive_hanging_out</x>
+        <text>👫</text>
         <object mime='image/png'>inactive_hanging_out.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/inactive_hiding</x>
+        <text>🙈</text>
         <object mime='image/png'>inactive_hiding.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/inactive_on_vacation</x>
+        <text>🏖️</text>
         <object mime='image/png'>inactive_on_vacation.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/inactive_praying</x>
+        <text>🙏</text>
         <object mime='image/png'>inactive_praying.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/inactive_scheduled_holiday</x>
+        <text>🗓️</text>
         <object mime='image/png'>inactive_scheduled_holiday.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/inactive_sleeping</x>
+        <text>💤</text>
         <object mime='image/png'>inactive_sleeping.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/inactive_thinking</x>
+        <text>🤔</text>
         <object mime='image/png'>inactive_thinking.png</object>
     </icon>
 
@@ -258,66 +304,79 @@
 
     <icon>
         <x xmlns='name'>activities/relaxing</x>
+        <text>😌</text>
         <object mime='image/png'>relaxing.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/relaxing_fishing</x>
+        <text>🎣</text>
         <object mime='image/png'>relaxing_fishing.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/relaxing_gaming</x>
+        <text>🎮</text>
         <object mime='image/png'>relaxing_gaming.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/relaxing_going_out</x>
+        <text>🌃</text>
         <object mime='image/png'>relaxing_going_out.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/relaxing_partying</x>
+        <text>🎉</text>
         <object mime='image/png'>relaxing_partying.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/relaxing_reading</x>
+        <text>📖</text>
         <object mime='image/png'>relaxing_reading.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/relaxing_rehearsing</x>
+        <text>🎭</text>
         <object mime='image/png'>relaxing_rehearsing.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/relaxing_shopping</x>
+        <text>🛍️</text>
         <object mime='image/png'>relaxing_shopping.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/relaxing_smoking</x>
+        <text>🚬</text>
         <object mime='image/png'>relaxing_smoking.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/relaxing_socializing</x>
+        <text>👥</text>
         <object mime='image/png'>relaxing_socializing.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/relaxing_sunbathing</x>
+        <text>☀️</text>
         <object mime='image/png'>relaxing_sunbathing.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/relaxing_watching_a_movie</x>
+        <text>🎬</text>
         <object mime='image/png'>relaxing_watching_a_movie.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/relaxing_watching_tv</x>
+        <text>📺</text>
         <object mime='image/png'>relaxing_watching_tv.png</object>
     </icon>
 
@@ -325,21 +384,25 @@
 
     <icon>
         <x xmlns='name'>activities/talking</x>
+        <text>💬</text>
         <object mime='image/png'>talking.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/talking_in_real_life</x>
+        <text>🗣️</text>
         <object mime='image/png'>talking_in_real_life.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/talking_on_the_phone</x>
+        <text>📞</text>
         <object mime='image/png'>talking_on_the_phone.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/talking_on_video_phone</x>
+        <text>📹</text>
         <object mime='image/png'>talking_on_video_phone.png</object>
     </icon>
 
@@ -347,51 +410,61 @@
 
     <icon>
         <x xmlns='name'>activities/traveling</x>
+        <text>🧳</text>
         <object mime='image/png'>traveling.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/traveling_commuting</x>
+        <text>🚇</text>
         <object mime='image/png'>traveling_commuting.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/traveling_cycling</x>
+        <text>🚲</text>
         <object mime='image/png'>traveling_cycling.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/traveling_driving</x>
+        <text>🚘</text>
         <object mime='image/png'>traveling_driving.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/traveling_in_a_car</x>
+        <text>🚗</text>
         <object mime='image/png'>traveling_in_a_car.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/traveling_on_a_bus</x>
+        <text>🚌</text>
         <object mime='image/png'>traveling_on_a_bus.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/traveling_on_a_plane</x>
+        <text>✈️</text>
         <object mime='image/png'>traveling_on_a_plane.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/traveling_on_a_train</x>
+        <text>🚆</text>
         <object mime='image/png'>traveling_on_a_train.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/traveling_on_a_trip</x>
+        <text>🗺️</text>
         <object mime='image/png'>traveling_on_a_trip.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/traveling_walking</x>
+        <text>🚶</text>
         <object mime='image/png'>traveling_walking.png</object>
     </icon>
 
@@ -399,6 +472,7 @@
 
     <icon>
         <x xmlns='name'>activities/unknown</x>
+        <text>❓</text>
         <object mime='image/png'>unknown.png</object>
     </icon>
 
@@ -406,26 +480,31 @@
 
     <icon>
         <x xmlns='name'>activities/working</x>
+        <text>💼</text>
         <object mime='image/png'>working_working.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/working_coding</x>
+        <text>💻</text>
         <object mime='image/png'>working_coding.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/working_in_a_meeting</x>
+        <text>👥</text>
         <object mime='image/png'>working_in_a_meeting.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/working_studying</x>
+        <text>📚</text>
         <object mime='image/png'>working_studying.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>activities/working_writing</x>
+        <text>✍️</text>
         <object mime='image/png'>working_writing.png</object>
     </icon>
 

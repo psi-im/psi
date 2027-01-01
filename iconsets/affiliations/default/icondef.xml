@@ -11,26 +11,31 @@
 
     <icon>
         <x xmlns='name'>affiliation/owner</x>
+        <text>🥇</text>
         <object mime='image/png'>owner.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>affiliation/admin</x>
+        <text>🥈</text>
         <object mime='image/png'>admin.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>affiliation/member</x>
+        <text>🥉</text>
         <object mime='image/png'>member.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>affiliation/noaffiliation</x>
+        <text>👤</text>
         <object mime='image/png'>noaffiliation.png</object>
     </icon>
 
     <icon>
         <x xmlns='name'>affiliation/outcast</x>
+        <text>🚫</text>
         <object mime='image/png'>outcast.png</object>
     </icon>
 
