@@ -416,11 +416,26 @@ private slots:
         QCOMPARE(f.stream.written.size(), 1);
     }
 
+    void directQuoteIsVisibleButCannotTriggerProtocolActions_data()
+    {
+        QTest::addColumn<bool>("attachment");
+        QTest::newRow("text") << false;
+        QTest::newRow("captionless-file") << true;
+    }
+
     void directQuoteIsVisibleButCannotTriggerProtocolActions()
     {
+        QFETCH(bool, attachment);
         Fixture f;
         auto original = f.request();
-        original.setBody("quoted");
+        if (attachment) {
+            original.setBody(QStringLiteral(""));
+            Forwarding::Attachment file;
+            file.name = "document.pdf";
+            Forwarding::setAttachments(original, { file });
+        } else {
+            original.setBody("quoted");
+        }
         Forwarding quote;
         quote.setType(Forwarding::ForwardedMessage);
         quote.setMessage(original);

@@ -2,12 +2,14 @@
 #pragma once
 
 #include "chatreply.h"
+#include "forwardedattachments.h"
 #include "messagefileshares.h"
 #include <iris/xmpp_forwarding.h>
 #include <iris/xmpp_htmlelement.h>
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDataStream>
+#include <QJsonDocument>
 #include <QLocale>
 #include <QIODevice>
 
@@ -38,7 +40,8 @@ inline QString visibleText(const XMPP::Message &source, const QString &language)
 inline bool hasQuote(const XMPP::Message &message)
 {
     return !message.isNull() && message.forwarded().type() == XMPP::Forwarding::ForwardedMessage
-        && !visibleText(message.forwarded().message(), {}).isEmpty();
+        && (!visibleText(message.forwarded().message(), {}).isEmpty()
+            || !XMPP::Forwarding::attachments(message.forwarded().message()).isEmpty());
 }
 
 // Quoted authors and IDs are supplied by the forwarding party. Keep the
@@ -58,6 +61,17 @@ inline ChatReply quote(const XMPP::Message &message, const QString &language = Q
     const auto styles = XMPP::Forwarding::textStyles(source);
     if (!styles.isEmpty() && result.text.endsWith(source.body()))
         result.styles = QByteArray(result.text.size() - styles.size(), 0) + styles;
+    const auto files = XMPP::Forwarding::attachments(source);
+    for (const auto &file : files) {
+        if (!result.text.isEmpty())
+            result.text += QLatin1Char('\n');
+        result.text += attachmentSummary(file);
+    }
+    if (!files.isEmpty()) {
+        result.unstyled = true; // Names and descriptions are always literal.
+        if (!result.styles.isEmpty())
+            result.styles.append(QByteArray(result.text.size() - result.styles.size(), 0));
+    }
     // Include undisplayed variants but never translated UI labels or theme markup.
     QByteArray bytes;
     QDataStream stream(&bytes, QIODevice::WriteOnly);
@@ -70,6 +84,8 @@ inline ChatReply quote(const XMPP::Message &message, const QString &language = Q
             stream << normalized(it.key()) << normalized(it.value());
     }
     stream << styles << source.stylingDisabled() << forward.timeStamp().toUTC();
+    if (!files.isEmpty())
+        stream << QJsonDocument(encodeAttachments(files)).toJson(QJsonDocument::Compact);
     result.contentFingerprint = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
     result.timestamp = forward.timeStamp().toLocalTime();
     return result;
@@ -109,6 +125,8 @@ inline bool restricted(const XMPP::Message &message)
 inline QString sourceText(const XMPP::Message &message, bool filtered, bool rich,
                           const QString &language = QLocale().name())
 {
+    if (hasQuote(message) && !XMPP::Forwarding::attachments(message.forwarded().message()).isEmpty())
+        return QStringLiteral("");
     if (filtered || restricted(message) || (hasQuote(message) && restricted(message.forwarded().message())))
         return QStringLiteral("");
     if (rich && XMPP::Forwarding::textStyles(message).isEmpty())
