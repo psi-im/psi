@@ -23,7 +23,7 @@ jobs:
     steps:
       - name: Install development dependencies
         run: |
-          dnf install -y git-core gcc gcc-c++ cmake ninja-build ccache \
+          dnf install -y python3 git-core gcc gcc-c++ cmake ninja-build ccache \
             pkgconf-pkg-config openssl-devel zlib-devel \
             qt6-qtbase-devel qt6-qtmultimedia-devel qt6-qtsvg-devel \
             qt6-qttools-devel \
@@ -75,10 +75,13 @@ jobs:
         run: bash .github/scripts/select-linux-iris.sh
       - name: Configure and build Psi
         run: |
+          python3 .github/scripts/pqomemo.py --install linux-x64
           bash .github/scripts/build-linux-qt6.sh . build "$GITHUB_WORKSPACE/_qca-sdk;$IRIS_PREFIX" \
-            -DENABLE_PLUGINS=OFF -DBUILD_PSIMEDIA=OFF \
+            "-DPQOmemo_DIR=$PWD/pqomemo-sdk/lib/cmake/PQOmemo" -DENABLE_PLUGINS=OFF -DBUILD_PSIMEDIA=OFF \
             -DUSE_KEYCHAIN=OFF -DUSE_HUNSPELL=ON \
             -DBUILD_TESTING=ON
+      - name: Exercise PQ-OMEMO
+        run: ctest --test-dir build --output-on-failure --no-tests=error -R '^account_pqomemo$'
       - name: Verify multimedia device pairing and lazy startup
         run: ctest --test-dir build --output-on-failure --no-tests=error -R '^avcall_(devicepairing|mediaruntime)_test$'
       - name: Verify paused device playback with FFmpeg

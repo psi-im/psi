@@ -81,6 +81,8 @@ jobs:
           git -c core.autocrlf=false submodule update --init --recursive --depth=1
           bash .github/scripts/ensure-iris-version-history.sh
 
+      - name: Install pinned PQ-OMEMO SDK
+        run: python .github/scripts/pqomemo.py --install mingw-${{ inputs.arch }}
       - name: Resolve dependency SDK from Psi lock
         id: deps
         uses: ./.github/actions/load-dependencies

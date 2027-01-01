@@ -70,7 +70,9 @@ jobs:
           ccache --zero-stats
       - name: Configure basic chat with bundled Iris
         run: |
+          python3 .github/scripts/pqomemo.py --install linux-x64
           cmake -S . -B build-mam-chat -G Ninja \
+            -DPSI_REQUIRE_PQOMEMO=ON "-DPQOmemo_DIR=$PWD/pqomemo-sdk/lib/cmake/PQOmemo" \
             -DCMAKE_BUILD_TYPE=Release -DPSI_RC_MUC_RUNTIME_TEST=ON \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DUSE_QT6=ON -DQT_DEFAULT_MAJOR_VERSION=6 \

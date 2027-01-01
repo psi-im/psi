@@ -40,3 +40,20 @@ Version PSIPQ01 uses PBKDF2-HMAC-SHA256 with 600,000 iterations and a random
 16-byte salt, then AES-256-GCM with a fresh 12-byte nonce for each atomic write.
 There is no passphrase recovery or protection against replacement with an older
 valid snapshot. Do not clone a device or roll back its ratchet state.
+
+## Official binaries
+
+Official desktop builds set `PSI_REQUIRE_PQOMEMO=ON`. A missing PQ-enabled
+Iris then stops configuration. Ubuntu CI and Launchpad consume shared packages.
+The Linux release SDK probe falls back to bundled Iris when the SDK lacks PQ.
+AppImage, Fedora CI, Windows (including both Win7 targets) and macOS use static
+archives. The Windows profiles are shared by nightly and release jobs.
+
+To stage a static SDK, run `python3 .github/scripts/pqomemo.py --install linux-x64`
+from the checkout with Iris initialized. Choose the target from
+`pqomemo_sdks.targets` in `dependencies.lock.json`. Configure with
+`-DBUNDLED_IRIS=ON -DPSI_REQUIRE_PQOMEMO=ON -DPQOmemo_DIR="$PWD/pqomemo-sdk/lib/cmake/PQOmemo"`.
+The script checks the Iris pin and archive SHA-256 before extracting build inputs.
+When updating the SDK, review every platform digest against the released assets.
+Cross builds inspect packaged executables without running them. Native CI also
+exercises `account_pqomemo`. No Rust toolchain is needed in these jobs.

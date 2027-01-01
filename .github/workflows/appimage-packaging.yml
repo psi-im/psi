@@ -27,6 +27,7 @@ jobs:
     timeout-minutes: 100
     env:
       GH_TOKEN: ${{ github.token }}
+      REBUILD_TAG: ${{ inputs.tag_sha }}
       VERSION: ${{ inputs.release_version }}
       SOURCE_SHA: ${{ inputs.source_sha }}
       TAG_SHA: ${{ inputs.tag_sha || inputs.source_sha }}
@@ -226,9 +227,18 @@ jobs:
           set -euo pipefail
           tools="$RUNNER_TEMP/appimage-tools"
           cmake --version
-          legacy_version_args=()
+          profile_args=()
           if [[ ! -f "$PSI_SOURCE_DIR/.archive-version" ]]; then
-            legacy_version_args=(-DPSI_VERSION="$VERSION")
+            profile_args=(-DPSI_VERSION="$VERSION")
+          fi
+          # Only explicit rebuilds of published pre-PQ tags may omit this feature.
+          if [[ -n "$REBUILD_TAG" && ! -f "$PSI_SOURCE_DIR/src/psipqomemo.cpp" ]] &&
+              ! git cat-file -e "$TAG_SHA:src/psipqomemo.cpp" 2>/dev/null; then
+            echo "Rebuilding a historical source tag without PQ-OMEMO"
+            echo "HISTORICAL_PRE_PQ=true" >> "$GITHUB_ENV"
+          else
+            python3 .source-packaging-tools/.github/scripts/pqomemo.py --install linux-x64
+            profile_args+=("-DPQOmemo_DIR=$PWD/pqomemo-sdk/lib/cmake/PQOmemo")
           fi
           IRIS_BUNDLED=ON bash .source-packaging-tools/.github/scripts/build-linux-qt6.sh \
             "$PSI_SOURCE_DIR" build-appimage "$QCA_APPIMAGE_PREFIX;$QT_ROOT_DIR;$RUNNER_TEMP/keychain" \
@@ -241,7 +251,7 @@ jobs:
             -DENABLE_PLUGINS=ON -DBUILD_PSIMEDIA=ON -DBUILD_PLUGINS=ALL -DENABLE_AVCALL=ON \
             -DPLUGINS_ROOT_DIR="$PSI_SOURCE_DIR/plugins" -DUSE_KEYCHAIN=ON -DBUNDLED_KEYCHAIN=OFF \
             -DTRANSLATIONS_DIR="$PSI_SOURCE_DIR/translations" -DPSI_FETCH_MISSING_SOURCES=OFF \
-            "${legacy_version_args[@]}" -DBUILD_TESTING=OFF -DUSE_CPACK=ON \
+            "${profile_args[@]}" -DBUILD_TESTING=OFF -DUSE_CPACK=ON \
             -DPSI_APPIMAGE_SRTP_LIBRARY="$SRTP_APPIMAGE_PREFIX/lib/$SRTP_APPIMAGE_SONAME" \
             -DPSI_APPIMAGE_SRTP_SOURCES="$SRTP_APPIMAGE_SOURCES" \
             -DPSIMEDIA_ENABLE_SRTP=ON -DSRTP_ROOT="$SRTP_APPIMAGE_PREFIX" \
@@ -269,6 +279,10 @@ jobs:
           python3 "$GITHUB_WORKSPACE/.source-packaging-tools/packaging/appimage/check_glibc.py" squashfs-root --max-glibc 2.35 | tee glibc-report.txt
           test -x squashfs-root/AppRun
           test -x squashfs-root/usr/bin/psi
+          if [[ ${HISTORICAL_PRE_PQ:-false} != true ]]; then
+            test -s squashfs-root/usr/share/psi/pqomemo/LICENSE
+            python3 "$GITHUB_WORKSPACE/.source-packaging-tools/.github/scripts/pqomemo.py" --verify squashfs-root/usr/bin/psi
+          fi
           test -s squashfs-root/usr/lib/psi/plugins/libmediaplugin.so
           test -s squashfs-root/usr/lib/psi/plugins/libotrplugin.so
           test -s squashfs-root/usr/lib/psi/plugins/libopenpgpplugin.so

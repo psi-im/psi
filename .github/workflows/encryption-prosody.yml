@@ -6,6 +6,9 @@ on:
       - 'src/rtt/**'
       - 'tests/xep0301/**'
       - 'src/psiencryptioncontroller.*'
+      - 'src/psipqomemo.*'
+      - 'src/pqomemovault.*'
+      - 'tests/account/pqomemo.cpp'
       - 'src/filesharedlg.*'
       - 'src/filesharing*'
       - 'src/messagefileshares.*'
@@ -130,7 +133,9 @@ jobs:
             extra+=("-DPSI_TEST_OPENPGP_SOURCE=$GITHUB_WORKSPACE/encryption-plugins/generic/openpgpplugin")
             targets+=(openpgpplugin)
           fi
+          python3 .github/scripts/pqomemo.py --install linux-x64
           cmake -S . -B build -G Ninja \
+            -DPSI_REQUIRE_PQOMEMO=ON "-DPQOmemo_DIR=$PWD/pqomemo-sdk/lib/cmake/PQOmemo" \
             -DCMAKE_BUILD_TYPE=Release -DPSI_RC_MUC_RUNTIME_TEST=ON \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \

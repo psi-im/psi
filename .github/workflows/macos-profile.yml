@@ -33,6 +33,8 @@ jobs:
           submodules: false
       - name: Initialize exact Iris gitlink
         run: git submodule update --init --depth 1 iris
+      - name: Install pinned PQ-OMEMO SDK
+        run: python3 .github/scripts/pqomemo.py --install "macos-$ARCH"
       - name: Resolve locked Qt version
         id: deps
         uses: ./.github/actions/load-dependencies

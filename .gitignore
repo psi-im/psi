@@ -92,3 +92,6 @@ result*
 
 # Optional generated version metadata for shallow checkouts
 /.version
+
+# Verified binary SDK staged by the desktop packaging workflows
+/pqomemo-sdk/

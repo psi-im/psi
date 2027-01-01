@@ -7,6 +7,7 @@ on:
       - '.github/workflows/appimage.yml'
       - '.github/workflows/appimage-packaging.yml'
       - '.github/scripts/build-linux-qt6.sh'
+      - '.github/scripts/pqomemo.py'
       - 'packaging/source/release_version.py'
       - '.archive-version'
       - '.gitattributes'

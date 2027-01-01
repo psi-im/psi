@@ -1,0 +1,22 @@
+name: PQ-OMEMO Win32 compatibility
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/pqomemo-win32.yml'
+      - '.github/scripts/pqomemo.py'
+      - 'src/psipqomemo.*'
+      - 'src/pqomemovault.*'
+      - 'tests/account/pqomemo.cpp'
+permissions:
+  contents: read
+concurrency:
+  group: pqomemo-win32-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  win32:
+    uses: ./.github/workflows/windows-msys2-qt5-profile.yml
+    with:
+      profile: legacy-win7
+      arch: x86
+      package: false
+      run_tests: true

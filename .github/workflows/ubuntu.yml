@@ -76,6 +76,10 @@ jobs:
             -DENABLE_PLUGINS=OFF -DBUILD_PSIMEDIA=OFF \
             -DUSE_KEYCHAIN=OFF -DUSE_HUNSPELL=ON \
             -DBUILD_TESTING=ON -DPSI_ENABLE_SERVERLESS_UI_TEST=ON
+      - name: Check PQ-OMEMO runtime linkage
+        run: |
+          ldd build/psi/psi | tee linked-libraries
+          grep -E 'libpqomemo[.]so[.]0 => /' linked-libraries
       - name: Run native regressions
         env:
           QT_QPA_PLATFORM: offscreen
