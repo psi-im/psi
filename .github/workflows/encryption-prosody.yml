@@ -254,7 +254,7 @@ jobs:
             # must not hide an upload failure or session-only regression.
             cases+=(legacy:shared-muc omemo2:shared-muc omemo2:muc-jingle omemo2:solo-muc)
             for profile in legacy omemo2; do
-              for scenario in self-chat no-upload over-limit files history session-only; do
+              for scenario in forward self-chat no-upload over-limit files history session-only; do
                 cases+=("$profile:$scenario")
               done
             done

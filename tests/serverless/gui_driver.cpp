@@ -5,6 +5,7 @@
 #include <QImage>
 #include <QAbstractScrollArea>
 #include <QScrollBar>
+#include <QSet>
 #include <QScreen>
 #include <QAction>
 #include <QContextMenuEvent>
@@ -1142,6 +1143,99 @@ public:
         }
     }
 
+    // Alice sends the source and Bob forwards it back using the same row menu
+    // and roster picker as a user. The original already exists on both sides.
+    QString forwardPhase;
+    int forwardStep = 0;
+    void probeForward(bool alice, bool encrypted, const QString &source)
+    {
+        const auto phase = encrypted ? QStringLiteral("encrypted") : QStringLiteral("plain");
+        if (phase != forwardPhase) {
+            forwardPhase = phase;
+            forwardStep = 0;
+            qInfo().noquote() << "FORWARD READY" << phase;
+        }
+        if (!omemoBarrier("forward-" + phase) || forwardStep == 3)
+            return;
+        auto *timeline = historyTimeline();
+        if (!timeline)
+            return;
+        if (alice) {
+            if (!encrypted && forwardStep == 0) {
+                forwardStep = 1;
+                if (!sendChatMessage(chat, source))
+                    fail("Could not send plaintext forward source");
+                return;
+            }
+            QSet<QString> keys;
+            for (auto *child : timeline->findChildren<QWidget *>()) {
+                if (!child->isVisible())
+                    continue;
+                auto *text = qobject_cast<QTextEdit *>(child);
+                auto *label = qobject_cast<QLabel *>(child);
+                if (!(text && text->toPlainText().contains(source)) && !(label && label->text().contains(source)))
+                    continue;
+                auto *row = child;
+                while (row && !row->property("_psiMamRowKey").isValid())
+                    row = row->parentWidget();
+                if (row)
+                    keys.insert(row->property("_psiMamRowKey").toString());
+            }
+            if (keys.size() == 2) {
+                qInfo().noquote() << "FORWARD RECEIVED" << phase;
+                forwardStep = 3;
+            }
+            return;
+        }
+        if (forwardStep == 0) {
+            for (auto *body : timeline->findChildren<QTextEdit *>(QStringLiteral("mamBody"))) {
+                if (!body->isVisible() || body->toPlainText() != source)
+                    continue;
+                QWidget *row = body;
+                while (row && !row->property("_psiMamRowKey").isValid())
+                    row = row->parentWidget();
+                if (!row)
+                    continue;
+                QContextMenuEvent event(QContextMenuEvent::Mouse, QPoint(3, 3), row->mapToGlobal(QPoint(3, 3)));
+                QApplication::sendEvent(row, &event);
+                QPointer<QMenu> menu = chat->findChild<QMenu *>("mamMessageContextMenu");
+                auto *forward = menu ? menu->findChild<QAction *>("mamForwardMessage") : nullptr;
+                if (!forward || !forward->isEnabled()) {
+                    fail("Missing Forward action");
+                    return;
+                }
+                forwardStep = 1;
+                forward->trigger();
+                if (menu)
+                    menu->close();
+                qInfo().noquote() << "FORWARD PICKER" << phase;
+                return;
+            }
+        } else if (forwardStep == 1) {
+            for (auto *dialog : QApplication::topLevelWidgets()) {
+                if (!dialog->isVisible() || dialog->windowTitle() != "Forward...")
+                    continue;
+                for (auto *view : dialog->findChildren<QTreeView *>()) {
+                    if (!view->isVisible() || !view->model())
+                        continue;
+                    const auto index = findPeer(view->model());
+                    if (!index.isValid())
+                        continue;
+                    view->setCurrentIndex(index);
+                    view->selectionModel()->select(index, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+                    for (auto *button : dialog->findChildren<QPushButton *>()) {
+                        if (button->text() != "Forward" || !button->isEnabled())
+                            continue;
+                        forwardStep = 3;
+                        button->click();
+                        qInfo().noquote() << "FORWARD SUBMITTED" << phase;
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
     void omemoStep()
     {
         if (elapsed.elapsed() > ((qEnvironmentVariableIsSet("PSI_UI_OMEMO_HISTORY")
@@ -1261,6 +1355,10 @@ public:
                 if (!widget->inherits("ChatDlg"))
                     continue;
                 chat = widget;
+                if (qEnvironmentVariableIsSet("PSI_UI_FORWARD") && !omemoBarrier("forward-plain-done")) {
+                    probeForward(alice, false, QStringLiteral("forward-plain-source"));
+                    return;
+                }
                 auto *menu = encryptionMenu(chat);
                 if (!menu || !QMetaObject::invokeMethod(menu, "aboutToShow", Qt::DirectConnection))
                     return;
@@ -1505,6 +1603,9 @@ public:
                 return;
             qInfo("UI-PROBE OMEMO ROUNDTRIP");
             stage = 9;
+        } else if (stage == 9 && qEnvironmentVariableIsSet("PSI_UI_FORWARD")
+                   && !omemoBarrier("forward-encrypted-done")) {
+            probeForward(alice, true, first);
         } else if (stage == 9 && !pgp && !otr && omemoBarrier("history-start")) {
             auto *area = qobject_cast<QAbstractScrollArea *>(historyTimeline());
             if (!area) {
