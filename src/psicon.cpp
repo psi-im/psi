@@ -769,9 +769,6 @@ bool PsiCon::init()
                 });
     }
 
-    if (d->contactList->defaultAccount())
-        emit statusMessageChanged(d->contactList->defaultAccount()->status().status());
-
 #ifdef USE_DBUS
     addPsiConAdapter(this);
 #endif
@@ -820,6 +817,8 @@ bool PsiCon::init()
     for (PsiAccount *account : d->contactList->accounts()) {
         account->autoLogin();
     }
+    if (d->contactList->defaultAccount())
+        emit statusMessageChanged(d->contactList->defaultAccount()->status().status());
 
     return result;
 }

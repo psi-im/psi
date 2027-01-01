@@ -557,6 +557,7 @@ private slots:
     void simulateContactOffline(const XMPP::Jid &contact);
 
 private:
+    void applyAutoStatus();
     void syncNick(const QString &nick, VCardPublication::NickSource source,
                   std::function<void(const QStringList &)> done);
     void ownNickEvent(const QString &nick, VCardPublication::NickSource source);
