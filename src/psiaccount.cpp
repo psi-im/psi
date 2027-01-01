@@ -31,6 +31,7 @@
 #include "Certificates/CertificateHelpers.h"
 #include "accountclientidentity.h"
 #include "accountconnectionguard.h"
+#include "accounttlshandler.h"
 #include "connectionhealth.h"
 #include "accountincomingmessage.h"
 #include "accountoutgoingmessage.h"
@@ -592,6 +593,7 @@ public:
     QPointer<AdvancedConnector> conn;
     QPointer<ClientStream>      stream;
     QPointer<ConnectionHealth>  health;
+    std::shared_ptr<QCA::TLSSession> tlsTicket;
     QPointer<QCA::TLS>          tls;
     QPointer<QCATLSHandler>     tlsHandler;
     bool                        usingSSL = false;
@@ -2018,6 +2020,7 @@ void PsiAccount::removeKnownPgpKey(const QString &jid)
 
 void PsiAccount::setUserAccount(const UserAccount &_acc)
 {
+    d->tlsTicket.reset();
     UserAccount acc          = _acc;
     const bool  restartLocal = isServerless() && d->serverless
         && (acc.serverlessInterface != d->acc.serverlessInterface || acc.serverlessPort != d->acc.serverlessPort);
@@ -2380,7 +2383,13 @@ void PsiAccount::login()
     if (d->acc.ssl != UserAccount::TLS_No && tlsSupported && keyStoreManagerAvailable) {
         d->tls = new QCA::TLS;
         d->tls->setTrustedCertificates(CertificateHelpers::allCertificates(ApplicationInfo::getCertificateStoreDirs()));
+#if defined(IRIS_HAS_XMPP_TLS_IDENTITY) && QCA_VERSION >= QCA_VERSION_CHECK(3, 5, 4)
+        if (!d->tlsTicket)
+            d->tlsTicket = std::make_shared<QCA::TLSSession>();
+        d->tlsHandler = new AccountTLSHandler(d->tls, d->tlsTicket);
+#else
         d->tlsHandler = new QCATLSHandler(d->tls);
+#endif
         d->tlsHandler->setXMPPCertCheck(true);
         const AccountConnectionGuard<QCATLSHandler> guard(d->tlsHandler.data(), d->connectionGeneration);
         connect(d->tlsHandler, &QCATLSHandler::tlsHandshaken, this, guard.callback(this, &PsiAccount::tls_handshaken));
@@ -2473,6 +2482,7 @@ void PsiAccount::fastLogout() { logout(true, loggedOutStatus()); }
 //        finalize connection as fast as possible. Even so xmpp connection must be closed properly.
 void PsiAccount::logout(bool fast, const Status &s)
 {
+    d->tlsTicket.reset();
     delete d->health.data();
     if (isServerless()) {
         qCDebug(serverlessLifecycleLog) << "logout requested" << "service" << bool(d->serverless)
