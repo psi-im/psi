@@ -3668,6 +3668,7 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
                              : richMessage(entry);
     // The legacy text log: icon, time and nickname at the start of the text,
     // so that wrapped lines start at the left edge.
+    ChatMessageBody::RichTextOptions bodyOptions;
     QHash<QString, QString> inlineIcons; // Resource URL -> iconset name.
     if (inText) {
         const int  iconSize = qMax(10, QFontInfo(font()).pixelSize());
@@ -3743,6 +3744,13 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
                 && trimmedBody.contains(QString(3, QChar(0x60))));
         if (message && (trimmedBody.startsWith(QLatin1String("&gt;")) || fencedAtStart))
             header += QStringLiteral("<br>");
+        // Classify just the message, before Classic adds the timestamp and author.
+        if (message && trimmedBody.startsWith(QLatin1Char('<')) && trimmedBody.contains(QLatin1String("type=\"smiley\""))
+            && !trimmedBody.contains(QLatin1String("<img")) && !trimmedBody.contains(QLatin1String("<share"))) {
+            QTextDocument content;
+            PsiRichText::setText(&content, richText);
+            bodyOptions.emojiScale = PsiRichText::messageEmojiScale(&content);
+        }
         richText = header + richText + trailer;
     }
     // The rich-text document can paint inline media, but not arbitrary QWidget
@@ -3833,7 +3841,6 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
     // Quotes within the message, after the one shown as its reply preview.
     if (message)
         row->body->setQuoteColor(quoteColor_);
-    ChatMessageBody::RichTextOptions bodyOptions;
     // The sender may explicitly forbid XEP-0393 styling, including quotes.
     bodyOptions.quoteStyling = !plainQuotes_ && !mv.stylingDisabled();
     bodyOptions.splitCode = message && !mv.stylingDisabled();

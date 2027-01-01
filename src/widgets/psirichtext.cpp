@@ -27,12 +27,14 @@
 #include <QCryptographicHash>
 #include <QFileInfo>
 #include <QFont>
+#include <QFontInfo>
 #include <QList>
 #include <QPainter>
 #include <QQueue>
 #include <QPointer>
 #include <QScrollBar>
 #include <QRegularExpression>
+#include <QTextBoundaryFinder>
 #include <QTextCharFormat>
 #include <QTextCursor>
 #include <QTextDocumentFragment>
@@ -125,7 +127,8 @@ public:
         IconMaxWidth  = QTextFormat::UserProperty + 7,
         IconMaxHeight = QTextFormat::UserProperty + 8,
         IconFontSize  = QTextFormat::UserProperty + 9,
-        Smiley        = QTextFormat::UserProperty + 10
+        Smiley        = QTextFormat::UserProperty + 10,
+        MessageHeight = QTextFormat::UserProperty + 11
     };
 };
 
@@ -322,7 +325,6 @@ private:
 
 QSizeF TextIconHandler::intrinsicSize(QTextDocument *doc, int posInDocument, const QTextFormat &format)
 {
-    Q_UNUSED(doc);
     Q_UNUSED(posInDocument)
     QSizeF                ret;
     const QTextCharFormat charFormat = format.toCharFormat();
@@ -347,6 +349,16 @@ QSizeF TextIconHandler::intrinsicSize(QTextDocument *doc, int posInDocument, con
     if (ret.isEmpty()) {
         // something went wrong with this icon
         return ret;
+    }
+
+    const int messageHeight = charFormat.intProperty(TextIconFormat::MessageHeight);
+    if (icon && messageHeight > 0) {
+        // The source is in physical pixels, the layout in logical pixels.
+        // Measurement clones share the handler with the displayed document.
+        const auto *device = view_ ? view_->viewport() : doc->documentLayout()->paintDevice();
+        const qreal dpr = device ? device->devicePixelRatioF() : 1.0;
+        const qreal scale = messageHeight / ret.height();
+        return ret * (icon->isVector() ? scale : qMin(scale, 1 / dpr));
     }
 
     auto propWidth     = charFormat.property(TextIconFormat::IconWidth);
@@ -465,8 +477,16 @@ void TextIconHandler::drawObject(QPainter *painter, const QRectF &rect, QTextDoc
         const bool smiley = format.boolProperty(TextIconFormat::Smiley);
         if (smiley && view_ && doc == view_->document())
             pixmap = frame(iconName, painter->worldTransform().mapRect(rect).toAlignedRect());
+        if (pixmap.isNull() && format.hasProperty(TextIconFormat::MessageHeight)) {
+            // Render SVGs at the backing store resolution. Keep raster frames
+            // at source resolution until the painter does the final downscale.
+            const auto *icon = IconsetFactory::iconPtr(iconName);
+            if (icon) {
+                const auto pixels = (rect.size() * painter->device()->devicePixelRatioF()).toSize();
+                pixmap = IconsetFactory::iconPixmap(iconName, icon->isVector() ? pixels : QSize());
+            }
+        }
         if (!pixmap.isNull()) {
-            // Scale live frames directly into the backing store.
             painter->save();
             painter->setRenderHint(QPainter::SmoothPixmapTransform);
             painter->drawPixmap(rect, pixmap, pixmap.rect());
@@ -585,7 +605,36 @@ void PsiRichText::decorateInlineCode(QTextDocument *doc, const QColor &base, con
     cursor.endEditBlock();
 }
 
-void PsiRichText::applyBaseFont(QTextDocument *doc, const QFont &font)
+bool PsiRichText::isSmiley(const QTextCharFormat &format)
+{
+    return (format.objectType() == QTextFormat::NoObject || format.objectType() == IconFormatType)
+        && format.boolProperty(TextIconFormat::Smiley);
+}
+
+qreal PsiRichText::messageEmojiScale(const QTextDocument *doc)
+{
+    int count = 0;
+    for (auto block = doc->begin(); block.isValid(); block = block.next()) {
+        for (auto it = block.begin(); !it.atEnd(); ++it) {
+            const auto fragment = it.fragment();
+            const auto format = fragment.charFormat();
+            if (!isSmiley(format)) {
+                if (format.objectType() != QTextFormat::NoObject || !fragment.text().trimmed().isEmpty())
+                    return EmojiSupport::InlineScale;
+            } else if (count < 2) {
+                // A single run can contain adjacent emoji. Only the first two
+                // graphemes matter, but later text can still make it inline.
+                const auto text = fragment.text();
+                QTextBoundaryFinder finder(QTextBoundaryFinder::Grapheme, text);
+                while (count < 2 && finder.toNextBoundary() > 0)
+                    ++count;
+            }
+        }
+    }
+    return count == 1 ? 3.0 : count >= 2 ? 2.0 : EmojiSupport::InlineScale;
+}
+
+void PsiRichText::applyBaseFont(QTextDocument *doc, const QFont &font, qreal emojiScale)
 {
     doc->setDefaultFont(font);
     // A full-document family override destroys explicit monospace styling
@@ -597,19 +646,22 @@ void PsiRichText::applyBaseFont(QTextDocument *doc, const QFont &font)
     else
         sizeFormat.setProperty(QTextFormat::FontPixelSize, font.pixelSize());
 
-    QList<QPair<int, int>> regularText, unicodeEmoji;
+    QList<QPair<int, int>> regularText, unicodeEmoji, graphicEmoji;
     for (QTextBlock block = doc->begin(); block.isValid(); block = block.next()) {
         for (auto it = block.begin(); !it.atEnd(); ++it) {
             const QTextFragment fragment = it.fragment();
             if (!fragment.isValid())
                 continue;
             const auto style = fragment.charFormat();
-            if (style.objectType() == QTextFormat::NoObject && style.boolProperty(TextIconFormat::Smiley))
-                unicodeEmoji.append({ fragment.position(), fragment.length() });
-            else if (!isMonospace(style))
+            if (isSmiley(style)) {
+                auto &ranges = style.objectType() == IconFormatType ? graphicEmoji : unicodeEmoji;
+                ranges.append({ fragment.position(), fragment.length() });
+            } else if (!isMonospace(style))
                 regularText.append({ fragment.position(), fragment.length() });
         }
     }
+    if (emojiScale <= 0 && (!unicodeEmoji.isEmpty() || !graphicEmoji.isEmpty()))
+        emojiScale = messageEmojiScale(doc);
     QTextCursor cursor(doc);
     cursor.beginEditBlock();
     cursor.select(QTextCursor::Document);
@@ -628,11 +680,20 @@ void PsiRichText::applyBaseFont(QTextDocument *doc, const QFont &font)
     // ChatMessageText reapplies the base font after parsing and on font changes.
     if (!unicodeEmoji.isEmpty()) {
         auto emojiFormat = familyFormat;
-        emojiFormat.merge(EmojiSupport::editorFormat(font));
+        emojiFormat.merge(EmojiSupport::editorFormat(font, emojiScale));
         for (const auto &[start, length] : std::as_const(unicodeEmoji)) {
             cursor.setPosition(start);
             cursor.setPosition(start + length, QTextCursor::KeepAnchor);
             cursor.mergeCharFormat(emojiFormat);
+        }
+    }
+    if (!graphicEmoji.isEmpty()) {
+        auto iconFormat = familyFormat;
+        iconFormat.setProperty(TextIconFormat::MessageHeight, qRound(QFontInfo(font).pixelSize() * emojiScale));
+        for (const auto &[start, length] : std::as_const(graphicEmoji)) {
+            cursor.setPosition(start);
+            cursor.setPosition(start + length, QTextCursor::KeepAnchor);
+            cursor.mergeCharFormat(iconFormat);
         }
     }
     cursor.endEditBlock();
@@ -1125,7 +1186,7 @@ void PsiRichText::restoreIconText(QTextDocument *doc)
         format.clearProperty(QTextFormat::ObjectType);
         format.clearProperty(QTextFormat::TextToolTip);
         format.clearProperty(QTextFormat::TextVerticalAlignment);
-        for (int key = TextIconFormat::IconName; key <= TextIconFormat::Smiley; ++key)
+        for (int key = TextIconFormat::IconName; key <= TextIconFormat::MessageHeight; ++key)
             format.clearProperty(key);
         cursor.insertText(alias, format);
     }

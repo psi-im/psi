@@ -21,8 +21,9 @@ QString platformFamily();
 void applyLegacyFamily(QFont &font);
 void applyLegacyFamily(QTextCharFormat &format);
 
-// A display-only format for composer emoji, sized at 130% of the input font.
-QTextCharFormat editorFormat(const QFont &base);
+// Composer and inline message emoji share the same default scale.
+constexpr qreal InlineScale = 1.3;
+QTextCharFormat editorFormat(const QFont &base, qreal scale = InlineScale);
 
 // Share one grapheme scan across all icon pack patterns for a text run.
 QRegularExpressionMatch nextIconMatch(const QRegularExpression &pattern, QTextBoundaryFinder &graphemes, int from);

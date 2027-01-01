@@ -64,15 +64,15 @@ void applyLegacyFamily(QTextCharFormat &format)
 #endif
 }
 
-QTextCharFormat editorFormat(const QFont &base)
+QTextCharFormat editorFormat(const QFont &base, qreal scale)
 {
     QTextCharFormat format;
     if (base.pointSizeF() > 0)
-        format.setFontPointSize(base.pointSizeF() * 1.3);
+        format.setFontPointSize(base.pointSizeF() * scale);
     else if (base.pixelSize() > 0)
-        format.setProperty(QTextFormat::FontPixelSize, qRound(base.pixelSize() * 1.3));
+        format.setProperty(QTextFormat::FontPixelSize, qRound(base.pixelSize() * scale));
     else
-        format.setFontPointSize(QFontInfo(base).pointSizeF() * 1.3);
+        format.setFontPointSize(QFontInfo(base).pointSizeF() * scale);
     applyLegacyFamily(format);
     return format;
 }

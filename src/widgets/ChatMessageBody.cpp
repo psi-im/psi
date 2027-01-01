@@ -2,6 +2,7 @@
 #include "ChatMessageBody.h"
 #include "ChatMessageText.h"
 #include "CodeBlockWidget.h"
+#include "EmojiSupport.h"
 #include "psirichtext.h"
 
 #include <QTextCursor>
@@ -107,7 +108,7 @@ void ChatMessageBody::setRichText(const QString &html, const RichTextOptions &op
     // So keep the markers of a document with code for the parts to style.
     const bool mayBeSplit = options.splitCode && html.contains(QString(3, QChar(0x60)));
     first->setQuoteStylingEnabled(options.quoteStyling && !mayBeSplit);
-    first->setRichText(html);
+    first->setRichText(html, options.emojiScale);
     first->setQuoteStylingEnabled(options.quoteStyling);
     if (options.withoutQuotedLines)
         first->removeQuotedLines();
@@ -135,7 +136,7 @@ void ChatMessageBody::setRichText(const QString &html, const RichTextOptions &op
         }
         auto *prose = i == 0 ? first : addProse();
         prose->setQuoteStylingEnabled(options.quoteStyling);
-        prose->setRichText(part.text);
+        prose->setRichText(part.text, EmojiSupport::InlineScale);
         installImages(prose, options.inlineImages);
     }
     if (parts.first().kind == PsiRichText::ContentPart::Code) {
