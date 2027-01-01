@@ -253,7 +253,9 @@ private slots:
         message.setBody(image + QStringLiteral(" https://example.org/page https://user:pass@host/video.mp4"));
         QCOMPARE(MessageFileShares::forDisplay(message).files.size(), 1);
         message.addFileSharing(sharing({ image }, false));
-        QVERIFY(MessageFileShares::forDisplay(message).files.isEmpty());
+        const auto explicitFiles = MessageFileShares::forDisplay(message).files;
+        QCOMPARE(explicitFiles.size(), 1);
+        QVERIFY(!explicitFiles.first().previewOnly);
     }
 
     void standaloneVideoDoesNotOverrideTextOrProtocolPolicy()

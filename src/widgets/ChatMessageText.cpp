@@ -421,8 +421,8 @@ void ChatMessageText::setRichText(const QString &text, qreal emojiScale)
 }
 
 // Postprocess the rendered document, after PsiRichText has created native
-// SIMS images, inline icons and players. Consecutive large images become a
-// gallery; small inline images and independent media players remain unchanged.
+// SIMS images, inline icons and players. Adjacent shares form a gallery.
+// Single small images and independent media players keep their inline behavior.
 // This is also run after an async image download, so an existing gallery can
 // absorb a newly decoded adjacent image without changing the download policy.
 void ChatMessageText::isolateLargeMedia()
@@ -465,7 +465,7 @@ void ChatMessageText::isolateLargeMedia()
                 } else if (format.isImageFormat()) {
                     QTextImageFormat image = format.toImageFormat();
                     const QSizeF natural = fittedImageSize(doc, image, -1, 0);
-                    if (natural.height() <= threshold)
+                    if (natural.height() <= threshold && !image.name().startsWith(QLatin1String("share:")))
                         continue;
                     // An explicitly linked HTML image retains its own native
                     // anchor behavior. SIMS thumbnails have no HTML anchor.
@@ -503,6 +503,9 @@ void ChatMessageText::isolateLargeMedia()
     edit.beginEditBlock();
     for (int i = media.size() - 1; i >= 0; --i) {
         const auto &run = media.at(i);
+        if (run.images.size() == 1 && run.images.first().isImageFormat()
+            && run.images.first().toImageFormat().height() <= threshold)
+            continue;
         const int position = run.first;
         if (run.images.size() > 1 && !run.existingGrid) {
             edit.setPosition(position);

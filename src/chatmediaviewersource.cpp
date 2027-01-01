@@ -180,7 +180,8 @@ void ChatMediaViewerSource::setFilter(MediaFilter filter)
 }
 void ChatMediaViewerSource::refresh()
 {
-    if (liveMode_) {
+    if (liveMode_ || (!browser_ && !loadedFiles_.isEmpty())) {
+        liveMode_ = true;
         refreshLive();
         return;
     }

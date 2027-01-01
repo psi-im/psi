@@ -33,6 +33,7 @@
 #include <QPainter>
 #include <QVector>
 #include <QTimer>
+#include <memory>
 
 #include "filesharingdownloader.h"
 #include "filesharingmanager.h"
@@ -93,7 +94,7 @@ public:
     bool                     keepAtBottom             = true;
     FileSharingDeviceOpener *mediaOpener              = nullptr;
     ITEAudioController      *voiceMsgCtrl             = nullptr;
-    bool hasVideoViewer = false;
+    bool                     hasVideoViewer           = false;
     ITEVideoController      *videoCtrl                = nullptr;
 
     // handler function accepts everything after tag name upto but exluding final ">"
@@ -238,11 +239,13 @@ span.emojis {
 
                   if (!item->isCached()) {
                       // Only uncached images need an automatic download.
-                      connect(item, &FileSharingItem::downloadFinished, this, [this, anchorName, url, item, insertAfter, source]() {
+                      const auto completion = std::make_shared<QMetaObject::Connection>();
+                      *completion = connect(item, &FileSharingItem::downloadFinished, this,
+                                            [this, anchorName, url, item, insertAfter, source, completion]() {
                           if (!item->isCached())
                               return; // failed; the link stays until a download succeeds
                           // Other occurrences of this URL have their own markers.
-                          // Their completion handlers must run as well.
+                          disconnect(*completion);
                           const QImage image = item->preview(QSize(640, 480));
                           if (image.isNull())
                               return; // Preserve the visible filename/link on decode failure.

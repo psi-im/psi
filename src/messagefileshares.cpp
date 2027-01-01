@@ -19,13 +19,18 @@ namespace {
 
     // A filename hint is enough to offer a preview. Do not probe arbitrary
     // URLs or promote links embedded in prose to file announcements.
-    MediaLink mediaKind(const QString &text)
+    QUrl httpLink(QStringView text)
     {
         if (!text.startsWith(QLatin1String("https://"), Qt::CaseInsensitive)
             && !text.startsWith(QLatin1String("http://"), Qt::CaseInsensitive))
-            return MediaLink::None;
-        const auto url = OobMediaPolicy::normalizedHttpSource(text);
-        if (!url.isValid() || !url.userInfo().isEmpty() || url.fileName().isEmpty())
+            return {};
+        const auto url = OobMediaPolicy::normalizedHttpSource(text.toString());
+        return url.userInfo().isEmpty() ? url : QUrl();
+    }
+
+    MediaLink mediaKind(const QUrl &url)
+    {
+        if (!url.isValid() || url.fileName().isEmpty())
             return MediaLink::None;
         const auto mime = QMimeDatabase().mimeTypeForFile(url.fileName(), QMimeDatabase::MatchExtension).name();
         if (mime.startsWith(QLatin1String("image/")))
@@ -424,7 +429,7 @@ bool addMediaLinkOob(XMPP::Message &message)
 {
     const auto text = message.body().trimmed();
     if (hasFileShares(message) || std::any_of(text.cbegin(), text.cend(), [](QChar c) { return c.isSpace(); })
-        || mediaKind(text) == MediaLink::None)
+        || mediaKind(httpLink(text)) == MediaLink::None)
         return false;
     // Preserve the complete original URL, including signed query strings.
     message.urlAdd(XMPP::Url(text));
@@ -453,19 +458,15 @@ Result forDisplay(const XMPP::Message &message)
             while (pos < body.size() && !body.at(pos).isSpace())
                 ++pos;
             const auto token = QStringView(body).mid(start, pos - start);
-            if (!token.startsWith(QLatin1String("http://"), Qt::CaseInsensitive)
-                && !token.startsWith(QLatin1String("https://"), Qt::CaseInsensitive))
+            const auto url = httpLink(token);
+            if (!url.isValid())
                 continue;
-            const auto text = token.toString();
-            const auto kind = mediaKind(text);
-            if (kind == MediaLink::None) {
-                if (OobMediaPolicy::normalizedHttpSource(text).isValid())
-                    ++links;
-                continue;
-            }
             ++links;
+            const auto kind = mediaKind(url);
+            if (kind == MediaLink::None)
+                continue;
             FileShare preview;
-            preview.reference = XMPP::Reference(XMPP::Reference::Data, text);
+            preview.reference = XMPP::Reference(XMPP::Reference::Data, token.toString());
             preview.reference.setRange(start, pos - 1);
             preview.manualFetch = kind == MediaLink::Player;
             preview.previewOnly = true;

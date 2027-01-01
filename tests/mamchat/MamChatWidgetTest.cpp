@@ -5459,6 +5459,24 @@ private slots:
         }
     }
 
+    void repeatedPendingImagesJoinGallery()
+    {
+        FileSharingDeviceOpener opener;
+        FileSharingItem photo(QStringLiteral("image/png"));
+        photo.cached_ = false;
+        photo.preview_ = QImage(24, 24, QImage::Format_RGB32);
+        photo.preview_.fill(Qt::red);
+        opener.items.insert(QStringLiteral("photo"), &photo);
+        ChatMessageText body;
+        body.setMediaOpener(&opener);
+        const auto tag = QStringLiteral("<share id=\"photo\" auto=\"1048576\"/>");
+        body.setRichText(tag + QStringLiteral("<br/><br/>") + tag);
+        QCOMPARE(body.toPlainText().count(QStringLiteral("test.7z")), 2);
+        photo.cached_ = true;
+        emit photo.downloadFinished();
+        QTRY_COMPARE(body.toPlainText(), QString(QChar::ObjectReplacementCharacter));
+    }
+
     void galleryIncludesImagesDecodedLater()
     {
         FileSharingDeviceOpener opener;
