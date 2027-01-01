@@ -262,19 +262,25 @@ VCardRequest *VCardFactory::getVCardPhoto(PsiAccount *account, const Jid &jid, F
     return queuedLoader_->enqueue(account, jid, flags | PhotoOnly, QueuedLoader::HighPriority);
 }
 
+void VCardFactory::cacheOwnNick(const Jid &jid, const QString &nick)
+{
+    auto card = vcard(jid);
+    if (card.nickName().preferred().data.value(0) == nick)
+        return;
+    card.detach();
+    card.setNickName(VCard4::PStringLists {});
+    card.setNickName(QStringList { nick });
+    saveVCard(jid.withResource({}), card, {});
+}
+
 void VCardFactory::publishOwnNick(PsiAccount *account, const QString &nick,
                                   std::function<void(bool, const QStringList &)> finished)
 {
     const auto jid = account->jid().withResource({});
     const auto current = [account, jid] { return account->isAvailable() && jid.compare(account->jid(), false); };
     const auto complete = [this, current, jid, nick, finished](bool saved, const QStringList &errors) {
-        if (saved && current()) {
-            auto card = vcard(jid);
-            card.detach();
-            card.setNickName(VCard4::PStringLists {});
-            card.setNickName(QStringList { nick });
-            saveVCard(jid, card, {});
-        }
+        if (saved && current())
+            cacheOwnNick(jid, nick);
         finished(saved && current(), errors);
     };
     const bool pep = account->serverInfoManager()->hasPEP();

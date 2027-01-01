@@ -3075,7 +3075,8 @@ void PsiAccount::serverFeaturesChanged()
         d->client->carbonsManager()->setEnabled(true);
     }
 
-    if (d->client->serverInfoManager()->serverFeatures().hasVCard() && !d->vcardChecked) {
+    if (!d->vcardChecked && (d->client->serverInfoManager()->serverFeatures().hasVCard()
+                             || d->client->serverInfoManager()->hasPEP())) {
         // Get the vcard
         const auto vcard = VCardFactory::instance()->vcard(d->jid);
         d->nickFromVCard = true;
@@ -4705,6 +4706,8 @@ void PsiAccount::itemPublished(const Jid &j, const QString &n, const PubSubItem 
         if (!d->publishingNick && j.compare(d->jid, false) && payload.namespaceURI() == n
             && payload.localName() == QLatin1String("nick") && !nick.isEmpty()) {
             d->nickFromVCard = true;
+            d->vcardChecked = true;
+            VCardFactory::instance()->cacheOwnNick(j, nick);
             setNick(nick);
         }
         return;
@@ -7312,6 +7315,7 @@ void PsiAccount::publishNick(const QString &nick)
         d->publishingNick = false;
         if (saved) {
             d->nickFromVCard = true;
+            d->vcardChecked = true;
             setNick(nick);
         }
         emit nickPublicationFinished(errors);

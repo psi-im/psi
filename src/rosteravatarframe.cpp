@@ -19,7 +19,7 @@
 
 #include "rosteravatarframe.h"
 
-#include "psioptions.h"
+#include <psioptions.h>
 #include "qpainter.h"
 
 #include <QPainterPath>

@@ -269,3 +269,10 @@ target_include_directories(mam_history_sql_read_test PRIVATE ${CMAKE_CURRENT_LIS
 target_link_libraries(mam_history_sql_read_test PRIVATE
     Qt${QT_DEFAULT_MAJOR_VERSION}::Sql Qt${QT_DEFAULT_MAJOR_VERSION}::Test)
 add_test(NAME mam_history_sql_read COMMAND mam_history_sql_read_test)
+
+add_executable(roster_header_test RosterHeaderTest.cpp roster/psioptions.h
+    ../../src/rosteravatarframe.cpp ../../src/rosteravatarframe.h ../../src/rosteravatarframe.ui)
+set_target_properties(roster_header_test PROPERTIES AUTOUIC ON)
+target_include_directories(roster_header_test BEFORE PRIVATE roster ../../src)
+target_link_libraries(roster_header_test PRIVATE Qt${QT_DEFAULT_MAJOR_VERSION}::Widgets Qt${QT_DEFAULT_MAJOR_VERSION}::Test)
+add_test(NAME roster_header COMMAND roster_header_test)
