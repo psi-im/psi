@@ -5884,11 +5884,11 @@ void PsiAccount::sendMessageInternal(Message &m, bool log, XMPP::EncryptedSessio
     // Use the final body after outgoing plugins have transformed it.
     MessageFileShares::addMediaLinkOob(m);
     d->client->sendMessage(m);
-    finishSentMessage(m, log, {}, delivery, forwardCurrent);
+    finishSentMessage(m, log, {}, delivery, bool(forwardCurrent));
 }
 
 void PsiAccount::finishSentMessage(const Message &sent, bool log, const QString &ciphertextIdentity,
-                                   const MessageEvent::Ptr &delivery, std::function<bool()> forwardCurrent)
+                                   const MessageEvent::Ptr &delivery, bool echoOnSuccess)
 {
     const bool hasText = !sent.body().isEmpty() || MessageForward::hasQuote(sent);
     // Let the chat show whether this message actually went out encrypted.
@@ -5912,8 +5912,8 @@ void PsiAccount::finishSentMessage(const Message &sent, bool log, const QString 
         me->setTimeStamp(recorded.timeStamp());
         const AddressList al = sent.addresses();
         if (al.isEmpty()) {
-            logEvent(sent.to(), me, type, forwardCurrent ? me : delivery);
-            if (forwardCurrent) {
+            logEvent(sent.to(), me, type, echoOnSuccess ? me : delivery);
+            if (echoOnSuccess) {
                 if (auto *chat = findChatDialogEx(sent.to()))
                     chat->incomingMessage(recorded, RttDelivery::None, me);
             }
@@ -6037,7 +6037,7 @@ void PsiAccount::sendEncryptedMessage(const Message &message, bool log, const QS
         if (job->success()) {
             finishSentMessage(sent, log,
                               HistoryArchive::ciphertextIdentity(job->metadata().methodId,
-                                                                 job->metadata().ciphertextFingerprint), delivery, forwardCurrent);
+                                                                 job->metadata().ciphertextFingerprint), delivery, bool(forwardCurrent));
             return;
         }
 

@@ -1449,7 +1449,8 @@ bool sameForward(const MessageView &a, const MessageView &b)
 {
     const auto &left = a.forwardedQuote();
     const auto &right = b.forwardedQuote();
-    return left.author == right.author && left.text == right.text && left.timestamp == right.timestamp;
+    return left.author == right.author && left.text == right.text && left.timestamp == right.timestamp
+        && a.forwardSource().isNull() == b.forwardSource().isNull() && a.forwardSource() == b.forwardSource();
 }
 
 quint64 historyTextHash(const MessageView &message)
@@ -5770,14 +5771,19 @@ QMenu *MamChatWidget::createMessageContextMenu(const QString &key, QWidget *targ
         forward->setObjectName(QStringLiteral("mamForwardMessage"));
         const auto &source = items_.at(at);
         const auto current = [guard = QPointer<MamChatWidget>(this), generation = historyGeneration_,
-                              key, revision = source.payloadRevision] {
+                              key, revision = source.payloadRevision, author = source.message.userId(),
+                              fingerprint = source.payloadEvicted ? source.evictedTextHash : historyTextHash(source.message)] {
             const int index = guard ? guard->deliveryIndex(generation, key, revision) : -1;
-            return index >= 0 && !guard->isRetracted(guard->items_.at(index));
+            if (index < 0)
+                return false;
+            const auto &row = guard->items_.at(index);
+            return !guard->isRetracted(row) && row.message.userId() == author
+                && (row.payloadEvicted ? row.evictedTextHash : historyTextHash(row.message)) == fingerprint;
         };
         const bool available = source.payloadEvicted || !plainMessage(source, true).trimmed().isEmpty();
         forward->setEnabled(current() && available);
         if (!available)
-            forward->setToolTip(tr("This message cannot be forwarded safely as text."));
+            forward->setToolTip(tr("Forwarding is unavailable for no-copy messages, hidden content and attachments."));
         connect(forward, &QAction::triggered, this, [this, key, current] {
             restorePayloadBatch({ key }, [this, key, current](bool ok) {
                 const int index = indexOfKey(key);
@@ -5788,9 +5794,12 @@ QMenu *MamChatWidget::createMessageContextMenu(const QString &key, QWidget *targ
                 const auto &row = items_.at(index);
                 const auto &message = row.message;
                 const auto text = plainMessage(row, true);
-                if (!text.trimmed().isEmpty())
-                    emit forwardMessageRequested({ message.messageId(), message.userId(), text, message.dateTime(),
-                                                   message.isLocal(), current });
+                if (text.trimmed().isEmpty()) {
+                    QToolTip::showText(QCursor::pos(), tr("This message cannot be forwarded safely as text."), this);
+                    return;
+                }
+                emit forwardMessageRequested({ message.messageId(), message.userId(), text, message.dateTime(),
+                                               message.isLocal(), current });
             });
         });
     }

@@ -594,7 +594,7 @@ private:
     void sendMessageInternal(Message &message, bool log, XMPP::EncryptedSession *session, const QString &methodId,
                              bool allowTransientSession, const MessageEvent::Ptr &delivery = {}, std::function<bool()> forwardCurrent = {});
     void finishSentMessage(const Message &message, bool log, const QString &ciphertextIdentity = {},
-                           const MessageEvent::Ptr &delivery = {}, std::function<bool()> forwardCurrent = {});
+                           const MessageEvent::Ptr &delivery = {}, bool echoOnSuccess = false);
     void pgp_encryptFinished(GpgTransaction *, const MessageEvent::Ptr &delivery);
     XMPP::EncryptedSession *outgoingEncryptionSession(const QString &methodId, const Jid &peer, bool &transient);
     void sendEncryptedMessage(const Message &message, bool log, const QString &methodId,

@@ -2090,19 +2090,22 @@ void PsiCon::invokeForwardMessage(ForwardSelection selection, const Jid &from, P
     auto dlg = new QDialog(d->mainwin);
     if (!from.resource().isEmpty()) {
         // A room nickname can be reused. Keep this watch alive through a trust prompt.
-        auto watch = QSharedPointer<QObject>::create();
+        struct Watch : QObject {
+            bool departed = false;
+        };
+        auto watch = QSharedPointer<Watch>::create();
         auto *token = watch.data();
         connect(source->client(), &XMPP::Client::groupChatPresence, token,
                 [token, from](const Jid &occupant, const XMPP::Status &status) {
                     if (occupant == from && !status.isAvailable())
-                        token->setProperty("departed", true);
+                        token->departed = true;
                 });
         connect(source->client(), &XMPP::Client::groupChatLeft, token, [token, from](const Jid &room) {
             if (room.compare(from, false))
-                token->setProperty("departed", true);
+                token->departed = true;
         });
         selection.current = [watch, current = selection.current] {
-            return !watch->property("departed").toBool() && current();
+            return !watch->departed && current();
         };
     }
     auto sender = [selection, from, dlg](const QList<PsiContact *> &contacts) {

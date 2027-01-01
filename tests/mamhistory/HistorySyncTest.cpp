@@ -1290,6 +1290,41 @@ private slots:
         QVERIFY(sync.message("locked").body() != QStringLiteral("fallback"));
     }
 
+    void forwardDecryptedCorrectionFromExactOfflineRevision()
+    {
+        Fixture f;
+        f.seed("edge");
+        auto *cipher = new ArchiveCipher;
+        cipher->correctionTarget = "seed";
+        cipher->setParent(&f.client);
+        QVERIFY(f.client.encryptionManager()->registerMethod(cipher));
+        qint64 revision = 0;
+        {
+            HistorySync sync(f.context(), f.key.peer, false, {});
+            QSignalSpy done(&sync, &HistorySync::finished);
+            sync.go();
+            QTRY_COMPARE(f.wire.sent.size(), 1);
+            QVERIFY(f.reply(f.wire.sent.last(), { f.result("edit", 5, "<encrypted xmlns='test:cipher'/>") }));
+            QTRY_COMPARE(done.size(), 1);
+            QVERIFY(sync.success());
+            QCOMPARE(sync.message("edit").replaceId(), QString("seed"));
+            QCOMPARE(MessageForward::sourceText(sync.message("edit"), false, false), QString("decrypted"));
+            revision = HistoryArchive::readPage(f.db, f.key, {}, 40).entries.last().eventId;
+            QVERIFY(revision > 0);
+        }
+        f.online = false;
+        f.client.close();
+        const auto requests = f.wire.sent.size();
+        const auto record = HistoryArchive::resolvedRecord(f.db, revision, nullptr, true);
+        QVERIFY(!record.isEmpty());
+        Message restored;
+        restored.setBody(record.value("m_text").toString());
+        HistoryMessageExtras::restore(record.value("extra_data").toString(), restored);
+        QCOMPARE(MessageForward::sourceText(restored, false, false), QString("decrypted"));
+        QCOMPARE(cipher->decryptions, 1);
+        QCOMPARE(f.wire.sent.size(), requests);
+    }
+
     void archiveDecryptionUsesReplayAndCachedPlaintext()
     {
         Fixture f;
