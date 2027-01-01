@@ -8,6 +8,15 @@
 class TestEditor : public ComposerTextEdit {
 public:
     using ComposerTextEdit::setRecordButton;
+
+    int scrollBarShows = 0;
+
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (object == verticalScrollBar() && event->type() == QEvent::Show)
+            ++scrollBarShows;
+        return ComposerTextEdit::eventFilter(object, event);
+    }
 };
 
 class ComposerTextEditTest : public QObject {
@@ -52,6 +61,58 @@ private slots:
         edit.setLayoutDirection(Qt::RightToLeft);
         QTRY_VERIFY(mic.geometry().right() < edit.viewport()->geometry().left());
         QVERIFY(edit.rect().contains(mic.geometry()));
+    }
+
+    void scrollOnlyWhenConstrained()
+    {
+        QWidget     window;
+        QVBoxLayout layout(&window);
+        layout.addStretch();
+        QWidget     proxy;
+        QVBoxLayout inner(&proxy);
+        layout.addWidget(&proxy);
+        TestEditor edit;
+        inner.addWidget(&edit);
+        edit.setStyleSheet(edit.defaultStyleSheet());
+        edit.setAutoResizeEnabled(true);
+        QToolButton mic(&edit);
+        edit.setRecordButton(&mic);
+        edit.verticalScrollBar()->installEventFilter(&edit);
+        window.resize(360, 480);
+        window.show();
+        edit.setFocus();
+        QTRY_COMPARE(edit.height(), edit.sizeHint().height());
+        const int oneLine = edit.height();
+        const int micX    = mic.x();
+
+        // Checking only the final visibility misses a show/hide during layout.
+        for (int i = 0; i < 4; ++i) {
+            const int previous = edit.height();
+            edit.insertPlainText(QStringLiteral("Line\n"));
+            QTRY_VERIFY(edit.height() > previous);
+            QTRY_COMPARE(edit.height(), edit.sizeHint().height());
+            QCOMPARE(edit.scrollBarShows, 0);
+            QCOMPARE(mic.x(), micX);
+        }
+
+        const int fullHeight = window.height();
+        window.resize(window.width(), window.minimumSizeHint().height());
+        QTRY_VERIFY(edit.verticalScrollBar()->isVisible());
+        QVERIFY(edit.verticalScrollBar()->maximum() > 0);
+        QVERIFY(centered(mic.geometry(), edit.height()));
+        window.resize(window.width(), fullHeight);
+        QTRY_VERIFY(!edit.verticalScrollBar()->isVisible());
+        QTRY_COMPARE(mic.x(), micX);
+        const int shows = edit.scrollBarShows;
+        edit.clear();
+        QTRY_COMPARE(edit.height(), oneLine);
+        edit.insertPlainText(QString(75, QLatin1Char('x')));
+        QTRY_VERIFY(edit.height() > oneLine);
+        QTRY_COMPARE(edit.height(), edit.sizeHint().height());
+        QCOMPARE(edit.scrollBarShows, shows);
+
+        edit.setAutoResizeEnabled(false);
+        QCOMPARE(edit.verticalScrollBarPolicy(), Qt::ScrollBarAsNeeded);
     }
 
     void wrappingAndButtonToggle()

@@ -17,6 +17,11 @@ public:
     explicit ComposerTextEdit(QWidget *parent = nullptr) : QTextEdit(parent)
     {
         setMinimumHeight(48);
+        overflowTimer_.setSingleShot(true);
+        connect(&overflowTimer_, &QTimer::timeout, this, [this] {
+            if (autoResizeEnabled_ && height() < sizeHint().height())
+                setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
+        });
         connect(document()->documentLayout(), &QAbstractTextDocumentLayout::documentSizeChanged, this,
                 &ComposerTextEdit::scheduleAutoResize);
     }
@@ -34,7 +39,9 @@ public:
         if (autoResizeEnabled_ == enabled)
             return;
         autoResizeEnabled_ = enabled;
+        overflowTimer_.stop();
         setWordWrapMode(enabled ? QTextOption::WrapAtWordBoundaryOrAnywhere : QTextOption::WordWrap);
+        setVerticalScrollBarPolicy(enabled ? Qt::ScrollBarAlwaysOff : Qt::ScrollBarAsNeeded);
         setHorizontalScrollBarPolicy(enabled ? Qt::ScrollBarAlwaysOff : Qt::ScrollBarAsNeeded);
         setMinimumHeight(enabled ? 0 : 48);
         setMaximumHeight(enabled ? sizeHint().height() : QWIDGETSIZE_MAX);
@@ -125,6 +132,7 @@ private:
         if (!autoResizeEnabled_ || autoResizePending_)
             return;
         // Document layout can change during a resize. Keep sizeHint() side-effect free.
+        overflowTimer_.stop();
         autoResizePending_ = true;
         QTimer::singleShot(0, this, [this] {
             autoResizePending_ = false;
@@ -135,9 +143,17 @@ private:
                 setMaximumHeight(desired);
                 updateGeometry();
             }
+
+            // Nested layouts may take several passes to grant the new height.
+            // Defer only the scrollbar, never the resize or cursor scrolling.
+            if (height() >= desired)
+                setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+            else if (verticalScrollBarPolicy() == Qt::ScrollBarAlwaysOff && !autoResizePending_)
+                overflowTimer_.start(16);
         });
     }
 
-    bool autoResizeEnabled_ = false;
-    bool autoResizePending_ = false;
+    QTimer overflowTimer_;
+    bool   autoResizeEnabled_ = false;
+    bool   autoResizePending_ = false;
 };
