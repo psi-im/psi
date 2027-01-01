@@ -27,6 +27,7 @@
 #include "pluginmanager.h"
 #endif
 #include "iris/xmpp_xmlcommon.h"
+#include "psiactionlist.h"
 #include "psioptions.h"
 #include "psitoolbar.h"
 #include "shortcutmanager.h"
@@ -543,7 +544,8 @@ void OptionsMigration::lateMigration()
         groupchatToolbar.on = chatToolbar.on;
 
         groupchatToolbar.name = "Groupchat";
-        groupchatToolbar.keys << "gchat_info" << "gchat_clear" << "gchat_find" << "gchat_html_text" << "gchat_configure"
+        groupchatToolbar.keys << PsiActionList::RoomProfileAction << "gchat_clear" << "gchat_find"
+                              << "gchat_html_text" << "gchat_configure"
                               << "gchat_share_files" << "gchat_templates";
         groupchatToolbar.keys += pluginsKeys;
         groupchatToolbar.keys << "spacer" << "gchat_encryption" << "gchat_icon";

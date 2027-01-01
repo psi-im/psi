@@ -39,7 +39,6 @@
 #include "iconaction.h"
 #include "iconselect.h"
 #include "iconwidget.h"
-#include "infodlg.h"
 #include "iris/xmpp_forwarding.h"
 #include "iris/xmpp_mammanager.h"
 #include "iris/xmpp-im/xmpp_moderation.h"
@@ -90,7 +89,6 @@
 #include "tabdlg.h"
 #include "textutil.h"
 #include "typeaheadfind.h"
-#include "ui_mucinfo.h"
 #include "urlobject.h"
 #include "userlist.h"
 #include "vcardfactory.h"
@@ -1188,8 +1186,8 @@ GCMainDlg::GCMainDlg(PsiAccount *pa, const Jid &j, TabManager *tabManager) :
         auto action = actList->copyAction(name, this);
         d->actions->addAction(name, action);
 
-        if (name == QString::fromLatin1("gchat_info")) {
-            connect(action, &IconAction::triggered, this, &GCMainDlg::doShowInfo);
+        if (name == QLatin1String(PsiActionList::RoomProfileAction)) {
+            connect(action, &IconAction::triggered, this, [this] { account()->actionInfo(jid()); });
         } else if (name == QString::fromLatin1("gchat_clear")) {
             connect(action, SIGNAL(triggered()), SLOT(doClearButton()));
         } else if (name == QString::fromLatin1("gchat_find")) {
@@ -1768,6 +1766,7 @@ void GCMainDlg::discoInfoFinished()
     if (d->topicDlg)
         d->topicDlg->setEditable(canChangeTopic());
     d->discoMucDescription = x.getField(QLatin1String("muc#roominfo_description")).value().value(0);
+    emit roomInfoChanged();
     if (d->mucNameSource >= Private::TitleDisco) {
         updateMucName();
     }
@@ -1992,32 +1991,9 @@ void GCMainDlg::sendNewTopic(const QMap<LanguageManager::LangId, QString> &topic
         appendSysMsg(tr("The room topic was not sent: could not write the XMPP stanza."), true);
 }
 
-void GCMainDlg::doShowInfo()
-{
-    auto        dlg = new QDialog(this);
-    Ui::MucInfo ui;
-    ui.setupUi(dlg);
-    dlg->setWindowTitle(getDisplayName());
-    dlg->setWindowIcon(IconsetFactory::icon("psi/info").icon());
-    ui.lblAccount->setAccount(account());
-    ui.lblMucJid->setText(QString("<a href=\"xmpp:%1?join\">%1</a>").arg(jid().bare()));
-    ui.lblDiscoName->setText(d->discoMucName);
-    ui.lblMucDesc->setText(d->discoMucDescription);
+QString GCMainDlg::roomDiscoName() const { return d->discoMucName; }
 
-    {
-        QVBoxLayout *layout = new QVBoxLayout;
-        const auto   vcard  = VCardFactory::instance()->vcard(jid());
-        auto         info   = new InfoWidget(InfoWidget::MucView, jid(), vcard, account());
-        layout->addWidget(info);
-        ui.tab_vcard->setLayout(layout);
-        // connect(vcard_, SIGNAL(busy()), ui_.busy, SLOT(start()));
-        // connect(vcard_, SIGNAL(released()), ui_.busy, SLOT(stop()));
-        info->doRefresh();
-    }
-
-    dlg->setAttribute(Qt::WA_DeleteOnClose);
-    dlg->show();
-}
+QString GCMainDlg::roomDiscoDescription() const { return d->discoMucDescription; }
 
 void GCMainDlg::doClear()
 {
@@ -3838,7 +3814,7 @@ void GCMainDlg::buildMenu()
     updateEncryptionAction();
     d->pm_settings->addMenu(encryptionMenu_);
     d->pm_settings->addSeparator();
-    d->pm_settings->addAction(d->actions->action("gchat_info"));
+    d->pm_settings->addAction(d->actions->action(PsiActionList::RoomProfileAction));
     d->pm_settings->addAction(d->actions->action("gchat_clear"));
     d->pm_settings->addAction(configureRoomAction());
     // #ifdef WHITEBOARDING

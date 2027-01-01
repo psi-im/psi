@@ -5438,7 +5438,7 @@ void PsiAccount::actionInfo(const Jid &_j, bool showStatusInfo)
     } else {
         auto js = _j.bare();
         j       = js;
-        isMuc   = d->groupchats.contains(js);
+        isMuc   = d->groupchats.contains(js) || findDialog<GCMainDlg *>(j);
     }
 
     InfoDlg *w = findDialog<InfoDlg *>(j);
@@ -5462,8 +5462,8 @@ void PsiAccount::actionInfo(const Jid &_j, bool showStatusInfo)
         w->infoWidget()->setStatusVisibility(showStatusInfo);
         w->show();
 
-        // The local cache can predate profile changes made on another device.
-        if ((isSelf || !vcard) && loggedIn())
+        // Refresh self and room profiles even when a cached card is available.
+        if ((isSelf || isMuc || !vcard) && loggedIn())
             w->infoWidget()->doRefresh();
     }
 }

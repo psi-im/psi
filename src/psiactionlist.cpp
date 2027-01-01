@@ -520,7 +520,7 @@ void PsiActionList::Private::createChat()
 void PsiActionList::Private::createGroupchat()
 {
     {
-        IconAction *actInfo = new IconAction(tr("Information"), QLatin1String("psi/info"), tr("Information"), 0, this);
+        IconAction *actProfile = new IconAction(tr("Room Profile"), "psi/vCard", tr("Room Profile"), 0, this);
         IconAction *actClear
             = new IconAction(tr("Clear Chat Window"), "psi/clearChat", tr("Clear Chat Window"), 0, this);
         IconAction *actFind     = new IconAction(tr("Find"), "psi/search", tr("&Find"), 0, this, "", true);
@@ -539,7 +539,7 @@ void PsiActionList::Private::createGroupchat()
         IconAction *actEncryption = new IconAction(tr("Encryption"), "psi/cryptoNo", tr("Encryption"), 0,
                                                     this, nullptr, true);
         ActionNames actions[] = { { "gchat_encryption", actEncryption },
-                                  { "gchat_info", actInfo },
+                                  { PsiActionList::RoomProfileAction, actProfile },
                                   { "gchat_clear", actClear },
                                   { "gchat_find", actFind },
                                   { "gchat_html_text", actHtmlText },

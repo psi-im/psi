@@ -100,6 +100,8 @@ public:
 #endif
     MucMessageAuthor::Policy messageAuthorPolicy() const;
 
+    QString     roomDiscoName() const;
+    QString     roomDiscoDescription() const;
     bool        isInactive() const;
     QAction    *inviteAction() const;
     QAction    *setTopicAction() const;
@@ -138,6 +140,7 @@ signals:
     void aSend(Message &);
     void messagesRead(const Jid &);
     void unreadStateChanged();
+    void roomInfoChanged();
     void messageAppended(const QString &, QWidget *);
 
 public slots:
@@ -165,7 +168,6 @@ private slots:
     void goConn();
     void goForcedLeave();
     void lv_action(const QString &, const Status &, int);
-    void doShowInfo();
     void doClear();
     void doClearButton();
     void buildMenu();

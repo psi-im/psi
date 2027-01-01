@@ -30,6 +30,7 @@
 #include "iris/xmpp_jid.h"
 #include "iris/xmpp_task.h"
 #include "iris/xmpp_xmlcommon.h"
+#include "psiactionlist.h"
 #include "psitoolbar.h"
 #include "statuspreset.h"
 #include "widgets/EmojiSupport.h"
@@ -189,7 +190,8 @@ bool PsiOptions::newProfile()
         ToolbarPrefs groupchatToolbar;
         groupchatToolbar.on   = true;
         groupchatToolbar.name = "Groupchat";
-        groupchatToolbar.keys << "gchat_info" << "gchat_clear" << "gchat_find" << "gchat_html_text" << "gchat_configure"
+        groupchatToolbar.keys << PsiActionList::RoomProfileAction << "gchat_clear" << "gchat_find"
+                              << "gchat_html_text" << "gchat_configure"
                               << "gchat_set_topic" << "gchat_templates" << "gchat_share_files";
         groupchatToolbar.keys += pluginsKeys;
         groupchatToolbar.keys << "spacer" << "gchat_encryption" << "gchat_icon";

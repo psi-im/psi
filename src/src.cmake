@@ -49,7 +49,6 @@ list(APPEND FORMS
     infodlg.ui
     mood.ui
     mucconfig.ui
-    mucinfo.ui
     mucjoin.ui
     mucreasonseditor.ui
     multifiletransferdlg.ui
