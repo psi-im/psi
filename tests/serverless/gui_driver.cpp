@@ -1160,14 +1160,15 @@ public:
         auto *timeline = historyTimeline();
         if (!timeline)
             return;
-        if (alice) {
-            if (!encrypted && forwardStep == 0) {
+        if (alice || forwardStep == 2) {
+            if (alice && !encrypted && forwardStep == 0) {
                 forwardStep = 1;
                 if (!sendChatMessage(chat, source))
                     fail("Could not send plaintext forward source");
                 return;
             }
             QSet<QString> keys;
+            QSet<QString> verified;
             bool structured = false;
             for (auto *child : timeline->findChildren<QWidget *>()) {
                 if (!child->isVisible())
@@ -1180,17 +1181,22 @@ public:
                 while (row && !row->property("_psiMamRowKey").isValid())
                     row = row->parentWidget();
                 if (row) {
-                    keys.insert(row->property("_psiMamRowKey").toString());
+                    const auto key = row->property("_psiMamRowKey").toString();
+                    keys.insert(key);
+                    auto *lock = row->findChild<QWidget *>("mamEncryptionIndicator");
+                    if (lock && lock->property("encrypted").toBool() == encrypted)
+                        verified.insert(key);
                     structured |= row->findChild<QWidget *>("mamForwardedQuote") != nullptr;
                 }
             }
-            if (keys.size() == 2) {
+            if (keys.size() == 2 && verified == keys) {
                 const bool expectQuote = !encrypted || qEnvironmentVariable("PSI_UI_OMEMO_PROFILE") == "omemo2";
                 if (structured != expectQuote) {
                     fail("Unexpected forwarded message format");
                     return;
                 }
-                qInfo().noquote() << "FORWARD RECEIVED" << phase << (structured ? "quote" : "body");
+                qInfo().noquote() << "FORWARD VERIFIED" << phase << (structured ? "quote" : "body")
+                                  << (alice ? "recipient" : "sender");
                 forwardStep = 3;
             }
             return;
@@ -1234,7 +1240,7 @@ public:
                     for (auto *button : dialog->findChildren<QPushButton *>()) {
                         if (button->text() != "Forward" || !button->isEnabled())
                             continue;
-                        forwardStep = 3;
+                        forwardStep = 2;
                         button->click();
                         qInfo().noquote() << "FORWARD SUBMITTED" << phase;
                         return;

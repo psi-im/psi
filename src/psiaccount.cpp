@@ -3463,16 +3463,17 @@ void PsiAccount::client_messageReceived(const Message &m)
     // Body-only providers can remove the outer EME marker while decrypting.
     // Record successful decryption independently of sender authentication.
     const auto *metadata = d->client->currentEncryptionMetadata();
+    // A direct quote is part of the encrypted message. A carbon wraps a
+    // separate delivery whose security state belongs to the inner message.
     if (metadata && !metadata->methodId.isEmpty() && !metadata->protocolOnly
-        && _m.forwarded().type() == Forwarding::ForwardedNone && !_m.wasEncrypted()) {
+        && !_m.forwarded().isCarbons() && !_m.wasEncrypted()) {
         _m.setWasEncrypted(true);
         _m.setEncryptionProtocol(metadata->methodId);
     }
     Message dm = _m.displayMessage();
     if ((dm.type() == Message::Type::Chat || dm.type() == Message::Type::Normal)
         && d->selfChatEcho.matches(dm.from(), dm.to(), dm.id())) {
-        if (_m.forwarded().type() == Forwarding::ForwardedNone
-            || _m.forwarded().type() == Forwarding::ForwardedCarbonsReceived)
+        if (_m.forwarded().type() != Forwarding::ForwardedCarbonsSent)
             d->noteSelfChatDelivery(dm.from(), dm.id(), SelfChatEcho::Event::Received);
         return;
     }
@@ -3797,7 +3798,8 @@ void PsiAccount::processIncomingMessage(const AccountIncomingMessage &incoming, 
         m.setBody(tr("Message error: %1").arg(m.body()));
     } else {
         // only toggle if not an invite or body is not empty
-        if (_m.invite().isEmpty() && !_m.body().isEmpty() && _m.mucInvites().isEmpty()
+        if (_m.invite().isEmpty() && (!_m.body().isEmpty() || MessageForward::hasQuote(_m))
+            && _m.mucInvites().isEmpty()
             && _m.rosterExchangeItems().isEmpty())
             toggleSecurity(dj, _m.wasEncrypted());
 

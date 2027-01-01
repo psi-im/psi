@@ -583,12 +583,13 @@ def run(args, base):
             # Record both outcomes before failing so broken plaintext forwarding
             # does not mask a separate failure in the encrypted path.
             deadline = time.monotonic() + 8
-            while "FORWARD RECEIVED " + phase not in (logs / "alice.log").read_text():
+            while not marker("FORWARD VERIFIED " + phase):
                 if time.monotonic() >= deadline:
                     missing_forwards.append(phase)
                     break
                 time.sleep(0.1)
-            print(f"FORWARD_RESULT profile={args.profile} phase={phase} received={phase not in missing_forwards}", flush=True)
+            print(f"FORWARD_RESULT profile={args.profile} phase={phase} both_verified={phase not in missing_forwards}",
+                  flush=True)
             (barriers / ("forward-" + phase + "-done")).touch()
 
         (barriers / "chat").touch()
