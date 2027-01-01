@@ -103,11 +103,8 @@ bool ContactListProxyModel::filterAcceptsRow(int sourceRow, const QModelIndex &s
             show = showHidden();
         }
 
-        if (!showAway()) {
-            const auto type = psiContact->status().type();
-            if (type == XMPP::Status::Away || type == XMPP::Status::XA || type == XMPP::Status::DND)
-                return false;
-        }
+        if (!showAway() && psiContact->status().isAway())
+            return false;
         if (!showOffline()) {
             return show && psiContact->isOnline();
         } else {

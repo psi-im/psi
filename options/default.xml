@@ -278,9 +278,6 @@ QToolBar {
                     <xa comment="Enable extended away/not available" type="bool">true</xa>
                     <invisible comment="Enable invisibility" type="bool">false</invisible>
                 </status>
-                <view comment="Options for the view menu">
-                    <show-away comment="Show the 'show away/xa' toggle" type="bool">true</show-away>
-                </view>
             </menu>
             <muc comment="Multi-User Chat options">
                 <show-previews comment="Show inline media previews in group chats" type="bool">true</show-previews>
