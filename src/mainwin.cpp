@@ -418,7 +418,6 @@ MainWin::MainWin(bool _onTop, bool _asTool, PsiCon *psi) :
     connect(d->rosterAvatar, &RosterAvatarFrame::nickSubmitted, this, [this](const QString &nick) {
         if (d->defaultAccount)
             d->defaultAccount->publishNick(nick);
-        updateNickEditor();
     });
 
     // add contact view
@@ -1861,6 +1860,7 @@ void MainWin::numAccountsChanged()
     if (d->defaultAccount) {
         disconnect(d->defaultAccount, &PsiAccount::nickChanged, this, &MainWin::nickChanged);
         disconnect(d->defaultAccount, &PsiAccount::updatedActivity, this, &MainWin::updateNickEditor);
+        disconnect(d->defaultAccount, &PsiAccount::nickPublicationStateChanged, this, &MainWin::updateNickEditor);
         disconnect(d->defaultAccount, &PsiAccount::nickPublicationFinished, this, &MainWin::nickPublicationFinished);
         disconnect(d->defaultAccount->avatarFactory(), &AvatarFactory::avatarChanged, this, &MainWin::avatarChanged);
     }
@@ -1872,6 +1872,7 @@ void MainWin::numAccountsChanged()
         connect(acc->avatarFactory(), &AvatarFactory::avatarChanged, this, &MainWin::avatarChanged);
         connect(acc, &PsiAccount::nickChanged, this, &MainWin::nickChanged);
         connect(acc, &PsiAccount::updatedActivity, this, &MainWin::updateNickEditor);
+        connect(acc, &PsiAccount::nickPublicationStateChanged, this, &MainWin::updateNickEditor);
         connect(acc, &PsiAccount::nickPublicationFinished, this, &MainWin::nickPublicationFinished);
     }
 }

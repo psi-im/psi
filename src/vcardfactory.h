@@ -28,6 +28,7 @@
 #include <memory>
 #include <functional>
 
+namespace VCardPublication { enum class NickSource; }
 class QDomElement;
 class PsiAccount;
 
@@ -61,7 +62,7 @@ public:
 
     Task *setVCard(PsiAccount *account, const VCard4::VCard &v, const Jid &targetJid, VCardFactory::Flags flags);
     void cacheOwnNick(const Jid &jid, const QString &nick);
-    void publishOwnNick(PsiAccount *account, const QString &nick,
+    void publishOwnNick(PsiAccount *account, const QString &nick, VCardPublication::NickSource source,
                         std::function<void(bool, const QStringList &)> finished);
     Task *publishOwnFields(PsiAccount *account, const VCard4::VCard &fields);
     Task *publishOwnPhoto(PsiAccount *account, const QByteArray &png, std::function<bool()> current);

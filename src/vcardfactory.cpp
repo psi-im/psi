@@ -269,13 +269,86 @@ void VCardFactory::cacheOwnNick(const Jid &jid, const QString &nick)
         return;
     card.detach();
     card.setNickName(VCard4::PStringLists {});
-    card.setNickName(QStringList { nick });
+    if (!nick.isEmpty())
+        card.setNickName(QStringList { nick });
     saveVCard(jid.withResource({}), card, {});
 }
 
-void VCardFactory::publishOwnNick(PsiAccount *account, const QString &nick,
+namespace {
+    using VCardPublication::NickNode;
+    enum class NickStep { ReadSource, Update };
+    using NickDone = std::function<void(bool, const QStringList &)>;
+
+    // Read the most recent item, not just Psi's conventional "current" ID.
+    // Only an empty result or item-not-found permits creating a fresh card.
+    void syncNickItem(PsiAccount *account, const Jid &jid, const QString &nick, NickNode target, NickStep step,
+                      NickDone done)
+    {
+        const bool modern = target == NickNode::VCard4;
+        const QString node = modern ? QStringLiteral(PEP_VCARD4_NODE)
+                                    : QStringLiteral("http://jabber.org/protocol/nick");
+        auto *read = account->client()->pubSubManager()->items(jid, node, {}, 1);
+        VCardPublication::watchWrites(account, { read },
+            [account, jid, nick, modern, step, node, done, read = QPointer<PubSubItemsTask>(read)](const QStringList &errors) {
+                if (!read || !account->isAvailable() || !jid.compare(account->jid(), false)) {
+                    done(false, { VCardFactory::tr("Disconnected while updating the nickname.") });
+                    return;
+                }
+                if (!errors.isEmpty() && read->error().condition != Stanza::Error::ErrorCond::ItemNotFound) {
+                    done(false, errors);
+                    return;
+                }
+                const auto &items = read->items();
+                const auto item = items.value(0);
+                auto original = item.payload();
+                const bool valid = modern ? VCardFactory::isVCard4Item(node, original)
+                                          : original.namespaceURI() == node && original.localName() == QLatin1String("nick");
+                if (items.size() > 1 || (!items.isEmpty() && (item.id().isEmpty() || !valid))) {
+                    done(false, { VCardFactory::tr("Unexpected profile data in %1.").arg(node) });
+                    return;
+                }
+                if (step == NickStep::ReadSource) {
+                    // Do not propagate stale notifications or a retraction of
+                    // an older item when a replacement is already present.
+                    const auto actual = modern ? VCard4::VCard(original).nickName().preferred().data.value(0)
+                                               : original.text().trimmed();
+                    done(actual == nick, {});
+                    return;
+                }
+                if (items.isEmpty() && nick.isEmpty()) {
+                    done(true, {});
+                    return;
+                }
+                auto *manager = account->client()->pubSubManager();
+                auto &doc = *account->client()->doc();
+                Task *write = nullptr;
+                if (!modern && nick.isEmpty()) {
+                    write = manager->retract({}, node, item.id());
+                } else {
+                    if (modern && original.isNull())
+                        original = doc.createElementNS(QStringLiteral(PEP_VCARD4_NS), QStringLiteral("vcard"));
+                    const auto payload = modern ? VCardPublication::withModernNickname(original, nick)
+                                                : VCardPublication::nickPayload(doc, nick);
+                    if (modern ? payload == original : original.text() == nick) {
+                        done(true, {});
+                        return;
+                    }
+                    const auto id = items.isEmpty() ? QStringLiteral("current") : item.id();
+                    write = manager->publish({}, node, PubSubItem(id, payload));
+                }
+                VCardPublication::watchWrites(account, { write }, [done](const QStringList &result) {
+                    done(result.isEmpty(), result);
+                });
+                write->go(true);
+            });
+        read->go(true);
+    }
+}
+
+void VCardFactory::publishOwnNick(PsiAccount *account, const QString &nick, VCardPublication::NickSource source,
                                   std::function<void(bool, const QStringList &)> finished)
 {
+    using VCardPublication::NickSource;
     const auto jid = account->jid().withResource({});
     const auto current = [account, jid] { return account->isAvailable() && jid.compare(account->jid(), false); };
     const auto complete = [this, current, jid, nick, finished](bool saved, const QStringList &errors) {
@@ -283,27 +356,55 @@ void VCardFactory::publishOwnNick(PsiAccount *account, const QString &nick,
             cacheOwnNick(jid, nick);
         finished(saved && current(), errors);
     };
-    const bool pep = account->serverInfoManager()->hasPEP();
-    const auto updateLegacy = [account, nick, pep, current, complete](const QStringList &errors) {
-        const bool published = pep && errors.isEmpty();
-        if (!current() || (published && !account->serverInfoManager()->serverFeatures().hasVCard())) {
-            complete(published, errors);
+    // Serialize writes so that each subsequent read observes server conversion.
+    const auto updateLegacy = [account, nick, current, complete](bool saved, const QStringList &errors) {
+        if (!current() || (saved && !account->serverInfoManager()->serverFeatures().hasVCard())) {
+            complete(saved, errors);
             return;
         }
         auto *task = new JT_VCard(account->client()->rootTask());
         task->edit([nick](const QDomElement &original) { return VCardPublication::withNickname(original, nick); },
                    current);
-        VCardPublication::watchWrites(account, { task }, [complete, published, errors](const QStringList &legacy) {
-            complete(published || legacy.isEmpty(), errors + legacy);
+        VCardPublication::watchWrites(account, { task }, [complete, saved, errors](const QStringList &legacy) {
+            complete(saved || legacy.isEmpty(), errors + legacy);
         });
         task->go(true);
     };
-    if (!pep) {
-        updateLegacy({});
+    if (!account->serverInfoManager()->hasPEP()) {
+        updateLegacy(false, {});
         return;
     }
-    auto *task = account->publishPep(VCardPublication::nickPayload(*account->client()->doc(), nick));
-    VCardPublication::watchWrites(account, { task }, updateLegacy);
+    const auto plan = VCardPublication::nickPlan(source);
+    const auto updateCard = [account, jid, nick, plan, current, updateLegacy](bool saved, const QStringList &errors) {
+        if (!plan.publishCard || !current()) {
+            updateLegacy(saved, errors);
+            return;
+        }
+        syncNickItem(account, jid, nick, NickNode::VCard4, NickStep::Update,
+                     [saved, errors, updateLegacy](bool modern, const QStringList &result) {
+            updateLegacy(saved || modern, errors + result);
+        });
+    };
+    const auto publish = [account, jid, nick, plan, source, complete, updateCard](bool confirmed, const QStringList &errors) {
+        if (!confirmed) {
+            complete(false, errors);
+            return;
+        }
+        if (!plan.publishPep) {
+            updateCard(true, {});
+            return;
+        }
+        syncNickItem(account, jid, nick, NickNode::Pep, NickStep::Update,
+                     [source, updateCard](bool published, const QStringList &result) {
+            updateCard(published || source != NickSource::Editor, result);
+        });
+    };
+    if (plan.verifyEvent) {
+        const auto origin = source == NickSource::Pep ? NickNode::Pep : NickNode::VCard4;
+        syncNickItem(account, jid, nick, origin, NickStep::ReadSource, publish);
+    } else {
+        publish(true, {});
+    }
 }
 
 Task *VCardFactory::publishOwnFields(PsiAccount *account, const VCard4::VCard &fields)
@@ -470,15 +571,13 @@ bool VCardFactory::isVCard4Item(const QString &node, const QDomElement &payload)
 
 void VCardRequest::executePubSub(PsiAccount *pa)
 {
-    auto *task = pa->client()->pubSubManager()->items(d->jid.withResource({}), QLatin1String(PEP_VCARD4_NODE),
-                                                      { QStringLiteral("current") });
+    auto *task = pa->client()->pubSubManager()->items(d->jid.withResource({}), QLatin1String(PEP_VCARD4_NODE), {}, 1);
     connect(task, &Task::finished, this, [this, task, ppa = QPointer<PsiAccount>(pa)] {
         if (task->success()) {
             if (task->items().empty())
                 d->modernRead = true;
             for (const auto &item : task->items()) {
-                if (item.id() == QLatin1String("current")
-                    && VCardFactory::isVCard4Item(QLatin1String(PEP_VCARD4_NODE), item.payload())) {
+                if (VCardFactory::isVCard4Item(QLatin1String(PEP_VCARD4_NODE), item.payload())) {
                     d->vcard = VCard4::VCard(item.payload());
                     d->modernRead = bool(d->vcard);
                     break;

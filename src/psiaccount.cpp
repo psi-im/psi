@@ -134,6 +134,7 @@
 #include "userlist.h"
 #include "ownavatarpresence.h"
 #include "vcardfactory.h"
+#include "vcardpublication.h"
 #include "iris/xmpp_vcard.h"
 #include "voicecalldlg.h"
 #include "voicecaller.h"
@@ -1521,8 +1522,14 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
             [this](const Jid &service, const PubSubEvent &event) {
                 if (event.type() != PubSubEvent::Type::Items)
                     return;
-                if (!event.retractions().isEmpty())
-                    itemRetracted(service, event.node());
+                if (!event.retractions().isEmpty()) {
+                    if (event.node() == QLatin1String("http://jabber.org/protocol/nick")) {
+                        if (event.items().isEmpty() && service.compare(jid(), false))
+                            ownNickEvent({}, VCardPublication::NickSource::Pep);
+                    } else {
+                        itemRetracted(service, event.node());
+                    }
+                }
                 for (const auto &item : event.items()) {
                     if (!item.payload().isNull())
                         itemPublished(service, event.node(), item);
@@ -4703,13 +4710,8 @@ void PsiAccount::itemPublished(const Jid &j, const QString &n, const PubSubItem 
     if (n == QLatin1String("http://jabber.org/protocol/nick")) {
         const auto payload = item.payload();
         const auto nick = payload.text().trimmed();
-        if (!d->publishingNick && j.compare(d->jid, false) && payload.namespaceURI() == n
-            && payload.localName() == QLatin1String("nick") && !nick.isEmpty()) {
-            d->nickFromVCard = true;
-            d->vcardChecked = true;
-            VCardFactory::instance()->cacheOwnNick(j, nick);
-            setNick(nick);
-        }
+        if (j.compare(d->jid, false) && payload.namespaceURI() == n && payload.localName() == QLatin1String("nick"))
+            ownNickEvent(nick, VCardPublication::NickSource::Pep);
         return;
     }
     // User Tune
@@ -4761,20 +4763,10 @@ void PsiAccount::itemPublished(const Jid &j, const QString &n, const PubSubItem 
             cpUpdate(*u);
         }
     } else if (VCardFactory::isVCard4Item(n, item.payload())) {
-        // we are interested only in our own at the moment
         if (j.compare(d->jid, false)) {
-            VCard4::VCard vcard(item.payload());
-            QString       nick = d->jid.node();
-            if (vcard) {
-                if (!vcard.nickName().isEmpty()) {
-                    d->nickFromVCard = true;
-                    nick             = vcard.nickName();
-                } else if (!vcard.fullName().isEmpty()) {
-                    d->nickFromVCard = true;
-                    nick             = vcard.fullName();
-                }
-                setNick(nick);
-            }
+            const VCard4::VCard card(item.payload());
+            if (card)
+                ownNickEvent(card.nickName().preferred().data.value(0), VCardPublication::NickSource::VCard4);
         }
     }
 }
@@ -7310,15 +7302,67 @@ void PsiAccount::publishNick(const QString &nick)
         emit nickPublicationFinished({ tr("Connect before updating your nickname.") });
         return;
     }
+    syncNick(nick, VCardPublication::NickSource::Editor, [this](const QStringList &errors) {
+        emit nickPublicationFinished(errors);
+    });
+}
+
+void PsiAccount::syncNick(const QString &nick, VCardPublication::NickSource source,
+                          std::function<void(const QStringList &)> done)
+{
     d->publishingNick = true;
-    VCardFactory::instance()->publishOwnNick(this, nick, [this, nick](bool saved, const QStringList &errors) {
-        d->publishingNick = false;
+    VCardFactory::instance()->publishOwnNick(this, nick, source, [this, nick, done](bool saved, const QStringList &errors) {
         if (saved) {
             d->nickFromVCard = true;
             d->vcardChecked = true;
-            setNick(nick);
+            setNick(nick.isEmpty() ? d->jid.node() : nick);
         }
-        emit nickPublicationFinished(errors);
+        d->publishingNick = false;
+        emit nickPublicationStateChanged();
+        done(errors);
+    });
+    if (d->publishingNick)
+        emit nickPublicationStateChanged();
+}
+
+void PsiAccount::watchProfileNick(const QString &nick, const QList<Task *> &writes,
+                                  std::function<void(const QStringList &)> done)
+{
+    // The profile's first write is vCard4. A separate photo upload can fail
+    // without invalidating an acknowledged nickname change.
+    d->publishingNick = true;
+    emit nickPublicationStateChanged();
+    auto confirmed = std::make_shared<bool>(false);
+    auto *profile = writes.first();
+    if (profile)
+        connect(profile, &Task::finished, this, [profile, confirmed] { *confirmed = profile->success(); });
+    const auto owner = jid();
+    VCardPublication::watchWrites(this, writes, [this, owner, nick, confirmed, done](const QStringList &errors) {
+        if (!*confirmed || !owner.compare(jid(), false) || !isAvailable()) {
+            d->publishingNick = false;
+            emit nickPublicationStateChanged();
+            done(errors);
+            return;
+        }
+        syncNick(nick, VCardPublication::NickSource::Profile, [done, errors](const QStringList &syncErrors) {
+            done(errors + syncErrors);
+        });
+    });
+}
+
+void PsiAccount::ownNickEvent(const QString &nick, VCardPublication::NickSource source)
+{
+    if (!canPublishNick())
+        return;
+    const auto cached = VCardFactory::instance()->vcard(jid()).nickName().preferred().data.value(0);
+    if (cached == nick) {
+        if (!nick.isEmpty() && this->nick() != nick)
+            setNick(nick);
+        return;
+    }
+    syncNick(nick, source, [](const QStringList &errors) {
+        if (!errors.isEmpty())
+            qWarning() << "Nickname synchronization failed" << errors;
     });
 }
 

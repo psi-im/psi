@@ -916,6 +916,12 @@ void InfoWidget::publish()
     auto *info = account()->serverInfoManager();
     const auto targets = VCardPublication::targets(room, info->hasPEP(), info->accountFeatures().hasAvatarConversion());
 
+    const auto nick = card.nickName().preferred().data.value(0);
+    const bool syncNick = targets.pep && nick != d->vcard.nickName().preferred().data.value(0);
+    if (!room && !d->pa->canPublishNick() && targets.pep) {
+        QMessageBox::warning(this, tr("Nickname"), tr("Wait for the nickname update to finish before saving."));
+        return;
+    }
     d->busy = true;
     fieldsEnable(false);
     emit busy();
@@ -942,7 +948,9 @@ void InfoWidget::publish()
             writes << avatar;
     }
 
-    VCardPublication::watchWrites(this, writes, [this, room](const QStringList &errors) {
+    const auto finished = [this, guard = QPointer<InfoWidget>(this), room](const QStringList &errors) {
+        if (!guard)
+            return;
         release();
         if (errors.isEmpty()) {
             d->vcard = VCardFactory::instance()->vcard(d->jid);
@@ -957,7 +965,11 @@ void InfoWidget::publish()
             QMessageBox::critical(this, tr("Error"), tr("Unable to publish your account information.\nReason: %1")
                                                          .arg(errors.join(QLatin1Char('\n'))));
         }
-    });
+    };
+    if (syncNick)
+        d->pa->watchProfileNick(nick, writes, finished);
+    else
+        VCardPublication::watchWrites(this, writes, finished);
 }
 
 PsiAccount *InfoWidget::account() const { return d->pa; }
@@ -1018,7 +1030,7 @@ VCard4::VCard InfoWidget::makeVCard()
     }
 
     // Nickname
-    QString nickName = m_ui.le_nickname->text();
+    QString nickName = m_ui.le_nickname->text().trimmed();
     if (!nickName.isEmpty()) {
         v.setNickName({ nickName });
     }

@@ -58,6 +58,7 @@ class FileSharingItem;
 class GoogleFileTransfer;
 #endif
 class PrivacyManager;
+namespace VCardPublication { enum class NickSource; }
 class PsiAccount;
 class PsiCon;
 class PsiContact;
@@ -180,6 +181,8 @@ public:
     void               setNick(const QString &);
     bool               canPublishNick() const;
     void               publishNick(const QString &nick);
+    void               watchProfileNick(const QString &nick, const QList<XMPP::Task *> &writes,
+                                        std::function<void(const QStringList &)> done);
     QString            nick() const;
     const Mood        &mood() const;
     const Activity    &activity() const;
@@ -350,6 +353,7 @@ signals:
     void updateContact(const Jid &, bool);
     void removeContact(const Jid &);
     void nickChanged();
+    void nickPublicationStateChanged();
     void nickPublicationFinished(const QStringList &errors);
     void pgpKeyChanged();
     void encryptedMessageSent(int, bool, int, const QString &);
@@ -551,6 +555,9 @@ private slots:
     void simulateContactOffline(const XMPP::Jid &contact);
 
 private:
+    void syncNick(const QString &nick, VCardPublication::NickSource source,
+                  std::function<void(const QStringList &)> done);
+    void ownNickEvent(const QString &nick, VCardPublication::NickSource source);
 #ifdef GROUPCHAT
     void autoJoinBookmark(const ConferenceBookmark &bookmark);
 #endif

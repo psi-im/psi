@@ -957,6 +957,7 @@ QStringList PsiCon::xmppFatures() const
         << OptFeatureMap("options.html.chat.render", QStringList() << "http://jabber.org/protocol/xhtml-im")
         << OptFeatureMap("options.extended-presence.notify",
                          QStringList() << "http://jabber.org/protocol/nick+notify"
+                                       << "urn:xmpp:vcard4+notify"
                                        << "http://jabber.org/protocol/mood+notify"
                                        << "http://jabber.org/protocol/activity+notify"
                                        << "http://jabber.org/protocol/tune+notify"

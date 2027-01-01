@@ -139,7 +139,7 @@ QDomElement VCardPublication::nickPayload(QDomDocument &doc, const QString &nick
 QDomElement VCardPublication::withNickname(const QDomElement &original, const QString &nick)
 {
     const auto ns = QStringLiteral("vcard-temp");
-    if (original.namespaceURI() != ns || original.localName() != QLatin1String("vCard") || nick.isEmpty())
+    if (original.namespaceURI() != ns || original.localName() != QLatin1String("vCard"))
         return {};
     // JT_VCard::edit skips the SET when we return the original node. Check
     // the actual value after PEP publication, not the avatar conversion flag.
@@ -150,12 +150,66 @@ QDomElement VCardPublication::withNickname(const QDomElement &original, const QS
     for (auto child = card.firstChildElement(); !child.isNull(); child = child.nextSiblingElement()) {
         if (child.namespaceURI() != ns || child.localName() != QLatin1String("NICKNAME"))
             continue;
+        if (nick.isEmpty()) {
+            card.removeChild(child);
+            return card;
+        }
         if (child.text() == nick)
             return original;
         card.replaceChild(field, child);
         return card;
     }
+    if (nick.isEmpty())
+        return original;
     card.appendChild(field);
+    return card;
+}
+
+// Edit the server XML directly. Round-tripping through the profile form
+// would drop extensions, aliases and parameters it cannot represent.
+QDomElement VCardPublication::withModernNickname(const QDomElement &original, const QString &nick)
+{
+    const auto ns = QStringLiteral("urn:ietf:params:xml:ns:vcard-4.0");
+    if (original.namespaceURI() != ns || original.localName() != QLatin1String("vcard"))
+        return {};
+    auto card = original.cloneNode(true).toElement();
+    auto doc = card.ownerDocument();
+    QDomElement primary;
+    int preference = 0;
+    for (auto child = card.firstChildElement(); !child.isNull();) {
+        auto next = child.nextSiblingElement();
+        if (child.namespaceURI() == ns && child.localName() == QLatin1String("nickname")) {
+            if (nick.isEmpty()) {
+                card.removeChild(child);
+            } else {
+                // Follow Iris TaggedList::preferred(), including tie order.
+                const auto pref = child.firstChildElement(QStringLiteral("parameters"))
+                                      .firstChildElement(QStringLiteral("pref")).text().toInt();
+                if (primary.isNull() || pref < preference) {
+                    primary = child;
+                    preference = pref;
+                }
+            }
+        }
+        child = next;
+    }
+    if (nick.isEmpty())
+        return card.childNodes().count() == original.childNodes().count() ? original : card;
+    if (primary.isNull()) {
+        primary = doc.createElementNS(ns, QStringLiteral("nickname"));
+        card.appendChild(primary);
+    }
+    auto text = doc.createElementNS(ns, QStringLiteral("text"));
+    text.appendChild(doc.createTextNode(nick));
+    for (auto value = primary.firstChildElement(); !value.isNull(); value = value.nextSiblingElement()) {
+        if (value.namespaceURI() != ns || value.localName() != QLatin1String("text"))
+            continue;
+        if (value.text() == nick)
+            return original;
+        primary.replaceChild(text, value);
+        return card;
+    }
+    primary.appendChild(text);
     return card;
 }
 
