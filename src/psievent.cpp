@@ -19,6 +19,7 @@
 
 #include "psievent.h"
 #include "messageforward.h"
+#include "translationmanager.h"
 #ifdef PSI_RC_MUC_RUNTIME_TEST
 #include <atomic>
 #endif
@@ -327,7 +328,7 @@ QString MessageEvent::description() const
     const XMPP::Message d_m = v_m.displayMessage();
     if (!d_m.subject().isEmpty())
         result << d_m.subject();
-    const auto body = MessageForward::plainText(d_m);
+    const auto body = MessageForward::plainText(d_m, TranslationManager::instance()->currentXMLLanguage());
     if (!body.isEmpty())
         result << body;
     const auto &urls = d_m.urlList();

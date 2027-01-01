@@ -6,17 +6,44 @@
 #include <iris/xmpp_forwarding.h>
 #include <iris/xmpp_htmlelement.h>
 #include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QDataStream>
+#include <QLocale>
+#include <QIODevice>
 
 namespace MessageForward {
+inline QString selectText(const XMPP::StringMap &fields, QString language)
+{
+    language.replace('_', '-');
+    for (const auto &tag : { language, language.section('-', 0, 0), QString() }) {
+        for (auto it = fields.cbegin(); it != fields.cend(); ++it)
+            if (it.key().compare(tag, Qt::CaseInsensitive) == 0 && !it.value().trimmed().isEmpty())
+                return it.value();
+    }
+    for (const auto &text : fields)
+        if (!text.trimmed().isEmpty())
+            return text;
+    return {};
+}
+
+inline QString visibleText(const XMPP::Message &source, const QString &language)
+{
+    auto subject = selectText(source.subjectMap(), language);
+    const auto body = selectText(source.bodyMap(), language);
+    if (subject.isEmpty() || subject == body)
+        return body;
+    return body.isEmpty() ? subject : subject + QLatin1Char('\n') + body;
+}
+
 inline bool hasQuote(const XMPP::Message &message)
 {
     return !message.isNull() && message.forwarded().type() == XMPP::Forwarding::ForwardedMessage
-        && !message.forwarded().message().body().isEmpty();
+        && !visibleText(message.forwarded().message(), {}).isEmpty();
 }
 
 // Quoted authors and IDs are supplied by the forwarding party. Keep the
 // reference fields empty so this can never resolve to another local message.
-inline ChatReply quote(const XMPP::Message &message)
+inline ChatReply quote(const XMPP::Message &message, const QString &language = QLocale().name())
 {
     ChatReply result;
     if (!hasQuote(message))
@@ -26,14 +53,27 @@ inline ChatReply quote(const XMPP::Message &message)
     result.author = source.from().isValid() && !source.from().isEmpty()
         ? QCoreApplication::translate("MessageForward", "Forwarded from %1").arg(source.from().full())
         : QCoreApplication::translate("MessageForward", "Forwarded message");
-    result.text      = source.body();
+    result.text      = visibleText(source, language);
+    // Include undisplayed variants but never translated UI labels or theme markup.
+    QByteArray bytes;
+    QDataStream stream(&bytes, QIODevice::WriteOnly);
+    // XML and JSON disagree about null versus empty strings.
+    const auto normalized = [](const QString &s) { return s.isNull() ? QStringLiteral("") : s; };
+    stream << normalized(source.from().full()) << normalized(source.id()) << normalized(source.lang());
+    for (const auto &fields : { source.bodyMap(), source.subjectMap() }) {
+        stream << quint32(fields.size());
+        for (auto it = fields.cbegin(); it != fields.cend(); ++it)
+            stream << normalized(it.key()) << normalized(it.value());
+    }
+    stream << source.stylingDisabled() << forward.timeStamp().toUTC();
+    result.contentFingerprint = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
     result.timestamp = forward.timeStamp().toLocalTime();
     return result;
 }
 
-inline QString plainText(const XMPP::Message &message)
+inline QString plainText(const XMPP::Message &message, const QString &language = QLocale().name())
 {
-    auto quoted = quote(message);
+    auto quoted = quote(message, language);
     if (!quoted.isValid())
         return message.body();
     quoted.text.replace(QLatin1Char('\n'), QStringLiteral("\n> "));
@@ -45,23 +85,27 @@ inline QString plainText(const XMPP::Message &message)
 
 inline bool restricted(const XMPP::Message &message)
 {
+    for (const auto &fields : { message.bodyMap(), message.subjectMap() })
+        for (const auto &text : fields)
+            if (MessageFileShares::containsKey(text))
+                return true;
     return message.processingHints().testFlag(XMPP::Message::NoCopy)
         || message.decryptionFailure() != XMPP::Message::DecryptionFailure::None
         || MessageFileShares::requiresEncryption(message)
-        || MessageFileShares::containsKey(message.body(message.lang()))
         || (message.containsHTML() && MessageFileShares::containsKey(message.html().toString("span")))
         || (MessageFileShares::hasFileShares(message) && !MessageFileShares::collect(message).files.isEmpty());
 }
 
 // Null asks the renderer for visible text only. A non-null empty value
 // explicitly forbids forwarding, including any nested preview.
-inline QString sourceText(const XMPP::Message &message, bool filtered, bool rich)
+inline QString sourceText(const XMPP::Message &message, bool filtered, bool rich,
+                          const QString &language = QLocale().name())
 {
     if (filtered || restricted(message) || (hasQuote(message) && restricted(message.forwarded().message())))
         return QStringLiteral("");
     if (rich)
         return {};
-    return hasQuote(message) ? plainText(message) : messageReplyBody(message);
+    return hasQuote(message) ? plainText(message, language) : messageReplyBody(message);
 }
 
 inline XMPP::Message compose(const XMPP::Jid &to, const XMPP::Jid &from, const QString &originalId,
@@ -74,6 +118,8 @@ inline XMPP::Message compose(const XMPP::Jid &to, const XMPP::Jid &from, const Q
     original.setId(originalId);
     original.setOriginId({});
     original.setBody(text);
+    if (structured && XMPP::Forwarding::projectMessage(original).isNull())
+        return {};
     XMPP::Forwarding forward;
     forward.setType(XMPP::Forwarding::ForwardedMessage);
     forward.setTimeStamp(timestamp);
