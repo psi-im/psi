@@ -169,7 +169,7 @@ public:
     QMap<QAction *, int> statusActions;
 
     int  lastStatus;
-    bool filterActive, prefilterShowOffline, prefilterShowAway;
+    bool filterActive, prefilterShowOffline, prefilterShowAway, prefilterShowBusy;
     bool squishEnabled;
 
     PsiRosterWidget *rosterWidget_;
@@ -215,6 +215,7 @@ MainWin::Private::Private(PsiCon *_psi, MainWin *_mainWin) :
     filterActive         = false;
     prefilterShowOffline = false;
     prefilterShowAway    = false;
+    prefilterShowBusy    = false;
 
     char *squishStr = getenv("SQUISH_ENABLED");
     squishEnabled   = squishStr != nullptr;
@@ -588,9 +589,8 @@ MainWin::MainWin(bool _onTop, bool _asTool, PsiCon *psi) :
     d->getAction("show_activity")->addTo(viewMenu);
     viewMenu->addSeparator();
     d->getAction("show_offline")->addTo(viewMenu);
-    // if (PsiOptions::instance()->getOption("options.ui.menu.view.show-away").toBool()) {
-    //     d->getAction("show_away")->addTo(viewMenu);
-    // }
+    d->getAction("show_away")->addTo(viewMenu);
+    d->getAction("show_busy")->addTo(viewMenu);
     d->getAction("show_hidden")->addTo(viewMenu);
     d->getAction("show_agents")->addTo(viewMenu);
     d->getAction("show_self")->addTo(viewMenu);
@@ -751,7 +751,8 @@ void MainWin::registerAction(IconAction *action)
 
     cd(QStringLiteral("active_contacts"), &IconAction::triggered, this, &MainWin::actActiveContacts);
     cd(QStringLiteral("show_offline"), &IconAction::toggled, contactList, &PsiContactList::setShowOffline);
-    // cd( "show_away"),      toggled, contactList, &PsiContactList:: setShowAway);
+    cd(QStringLiteral("show_away"), &IconAction::toggled, contactList, &PsiContactList::setShowAway);
+    cd(QStringLiteral("show_busy"), &IconAction::toggled, contactList, &PsiContactList::setShowBusy);
     cd(QStringLiteral("show_hidden"), &IconAction::toggled, contactList, &PsiContactList::setShowHidden);
     cd(QStringLiteral("show_agents"), &IconAction::toggled, contactList, &PsiContactList::setShowAgents);
     cd(QStringLiteral("show_self"), &IconAction::toggled, contactList, &PsiContactList::setShowSelf);
@@ -811,6 +812,8 @@ void MainWin::registerAction(IconAction *action)
     // clang-format off
     connectReverse(QStringLiteral("show_hidden"), contactList, &PsiContactList::showHiddenChanged, &IconAction::setChecked, contactList->showHidden());
     connectReverse(QStringLiteral("show_offline"), contactList, &PsiContactList::showOfflineChanged, &IconAction::setChecked, contactList->showOffline());
+    connectReverse(QStringLiteral("show_away"), contactList, &PsiContactList::showAwayChanged, &IconAction::setChecked, contactList->showAway());
+    connectReverse(QStringLiteral("show_busy"), contactList, &PsiContactList::showBusyChanged, &IconAction::setChecked, contactList->showBusy());
     connectReverse(QStringLiteral("show_self"), contactList, &PsiContactList::showSelfChanged, &IconAction::setChecked, contactList->showSelf());
     connectReverse(QStringLiteral("show_agents"), contactList, &PsiContactList::showAgentsChanged, &IconAction::setChecked, contactList->showAgents());
     if (action->objectName() == QStringLiteral("show_statusmsg")) {
@@ -1952,6 +1955,7 @@ void MainWin::searchClearClicked()
     if (d->filterActive) {
         d->getAction("show_offline")->setChecked(d->prefilterShowOffline);
         d->getAction("show_away")->setChecked(d->prefilterShowAway);
+        d->getAction("show_busy")->setChecked(d->prefilterShowBusy);
     }
     d->filterActive = false;
 }
@@ -1978,8 +1982,10 @@ void MainWin::searchTextEntered(QString const &text)
         d->filterActive         = true;
         d->prefilterShowOffline = d->getAction("show_offline")->isChecked();
         d->prefilterShowAway    = d->getAction("show_away")->isChecked();
+        d->prefilterShowBusy    = d->getAction("show_busy")->isChecked();
         d->getAction("show_offline")->setChecked(true);
         d->getAction("show_away")->setChecked(true);
+        d->getAction("show_busy")->setChecked(true);
     }
     if (text.isEmpty()) {
         searchClearClicked();

@@ -35,7 +35,7 @@
  */
 PsiContactList::PsiContactList(PsiCon *psi) :
     QObject(), psi_(psi), showAgents_(false), showHidden_(false), showSelf_(false), showOffline_(false),
-    accountsLoaded_(false), contactSortStyle_(""), deinitAccCounter_(0)
+    showAway_(true), showBusy_(true), accountsLoaded_(false), contactSortStyle_(""), deinitAccCounter_(0)
 {
 }
 
@@ -369,7 +369,8 @@ bool PsiContactList::showHidden() const { return showHidden_; }
 bool PsiContactList::showSelf() const { return showSelf_; }
 
 bool PsiContactList::showOffline() const { return showOffline_; }
-
+bool    PsiContactList::showAway() const { return showAway_; }
+bool    PsiContactList::showBusy() const { return showBusy_; }
 QString PsiContactList::contactSortStyle() const { return contactSortStyle_; }
 
 /**
@@ -410,6 +411,22 @@ void PsiContactList::setShowOffline(bool showOffline)
     if (showOffline_ != showOffline) {
         showOffline_ = showOffline;
         emit showOfflineChanged(showOffline_);
+    }
+}
+
+void PsiContactList::setShowAway(bool showAway)
+{
+    if (showAway_ != showAway) {
+        showAway_ = showAway;
+        emit showAwayChanged(showAway_);
+    }
+}
+
+void PsiContactList::setShowBusy(bool showBusy)
+{
+    if (showBusy_ != showBusy) {
+        showBusy_ = showBusy;
+        emit showBusyChanged(showBusy_);
     }
 }
 
