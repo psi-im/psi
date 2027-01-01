@@ -20,24 +20,24 @@
 #include "filesharedlg.h"
 #include "iconset.h"
 
-
 #include "chateditproxy.h"
-#include "msgmle.h"
 #include "filesharingmanager.h"
 #include "filesharingpublication.h"
-#include "messagefileshares.h"
 #include "fileutil.h"
 #include "iris/httpfileupload.h"
 #include "iris/xmpp_caps.h"
 #include "iris/xmpp_client.h"
-#include "iris/xmpp_message.h"
 #include "iris/xmpp_file-sharing.h"
+#include "iris/xmpp_message.h"
+#include "messagefileshares.h"
+#include "msgmle.h"
 #include "multifiletransferdelegate.h"
 #include "multifiletransferitem.h"
 #include "multifiletransfermodel.h"
 #include "psiaccount.h"
 #include "psicon.h"
 #include "psioptions.h"
+#include "psirichtext.h"
 #include "shortcutmanager.h"
 #include "textutil.h"
 #include "ui_filesharedlg.h"
@@ -50,16 +50,39 @@
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
 #include <QPainter>
-#include <QStyle>
 #include <QPointer>
 #include <QPushButton>
 #include <QScreen>
-#include <QUrl>
+#include <QStyle>
 #include <QTextDocumentFragment>
+#include <QTextImageFormat>
+#include <QToolButton>
+#include <QUrl>
+#include <QUuid>
+#include <memory>
 
+// Only objects inserted by this dialog are placeholders. Plain URLs,
+// pasted text and emoji cannot acquire an attachment position by accident.
+static QList<MessageFileShares::Placement> takeImages(QTextDocument *doc, const QMap<QString, int> &images)
+{
+    QList<MessageFileShares::Placement> positions;
+    QTextCursor                         cursor(doc);
+    while (!(cursor = doc->find(QString(QChar::ObjectReplacementCharacter), cursor)).isNull()) {
+        const auto format = cursor.charFormat();
+        if (!format.isImageFormat())
+            continue;
+        const auto slot = images.value(format.toImageFormat().name(), -1);
+        if (slot >= 0) {
+            positions.append({ cursor.selectionStart(), slot });
+            cursor.removeSelectedText();
+        }
+    }
+    return positions;
+}
 
 FileShareDlg::FileShareDlg(PsiAccount *acc, const XMPP::Jid &myJid, const XMPP::Jid &recipient, const QList<FileSharingItem *> &items,
                            const Callback &callback, QWidget *parent, EncryptionOptions encryption, ChatEditProxy *composer) :
@@ -133,11 +156,48 @@ FileShareDlg::FileShareDlg(PsiAccount *acc, const XMPP::Jid &myJid, const XMPP::
     });
     connect(send, &QAction::triggered, shareBtn, &QPushButton::click);
 
-    for (auto const &pi : items) {
+    auto *insert = new QToolButton(this);
+    insert->setText(tr("Insert file at cursor"));
+    insert->setPopupMode(QToolButton::InstantPopup);
+    auto *menu = new QMenu(insert);
+    insert->setMenu(menu);
+    insert->setVisible(!encryptionOptions_.selected && !ui->cb_encrypt->isChecked());
+    if (!encryptionOptions_.selected) {
+        connect(ui->cb_encrypt, &QCheckBox::toggled, insert, &QWidget::setHidden);
+        connect(ui->cb_encrypt, &QCheckBox::toggled, this, [this](bool checked) {
+            if (checked)
+                takeImages(ui->composer->chatEdit()->document(), inlineImages_);
+        });
+    }
+    sources->insertWidget(0, insert);
+    for (int slot = 0; slot < items.size(); ++slot) {
+        auto      *pi = items.at(slot);
         QFileInfo fi(pi->fileName());
         auto      tr = filesModel->addTransfer(MultiFileTransferModel::Outgoing, pi->displayName(), quint64(fi.size()));
-        tr->setThumbnail(pi->thumbnail(QSize(64, 64)));
+        const auto icon = pi->thumbnail(QSize(64, 64));
+        tr->setThumbnail(icon);
+        tr->setProperty("slot", slot);
         tr->setProperty("publisher", QVariant::fromValue<FileSharingItem *>(pi));
+        const auto name = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        inlineImages_.insert(name, slot);
+        const auto label  = pi->displayName();
+        auto      *action = menu->addAction(icon, QString(label).replace(QLatin1Char('&'), QStringLiteral("&&")));
+        connect(action, &QAction::triggered, this, [this, name, icon, label] {
+            auto      *edit    = ui->composer->chatEdit();
+            const int  side    = edit->fontMetrics().height() * 2;
+            const auto preview = icon.isNull() ? style()->standardIcon(QStyle::SP_FileIcon) : icon;
+            edit->document()->addResource(QTextDocument::ImageResource, QUrl(name),
+                                          preview.pixmap(side, side).toImage());
+            QTextImageFormat image;
+            image.setName(name);
+            image.setToolTip(label);
+            auto cursor = edit->textCursor();
+            cursor.insertImage(image);
+            edit->setTextCursor(cursor);
+            edit->setFocus();
+        });
+        connect(tr, &QObject::destroyed, action, &QObject::deleteLater);
+        insertActions_.insert(slot, action);
     }
 
     QImage preview;
@@ -269,12 +329,18 @@ void FileShareDlg::publish()
             return;
         const auto publisher = entry.first;
         const auto item = entry.second;
-        auto done = [this, item](const XMPP::Reference &reference, const QString &error) {
+        auto       done      = [this, item, slot = item->property("slot").toInt()](const XMPP::Reference &reference,
+                                                                                   const QString         &error) {
             if (closed_)
                 return;
-            const bool success = reference.isValid() && reference.mediaSharing().isValid();
+            bool success = reference.isValid() && reference.mediaSharing().isValid();
+            if (success && !encryptedUpload_) {
+                XMPP::Message candidate;
+                candidate.setReferences({ reference });
+                success = !MessageFileShares::requiresEncryption(candidate);
+            }
             if (success)
-                readyReferences.append(reference);
+                readyReferences.insert(slot, reference);
             else {
                 hasFailures = true;
                 if (failure_->text().isEmpty())
@@ -282,6 +348,8 @@ void FileShareDlg::publish()
             }
             if (item) {
                 if (success) {
+                    if (auto action = insertActions_.value(slot))
+                        action->setEnabled(false);
                     item->setSuccess();
                     item->setProperty("shared", true);
                     if (item->fullSize())
@@ -330,6 +398,7 @@ void FileShareDlg::done(int result)
     if (result != QDialog::Accepted && originComposer_) {
         auto *caption = ui->composer->chatEdit();
         auto *target = originComposer_->chatEdit();
+        takeImages(caption->document(), inlineImages_);
         if (!caption->document()->isEmpty()) {
             QTextCursor source(caption->document());
             source.select(QTextCursor::Document);
@@ -371,32 +440,12 @@ void FileShareDlg::finish(bool confirmed)
         box->open();
         return;
     }
-    QList<Reference> references;
-    const auto caption = ui->composer->chatEdit()->getTextToSend();
-    QString desc = caption;
-
-    const auto appendReference = [&references, &desc](Reference r, const QString &text) {
-        if (!r.isValid())
-            return;
-        const QString refText = desc.isEmpty() ? text : QStringLiteral(" ") + text;
-        r.setRange(desc.size(), desc.size() + refText.size() - 1);
-        desc += refText;
-        references.append(r);
-    };
-    for (const auto &ref : std::as_const(readyReferences)) {
-        const auto uri = QUrl(ref.uri());
-        const auto file = ref.mediaSharing().file;
-        const auto scheme = uri.scheme();
-        const bool simple = encryptedUpload_ || scheme == QLatin1String("http")
-            || scheme == QLatin1String("https") || scheme == QLatin1String("ftp");
-        const QString text = simple
-            ? ref.uri()
-            : QLatin1String("SIMS(") + file.mediaType() + ", "
-                + (file.size() ? (QString::number(*file.size()) + "B, ") : "stream ")
-                + tr("requires compliant client") + ")";
-        appendReference(ref, text);
-    }
-    readyReferences.clear();
+    auto                          *edit = ui->composer->chatEdit();
+    std::unique_ptr<QTextDocument> draft(edit->document()->clone());
+    PsiRichText::restoreIconText(draft.get());
+    const auto                   positions  = takeImages(draft.get(), inlineImages_);
+    const auto                   caption    = encryptedUpload_ ? edit->getTextToSend() : draft->toPlainText();
+    auto                         references = readyReferences.values();
     const QPointer<FileShareDlg> guard(this);
     if (!references.isEmpty()) {
         // A partial success consumes the caption once, not again on retry or cancel.
@@ -404,7 +453,12 @@ void FileShareDlg::finish(bool confirmed)
         if (originComposer_)
             originComposer_->chatEdit()->resetCorrection();
         QList<Message> messages;
-        if (encryptedUpload_ && encryptionOptions_.standaloneEncryptedUrls) {
+        if (!encryptedUpload_) {
+            XMPP::Features peer;
+            if (!recipient_.resource().isEmpty() && account && account->client())
+                peer = account->client()->capsManager()->features(recipient_);
+            messages.append(MessageFileShares::composePlain(caption, readyReferences, positions, peer));
+        } else if (encryptionOptions_.standaloneEncryptedUrls) {
             // XEP-0454 receivers may require exactly one encrypted URL per
             // message. The caption is a separate ordinary encrypted message.
             if (!caption.isEmpty()) {
@@ -428,26 +482,33 @@ void FileShareDlg::finish(bool confirmed)
             }
         } else {
             Message message;
+            QString desc = caption;
+            for (auto &ref : references) {
+                const int start = desc.size();
+                if (!desc.isEmpty())
+                    desc += QLatin1Char(' ');
+                desc += ref.uri();
+                ref.setRange(start, desc.size() - 1);
+            }
             message.setBody(desc);
             message.setReferences(references);
-            if (encryptedUpload_) {
-                QList<Message::FallbackRange> ranges;
-                for (const auto &ref : std::as_const(references)) {
-                    const auto sharing = MessageFileShares::encryptedSharing(ref);
-                    if (sharing.isValid()) {
-                        message.addFileSharing(sharing);
-                        // Reference offsets are inclusive UTF-16; XEP-0428 uses
-                        // exclusive Unicode code point offsets.
-                        ranges.append({ int(desc.left(ref.begin()).toUcs4().size()),
-                                        int(desc.left(ref.end() + 1).toUcs4().size()) });
-                    }
+            QList<Message::FallbackRange> ranges;
+            for (const auto &ref : std::as_const(references)) {
+                const auto sharing = MessageFileShares::encryptedSharing(ref);
+                if (sharing.isValid()) {
+                    message.addFileSharing(sharing);
+                    // Reference offsets are inclusive UTF-16; XEP-0428 uses
+                    // exclusive Unicode code point offsets.
+                    ranges.append(
+                        { int(desc.left(ref.begin()).toUcs4().size()), int(desc.left(ref.end() + 1).toUcs4().size()) });
                 }
-                if (!ranges.isEmpty())
-                    message.setFallbacks({ { XMPP::StatelessFileSharing::NS, ranges, {} } });
             }
+            if (!ranges.isEmpty())
+                message.setFallbacks({ { XMPP::StatelessFileSharing::NS, ranges, { } } });
             message.setUrlList(fileSharingHttpUrls(references));
             messages.append(message);
         }
+        readyReferences.clear();
         publishedCallback(messages, encryptedUpload_);
     }
     if (!guard || closed_)

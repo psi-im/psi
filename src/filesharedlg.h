@@ -25,8 +25,10 @@
 #include "iris/xmpp_message.h"
 
 #include <QDialog>
+#include <QMap>
 #include <QPointer>
 
+class QAction;
 class ChatEditProxy;
 class FileSharingItem;
 class MultiFileTransferModel;
@@ -95,7 +97,9 @@ private:
     XMPP::Jid                recipient_;
     QImage                   image;
     MultiFileTransferModel  *filesModel;
-    QList<XMPP::Reference> readyReferences;
+    QMap<int, XMPP::Reference>   readyReferences;
+    QMap<QString, int>           inlineImages_;
+    QMap<int, QPointer<QAction>> insertActions_;
     EncryptionOptions encryptionOptions_;
     bool encryptedUpload_ = false;
     bool closed_ = false;

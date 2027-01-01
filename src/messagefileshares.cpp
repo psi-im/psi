@@ -6,6 +6,7 @@
 #include "iris/jingle-ft.h"
 #include "oobmediapolicy.h"
 
+#include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QMimeDatabase>
 #include <QSet>
@@ -314,7 +315,139 @@ QUrl FileShare::url() const
     return OobMediaPolicy::normalizedHttpSource(reference.uri());
 }
 
-Result collect(const XMPP::Message &message)
+// A mirror may occur more than once on a single file. Only distinct
+// owners make the URL ambiguous.
+using Owners = QHash<QString, int>;
+static void indexUrl(Owners &owners, const QString &url, int owner)
+{
+    if (owners.value(url, owner) != owner)
+        owner = -1;
+    owners.insert(url, owner);
+}
+
+XMPP::Message composePlain(const QString &caption, const QMap<int, XMPP::Reference> &uploads,
+                           const QList<Placement> &positions, const XMPP::Features &peer)
+{
+    using namespace XMPP::StatelessFileSharing;
+    XMPP::Message message;
+    message.setReferences(uploads.values());
+    if (requiresEncryption(message))
+        return { };
+
+    Owners             owners;
+    QMap<int, QString> targets;
+    XMPP::UrlList      oob;
+    QSet<QString>      seen;
+    QSet<int>          complete;
+    for (auto it = uploads.cbegin(); it != uploads.cend(); ++it) {
+        const auto media = it->mediaSharing();
+        const auto hashes = media.file.computedHashes();
+        Sources    sources;
+        for (const auto &uri : media.sources) {
+            // Plain publication adds this URI only after session registration.
+            // Preserve the advertised room occupant address in anonymous MUC.
+            const auto suffix = QStringLiteral("?jingle-ft");
+            if (!hashes.isEmpty() && uri.startsWith(QLatin1String("xmpp:")) && uri.endsWith(suffix)) {
+                XMPP::Jingle::JinglePub pub;
+                pub.setFrom(XMPP::Jid(uri.mid(5, uri.size() - 5 - suffix.size())));
+                pub.setId(plainPublicationId(hashes.first()));
+                pub.addDescription(XMPP::Jingle::FileTransfer::NS);
+                if (pub.isValid())
+                    sources.add(Source::fromJinglePub(pub));
+                continue;
+            }
+            const auto url = QUrl(uri, QUrl::StrictMode);
+            if (!httpLink(uri).isValid())
+                continue;
+            const auto target = url.toString(QUrl::FullyEncoded);
+            if (!seen.contains(target)) {
+                seen.insert(target);
+                oob.append(XMPP::Url(target));
+            }
+            indexUrl(owners, target, it.key());
+            sources.add(Source::fromUrl(url));
+        }
+        // SIMS and SFS must have a strong common identity for coalescing.
+        if (sources.isEmpty() || std::none_of(hashes.cbegin(), hashes.cend(), [](const XMPP::Hash &hash) {
+                return hash.type() != XMPP::Hash::Sha1 && !hash.data().isEmpty();
+            }))
+            continue;
+        FileSharing sharing;
+        sharing.setId(QString::number(it.key() + 1));
+        sharing.setDisposition(Disposition::Inline);
+        sharing.setFile(media.file);
+        sharing.setSources(sources);
+        if (sharing.isValid()) {
+            message.addFileSharing(sharing);
+            if (httpLink(it->uri()).isValid())
+                targets.insert(it.key(), QUrl(it->uri()).toString(QUrl::FullyEncoded));
+            if (sources.items().size() == media.sources.size())
+                complete.insert(it.key());
+        }
+    }
+
+    QString                             body;
+    QList<XMPP::Reference>              references;
+    QList<XMPP::Message::FallbackRange> ranges;
+    QSet<int>                           placed;
+    int                                 offset = 0;
+    int                                 points = 0;
+    const auto                          insert = [&](int slot) {
+        auto       ref    = uploads.value(slot);
+        const auto file   = ref.mediaSharing().file;
+        QString    text   = targets.value(slot, ref.uri());
+        const auto scheme = QUrl(text).scheme();
+        if (scheme != QLatin1String("http") && scheme != QLatin1String("https") && scheme != QLatin1String("ftp"))
+            text = QLatin1String("SIMS(") + file.mediaType() + ", "
+                + (file.size() ? (QString::number(*file.size()) + "B, ") : "stream ")
+                + QCoreApplication::translate("FileShareDlg", "requires compliant client") + ")";
+        const int begin = body.size();
+        body += text;
+        const int start = points;
+        points += text.toUcs4().size();
+        const bool positioned = targets.contains(slot) && owners.value(text, -1) == slot;
+        if (positioned)
+            ranges.append({ start, points });
+        if (!placed.contains(slot)) {
+            // Psi references use inclusive UTF-16. Repeats only need a fallback.
+            ref.setRange(begin, body.size() - 1);
+            // Prefer SFS even for dual-capable resources. Rooms and bare
+            // JIDs have no single capability set. Keep SIMS for them and
+            // whenever it carries an extra source or the only position.
+            if (!peer.test(NS) || !complete.contains(slot) || !positioned)
+                references.append(ref);
+            placed.insert(slot);
+        }
+    };
+    for (const auto &position : positions) {
+        if (!uploads.contains(position.slot) || position.offset < offset || position.offset > caption.size())
+            continue;
+        const auto part = caption.mid(offset, position.offset - offset);
+        body += part;
+        points += part.toUcs4().size();
+        offset = position.offset;
+        insert(position.slot);
+    }
+    body += caption.mid(offset);
+    points += caption.mid(offset).toUcs4().size();
+    for (auto slot : uploads.keys()) {
+        if (placed.contains(slot))
+            continue;
+        if (!body.isEmpty() && !body.back().isSpace()) {
+            body += QLatin1Char(' ');
+            ++points;
+        }
+        insert(slot);
+    }
+    message.setBody(body);
+    message.setUrlList(oob);
+    message.setReferences(references);
+    if (!ranges.isEmpty())
+        message.setFallbacks({ { NS, ranges, { } } });
+    return message;
+}
+
+static Result collectImpl(const XMPP::Message &message, Owners *owners)
 {
     Result        result;
     QSet<QString> covered, blocked, manualSources;
@@ -346,17 +479,31 @@ Result collect(const XMPP::Message &message)
     // Preserve protocol order; persisted history ordinals address this projection.
     for (const auto &sharing : message.fileSharings()) {
         const auto file = fromFileSharing(sharing);
-        if (!file)
-            continue;
-        bool merged = false;
-        for (auto &existing : result.files) {
-            if (mergeFile(existing, *file)) {
-                merged = true;
-                break;
+        int        owner = -1;
+        if (file) {
+            owner = 0;
+            while (owner < result.files.size() && !mergeFile(result.files[owner], *file))
+                ++owner;
+            if (owner == result.files.size())
+                result.files.append(*file);
+        }
+        for (const auto &source : sharing.sources().items()) {
+            using XMPP::StatelessFileSharing::Source;
+            if (source.type() == Source::Type::UrlData) {
+                const auto url = source.url().toString(QUrl::FullyEncoded);
+                if (!httpLink(url).isValid())
+                    continue;
+                const bool usable
+                    = file && (file->hasContentHashes() || source.url().scheme() == QLatin1String("https"));
+                if (usable)
+                    covered.insert(httpLink(url).toString(QUrl::FullyEncoded));
+                if (owners)
+                    indexUrl(*owners, url, usable ? owner : -1);
+            } else if (owners && message.wasEncrypted() && source.type() == Source::Type::Encrypted) {
+                for (const auto &url : encryptedUrls(source.encrypted()))
+                    indexUrl(*owners, url, file && httpSources(file->reference).contains(url) ? owner : -1);
             }
         }
-        if (!merged)
-            result.files.append(*file);
     }
     // Even an unsupported SIMS descriptor can identify its compatibility OOB
     // copy. Do not turn that copy into a less constrained URL-only download.
@@ -421,6 +568,8 @@ Result collect(const XMPP::Message &message)
     return result;
 }
 
+Result collect(const XMPP::Message &message) { return collectImpl(message, nullptr); }
+
 bool addMediaLinkOob(XMPP::Message &message)
 {
     const auto text = message.body().trimmed();
@@ -434,7 +583,8 @@ bool addMediaLinkOob(XMPP::Message &message)
 
 Result forDisplay(const XMPP::Message &message)
 {
-    auto       result = collect(message);
+    Owners     owners;
+    auto       result = collectImpl(message, &owners);
     const auto body   = message.body();
     // A body-only client may omit XEP-0066. Do not alter stored protocol
     // ordinals or reinterpret a rejected attachment as an ordinary URL.
@@ -506,12 +656,57 @@ Result forDisplay(const XMPP::Message &message)
             it->reference.setRange(at, end);
         ++it;
     }
+    // Resolve against the original body. Never infer SFS placement from
+    // file order, or search for a URL elsewhere in the caption.
+    if (!message.fileSharings().isEmpty()) {
+        // An invalid SIMS range cannot claim a slice or demote a usable
+        // SFS occurrence to a repeat of a nonexistent inline object.
+        for (auto &file : result.files) {
+            auto &ref = file.reference;
+            if (ref.begin() >= 0
+                && (ref.end() < ref.begin() || ref.end() >= body.size() || body.at(ref.begin()).isLowSurrogate()
+                    || body.at(ref.end()).isHighSurrogate()))
+                ref.setRange(-1, -1);
+        }
+        using Range = QPair<int, int>;
+        QList<Range> ranges;
+        for (const auto &range : message.bodyFallbacks(XMPP::StatelessFileSharing::NS)) {
+            int from, to;
+            if (range.toUtf16(body, from, to) && to > from)
+                ranges.append({ from, to });
+        }
+        std::sort(ranges.begin(), ranges.end());
+        int previousEnd = 0;
+        for (int i = 0; i < ranges.size(); ++i) {
+            const auto [from, to] = ranges.at(i);
+            const bool overlaps   = from < previousEnd || (i + 1 < ranges.size() && ranges.at(i + 1).first < to);
+            previousEnd           = qMax(previousEnd, to);
+            if (overlaps || overlapsRange(result.files, from, to - 1))
+                continue;
+            const int owner = owners.value(body.mid(from, to - from), -1);
+            if (owner < 0 || result.files.at(owner).manualFetch)
+                continue;
+            bool quoted = false;
+            for (const auto &reply : message.bodyFallbacks(QStringLiteral("urn:xmpp:reply:0"))) {
+                int start, end;
+                if (reply.toUtf16(body, start, end) && start < to && from < end)
+                    quoted = true;
+            }
+            if (quoted)
+                continue;
+            auto &file = result.files[owner];
+            if (file.reference.begin() < 0)
+                file.reference.setRange(from, to - 1);
+            else
+                file.repeats.append({ from, to - 1 });
+        }
+        return result;
+    }
     // XEP-0385 senders may locate a share's body text with XEP-0428
     // fallbacks instead of reference begin/end. Assign those ranges, in
     // body order, to the media shares that have no range of their own.
     QList<QPair<int, int>> fallbackRanges; // UTF-16 [from, to)
-    for (const auto &ns :
-         { QStringLiteral("urn:xmpp:sims:1"), XMPP::StatelessFileSharing::NS, QStringLiteral("jabber:x:oob") }) {
+    for (const auto &ns : { QStringLiteral("urn:xmpp:sims:1"), QStringLiteral("jabber:x:oob") }) {
         for (const auto &range : message.bodyFallbacks(ns)) {
             int from = -1, to = -1;
             if (range.toUtf16(body, from, to) && to > from && !fallbackRanges.contains({ from, to }))
