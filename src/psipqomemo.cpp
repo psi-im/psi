@@ -6,9 +6,7 @@
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
-#include <QInputDialog>
 #include <QLabel>
-#include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QScrollArea>
@@ -53,6 +51,8 @@ QLabel *label(QVBoxLayout *layout, const QString &text, const QString &name = { 
 PsiPqOmemo::PsiPqOmemo(PsiEncryptionController *c, PsiAccount *a, Client *xmpp, const QString &path,
                        const QString &id) : controller(c), account(a), client(xmpp), directory(path), accountId(id)
 {
+    // PsiAccount assigns its JID after constructing the encryption controller.
+    connect(account, &PsiAccount::updatedAccount, this, &PsiPqOmemo::restore);
     rotation.setInterval(24 * 60 * 60 * 1000);
     connect(&rotation, &QTimer::timeout, this, &PsiPqOmemo::publish);
     auto *manager = client->pubSubManager();
@@ -69,6 +69,33 @@ PsiPqOmemo::PsiPqOmemo(PsiEncryptionController *c, PsiAccount *a, Client *xmpp, 
 }
 
 PsiPqOmemo::~PsiPqOmemo() { closeVault(); }
+
+bool PsiPqOmemo::openVault(std::unique_ptr<PqOmemoVault> storage, bool create)
+{
+    owner = account->jid().bare();
+    if (owner.isEmpty())
+        return false;
+    if (!storage->open(create))
+        return false;
+    vault = std::move(storage);
+    if (!client->encryptionManager()->registerMethod(vault->method())) {
+        vault.reset();
+        return false;
+    }
+    rotation.start();
+    return true;
+}
+
+void PsiPqOmemo::restore()
+{
+    if (vault && owner != account->jid().bare())
+        closeVault();
+    if (vault || account->jid().bare().isEmpty())
+        return;
+    auto storage = std::make_unique<PqOmemoVault>(directory, accountId, account->jid());
+    if (storage->exists() && !openVault(std::move(storage), false))
+        qWarning("Could not load the PQ-OMEMO device from the profile");
+}
 
 void PsiPqOmemo::closeVault()
 {
@@ -89,6 +116,7 @@ void PsiPqOmemo::closeVault()
 
 void PsiPqOmemo::online()
 {
+    restore();
     if (!vault)
         return;
     if (client->jid().bare() != owner || account->jid().bare() != owner) {
@@ -185,7 +213,7 @@ void PsiPqOmemo::refresh(const Jid &jid)
 QString PsiPqOmemo::sendError(const Jid &jid) const
 {
     if (!vault || owner != account->jid().bare() || !published)
-        return tr("Unlock PQ-OMEMO and publish your device in Security settings.");
+        return tr("Set up PQ-OMEMO and publish your device in Security settings.");
     if (!ready.contains(owner))
         return tr("Check your other devices in PQ-OMEMO settings.");
     if (!ready.contains(jid.bare()) || vault->method()->availability(jid) != EncryptionMethod::Availability::Available)
@@ -209,43 +237,26 @@ void PsiPqOmemo::manage(QWidget *parent, const Jid &peer)
         return;
     }
     if (!vault) {
-        owner                        = account->jid().bare();
-        auto                 storage = std::make_unique<PqOmemoVault>(directory, accountId, owner);
-        const bool           create  = !storage->exists();
-        const auto           title   = tr("Experimental PQ-OMEMO — %1").arg(owner);
-        QPointer<PsiPqOmemo> guard(this);
-        bool                 ok       = false;
-        const auto           password = QInputDialog::getText(
-            parent, title,
-            create ? tr("Create a new device and publish its public keys when online? Enter a new passphrase. "
-                        "You will need it after every restart. Lost passphrases cannot be recovered.")
-                   : tr("Enter the passphrase to unlock this device and publish its public keys when online."),
-            QLineEdit::Password, { }, &ok);
-        if (!guard || !ok || password.isEmpty())
-            return;
+        const auto jid     = account->jid().bare();
+        const auto title   = tr("Experimental PQ-OMEMO — %1").arg(jid);
+        auto       storage = std::make_unique<PqOmemoVault>(directory, accountId, jid);
+        const bool create  = !storage->exists();
         if (create) {
-            const auto confirmation
-                = QInputDialog::getText(parent, title, tr("Repeat the new passphrase"), QLineEdit::Password, { }, &ok);
-            if (!guard || !ok)
+            QPointer<PsiPqOmemo> guard(this);
+            const auto           answer
+                = QMessageBox::question(parent, title,
+                                        tr("Create a PQ-OMEMO device and publish its public keys when online? "
+                                           "Private keys are stored in your Psi profile without a separate password."),
+                                        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+            if (!guard || answer != QMessageBox::Yes || vault || account->jid().bare() != jid)
                 return;
-            if (confirmation != password) {
-                QMessageBox::warning(parent, title, tr("Passphrases do not match."));
-                return;
-            }
         }
-        if (vault || owner != account->jid().bare() || !storage->open(password.toUtf8(), create)) {
+        if (!openVault(std::move(storage), create)) {
             QMessageBox::warning(parent, title,
-                                 tr("Could not open the device. Check the passphrase, file permissions "
+                                 tr("Could not open the PQ-OMEMO device. Check the profile file permissions "
                                     "and whether another instance is using it."));
             return;
         }
-        vault = std::move(storage);
-        if (!client->encryptionManager()->registerMethod(vault->method())) {
-            vault.reset();
-            QMessageBox::warning(parent, title, tr("Could not register PQ-OMEMO."));
-            return;
-        }
-        rotation.start();
         if (account->isAvailable())
             online();
     }
@@ -295,9 +306,6 @@ void PsiPqOmemo::manage(QWidget *parent, const Jid &peer)
     scroll->setWidgetResizable(true);
     layout->addWidget(scroll, 1);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close);
-    auto *lock    = buttons->addButton(tr("Lock device"), QDialogButtonBox::ActionRole);
-    lock->setToolTip(tr("Stops encryption and decryption. Published keys remain on the server."));
-    connect(lock, &QPushButton::clicked, this, &PsiPqOmemo::closeVault, Qt::QueuedConnection);
     connect(buttons, &QDialogButtonBox::rejected, panel, &QDialog::close);
     layout->addWidget(buttons);
     if (!pending.contains(selected) && (selected != owner || !publishing))

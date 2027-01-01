@@ -9,9 +9,8 @@
 class PqOmemoVault final : public XMPP::EncryptionTrustStorage {
 public:
     PqOmemoVault(const QString &directory, const QString &accountId, const XMPP::Jid &owner);
-    ~PqOmemoVault() override;
     bool                       exists() const;
-    bool                       open(const QByteArray &password, bool create);
+    bool                       open(bool create);
     XMPP::PqOmemoEncryption   *method() const { return engine.get(); }
     QStringList                contacts() const { return pins.keys(); }
     bool                       approve(const XMPP::Jid &jid, const QList<QByteArray> &keys);
@@ -22,10 +21,9 @@ public:
 private:
     bool                                     save(const QByteArray &state);
     XMPP::Jid                                owner;
-    QByteArray                               binding, salt, snapshot;
+    QByteArray                               binding, snapshot;
     QString                                  path;
     QLockFile                                lock;
-    unsigned char                            key[32] { };
     QMap<QString, QList<QByteArray>>         pins;
     std::unique_ptr<XMPP::PqOmemoEncryption> engine;
 };

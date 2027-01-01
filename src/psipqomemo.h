@@ -21,6 +21,8 @@ public:
     QString sendError(const XMPP::Jid &) const;
 
 private:
+    bool openVault(std::unique_ptr<PqOmemoVault> storage, bool create);
+    void restore();
     void closeVault();
     void publish();
     void refresh(const XMPP::Jid &);
