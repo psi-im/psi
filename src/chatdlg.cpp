@@ -59,6 +59,7 @@
 #include <QKeyEvent>
 #include <QLoggingCategory>
 #include <QMessageBox>
+#include <QMimeData>
 #include <QScopedValueRollback>
 #include <QTimer>
 #include <Qt>
@@ -707,7 +708,7 @@ void ChatDlg::updateContact(const Jid &j, bool fromPresence)
         contactUpdated(userStatus.userListItem, userStatus.statusType, userStatus.status);
 
         if (userStatus.userListItem) {
-            dispNick_ = JIDUtil::nickOrJid(userStatus.userListItem->name(), userStatus.userListItem->jid().full());
+            dispNick_ = userStatus.userListItem->displayName();
             nicksChanged();
             invalidateTab();
 

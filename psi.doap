@@ -588,9 +588,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0172.html'/>
-        <xmpp:status>partial</xmpp:status>
+        <xmpp:status>complete</xmpp:status>
         <xmpp:version>1.1</xmpp:version>
-        <xmpp:note xml:lang='en'>Psi supports nicknames in messages and subscription requests. It publishes the account nickname over PEP and synchronizes it with vCard4 and vcard-temp. The roster does not display nickname updates from contacts' PEP nodes.</xmpp:note>
+        <xmpp:note xml:lang='en'>Psi supports nicknames in messages and subscription requests. It publishes the account nickname over PEP and synchronizes it with vCard4 and vcard-temp. Contact nicknames received over PEP are shown when no local roster name is set.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
 

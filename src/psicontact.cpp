@@ -257,7 +257,7 @@ void PsiContact::activate()
  */
 const QString &PsiContact::name() const
 {
-    d->name_ = JIDUtil::nickOrJid(d->u_.name(), jid().full());
+    d->name_ = d->u_.displayName();
     return d->name_;
 }
 
