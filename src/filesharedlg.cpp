@@ -177,6 +177,7 @@ FileShareDlg::FileShareDlg(PsiAccount *acc, const XMPP::Jid &myJid, const XMPP::
         const auto icon = pi->thumbnail(QSize(64, 64));
         tr->setThumbnail(icon);
         tr->setProperty("slot", slot);
+        tr->setProperty("publisher", QVariant::fromValue<FileSharingItem *>(pi));
         const auto name = QUuid::createUuid().toString(QUuid::WithoutBraces);
         inlineImages_.insert(name, slot);
         const auto label  = pi->displayName();
