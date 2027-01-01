@@ -107,6 +107,7 @@
 #include "psioptions.h"
 #include "psiprivacymanager.h"
 #include "qwextend.h"
+#include "statuspreset.h"
 // #include "qssl.h"
 #include "iris/s5b.h"
 #include "iris/xmpp_caps.h"
@@ -2171,17 +2172,26 @@ void PsiAccount::updateFeatures()
 
 void PsiAccount::autoLogin()
 {
-    // auto-login ?
-    if (enabled()) {
-        bool autoLogin = d->acc.opt_auto;
-        if (autoLogin) {
-            if (d->acc.opt_autoSameStatus) {
-                setStatus(d->acc.lastStatus, d->acc.lastStatusWithPriority, true);
-            } else {
-                setStatus(makeStatus(XMPP::Status::Online, ""), false, true);
-            }
+    if (enabled() && d->acc.opt_auto && !isActive())
+        applyAutoStatus();
+}
+
+void PsiAccount::applyAutoStatus()
+{
+    if (!d->acc.autoStatusPreset.isEmpty()) {
+        StatusPreset preset;
+        preset.fromOptions(PsiOptions::instance(), d->acc.autoStatusPreset);
+        if (!preset.name().isEmpty() && Status(preset.status()).isAvailable()) {
+            const auto priority = preset.priority();
+            setStatus(Status(preset.status(), preset.message(), priority.hasValue() ? priority.value() : 0),
+                      priority.hasValue(), true);
+            return;
         }
     }
+    if (d->acc.opt_autoSameStatus && d->acc.lastStatus.isAvailable())
+        setStatus(d->acc.lastStatus, d->acc.lastStatusWithPriority, true);
+    else
+        setStatus(makeStatus(XMPP::Status::Online, ""), false, true);
 }
 
 void PsiAccount::reconnectOnce()
@@ -4014,10 +4024,14 @@ void PsiAccount::setStatus(const Status &_s, bool withPriority, bool isManualSta
     if (isManualStatus) {
         d->setManualStatus(s);
 
-        if (s.isAvailable()) {
-            // Save only non-offline status for reconnect use
+        if (s.isAvailable()
+            && (d->acc.lastStatus.type() != s.type() || d->acc.lastStatus.status() != s.status()
+                || d->acc.lastStatusWithPriority != withPriority
+                || (withPriority && d->acc.lastStatus.priority() != s.priority()))) {
+            // Persist manual changes even if the process does not exit cleanly.
             d->acc.lastStatus             = s;
             d->acc.lastStatusWithPriority = withPriority;
+            emit updatedAccount();
         }
     }
 
@@ -4508,12 +4522,7 @@ void PsiAccount::doWakeup()
     if (userAccount().opt_connectAfterSleep) {
         // Should we do this when the network comes up ?
         cleanupStream();
-        if (accountOptions().opt_autoSameStatus) {
-            Status s = accountOptions().lastStatus;
-            setStatus(s, accountOptions().lastStatusWithPriority, true);
-        } else {
-            setStatus(makeStatus(XMPP::Status::Online, ""), false, true);
-        }
+        applyAutoStatus();
     }
 }
 

@@ -94,6 +94,7 @@ void UserAccount::reset()
     opt_log                   = true;
     opt_reconn                = true;
     opt_connectAfterSleep     = true;
+    autoStatusPreset.clear();
     opt_autoSameStatus        = true;
     lastStatusWithPriority    = false;
     opt_ignoreSSLWarnings     = false;
@@ -214,6 +215,7 @@ void UserAccount::fromOptions(OptionsTree *o, QString base)
     resource = o->getOption(base + ".resource").toString();
     priority = o->getOption(base + ".priority").toInt();
 
+    autoStatusPreset = o->getOption(base + ".auto-status-preset", QString()).toString();
     if (allSetOptions.contains(base + ".auto-same-status")) {
         opt_autoSameStatus = o->getOption(base + ".auto-same-status").toBool();
         lastStatus.setType(o->getOption(base + ".last-status").toString());
@@ -339,6 +341,7 @@ void UserAccount::toOptions(OptionsTree *o, QString base)
     o->setOption(base + ".reconn", opt_reconn);
     o->setOption(base + ".connect-after-sleep", opt_connectAfterSleep);
     o->setOption(base + ".auto-same-status", opt_autoSameStatus);
+    o->setOption(base + ".auto-status-preset", autoStatusPreset);
     o->setOption(base + ".ignore-SSL-warnings", opt_ignoreSSLWarnings);
 
     o->setOption(base + ".id", id);

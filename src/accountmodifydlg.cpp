@@ -31,6 +31,7 @@
 #include "psicon.h"
 #include "psicontactlist.h"
 #include "psioptions.h"
+#include "statuspreset.h"
 #ifdef HAVE_KEYCHAIN
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
 #include <qt5keychain/keychain.h>
@@ -160,7 +161,17 @@ void AccountModifyDlg::init()
     ck_auto->setChecked(acc.opt_auto);
     ck_reconn->setChecked(acc.opt_reconn);
     ck_connectAfterSleep->setChecked(acc.opt_connectAfterSleep);
-    ck_autoSameStatus->setChecked(acc.opt_autoSameStatus);
+    cb_autoStatus->addItem(tr("Restore last status"));
+    cb_autoStatus->addItem(tr("Online without a status message"));
+    auto *options = PsiOptions::instance();
+    for (const auto &key : options->mapKeyList("options.status.presets", true)) {
+        StatusPreset preset;
+        preset.fromOptions(options, key.toString());
+        if (!preset.name().isEmpty() && XMPP::Status(preset.status()).isAvailable())
+            cb_autoStatus->addItem(tr("Preset — %1").arg(preset.name()), preset.name());
+    }
+    const int index = cb_autoStatus->findData(acc.autoStatusPreset);
+    cb_autoStatus->setCurrentIndex(index >= 2 ? index : (acc.opt_autoSameStatus ? 0 : 1));
     ck_log->setChecked(acc.opt_log);
     ck_keepAlive->setChecked(acc.opt_keepAlive);
     ck_enableSM->setChecked(acc.opt_sm);
@@ -541,7 +552,8 @@ void AccountModifyDlg::save()
     acc.opt_useProxyForUpload  = ck_useProxyForUpload->isChecked();
     acc.opt_auto               = ck_auto->isChecked();
     acc.opt_connectAfterSleep  = ck_connectAfterSleep->isChecked();
-    acc.opt_autoSameStatus     = ck_autoSameStatus->isChecked();
+    acc.opt_autoSameStatus     = cb_autoStatus->currentIndex() != 1;
+    acc.autoStatusPreset       = cb_autoStatus->currentData().toString();
     acc.opt_reconn             = ck_reconn->isChecked();
     acc.opt_log                = ck_log->isChecked();
     acc.opt_keepAlive          = ck_keepAlive->isChecked();
@@ -566,6 +578,10 @@ void AccountModifyDlg::save()
     acc.opt_remoteSrvLookup       = remoteSrvLookup;
 
     if (pa) {
+        // A status edit while this dialog was open supersedes its snapshot.
+        const auto current         = pa->accountOptions();
+        acc.lastStatus             = current.lastStatus;
+        acc.lastStatusWithPriority = current.lastStatusWithPriority;
         pa->setUserAccount(acc);
 
         if (pa->isActive()) {
@@ -697,5 +713,5 @@ void AccountModifyDlg::priorityCbChanged(int index) { sb_priority->setEnabled(in
 
 void AccountModifyDlg::autoconnectCksChanged()
 {
-    ck_autoSameStatus->setEnabled(ck_auto->isChecked() || ck_connectAfterSleep->isChecked());
+    cb_autoStatus->setEnabled(ck_auto->isChecked() || ck_connectAfterSleep->isChecked());
 }

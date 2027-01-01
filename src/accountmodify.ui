@@ -204,9 +204,9 @@
            </widget>
           </item>
           <item>
-           <widget class="QCheckBox" name="ck_autoSameStatus">
-            <property name="text">
-             <string>Restore last status</string>
+           <widget class="QComboBox" name="cb_autoStatus">
+            <property name="accessibleName">
+             <string>Status on automatic connection</string>
             </property>
            </widget>
           </item>
@@ -1223,7 +1223,7 @@
   <tabstop>ck_scram_salted_password</tabstop>
   <tabstop>ck_auto</tabstop>
   <tabstop>ck_connectAfterSleep</tabstop>
-  <tabstop>ck_autoSameStatus</tabstop>
+  <tabstop>cb_autoStatus</tabstop>
   <tabstop>ck_reconn</tabstop>
   <tabstop>ck_log</tabstop>
   <tabstop>pb_vcard</tabstop>
