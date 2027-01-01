@@ -45,6 +45,15 @@
 #include <QRegularExpression>
 #include <QScreen>
 #include <QSoundEffect>
+#ifdef Q_OS_LINUX
+#include "desktopsoundtheme.h"
+#include "qiteaudiodevices.h"
+#include <QMediaPlayer>
+#include <QTimer>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+#include <QAudioOutput>
+#endif
+#endif
 #include <utility>
 #include <QUrl>
 #include <QUuid>
@@ -272,8 +281,33 @@ static QString existingFullResourcePath(const QString &str)
     return fullPath;
 }
 
-void soundPlay(const QString &s)
+void soundPlay(const QString &file)
 {
+#ifdef Q_OS_LINUX
+    soundPlay(file, PsiOptions::instance()->getOption("options.ui.notifications.sounds.desktop-theme").toString());
+#else
+    soundPlay(file, { });
+#endif
+}
+
+void soundPlay(const QString &file, const QString &theme)
+{
+#ifdef Q_OS_LINUX
+    static QString                 selectedTheme;
+    static QHash<QString, QString> resolved;
+    static DesktopSoundTheme       sounds;
+    if (theme != selectedTheme) {
+        selectedTheme = theme;
+        sounds        = DesktopSoundTheme(theme);
+        resolved.clear();
+    }
+    if (!theme.isEmpty() && file.startsWith("sound/") && !resolved.contains(file))
+        resolved.insert(file, sounds.resolve(file));
+    const QString s = resolved.value(file, file);
+#else
+    Q_UNUSED(theme)
+    const QString &s = file;
+#endif
     if (s.isEmpty() || s.startsWith('-'))
         return;
 
@@ -301,6 +335,37 @@ void soundPlay(const QString &s)
         } else {
             qWarning("failed to play with %s. Falling back to sound effect", qUtf8Printable(player));
         }
+    }
+#endif
+
+#ifdef Q_OS_LINUX
+    // QSoundEffect only handles uncompressed samples. Desktop themes commonly use Vorbis.
+    if (s != file && (s.endsWith(".oga") || s.endsWith(".ogg"))) {
+        auto *media = new QMediaPlayer(qApp);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+        media->setAudioOutput(new QAudioOutput(media));
+#endif
+        if (auto configure = ITEAudioDevices::instance().configureOutput)
+            configure(media);
+        QObject::connect(media, &QMediaPlayer::mediaStatusChanged, media, [media](QMediaPlayer::MediaStatus status) {
+            if (status == QMediaPlayer::EndOfMedia)
+                media->deleteLater();
+        });
+        auto fallback = [media, file]() {
+            QObject::disconnect(media, nullptr, media, nullptr);
+            media->deleteLater();
+            soundPlay(file, { });
+        };
+        QTimer::singleShot(60000, media, &QObject::deleteLater);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+        QObject::connect(media, &QMediaPlayer::errorOccurred, media, fallback);
+        media->setSource(QUrl::fromLocalFile(s));
+#else
+        QObject::connect(media, qOverload<QMediaPlayer::Error>(&QMediaPlayer::error), media, fallback);
+        media->setMedia(QUrl::fromLocalFile(s));
+#endif
+        media->play();
+        return;
     }
 #endif
 
