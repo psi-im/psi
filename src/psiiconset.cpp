@@ -31,6 +31,7 @@
 
 #include <QCoreApplication>
 #include <QFileInfo>
+#include <QIcon>
 #include <QSet>
 #include <QStandardPaths>
 #include <QTextStream>
@@ -219,6 +220,18 @@ public:
         return def;
     }
 
+    bool    systemPresence = false;
+    QString presenceTheme;
+
+    static bool useSystemPresence()
+    {
+#ifdef Q_OS_LINUX
+        return PsiOptions::instance()->getOption("options.iconsets.system-presence").toBool();
+#else
+        return false;
+#endif
+    }
+
     Iconset defaultRosterIconset(bool *ok)
     {
         Iconset def;
@@ -232,6 +245,30 @@ public:
         }
 
         stripFirstAnimFrame(def);
+
+        systemPresence = useSystemPresence();
+        presenceTheme  = QIcon::themeName();
+        if (systemPresence) {
+            static const struct {
+                const char *name;
+                const char *themeIcon;
+            } icons[] = { { "status/online", "user-available" }, { "status/away", "user-away" },
+                          { "status/xa", "user-idle" },          { "status/offline", "user-offline" },
+                          { "status/dnd", "user-busy" },         { "status/invisible", "user-invisible" } };
+            for (const auto &entry : icons) {
+                const auto name = QString::fromLatin1(entry.themeIcon);
+                // Avoid Qt's generic "user" fallback for missing presence icons.
+                if (!QIcon::hasThemeIcon(name))
+                    continue;
+                const auto pixmap = QIcon::fromTheme(name).pixmap(def.iconSize());
+                if (pixmap.isNull())
+                    continue;
+                PsiIcon icon;
+                icon.setName(QString::fromLatin1(entry.name));
+                icon.setImpix(Impix(pixmap));
+                def.setIcon(icon.name(), icon);
+            }
+        }
 
         return def;
     }
@@ -635,7 +672,8 @@ void PsiIconset::reloadRoster()
     bool    ok;
     QString cur_status = PsiOptions::instance()->getOption("options.iconsets.status").toString();
     // default roster iconset
-    if (d->cur_status != cur_status) {
+    if (d->cur_status != cur_status || d->systemPresence != d->useSystemPresence()
+        || (d->systemPresence && d->presenceTheme != QIcon::themeName())) {
         Iconset newDef = d->defaultRosterIconset(&ok);
         Iconset oldDef = roster[d->cur_status];
 

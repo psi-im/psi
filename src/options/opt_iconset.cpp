@@ -1311,6 +1311,9 @@ QWidget *OptionsTabIconsetRoster::widget()
     connect(d->pb_customRosterDelete, SIGNAL(clicked()), SLOT(isCustom_delete()));
     isCustom_selectionChanged(nullptr);
 
+#ifndef Q_OS_LINUX
+    d->ck_systemPresence->hide();
+#endif
     d->ck_useTransportIconsForContacts->setToolTip(
         tr("Toggles use of transport icons to the contacts, that use that transports."));
 
@@ -1325,6 +1328,7 @@ void OptionsTabIconsetRoster::applyOptions()
         return;
 
     IconsetRosterUI *d = static_cast<IconsetRosterUI *>(w);
+    PsiOptions::instance()->setOption("options.iconsets.system-presence", d->ck_systemPresence->isChecked());
     PsiOptions::instance()->setOption("options.ui.contactlist.use-transport-icons",
                                       d->ck_useTransportIconsForContacts->isChecked());
 
@@ -1375,6 +1379,7 @@ void OptionsTabIconsetRoster::restoreOptions()
     d->ck_useTransportIconsForContacts->setChecked(
         PsiOptions::instance()->getOption("options.ui.contactlist.use-transport-icons").toBool());
 
+    d->ck_systemPresence->setChecked(PsiOptions::instance()->getOption("options.iconsets.system-presence").toBool());
     d->iss_defRoster->clear();
     d->iss_servicesRoster->clear();
     d->iss_customRoster->clear();
