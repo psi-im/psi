@@ -66,6 +66,9 @@ private:
     KeyTreeWidget *knownKeys_         = nullptr;
     KeyTreeWidget *ownDevices_        = nullptr;
     QPushButton  *toggleOmemo_ = nullptr;
+#ifdef PSI_ENABLE_PQOMEMO
+    QPushButton  *pqOmemo_ = nullptr;
+#endif
     QPushButton  *deletePep_ = nullptr;
     QPushButton  *showQr_            = nullptr;
     QPushButton  *setUpOmemo_        = nullptr;

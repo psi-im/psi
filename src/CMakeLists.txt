@@ -503,6 +503,11 @@ target_link_libraries(${PROJECT_NAME}
     Iris::Iris
 )
 
+if(PSI_ENABLE_PQOMEMO)
+    target_sources(${PROJECT_NAME} PRIVATE psipqomemo.cpp psipqomemo.h pqomemovault.cpp pqomemovault.h)
+    target_link_libraries(${PROJECT_NAME} OpenSSL::Crypto)
+endif()
+
 target_link_libraries(${PROJECT_NAME}
     Certificates
     psimedia

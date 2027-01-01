@@ -129,6 +129,14 @@ QWidget *OptionsTabSecurity::widget()
     accountStatus_->setObjectName("securityAccountStatus");
     actions->addWidget(toggleOmemo_);
     actions->addWidget(deletePep_);
+#ifdef PSI_ENABLE_PQOMEMO
+    pqOmemo_ = new QPushButton(tr("PQ-OMEMO…"), w_);
+    actions->addWidget(pqOmemo_);
+    connect(pqOmemo_, &QPushButton::clicked, w_, [this] {
+        if (auto *account = currentAccount())
+            account->encryptionController()->managePqOmemo(w_);
+    });
+#endif
     actions->addStretch();
     layout->addLayout(actions);
     connect(toggleOmemo_, &QPushButton::clicked, w_, [this] {
@@ -652,6 +660,9 @@ void OptionsTabSecurity::refreshOmemo()
     const bool busy = supported && controller->omemoCleanupRunning();
     toggleOmemo_->setVisible(supported);
     deletePep_->setVisible(supported);
+#ifdef PSI_ENABLE_PQOMEMO
+    pqOmemo_->setVisible(supported);
+#endif
     toggleOmemo_->setEnabled(supported && !busy);
     toggleOmemo_->setText(supported && controller->omemoEnabled() ? tr("Disable OMEMO…") : tr("Enable OMEMO"));
     deletePep_->setEnabled(supported && !busy && account->isAvailable());

@@ -61,6 +61,15 @@ if(ACCOUNT_IRIS_TARGET)
         set(ACCOUNT_IRIS_STATIC_CYCLE $<TARGET_FILE:irisnet> $<TARGET_FILE:iris>)
     endif()
 
+    if(PSI_ENABLE_PQOMEMO)
+        add_executable(account_pqomemo_test pqomemo.cpp ../../src/pqomemovault.cpp)
+        set_target_properties(account_pqomemo_test PROPERTIES AUTOMOC ON)
+        target_include_directories(account_pqomemo_test PRIVATE ../../src)
+        target_link_libraries(account_pqomemo_test PRIVATE ${ACCOUNT_IRIS_TARGET}
+            ${ACCOUNT_IRIS_STATIC_CYCLE} OpenSSL::Crypto Qt${QT_DEFAULT_MAJOR_VERSION}::Test)
+        add_test(NAME account_pqomemo COMMAND account_pqomemo_test)
+    endif()
+
     add_executable(muc_room_address_test mucroomaddress.cpp)
     set_target_properties(muc_room_address_test PROPERTIES AUTOMOC ON)
     target_include_directories(muc_room_address_test PRIVATE ../../src)

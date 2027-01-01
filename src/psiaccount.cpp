@@ -1350,8 +1350,11 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
                 connect(job, &EncryptionJob::finished, session, &EncryptedSession::close);
             return job;
         };
-        if (!replay || !edb() || !(edb()->features() & EDB::ArchiveCache))
-            return decrypt();
+        if (!replay || !edb() || !(edb()->features() & EDB::ArchiveCache)) {
+            auto *job = decrypt();
+            d->encryptionController->observeDecryption(methodId, job);
+            return job;
+        }
 
         Message envelope;
         if (!envelope.fromStanza(Stanza::fromXml(stanza)))
@@ -5930,6 +5933,11 @@ void PsiAccount::sendEncryptedMessage(const Message &message, bool log, const QS
     const auto trustPeer = d->encryptionController->prepareMessageRoute(methodId, sent.to(), operation);
     if (!trustPeer.isValid()) {
         fail(tr("Cannot encrypt a private message without a verified real JID for this room participant."));
+        return;
+    }
+    const auto policyError = d->encryptionController->sendPolicyError(methodId, trustPeer);
+    if (!policyError.isEmpty()) {
+        fail(policyError);
         return;
     }
     if (MessageFileShares::requiresEncryption(sent)) {
