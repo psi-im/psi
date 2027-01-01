@@ -210,6 +210,7 @@ list(APPEND HEADERS
     mucconfigdlg.h
     mucjoindlg.h
     mucjoinhistory.h
+    mucuniqueroom.h
     mucmanager.h
     mucreasonseditor.h
     multifiletransferdelegate.h

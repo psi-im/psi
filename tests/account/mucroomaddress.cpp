@@ -1,5 +1,8 @@
 #include "mucroomaddress.h"
+#include "mucuniqueroom.h"
+#include "recordingstream.h"
 #include "uriaccount.h"
+#include <QtCrypto>
 #include <QtTest>
 
 class MucRoomAddressTest : public QObject {
@@ -40,6 +43,98 @@ private slots:
         QCOMPARE(MucRoomAddress::parse("XMPP:lounge@conference.example.org?join").jid.bare(), plain.jid.bare());
     }
 
+    void uniqueRoom()
+    {
+        const auto service = MucUniqueRoom::serviceAddress(" conference.example.org ");
+        QVERIFY(service.isValid());
+        for (const auto *input :
+             { "", "room@host", "host/nick", "xmpp:host", "host?join", "bad host", "host#fragment" })
+            QVERIFY(!MucUniqueRoom::serviceAddress(input).isValid());
+
+        QDomDocument doc;
+        auto         iq = MucUniqueRoom::request(&doc, service, "req");
+        QCOMPARE(iq.attribute("type"), QString("get"));
+        QCOMPARE(iq.attribute("id"), QString("req"));
+        QCOMPARE(iq.attribute("to"), service.domain());
+        auto unique = iq.firstChildElement();
+        QCOMPARE(unique.namespaceURI(), QString("http://jabber.org/protocol/muc#unique"));
+        QCOMPARE(unique.tagName(), QString("unique"));
+        QVERIFY(unique.text().isEmpty());
+
+        iq.setAttribute("type", "result");
+        const auto result = [&] { return MucUniqueRoom::parseResult(iq, service); };
+        QVERIFY(!result().isValid());
+        auto node = doc.createTextNode("new-room");
+        unique.appendChild(node);
+        QCOMPARE(result().full(), QString("new-room@conference.example.org"));
+        for (const auto *bad : { " ", "room@other", "room/nick", "two words" }) {
+            node.setData(bad);
+            QVERIFY(!result().isValid());
+        }
+        node.setData("new-room");
+        iq.setAttribute("type", "error");
+        QVERIFY(!result().isValid());
+        iq.setAttribute("type", "result");
+        iq.appendChild(unique.cloneNode());
+        QVERIFY(!result().isValid());
+        iq.removeChild(unique);
+        iq.replaceChild(doc.createElementNS("urn:other", "unique"), iq.firstChild());
+        iq.firstChild().appendChild(node);
+        QVERIFY(!result().isValid());
+    }
+
+    void discoverBeforeRequesting()
+    {
+        for (bool supported : { false, true }) {
+            NoNetworkConnector connector;
+            RecordingStream    stream(&connector);
+            XMPP::Client       client;
+            client.start("example.test", "alice", { }, "desktop");
+            client.connectToServer(&stream, XMPP::Jid("alice@example.test/desktop"));
+            const XMPP::Jid service("conference.example.test");
+            MucUniqueRoom   task(client.rootTask(), service);
+            QSignalSpy      finished(&task, &XMPP::Task::finished);
+            task.go();
+            QTRY_COMPARE(stream.written.size(), 1);
+            const auto disco = stream.written.takeFirst();
+            QCOMPARE(disco.attribute("to"), service.domain());
+            const auto discoNs = QStringLiteral("http://jabber.org/protocol/disco#info");
+            QCOMPARE(disco.firstChildElement().namespaceURI(), discoNs);
+            QDomDocument doc;
+            auto         reply = doc.createElementNS("jabber:client", "iq");
+            reply.setAttribute("type", "result");
+            reply.setAttribute("from", service.domain());
+            reply.setAttribute("id", disco.attribute("id"));
+            auto query   = doc.createElementNS(discoNs, "query");
+            auto feature = doc.createElementNS(discoNs, "feature");
+            feature.setAttribute("var",
+                                 supported ? MucUniqueRoom::ns : QStringLiteral("http://jabber.org/protocol/muc"));
+            query.appendChild(feature);
+            reply.appendChild(query);
+            QVERIFY(task.take(reply));
+            if (supported) {
+                QTRY_COMPARE(stream.written.size(), 1);
+                const auto request = stream.written.takeFirst();
+                QCOMPARE(request.attribute("to"), service.domain());
+                QCOMPARE(request.firstChildElement().namespaceURI(), MucUniqueRoom::ns);
+                auto unique = doc.createElementNS(MucUniqueRoom::ns, "unique");
+                unique.appendChild(doc.createTextNode("new-room"));
+                reply.replaceChild(unique, query);
+                QVERIFY(!task.take(reply));
+                reply.setAttribute("id", request.attribute("id"));
+                reply.setAttribute("from", "another.example.test");
+                QVERIFY(!task.take(reply));
+                reply.setAttribute("from", service.domain());
+                QVERIFY(task.take(reply));
+                QCOMPARE(task.room().bare(), QString("new-room@conference.example.test"));
+            }
+            QCOMPARE(finished.size(), 1);
+            QCOMPARE(task.success(), supported);
+            QCOMPARE(task.unsupported(), !supported);
+            QVERIFY(stream.written.isEmpty());
+        }
+    }
+
     void rejectOtherTargets()
     {
         for (const auto *input : { "", "conference.example.org", "room@", "@host", "room@host@other", "room@bad host",
@@ -49,5 +144,11 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(MucRoomAddressTest)
+int main(int argc, char **argv)
+{
+    QCoreApplication   app(argc, argv);
+    QCA::Initializer   qca;
+    MucRoomAddressTest test;
+    return QTest::qExec(&test, argc, argv);
+}
 #include "mucroomaddress.moc"
