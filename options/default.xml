@@ -888,6 +888,8 @@ QToolBar {
             <query-own-vcard-on-login type="bool">true</query-own-vcard-on-login>
         </vcard>
         <xml-console>
+            <log-application type="bool">false</log-application>
+            <log-accounts type="QStringList" comment="Account IDs with persistent XMPP diagnostic logging"/>
             <enable-at-login type="bool">false</enable-at-login>
             <login-accounts type="QStringList" comment="Account IDs with XMPP console startup enabled"/>
             <skip-login-accounts type="QStringList" comment="Account IDs excluded from global XMPP console startup"/>

@@ -22,6 +22,13 @@ public:
                        "(unless used together with --remote).",
                        "do not translate --remote"));
 
+        defineSwitch("debug-log", tr("Log application output to application.log from startup for this run only. "
+                                     "May contain private data. Start a new instance."));
+        defineParam("xml-log", tr("JID|all"), tr("Log redacted XMPP traffic for one bare account JID or all accounts, "
+                                               "overriding the saved account selection for this run only."));
+        defineParam("log-dir", tr("DIR"), tr("Use DIR for diagnostic files for this run only. "
+                                            "Does not enable logging by itself. Place logging options before --uri."));
+
         defineSwitch("receive-next-event", tr("Receive next pending event."));
 
         defineSwitch("remote",
@@ -63,9 +70,9 @@ public:
     void showHelp(int textWidth = 78)
     {
         QString u1 = tr("Usage:") + " " + QFileInfo(QApplication::applicationFilePath()).fileName();
-        QString u2 = "%1 [--profile=%2] [--remote|--choose-profile] [--status=%3\t[--status-message=%4]] [[--account=%5] --uri=%6]";
+        QString u2 = "%1 [--profile=%2] [--remote|--choose-profile] [--debug-log] [--xml-log=%7] [--log-dir=%8] [--status=%3\t[--status-message=%4]] [[--account=%5] --uri=%6]";
         QString output
-            = wrap(u2.arg(u1, tr("PROFILE"), tr("STATUS"), tr("MSG"), tr("JID"), tr("URI")), textWidth, u1.length() + 1, 0)
+            = wrap(u2.arg(u1, tr("PROFILE"), tr("STATUS"), tr("MSG"), tr("JID"), tr("URI"), tr("JID|all"), tr("DIR")), textWidth, u1.length() + 1, 0)
                   .replace('\t', ' '); // non-breakable space ;)
 
         output += '\n';

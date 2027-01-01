@@ -293,6 +293,7 @@ list(APPEND HEADERS
     voicecalldlg.h
     voicecaller.h
     xdata_widget.h
+    diagnosticlog.h
     consoleoutput.h
     xmlconsole.h
     )
@@ -582,6 +583,7 @@ list(APPEND SOURCES
     vcardphotodlg.cpp
     voicecalldlg.cpp
     xdata_widget.cpp
+    diagnosticlog.cpp
     consoleoutput.cpp
     xmlconsole.cpp
     )

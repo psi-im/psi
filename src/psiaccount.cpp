@@ -1630,6 +1630,7 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
     setKnownPgpKeys(acc.pgpKnownKeys);
 
     setUserAccount(acc);
+    XmlConsole::startAccountLogging(this);
     connect(ProxyManager::instance(), &ProxyManager::proxyRemoved, d, &Private::pm_proxyRemoved);
 
     connect(d->psi, &PsiCon::emitOptionsUpdate, this, &PsiAccount::optionsUpdate);
@@ -7867,13 +7868,12 @@ AvCallManager *PsiAccount::avCallManager() { return d->avCallManager; }
 QList<PsiAccount::xmlRingElem> PsiAccount::dumpRingbuf() { return d->dumpRingbuf(); }
 
 /**
- * Frees ringbuffer memory and makes it compact.
+ * Release stored XML without shrinking the history capacity.
  */
 void PsiAccount::clearRingbuf()
 {
-    d->xmlRingbuf.clear();
+    d->xmlRingbuf.fill(xmlRingElem {});
     d->xmlRingbufWrite = 0;
-    d->xmlRingbuf.resize(10);
 }
 
 /**

@@ -96,6 +96,7 @@
 #ifdef HAVE_WEBSERVER
 #include "webserver.h"
 #endif
+#include "xmlconsole.h"
 #include "iris/xmpp_caps.h"
 #include "iris/xmpp_xmlcommon.h"
 #ifdef WHITEBOARDING
@@ -457,6 +458,7 @@ bool PsiCon::init()
 
     // load the new profile
     options->load(optionsFile());
+    XmlConsole::startProfileLogging(this);
     // Save every time an option is changed
     options->autoSave(true, optionsFile());
 
