@@ -1,0 +1,143 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+
+#include "EmojiSupport.h"
+
+#include <QAbstractTextDocumentLayout>
+#include <QEvent>
+#include <QPointer>
+#include <QTextEdit>
+#include <QTimer>
+#include <QToolButton>
+#include <QtMath>
+
+// Geometry shared by the chat editor and its optional recording control.
+class ComposerTextEdit : public QTextEdit {
+public:
+    explicit ComposerTextEdit(QWidget *parent = nullptr) : QTextEdit(parent)
+    {
+        setMinimumHeight(48);
+        connect(document()->documentLayout(), &QAbstractTextDocumentLayout::documentSizeChanged, this,
+                &ComposerTextEdit::scheduleAutoResize);
+    }
+
+    static QString defaultStyleSheet()
+    {
+        // QTextDocument already provides four pixels of padding on each side.
+        return QStringLiteral("QTextEdit { margin: 0; padding: 3px 4px; background: palette(alternate-base);"
+                              " color: palette(text); border: 1px solid transparent; border-radius: 10px; }"
+                              "QTextEdit:focus:!read-only { border-color: palette(highlight); }");
+    }
+
+    void setAutoResizeEnabled(bool enabled)
+    {
+        if (autoResizeEnabled_ == enabled)
+            return;
+        autoResizeEnabled_ = enabled;
+        setWordWrapMode(enabled ? QTextOption::WrapAtWordBoundaryOrAnywhere : QTextOption::WordWrap);
+        setHorizontalScrollBarPolicy(enabled ? Qt::ScrollBarAlwaysOff : Qt::ScrollBarAsNeeded);
+        setMinimumHeight(enabled ? 0 : 48);
+        setMaximumHeight(enabled ? sizeHint().height() : QWIDGETSIZE_MAX);
+        scheduleAutoResize();
+        updateGeometry();
+    }
+
+    QSize minimumSizeHint() const override
+    {
+        QSize sh = QTextEdit::minimumSizeHint();
+        if (autoResizeEnabled_) {
+            // The document can round fractional line metrics differently from QFontMetrics.
+            const int line = document()->isEmpty() ? qCeil(document()->size().height())
+                                                   : fontMetrics().height() + qCeil(2 * document()->documentMargin());
+            sh.setHeight(qMax(line + verticalInsets(), recButton_ ? recButton_->height() : 0));
+        }
+        return sh;
+    }
+
+    QSize sizeHint() const override
+    {
+        if (!autoResizeEnabled_)
+            return minimumSizeHint();
+
+        QSize     sh     = QTextEdit::sizeHint();
+        const int height = qCeil(document()->documentLayout()->documentSize().height());
+        sh.setHeight(qMax(minimumSizeHint().height(), height + verticalInsets()));
+        return sh;
+    }
+
+protected:
+    void setRecordButton(QToolButton *button)
+    {
+        recButton_ = button;
+        updateButtonGeometry();
+    }
+
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QTextEdit::resizeEvent(event);
+        positionButton();
+        scheduleAutoResize();
+    }
+
+    void changeEvent(QEvent *event) override
+    {
+        QTextEdit::changeEvent(event);
+        if (event->type() == QEvent::FontChange || event->type() == QEvent::LayoutDirectionChange)
+            updateButtonGeometry();
+        if (event->type() == QEvent::StyleChange)
+            scheduleAutoResize();
+    }
+
+    QPointer<QToolButton> recButton_;
+
+private:
+    int verticalInsets() const
+    {
+        const auto margins = contentsMargins();
+        return margins.top() + margins.bottom();
+    }
+
+    void updateButtonGeometry()
+    {
+        if (recButton_) {
+            const int side = qRound(fontInfo().pixelSize() * EmojiSupport::InlineScale);
+            recButton_->setIconSize(QSize(side, side));
+            recButton_->setFixedSize(side + 4, side + 4);
+        }
+        // Reserve the trailing edge without adding formatting or undo steps to the draft.
+        const int inset = recButton_ ? recButton_->width() : 0;
+        setViewportMargins(isRightToLeft() ? inset : 0, 0, isRightToLeft() ? 0 : inset, 0);
+        positionButton();
+        scheduleAutoResize();
+    }
+
+    void positionButton()
+    {
+        if (!recButton_)
+            return;
+        const QRect area = viewport()->geometry();
+        const int   x    = isRightToLeft() ? area.left() - recButton_->width() : area.right() + 1;
+        recButton_->move(x, (height() - recButton_->height()) / 2);
+    }
+
+    void scheduleAutoResize()
+    {
+        if (!autoResizeEnabled_ || autoResizePending_)
+            return;
+        // Document layout can change during a resize. Keep sizeHint() side-effect free.
+        autoResizePending_ = true;
+        QTimer::singleShot(0, this, [this] {
+            autoResizePending_ = false;
+            if (!autoResizeEnabled_)
+                return;
+            const int desired = sizeHint().height();
+            if (maximumHeight() != desired) {
+                setMaximumHeight(desired);
+                updateGeometry();
+            }
+        });
+    }
+
+    bool autoResizeEnabled_ = false;
+    bool autoResizePending_ = false;
+};
