@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Test-only style plugin: exercises the real application without production test hooks.
+#include "../../src/contactlistmodel.h"
 #include <QApplication>
 #include <QClipboard>
 #include <QImage>
@@ -1147,7 +1148,8 @@ public:
     // and roster picker as a user. The original already exists on both sides.
     QString forwardPhase;
     int forwardStep = 0;
-    void probeForward(bool alice, bool encrypted, const QString &source)
+    int pickerRows = -1;
+    void probeForward(bool alice, bool encrypted, const QString &peer, const QString &source)
     {
         const auto phase = encrypted ? QStringLiteral("encrypted") : QStringLiteral("plain");
         if (phase != forwardPhase) {
@@ -1219,6 +1221,7 @@ public:
                     return;
                 }
                 forwardStep = 1;
+                pickerRows = -1;
                 forward->trigger();
                 if (menu)
                     menu->close();
@@ -1232,9 +1235,19 @@ public:
                 for (auto *view : dialog->findChildren<QTreeView *>()) {
                     if (!view->isVisible() || !view->model())
                         continue;
-                    const auto index = findPeer(view->model());
-                    if (!index.isValid())
+                    // The roster can receive a nickname while the picker is opening.
+                    // Select the intended peer by its stable contact role.
+                    const auto *model = view->model();
+                    if (pickerRows != model->rowCount()) {
+                        pickerRows = model->rowCount();
+                        qInfo() << "FORWARD PICKER ROWS" << pickerRows;
+                    }
+                    const auto matches = model->match(model->index(0, 0), ContactListModel::JidRole,
+                                                      peer, 1,
+                                                      Qt::MatchExactly | Qt::MatchRecursive);
+                    if (matches.isEmpty())
                         continue;
+                    const auto index = matches.first();
                     view->setCurrentIndex(index);
                     view->selectionModel()->select(index, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
                     for (auto *button : dialog->findChildren<QPushButton *>()) {
@@ -1370,7 +1383,7 @@ public:
                     continue;
                 chat = widget;
                 if (qEnvironmentVariableIsSet("PSI_UI_FORWARD") && !omemoBarrier("forward-plain-done")) {
-                    probeForward(alice, false, QStringLiteral("forward-plain-source"));
+                    probeForward(alice, false, peer, QStringLiteral("forward-plain-source"));
                     return;
                 }
                 auto *menu = encryptionMenu(chat);
@@ -1619,7 +1632,7 @@ public:
             stage = 9;
         } else if (stage == 9 && qEnvironmentVariableIsSet("PSI_UI_FORWARD")
                    && !omemoBarrier("forward-encrypted-done")) {
-            probeForward(alice, true, first);
+            probeForward(alice, true, peer, first);
         } else if (stage == 9 && !pgp && !otr && omemoBarrier("history-start")) {
             auto *area = qobject_cast<QAbstractScrollArea *>(historyTimeline());
             if (!area) {

@@ -405,7 +405,7 @@ def run(args, base):
                        PSI_UI_OMEMO_PROFILE=args.profile, PSI_UI_OMEMO_BARRIERS=str(barriers),
                        QT_LOGGING_RULES="psi.omemo.trust.debug=true")
             if args.forward:
-                env.update(PSI_UI_FORWARD="1", PSI_UI_PEER_NAME="user01@localhost")
+                env["PSI_UI_FORWARD"] = "1"
             if args.self_chat:
                 env["PSI_UI_SELF_CHAT"] = "1"
                 if role == "bob":
