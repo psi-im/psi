@@ -183,10 +183,9 @@ void PsiActionList::Private::createMainWin()
                                                  tr("Show Offline Contacts"), 0, viewGroups, nullptr, true);
         showOffline->setToolTip(tr("Toggles visibility of offline contacts in roster"));
 
-        /*IconAction *showAway = new IconAction(tr("Show Away/XA/DnD Contacts"), "psi/show_away", tr("Show Away/XA/DnD
-        Contacts"), 0, PsiOptions::instance()->getOption("options.ui.menu.view.show-away").toBool() ?
-        (QObject*)viewGroups : (QObject*)this, 0, true); showAway->setToolTip(tr("Toggles visibility of away/xa/dnd
-        contacts in roster"));*/
+        IconAction *showAway = new IconAction(tr("Show Away/XA/DnD Contacts"), "psi/show_away",
+                                              tr("Show Away/XA/DnD Contacts"), 0, viewGroups, nullptr, true);
+        showAway->setToolTip(tr("Show contacts who are away, extended away or busy"));
 
         IconAction *showHidden = new IconAction(tr("Show Hidden Contacts"), "psi/show_hidden",
                                                 tr("Show Hidden Contacts"), 0, viewGroups, nullptr, true);
@@ -211,7 +210,7 @@ void PsiActionList::Private::createMainWin()
                                   { "view_groups", viewGroups },
                                   { "enable_groups", actEnableGroups },
                                   { "show_offline", showOffline },
-                                  //{ "show_away",    showAway    },
+                                  { "show_away", showAway },
                                   { "show_hidden", showHidden },
                                   { "show_agents", showAgents },
                                   { "show_self", showSelf },

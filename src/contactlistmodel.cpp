@@ -474,6 +474,7 @@ ContactListModel::ContactListModel(PsiContactList *contactList, QObject *parent)
 
     connect(d->contactList, SIGNAL(destroying()), SLOT(destroyingContactList()));
     connect(d->contactList, SIGNAL(showOfflineChanged(bool)), SIGNAL(showOfflineChanged()));
+    connect(d->contactList, SIGNAL(showAwayChanged(bool)), SIGNAL(showAwayChanged()));
     connect(d->contactList, SIGNAL(showHiddenChanged(bool)), SIGNAL(showHiddenChanged()));
     connect(d->contactList, SIGNAL(showSelfChanged(bool)), SIGNAL(showSelfChanged()));
     connect(d->contactList, SIGNAL(showAgentsChanged(bool)), SIGNAL(showTransportsChanged()));
@@ -735,6 +736,13 @@ bool ContactListModel::showOffline() const
     if (!d->contactList)
         return false;
     return d->contactList->showOffline();
+}
+
+bool ContactListModel::showAway() const
+{
+    if (!d->contactList)
+        return false;
+    return d->contactList->showAway();
 }
 
 bool ContactListModel::showSelf() const

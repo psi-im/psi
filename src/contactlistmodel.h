@@ -97,6 +97,7 @@ public:
     void setAccountsEnabled(bool enabled);
 
     bool    showOffline() const;
+    bool    showAway() const;
     bool    showSelf() const;
     bool    showTransports() const;
     bool    showHidden() const;
@@ -118,6 +119,7 @@ public:
 
 signals:
     void showOfflineChanged();
+    void showAwayChanged();
     void showSelfChanged();
     void showTransportsChanged();
     void showHiddenChanged();

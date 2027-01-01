@@ -279,7 +279,7 @@ QToolBar {
                     <invisible comment="Enable invisibility" type="bool">false</invisible>
                 </status>
                 <view comment="Options for the view menu">
-                    <show-away comment="Show the 'show away/xa' toggle" type="bool">false</show-away>
+                    <show-away comment="Show the 'show away/xa' toggle" type="bool">true</show-away>
                 </view>
             </menu>
             <muc comment="Multi-User Chat options">

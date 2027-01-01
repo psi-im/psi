@@ -42,6 +42,7 @@ protected:
     bool lessThan(const QModelIndex &left, const QModelIndex &right) const;
 
     bool showOffline() const;
+    bool showAway() const;
     bool showSelf() const;
     bool showTransports() const;
     bool showHidden() const;

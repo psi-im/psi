@@ -40,6 +40,7 @@ void ContactListProxyModel::setSourceModel(QAbstractItemModel *model)
     Q_ASSERT(qobject_cast<ContactListModel *>(model));
     QSortFilterProxyModel::setSourceModel(model);
     connect(model, SIGNAL(showOfflineChanged()), SLOT(filterParametersChanged()));
+    connect(model, SIGNAL(showAwayChanged()), SLOT(filterParametersChanged()));
     connect(model, SIGNAL(showSelfChanged()), SLOT(filterParametersChanged()));
     connect(model, SIGNAL(showTransportsChanged()), SLOT(filterParametersChanged()));
     connect(model, SIGNAL(showHiddenChanged()), SLOT(filterParametersChanged()));
@@ -49,6 +50,11 @@ void ContactListProxyModel::setSourceModel(QAbstractItemModel *model)
 bool ContactListProxyModel::showOffline() const
 {
     return qobject_cast<ContactListModel *>(sourceModel())->showOffline();
+}
+
+bool ContactListProxyModel::showAway() const
+{
+    return qobject_cast<ContactListModel *>(sourceModel())->showAway();
 }
 
 bool ContactListProxyModel::showSelf() const { return qobject_cast<ContactListModel *>(sourceModel())->showSelf(); }
@@ -97,6 +103,11 @@ bool ContactListProxyModel::filterAcceptsRow(int sourceRow, const QModelIndex &s
             show = showHidden();
         }
 
+        if (!showAway()) {
+            const auto type = psiContact->status().type();
+            if (type == XMPP::Status::Away || type == XMPP::Status::XA || type == XMPP::Status::DND)
+                return false;
+        }
         if (!showOffline()) {
             return show && psiContact->isOnline();
         } else {
@@ -118,6 +129,14 @@ bool ContactListProxyModel::filterAcceptsRow(int sourceRow, const QModelIndex &s
             show = showHidden();
         }
 
+        if (!showAway() && show) {
+            const int count = sourceModel()->rowCount(index);
+            for (int row = 0; row < count; ++row) {
+                if (filterAcceptsRow(row, index))
+                    return true;
+            }
+            return false;
+        }
         if (!showOffline()) {
             return show && ((item->value(ContactListModel::OnlineContactsRole).toInt() > 0) || item->shouldBeVisible());
             // shouldBeVisible is updated during OnlineContactsRole.

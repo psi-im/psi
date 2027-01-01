@@ -587,9 +587,8 @@ MainWin::MainWin(bool _onTop, bool _asTool, PsiCon *psi) :
     d->getAction("show_activity")->addTo(viewMenu);
     viewMenu->addSeparator();
     d->getAction("show_offline")->addTo(viewMenu);
-    // if (PsiOptions::instance()->getOption("options.ui.menu.view.show-away").toBool()) {
-    //     d->getAction("show_away")->addTo(viewMenu);
-    // }
+    if (PsiOptions::instance()->getOption("options.ui.menu.view.show-away").toBool())
+        d->getAction("show_away")->addTo(viewMenu);
     d->getAction("show_hidden")->addTo(viewMenu);
     d->getAction("show_agents")->addTo(viewMenu);
     d->getAction("show_self")->addTo(viewMenu);
@@ -750,7 +749,7 @@ void MainWin::registerAction(IconAction *action)
 
     cd(QStringLiteral("active_contacts"), &IconAction::triggered, this, &MainWin::actActiveContacts);
     cd(QStringLiteral("show_offline"), &IconAction::toggled, contactList, &PsiContactList::setShowOffline);
-    // cd( "show_away"),      toggled, contactList, &PsiContactList:: setShowAway);
+    cd(QStringLiteral("show_away"), &IconAction::toggled, contactList, &PsiContactList::setShowAway);
     cd(QStringLiteral("show_hidden"), &IconAction::toggled, contactList, &PsiContactList::setShowHidden);
     cd(QStringLiteral("show_agents"), &IconAction::toggled, contactList, &PsiContactList::setShowAgents);
     cd(QStringLiteral("show_self"), &IconAction::toggled, contactList, &PsiContactList::setShowSelf);
@@ -810,6 +809,7 @@ void MainWin::registerAction(IconAction *action)
     // clang-format off
     connectReverse(QStringLiteral("show_hidden"), contactList, &PsiContactList::showHiddenChanged, &IconAction::setChecked, contactList->showHidden());
     connectReverse(QStringLiteral("show_offline"), contactList, &PsiContactList::showOfflineChanged, &IconAction::setChecked, contactList->showOffline());
+    connectReverse(QStringLiteral("show_away"), contactList, &PsiContactList::showAwayChanged, &IconAction::setChecked, contactList->showAway());
     connectReverse(QStringLiteral("show_self"), contactList, &PsiContactList::showSelfChanged, &IconAction::setChecked, contactList->showSelf());
     connectReverse(QStringLiteral("show_agents"), contactList, &PsiContactList::showAgentsChanged, &IconAction::setChecked, contactList->showAgents());
     if (action->objectName() == QStringLiteral("show_statusmsg")) {
