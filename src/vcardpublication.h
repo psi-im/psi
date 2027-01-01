@@ -6,6 +6,9 @@
 #include <QStringList>
 #include <functional>
 
+class QDomDocument;
+class QDomElement;
+
 namespace XMPP {
 class Task;
 namespace VCard4 {
@@ -14,6 +17,27 @@ namespace VCard4 {
 }
 
 namespace VCardPublication {
+
+enum class NickSource { Editor, Profile, Pep, VCard4 };
+enum class NickNode { Pep, VCard4 };
+
+struct NickPlan {
+    bool verifyEvent;
+    bool publishPep;
+    bool publishCard;
+};
+
+// vcard-temp is checked after these steps to observe server conversion.
+constexpr NickPlan nickPlan(NickSource source)
+{
+    return { source == NickSource::Pep || source == NickSource::VCard4,
+             source != NickSource::Pep,
+             source == NickSource::Editor || source == NickSource::Pep };
+}
+
+QDomElement withModernNickname(const QDomElement &original, const QString &nick);
+QDomElement nickPayload(QDomDocument &doc, const QString &nick);
+QDomElement withNickname(const QDomElement &original, const QString &nick);
 
 XMPP::VCard4::VCard profileWithName(const QString &fullName);
 

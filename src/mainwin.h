@@ -156,6 +156,8 @@ private slots:
     void doTrayToolTip(QObject *, QPoint);
 
     void nickChanged();
+    void updateNickEditor();
+    void nickPublicationFinished(const QStringList &errors);
     void avatarChanged(const Jid &jid);
 
     void hideTimerTimeout();

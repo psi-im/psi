@@ -415,8 +415,10 @@ MainWin::MainWin(bool _onTop, bool _asTool, PsiCon *psi) :
     d->rosterAvatar->setVisible(PsiOptions::instance()->getOption("options.ui.contactlist.show-avatar-frame").toBool());
     connect(d->rosterAvatar, SIGNAL(statusMessageChanged(QString)), this, SIGNAL(statusMessageChanged(QString)));
     connect(psiCon(), SIGNAL(statusMessageChanged(QString)), d->rosterAvatar, SLOT(setStatusMessage(QString)));
-    connect(d->rosterAvatar, SIGNAL(setMood()), this, SLOT(actSetMoodActivated()));
-    connect(d->rosterAvatar, SIGNAL(setActivity()), this, SLOT(actSetActivityActivated()));
+    connect(d->rosterAvatar, &RosterAvatarFrame::nickSubmitted, this, [this](const QString &nick) {
+        if (d->defaultAccount)
+            d->defaultAccount->publishNick(nick);
+    });
 
     // add contact view
     if (d->mainTabs) {
@@ -929,6 +931,11 @@ void MainWin::buildStatusMenu(GlobalStatusMenu *statusMenu)
 {
     statusMenu->clear();
     statusMenu->fill();
+#ifdef USE_PEP
+    statusMenu->addSeparator();
+    statusMenu->addAction(d->getAction("set_mood"));
+    statusMenu->addAction(d->getAction("set_activity"));
+#endif
 }
 
 QMenuBar *MainWin::mainMenuBar() const
@@ -1848,28 +1855,44 @@ void MainWin::numAccountsChanged()
     d->statusButton->setEnabled(d->psi->contactList()->haveEnabledAccounts());
     setTrayToolTip();
     PsiAccount *acc = d->psi->contactList()->defaultAccount();
-    if (acc && acc != d->defaultAccount) {
-        if (d->defaultAccount) {
-            disconnect(d->defaultAccount, &PsiAccount::nickChanged, this, &MainWin::nickChanged);
-            //            disconnect(d->defaultAccount->avatarFactory(), SIGNAL(avatarChanged(Jid)), this,
-            //            SLOT(avatarChanged()));
-        }
-        d->defaultAccount = acc;
-        avatarChanged(acc->jid());
-        nickChanged();
-        d->rosterAvatar->setStatusMessage(acc->status().status());
+    if (acc == d->defaultAccount && acc)
+        return;
+    if (d->defaultAccount) {
+        disconnect(d->defaultAccount, &PsiAccount::nickChanged, this, &MainWin::nickChanged);
+        disconnect(d->defaultAccount, &PsiAccount::updatedActivity, this, &MainWin::updateNickEditor);
+        disconnect(d->defaultAccount, &PsiAccount::nickPublicationStateChanged, this, &MainWin::updateNickEditor);
+        disconnect(d->defaultAccount, &PsiAccount::nickPublicationFinished, this, &MainWin::nickPublicationFinished);
+        disconnect(d->defaultAccount->avatarFactory(), &AvatarFactory::avatarChanged, this, &MainWin::avatarChanged);
+    }
+    d->defaultAccount = acc;
+    avatarChanged(acc ? acc->jid() : Jid());
+    nickChanged();
+    d->rosterAvatar->setStatusMessage(acc ? acc->status().status() : QString());
+    if (acc) {
         connect(acc->avatarFactory(), &AvatarFactory::avatarChanged, this, &MainWin::avatarChanged);
         connect(acc, &PsiAccount::nickChanged, this, &MainWin::nickChanged);
+        connect(acc, &PsiAccount::updatedActivity, this, &MainWin::updateNickEditor);
+        connect(acc, &PsiAccount::nickPublicationStateChanged, this, &MainWin::updateNickEditor);
+        connect(acc, &PsiAccount::nickPublicationFinished, this, &MainWin::nickPublicationFinished);
     }
-    if (!acc) { // no accounts left
-        avatarChanged(Jid());
-    }
+}
+
+void MainWin::updateNickEditor()
+{
+    d->rosterAvatar->setNickEditable(d->defaultAccount && d->defaultAccount->canPublishNick());
 }
 
 void MainWin::nickChanged()
 {
-    if (d->defaultAccount)
-        d->rosterAvatar->setNick(d->defaultAccount->nick());
+    d->rosterAvatar->setNick(d->defaultAccount ? d->defaultAccount->nick() : QString());
+    updateNickEditor();
+}
+
+void MainWin::nickPublicationFinished(const QStringList &errors)
+{
+    nickChanged();
+    if (!errors.isEmpty())
+        QMessageBox::warning(this, tr("Nickname"), errors.join(QLatin1Char('\n')));
 }
 
 void MainWin::avatarChanged(const Jid &jid)
@@ -1902,6 +1925,8 @@ void MainWin::accountFeaturesChanged()
 
 #ifdef USE_PEP
     d->getAction("publish_tune")->setEnabled(have_pep);
+    d->getAction("set_mood")->setEnabled(have_pep);
+    d->getAction("set_activity")->setEnabled(have_pep);
 #endif
 }
 

@@ -188,56 +188,9 @@
                 </tooltip>
                 <temp-no-roster-animation comment="Disable animated icons. This option will be removed as soon as the contactlist code is optimized enough" type="bool">false</temp-no-roster-animation>
                 <account-sort-style type="QString">alpha</account-sort-style>
-                <css type="QString">/* frame of avatar - general settings */
-RosterAvatarFrame * {
-    margin: 1px;
-}
-
-/* remove weird lines between roster window elements */
+                <css type="QString">/* remove weird lines between roster window elements */
 QToolBar {
   border: 0px;
-}
-
-/* frame of avatar - avatar */
-QLabel#lb_avatar {
-    margin-left: 0px;
-    margin-top: 2px;
-    margin-bottom: 2px;
-    border: 1px solid #949494;
-    border-radius: 3px;
-}
-
-/* frame of avatar - nick */
-QLabel#lb_nick {
-    margin: 2px;
-    margin-right: 1px;
-    margin-bottom: 3px;
-    border: 1px solid #949494;
-    border-radius: 3px;
-}
-
-/* frame of avatar - buttons of PEP and status */
-QToolButton#tb_status, #tb_mood, #tb_activity {
-    margin-left: 1px;
-    margin-right: 1px;
-    margin-bottom: 2px;
-    width: 100%;
-}
-
-QToolButton#tb_status {
-    margin-top: 0px;
-    margin-bottom: 1px;
-}
-
-/* frame of avatar - button of status, arrow */
-QToolButton#tb_status::menu-indicator {
-    background: argb(0,0,0,0);
-}
-
-/* frame of avatar - field of status message */
-QLineEdit#le_status_text {
-    margin-right: 0px;
-    margin-bottom: 2px;
 }</css>
                 <always-on-top type="bool">false</always-on-top>
                 <automatically-resize-roster type="bool">false</automatically-resize-roster>

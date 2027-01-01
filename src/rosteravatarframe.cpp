@@ -19,25 +19,48 @@
 
 #include "rosteravatarframe.h"
 
-#include "iconset.h"
-#include "psioptions.h"
+#include <psioptions.h>
 #include "qpainter.h"
 
 #include <QPainterPath>
+#include <QMenu>
 
 RosterAvatarFrame::RosterAvatarFrame(QWidget *parent) : QFrame(parent), statusMessage_("")
 {
     ui_.setupUi(this);
     auto margin = PsiOptions::instance()->getOption("options.ui.contactlist.roster-avatar-frame.avatar.margin").toInt();
     layout()->setContentsMargins(margin, margin, margin, margin);
-    layout()->setSpacing(0);
-    setMoodIcon("pep/mood");
-    setActivityIcon("pep/activities");
+    layout()->setSpacing(6);
+    // Override the old header rules also in profiles with a saved roster stylesheet.
+    ui_.lb_avatar->setStyleSheet(QStringLiteral("border: none; margin: 0;"));
+    ui_.tb_status->setStyleSheet(QStringLiteral(
+        "QToolButton { margin: 0; padding: 2px; }"
+        "QToolButton::menu-indicator { image: none; width: 0; height: 0; }"));
+    // Old profiles specify width: 100% for tb_status. Reserve the same
+    // icon-sized column on both rows and give the editors the remaining width.
+    const int buttonWidth = qMax(ui_.tb_status->iconSize().width(), ui_.tb_tune->iconSize().width()) + 8;
+    ui_.tb_status->setFixedWidth(buttonWidth);
+    ui_.tb_tune->setFixedWidth(buttonWidth);
+    for (auto *edit : { ui_.le_nick, ui_.le_status_text }) {
+        edit->setFrame(false);
+        edit->setStyleSheet(QStringLiteral(
+            "QLineEdit { margin: 0; padding: 3px 8px; background: palette(alternate-base);"
+            " color: palette(text); border: 1px solid transparent; border-radius: 10px; }"
+            "QLineEdit:focus:!read-only { border-color: palette(highlight); }"));
+    }
     setFont();
 
     connect(ui_.le_status_text, SIGNAL(returnPressed()), this, SLOT(statusMessageReturnPressed()));
-    connect(ui_.tb_mood, SIGNAL(pressed()), this, SIGNAL(setMood()));
-    connect(ui_.tb_activity, SIGNAL(pressed()), this, SIGNAL(setActivity()));
+    connect(ui_.le_nick, &QLineEdit::returnPressed, this, [this] {
+        if (ui_.le_nick->isReadOnly())
+            return;
+        const auto nick = ui_.le_nick->text().trimmed();
+        ui_.le_nick->clearFocus();
+        if (nick.isEmpty() || nick == nick_)
+            setNick(nick_);
+        else
+            emit nickSubmitted(nick);
+    });
     connect(PsiOptions::instance(), SIGNAL(optionChanged(QString)), this, SLOT(optionChanged(QString)));
 
     bool publishingEnabled = PsiOptions::instance()->getOption("options.extended-presence.tune.publish").toBool();
@@ -55,16 +78,6 @@ void RosterAvatarFrame::setAvatar(const QPixmap &avatar)
 {
     avatarPixmap = avatar;
     drawAvatar();
-}
-
-void RosterAvatarFrame::setMoodIcon(const QString &mood)
-{
-    ui_.tb_mood->setIcon(IconsetFactory::iconPtr(mood)->icon());
-}
-
-void RosterAvatarFrame::setActivityIcon(const QString &activity)
-{
-    ui_.tb_activity->setIcon(IconsetFactory::iconPtr(activity)->icon());
 }
 
 void RosterAvatarFrame::drawAvatar()
@@ -96,28 +109,36 @@ void RosterAvatarFrame::drawAvatar()
 
 void RosterAvatarFrame::setStatusIcon(const QIcon &ico) { ui_.tb_status->setIcon(ico); }
 
-void RosterAvatarFrame::setNick(const QString &nick) { ui_.lb_nick->setText(nick); }
+void RosterAvatarFrame::setNick(const QString &nick)
+{
+    nick_ = nick;
+    ui_.le_nick->setText(nick);
+    ui_.le_nick->setCursorPosition(0);
+}
+
+void RosterAvatarFrame::setNickEditable(bool editable) { ui_.le_nick->setReadOnly(!editable); }
 
 void RosterAvatarFrame::setFont()
 {
     QFont f;
     f.fromString(PsiOptions::instance()->getOption("options.ui.look.font.contactlist").toString());
-    ui_.lb_nick->setFont(f);
-    ui_.le_status_text->setFont(f);
+    for (auto *edit : { ui_.le_nick, ui_.le_status_text }) {
+        edit->setFont(f);
+        edit->setMinimumHeight(edit->fontMetrics().height() + 10);
+    }
 }
 
 void RosterAvatarFrame::statusMessageReturnPressed()
 {
     statusMessage_ = ui_.le_status_text->text();
     ui_.le_status_text->setCursorPosition(0);
-    ui_.lb_nick->setFocus(); // remove focus from lineedit
+    ui_.le_status_text->clearFocus();
     emit statusMessageChanged(statusMessage_);
 }
 
 void RosterAvatarFrame::setStatusMenu(QMenu *menu)
 {
-    statusMenu_ = menu;
-    ui_.tb_status->setMenu(statusMenu_);
+    ui_.tb_status->setMenu(menu);
     ui_.tb_status->setPopupMode(QToolButton::InstantPopup);
 }
 
@@ -126,9 +147,13 @@ void RosterAvatarFrame::setTuneAction(QAction *action) { ui_.tb_tune->setDefault
 void RosterAvatarFrame::keyPressEvent(QKeyEvent *e)
 {
     if (e->key() == Qt::Key_Escape) {
-        ui_.le_status_text->setText(statusMessage_);
-        ui_.le_status_text->setCursorPosition(0);
-        ui_.lb_nick->setFocus(); // remove focus from lineedit
+        if (ui_.le_nick->hasFocus()) {
+            setNick(nick_);
+            ui_.le_nick->clearFocus();
+        } else {
+            setStatusMessage(statusMessage_);
+            ui_.le_status_text->clearFocus();
+        }
         e->accept();
     } else {
         e->ignore();

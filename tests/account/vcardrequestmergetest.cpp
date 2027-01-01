@@ -13,6 +13,91 @@
 class VCardRequestMergeTest final : public QObject {
     Q_OBJECT
 private slots:
+    void nickChangesPropagateWithoutWritingBackToTheOrigin()
+    {
+        using namespace VCardPublication;
+        const auto editor = nickPlan(NickSource::Editor);
+        QVERIFY(!editor.verifyEvent && editor.publishPep && editor.publishCard);
+        const auto profile = nickPlan(NickSource::Profile);
+        QVERIFY(!profile.verifyEvent && profile.publishPep && !profile.publishCard);
+        const auto pep = nickPlan(NickSource::Pep);
+        QVERIFY(pep.verifyEvent && !pep.publishPep && pep.publishCard);
+        const auto card = nickPlan(NickSource::VCard4);
+        QVERIFY(card.verifyEvent && card.publishPep && !card.publishCard);
+    }
+
+    void nickPublicationPreservesOtherProfileFields()
+    {
+        QDomDocument doc;
+        const auto nick = QStringLiteral("A & B <3");
+        const auto payload = VCardPublication::nickPayload(doc, nick);
+        QCOMPARE(payload.namespaceURI(), QStringLiteral("http://jabber.org/protocol/nick"));
+        QCOMPARE(payload.localName(), QStringLiteral("nick"));
+        QCOMPARE(payload.text(), nick);
+
+        const auto ns = QStringLiteral("vcard-temp");
+        auto card = doc.createElementNS(ns, QStringLiteral("vCard"));
+        for (const auto &name : { "FN", "PHOTO", "EMAIL" }) {
+            auto field = doc.createElementNS(ns, QString::fromLatin1(name));
+            field.appendChild(doc.createTextNode(QStringLiteral("unchanged")));
+            card.appendChild(field);
+        }
+        auto extra = doc.createElementNS(QStringLiteral("urn:test"), QStringLiteral("NICKNAME"));
+        extra.appendChild(doc.createTextNode(QStringLiteral("private")));
+        card.appendChild(extra);
+        const auto added = VCardPublication::withNickname(card, nick);
+        QCOMPARE(card.childNodes().count(), 4);
+        QCOMPARE(added.childNodes().count(), 5);
+        QCOMPARE(added.lastChildElement().text(), nick);
+        QVERIFY(VCardPublication::withNickname(added, nick) == added);
+        const auto changed = VCardPublication::withNickname(added, QStringLiteral("New"));
+        QCOMPARE(changed.childNodes().count(), 5);
+        QCOMPARE(changed.lastChildElement().text(), QStringLiteral("New"));
+        QCOMPARE(changed.childNodes().at(3).toElement().text(), QStringLiteral("private"));
+        QCOMPARE(changed.firstChildElement(QStringLiteral("PHOTO")).text(), QStringLiteral("unchanged"));
+        QCOMPARE(added.lastChildElement().text(), nick);
+        QVERIFY(VCardPublication::withNickname(extra, nick).isNull());
+        const auto cleared = VCardPublication::withNickname(changed, {});
+        QCOMPARE(cleared.childNodes().count(), 4);
+        QVERIFY(VCardPublication::withNickname(cleared, {}) == cleared);
+    }
+
+    void modernNicknamePreservesAliasesAndExtensions()
+    {
+        QDomDocument doc;
+        const auto ns = QStringLiteral("urn:ietf:params:xml:ns:vcard-4.0");
+        auto card = doc.createElementNS(ns, QStringLiteral("vcard"));
+        const auto empty = VCardPublication::withModernNickname(card, {});
+        QVERIFY(empty == card);
+        auto alias = VCardPublication::withModernNickname(card, QStringLiteral("Alias"));
+        auto field = alias.firstChildElement();
+        QCOMPARE(field.localName(), QStringLiteral("nickname"));
+        QCOMPARE(field.firstChildElement().text(), QStringLiteral("Alias"));
+        auto parameters = doc.createElementNS(ns, QStringLiteral("parameters"));
+        auto pref = doc.createElementNS(ns, QStringLiteral("pref"));
+        pref.appendChild(doc.createTextNode(QStringLiteral("5")));
+        parameters.appendChild(pref);
+        field.insertBefore(parameters, field.firstChild());
+        auto primary = field.cloneNode(true).toElement();
+        primary.firstChildElement().firstChildElement().firstChild().setNodeValue(QStringLiteral("1"));
+        alias.appendChild(primary);
+        auto extra = doc.createElementNS(QStringLiteral("urn:test"), QStringLiteral("nickname"));
+        extra.appendChild(doc.createTextNode(QStringLiteral("Private")));
+        alias.appendChild(extra);
+        const auto nick = QStringLiteral("A & B <3");
+        const auto updated = VCardPublication::withModernNickname(alias, nick);
+        QCOMPARE(updated.firstChildElement().lastChildElement().text(), QStringLiteral("Alias"));
+        QCOMPARE(updated.firstChildElement().nextSiblingElement().lastChildElement().text(), nick);
+        QCOMPARE(updated.firstChildElement().nextSiblingElement().firstChildElement().text(), QStringLiteral("1"));
+        QCOMPARE(updated.lastChildElement().text(), QStringLiteral("Private"));
+        QCOMPARE(primary.lastChildElement().text(), QStringLiteral("Alias"));
+        QVERIFY(VCardPublication::withModernNickname(updated, nick) == updated);
+        const auto cleared = VCardPublication::withModernNickname(updated, {});
+        QCOMPARE(cleared.childNodes().count(), 1);
+        QCOMPARE(cleared.firstChildElement().text(), QStringLiteral("Private"));
+        QVERIFY(VCardPublication::withModernNickname(extra, nick).isNull());
+    }
+
     void profileWaitsForActualWrites()
     {
         class Write final : public XMPP::Task {
