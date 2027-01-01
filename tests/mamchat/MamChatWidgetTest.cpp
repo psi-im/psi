@@ -1021,6 +1021,28 @@ private slots:
         QTRY_VERIFY(code->editor()->horizontalScrollBar()->maximum() > 0);
     }
 
+    void classicDirectionFollowsMessageInsteadOfNick()
+    {
+        MamChatWidget chat;
+        chat.setHistoryLoading(true);
+        chat.resize(540, 500);
+        chat.setTheme(NativeChatThemes::instance()->theme(QStringLiteral("classic")));
+        const QStringList texts { QStringLiteral("שלום!"), QStringLiteral("Hello!"), QStringLiteral("123 — مرحبا!") };
+        for (int i = 0; i < 3; ++i) {
+            auto view = message(QString::number(i), texts.at(i), i);
+            view.setNick(i == 1 ? QStringLiteral("אליס") : QStringLiteral("Alice"));
+            chat.appendMessage(view);
+        }
+        chat.show();
+        for (int i = 0; i < 3; ++i) {
+            QTRY_VERIFY(chat.itemWidget(i));
+            auto *body = chat.itemWidget(i)->findChild<ChatMessageText *>(QStringLiteral("mamBody"));
+            QVERIFY(body);
+            QVERIFY(body->toPlainText().contains(texts.at(i)));
+            QCOMPARE(body->document()->begin().textDirection(), i == 1 ? Qt::LeftToRight : Qt::RightToLeft);
+        }
+    }
+
     void xep0393CodeBlockWorksWithClassicInTextHeader()
     {
         MamChatWidget chat;

@@ -76,6 +76,7 @@
 #include <QTemporaryDir>
 #include <QToolButton>
 #include <QUrlQuery>
+#include <QTextBlock>
 #include <QTextBlockFormat>
 #include <QTextBoundaryFinder>
 #include <QTextImageFormat>
@@ -4252,10 +4253,28 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
         preview->setChildEventFilter(this);
     }
 
+    // In Classic the first strong character often belongs to the author.
+    // Determine direction from the rendered body, without inserting control
+    // characters that would also end up in copied text.
+    if (inText && message && !mv.isEmote()) {
+        const auto first = body->document()->begin();
+        for (auto it = first.begin(); !it.atEnd(); ++it) {
+            const auto fragment = it.fragment();
+            if (!fragment.charFormat().anchorHref().startsWith(QLatin1String("addnick://psi/")))
+                continue;
+            const auto text = first.text().mid(fragment.position() + fragment.length() - first.position());
+            QTextBlockFormat format;
+            format.setLayoutDirection(text.isRightToLeft() ? Qt::RightToLeft : Qt::LeftToRight);
+            QTextCursor(first).mergeBlockFormat(format);
+            break;
+        }
+    }
     if (!message || mv.isEmote()) {
         QTextCursor cursor(body->document());
         cursor.select(QTextCursor::Document);
         QTextBlockFormat format;
+        if (mv.type() == MessageView::Status || mv.type() == MessageView::MUCJoin || mv.type() == MessageView::MUCPart)
+            format.setLayoutDirection(layoutDirection());
         // The legacy text log keeps notices in the flow, after their icon.
         format.setAlignment(mv.type() == MessageView::Subject || inText
                                 || (mv.isEmote() && row->options.emoteAsMessage)
