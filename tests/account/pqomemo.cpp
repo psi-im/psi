@@ -10,15 +10,52 @@ using namespace XMPP;
 class PqTest : public QObject {
     Q_OBJECT
 private slots:
+    void profileProtection()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const Jid  alice("alice@example.org");
+        const auto files = [&] { return QDir(dir.path()).entryInfoList({ "pqomemo-*" }, QDir::Files); };
+        QVERIFY(!PqOmemoVault(dir.path(), "a", alice).open(false));
+        QVERIFY(files().isEmpty());
+        QVERIFY(PqOmemoVault(dir.path(), "a", alice).open(true));
+        QCOMPARE(files().size(), 1);
+        const auto path = files().first().filePath();
+#ifdef Q_OS_UNIX
+        const auto owner = QFile::ReadOwner | QFile::WriteOwner;
+        const auto other = QFile::ReadGroup | QFile::WriteGroup | QFile::ExeGroup | QFile::ReadOther | QFile::WriteOther
+            | QFile::ExeOther;
+        QCOMPARE(QFile::permissions(path) & (owner | other | QFile::ExeOwner), owner);
+        QVERIFY(QFile::setPermissions(path, owner | QFile::ReadGroup));
+        QVERIFY(!PqOmemoVault(dir.path(), "a", alice).open(false));
+        QVERIFY(QFile::setPermissions(path, owner));
+        QVERIFY(PqOmemoVault(dir.path(), "a", alice).open(false));
+        const auto target = dir.filePath("target");
+        QVERIFY(QFile::rename(path, target));
+        QVERIFY(QFile::link(target, path));
+        QVERIFY(!PqOmemoVault(dir.path(), "a", alice).open(false));
+        QVERIFY(QFile::remove(path));
+        QVERIFY(QFile::rename(target, path));
+#endif
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        const QByteArray invalid("unknown format");
+        QCOMPARE(file.write(invalid), qint64(invalid.size()));
+        file.close();
+        QVERIFY(!PqOmemoVault(dir.path(), "a", alice).open(false));
+        QVERIFY(!PqOmemoVault(dir.path(), "a", alice).open(true));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), invalid);
+    }
+
     void persistence()
     {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
-        const Jid        alice("alice@example.org"), bob("bob@example.org");
-        const QByteArray password("test passphrase");
-        PqOmemoVault     a(dir.path(), "a", alice);
-        QVERIFY(a.open(password, true));
-        QVERIFY(!PqOmemoVault(dir.path(), "a", alice).open(password, false));
+        const Jid    alice("alice@example.org"), bob("bob@example.org");
+        PqOmemoVault a(dir.path(), "a", alice);
+        QVERIFY(a.open(true));
+        QVERIFY(!PqOmemoVault(dir.path(), "a", alice).open(false));
         QVERIFY(!PqOmemoVault(dir.path(), "b", alice).exists());
         QVERIFY(!PqOmemoVault(dir.path(), "a", bob).exists());
         const auto   caps = EncryptionMethod::XmppStanza | EncryptionMethod::FullContent;
@@ -39,7 +76,7 @@ private slots:
         QDomElement       first;
         {
             PqOmemoVault b(dir.path(), "b", bob);
-            QVERIFY(b.open(password, true));
+            QVERIFY(b.open(true));
             id          = b.method()->deviceId();
             fingerprint = b.method()->fingerprint();
             QVERIFY(!a.method()->setBundles(bob, { { id, b.method()->bundle() } }));
@@ -63,11 +100,10 @@ private slots:
             receiver.unregisterMethod(b.method());
             QVERIFY(!receiver.methodForStanza(first));
         }
-        QVERIFY(!PqOmemoVault(dir.path(), "b", bob).open("incorrect", false));
-        QVERIFY(!PqOmemoVault(dir.path(), "b", bob).open(password, true));
+        QVERIFY(!PqOmemoVault(dir.path(), "b", bob).open(true));
         {
             PqOmemoVault b(dir.path(), "b", bob);
-            QVERIFY(b.open(password, false));
+            QVERIFY(b.open(false));
             QCOMPARE(b.method()->deviceId(), id);
             QCOMPARE(b.method()->fingerprint(), fingerprint);
             QCOMPARE(b.trustLevel(b.method()->id(), alice, a.method()->fingerprint()),
@@ -93,13 +129,12 @@ private slots:
                 continue;
             QFile f(file.filePath());
             QVERIFY(f.open(QIODevice::ReadWrite));
-            auto data = f.readAll();
-            QVERIFY(!data.contains(fingerprint));
+            auto data             = f.readAll();
             data[data.size() - 1] = char(data.at(data.size() - 1) ^ 1);
             QVERIFY(f.seek(0));
             QCOMPARE(f.write(data), qint64(data.size()));
         }
-        QVERIFY(!PqOmemoVault(dir.path(), "b", bob).open(password, false));
+        QVERIFY(!PqOmemoVault(dir.path(), "b", bob).open(false));
     }
 };
 

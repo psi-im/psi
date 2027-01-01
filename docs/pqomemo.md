@@ -17,7 +17,7 @@ before redistributing a build with PQ enabled.
 ## Two-account check
 
 1. Connect both accounts. On each, open **Options → Security → PQ-OMEMO**.
-   Create a device with a strong, unique passphrase. Wait for publication.
+   Confirm device creation and wait for publication.
    The device list and public bundle are published with open access on the server.
 2. In each chat, open **PQ-OMEMO devices** from the encryption menu.
    Check the bare address and compare the entire fingerprint of each device with
@@ -27,19 +27,21 @@ before redistributing a build with PQ enabled.
 3. Select **PQ-OMEMO** in the encryption menu and exchange messages in both
    directions. An unknown or changed device blocks sending until verified.
    To revoke trust, clear the relevant checkbox and save.
-4. Lock one device. Sending with that method should fail. Unlock with the same
-   passphrase, check that its ID and fingerprint are unchanged and send again.
+4. Restart Psi and reconnect. Check that the device ID, fingerprint and trust
+   decisions are unchanged and exchange messages without opening settings.
 
-After each restart unlock before receiving PQ messages, ideally before connecting.
-Locking does not remove the device from PEP. Senders may still target a locked
-device. Messages received while locked may be unreadable.
+## Local storage
 
-The profile's `pqomemo-*` file binds the account ID and bare JID to an encrypted
-snapshot containing the private device state, sessions and verified fingerprints.
-Version PSIPQ01 uses PBKDF2-HMAC-SHA256 with 600,000 iterations and a random
-16-byte salt, then AES-256-GCM with a fresh 12-byte nonce for each atomic write.
-There is no passphrase recovery or protection against replacement with an older
-valid snapshot. Do not clone a device or roll back its ratchet state.
+Psi creates a device only after confirmation. It opens existing devices automatically.
+The profile's `pqomemo-*` file contains private keys, session state and verified
+fingerprints without a separate password. Protect the profile and its backups
+like private SSH keys. Anyone who can read the file can access the device secrets.
+
+Psi writes the file atomically with owner read/write permissions (0600 on Unix).
+On Windows, access relies on the user profile's inherited ACLs. A lock prevents
+concurrent writers. A checksum bound to the account ID and bare JID detects
+accidental corruption. It cannot prevent deliberate modification or rollback.
+Do not clone a device or restore an older copy of its session state.
 
 ## Official binaries
 
