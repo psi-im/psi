@@ -13,7 +13,7 @@ struct Rule {
 };
 using Map = QMap<QString, QList<Rule>>;
 
-// See psiiconset.cpp for the client_icons.txt format and worked examples.
+// See docs/client-icons.md for the client_icons.txt format and worked examples.
 inline Map parse(const QStringList &lines, const QSet<QString> &iconNames)
 {
     Map rules;

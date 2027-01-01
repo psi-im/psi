@@ -9,6 +9,8 @@ The numbered logo names remain compatibility aliases for plugins.
 
 The roster uses `clients/psi` and `clients/psiplus` according to the remote
 client name, independent of the local build.
+See [Client icons in the roster](client-icons.md) for discovery, matching rules,
+custom packs and troubleshooting.
 
 ## Sources
 

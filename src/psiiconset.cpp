@@ -39,6 +39,8 @@ using namespace XMPP;
 
 /*
  * Client icon lookup in client_icons.txt
+ * See docs/client-icons.md for the discovery and cache workflow, rule
+ * precedence, pack loading, local overrides and troubleshooting.
  *
  * Each line starts with an icon name from the selected pack, followed by
  * comma-separated alternatives. Each alternative starts with a prefix.
