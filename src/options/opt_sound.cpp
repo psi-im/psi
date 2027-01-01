@@ -1,6 +1,7 @@
 #include "opt_sound.h"
 
 #include "common.h"
+#include "desktopsoundtheme.h"
 #include "fileutil.h"
 #include "iconset.h"
 #include "iconwidget.h"
@@ -41,6 +42,14 @@ QWidget *OptionsTabSound::widget()
 
     w             = new OptSoundUI();
     OptSoundUI *d = static_cast<OptSoundUI *>(w);
+
+    d->cb_theme->addItem(tr("Psi sounds"), QString());
+#ifdef Q_OS_LINUX
+    for (const auto &name : DesktopSoundTheme::installed())
+        d->cb_theme->addItem(tr("Desktop sounds — %1").arg(name), name);
+#else
+    d->cb_theme->hide();
+#endif
 
     sounds_ << UiSoundItem { d->ck_oeMessage,
                              d->le_oeMessage,
@@ -180,6 +189,9 @@ void OptionsTabSound::applyOptions()
         return;
 
     OptSoundUI *d = static_cast<OptSoundUI *>(w);
+#ifdef Q_OS_LINUX
+    PsiOptions::instance()->setOption("options.ui.notifications.sounds.desktop-theme", d->cb_theme->currentData());
+#endif
     PsiOptions::instance()->setOption("options.ui.notifications.sounds.unix-sound-player", d->le_player->text());
     PsiOptions::instance()->setOption("options.ui.notifications.sounds.silent-while-away",
                                       !d->ck_awaySound->isChecked());
@@ -212,6 +224,8 @@ void OptionsTabSound::restoreOptions()
         PsiOptions::instance()->getOption("options.ui.notifications.sounds.unix-sound-player").toString());
 #endif
 
+    const auto theme = PsiOptions::instance()->getOption("options.ui.notifications.sounds.desktop-theme").toString();
+    d->cb_theme->setCurrentIndex(qMax(0, d->cb_theme->findData(theme)));
     d->ck_awaySound->setChecked(
         !PsiOptions::instance()->getOption("options.ui.notifications.sounds.silent-while-away").toBool());
     d->ck_gcSound->setChecked(
@@ -243,10 +257,15 @@ void OptionsTabSound::chooseSoundEvent(QAbstractButton *b)
     }
 }
 
-void OptionsTabSound::previewSoundEvent(QAbstractButton *b) { soundPlay(play_buttons_[b]->text()); }
+void OptionsTabSound::previewSoundEvent(QAbstractButton *b)
+{
+    auto *d = static_cast<OptSoundUI *>(w);
+    soundPlay(play_buttons_[b]->text(), d->cb_theme->currentData().toString());
+}
 
 void OptionsTabSound::soundReset()
 {
+    static_cast<OptSoundUI *>(w)->cb_theme->setCurrentIndex(0);
     for (auto const &ui : std::as_const(sounds_)) {
         ui.file->setText(ui.defaultFile);
         ui.enabled->setChecked(true);

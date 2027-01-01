@@ -558,6 +558,7 @@ QToolBar {
                     <suppress-while-away type="bool">false</suppress-while-away>
                 </popup-dialogs>
                 <sounds>
+                    <desktop-theme type="QString"></desktop-theme>
                     <chat-message type="QString">sound/chat2.wav</chat-message>
                     <groupchat-message type="QString">sound/chat2.wav</groupchat-message>
                     <completed-file-transfer type="QString">sound/ft_complete.wav</completed-file-transfer>

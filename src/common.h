@@ -199,6 +199,7 @@ bool fileCopy(const QString &src, const QString &dest);
 // used in option migration
 QString soundDetectPlayer();
 void    soundPlay(const QString &);
+void    soundPlay(const QString &, const QString &theme);
 
 extern Qt::WindowFlags psi_dialog_flags;
 
