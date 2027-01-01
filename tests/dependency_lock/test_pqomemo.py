@@ -4,6 +4,7 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import subprocess
 import tarfile
 import tempfile
 import unittest
@@ -26,6 +27,52 @@ class PQOmemoTests(unittest.TestCase):
                         "packaging/windows/build_profile.sh", "packaging/windows/build_profile_msvc.ps1",
                         "packaging/ppa/psi/debian/rules"):
             self.assertIn("-DPSI_REQUIRE_PQOMEMO=ON", (ROOT / builder).read_text())
+
+    def test_configure(self):
+        with tempfile.TemporaryDirectory(prefix="PQ probe ") as tmp:
+            src = Path(tmp)
+            (src / "CMakeLists.txt").write_text("""
+cmake_minimum_required(VERSION 3.19)
+project(probe NONE)
+option(ENABLE_OMEMO "Native OMEMO" ON)
+option(BUNDLED_IRIS "Use bundled Iris" ON)
+include("${MODULE}")
+option(IRIS_ENABLE_PQOMEMO "Iris default" OFF)
+if(IRIS_ENABLE_PQOMEMO)
+    find_package(PQOmemo CONFIG REQUIRED)
+    find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
+endif()
+file(WRITE "${CMAKE_BINARY_DIR}/result" "${IRIS_ENABLE_PQOMEMO}")
+""")
+            (src / "FindOpenSSL.cmake").write_text(
+                "set(OPENSSL_FOUND TRUE)\nif(NOT TARGET OpenSSL::Crypto)\n"
+                "  add_library(OpenSSL::Crypto INTERFACE IMPORTED)\nendif()\n")
+            module = ROOT / "cmake/modules/psi-pqomemo.cmake"
+
+            def configure(name, expected, *options):
+                build = src / name
+                proc = subprocess.run(["cmake", "-S", str(src), "-B", str(build),
+                                       f"-DMODULE={module}", f"-DCMAKE_MODULE_PATH={src}",
+                                       f"-DPQOmemo_DIR={src}", *options],
+                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                if expected is None:
+                    self.assertNotEqual(proc.returncode, 0, proc.stdout)
+                    self.assertIn("PQ-OMEMO required", proc.stdout)
+                else:
+                    self.assertEqual(proc.returncode, 0, proc.stdout)
+                    self.assertEqual((build / "result").read_text(), expected)
+
+            configure("auto", "OFF", "-DCMAKE_DISABLE_FIND_PACKAGE_PQOmemo=ON")
+            (src / "PQOmemoConfig.cmake").write_text(
+                "if(NOT TARGET PQOmemo::PQOmemo)\n"
+                "  add_library(PQOmemo::PQOmemo INTERFACE IMPORTED)\nendif()\n")
+            configure("auto", "ON", "-DCMAKE_DISABLE_FIND_PACKAGE_PQOmemo=OFF")
+            configure("auto", "OFF", "-DENABLE_PQOMEMO=OFF")
+            configure("no-crypto", "OFF", "-DCMAKE_DISABLE_FIND_PACKAGE_OpenSSL=ON")
+            configure("no-omemo", "OFF", "-DENABLE_OMEMO=OFF")
+            configure("explicit", "OFF", "-DIRIS_ENABLE_PQOMEMO=OFF")
+            configure("required", "ON", "-DPSI_REQUIRE_PQOMEMO=ON")
+            configure("conflict", None, "-DPSI_REQUIRE_PQOMEMO=ON", "-DENABLE_PQOMEMO=OFF")
 
     def test_archive(self):
         with tempfile.TemporaryDirectory(prefix="PQ SDK ") as tmp:
