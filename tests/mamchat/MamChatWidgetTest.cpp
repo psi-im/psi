@@ -4782,6 +4782,40 @@ private slots:
         }
     }
 
+    void passiveAttachmentPreviewNeverOpensMedia()
+    {
+        FileSharingDeviceOpener opener;
+        MamChatWidget chat;
+        chat.resize(600, 320);
+        chat.setMediaOpener(&opener);
+        chat.show();
+        ChatReply quote;
+        quote.author = "Forwarded message";
+        quote.unstyled = true;
+        quote.text = "voice.ogg · audio/ogg · 1:04 (download unavailable)\n<share id='voice'/>";
+        for (int pass = 0; pass < 2; ++pass) {
+            chat.clearMessages();
+            chat.setHistoryLoading(true);
+            for (int i = 0; i < 40; ++i) {
+                auto row = message(QString::number(i), "comment", i + 1);
+                row.setForwardedQuote(quote);
+                chat.appendMessage(row);
+            }
+            chat.setHistoryLoading(false);
+            chat.scrollToIndex(0, MamChatWidget::Alignment::Top);
+            QTRY_VERIFY(chat.itemWidget(0));
+            auto *preview = chat.itemWidget(0)->findChild<MessagePreview *>("mamForwardedQuote");
+            QVERIFY(preview);
+            QVERIFY(preview->findChild<QTextEdit *>("previewText")->toPlainText().contains("<share id='voice'/>"));
+            chat.selectMessageRange(0, 1);
+            chat.copySelectedMessages();
+            QCOMPARE(QApplication::clipboard()->text().count("voice.ogg"), 2);
+            QVERIFY(chat.loadedMediaItems().isEmpty());
+            QCOMPARE(opener.opens, 0);
+            QCOMPARE(opener.saves, 0);
+        }
+    }
+
     void forwardedQuoteIsInertEvenIfAnInnerIdMatchesAnotherRow()
     {
         MamChatWidget chat;

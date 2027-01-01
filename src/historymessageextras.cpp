@@ -35,6 +35,7 @@ XMPP::Forwarding decodeQuote(const QJsonObject &quote)
     source.setId(quote.value("id").toString());
     if (quote.value("version").toInt() == 2) {
         source.setLang(quote.value("lang").toString());
+        MessageForward::restoreAttachments(source, quote.value("files").toArray());
         source.setStylingDisabled(quote.value("unstyled").toBool());
         for (bool subject : { false, true }) {
             const auto field = quote.value(subject ? "subjects" : "bodies");
@@ -381,6 +382,9 @@ QString HistoryMessageExtras::encode(const XMPP::Message &message, const QString
         QJsonObject quote { { "version", 2 }, { "from", inner.from().full() },
                             { "body", MessageForward::visibleText(inner, {}) },
                             { "bodies", encodeTexts(inner.bodyMap()) } };
+        const auto files = XMPP::Forwarding::attachments(inner);
+        if (!files.isEmpty())
+            quote.insert("files", MessageForward::encodeAttachments(files));
         if (!inner.subjectMap().isEmpty())
             quote.insert("subjects", encodeTexts(inner.subjectMap()));
         if (!inner.lang().isEmpty())

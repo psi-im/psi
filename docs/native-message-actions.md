@@ -12,6 +12,13 @@ without support or encryption methods limited to bodies, Psi sends a single
 text quote through the selected method. See the [forwarding plan](message-forwarding-plan.md)
 for the boundaries between quoted content, history and file publication.
 
+Incoming manual quotes show one literal summary per attachment. The summary
+includes the available name, MIME type, byte count, dimensions, duration and
+description. It has no media opener or download action. History keeps the
+bounded metadata, including voice samples, separately from live file shares.
+The forward action stays disabled for these quotes until Psi can publish the
+file for the new recipient. Plain links alone do not create an attachment.
+
 MUC nicknames and avatars delegate to `GCMainDlg`'s existing roster menu.
 Departed participants get nickname actions and, when presence disclosed it,
 actions for the last known real JID. The bounded, session-only address cache is

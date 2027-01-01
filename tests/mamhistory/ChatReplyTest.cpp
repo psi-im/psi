@@ -173,6 +173,70 @@ private slots:
         QVERIFY(fallback.toStanza(&stream).element().firstChildElement("forwarded").isNull());
     }
 
+    void passiveGallerySurvivesHistoryWithoutBecomingFileShares()
+    {
+        Forwarding::Attachment document, voice, video;
+        document.name = "report.pdf";
+        document.size = 9007199254740993ULL;
+        voice.name = "voice.ogg";
+        voice.description = "spoken reply";
+        voice.amplitudes = QByteArray::fromHex("0005ff");
+        voice.durationMs = 64000;
+        video.mediaType = "video/mp4";
+        video.width = 1920;
+        video.height = 1080;
+        Message inner;
+        Forwarding::setAttachments(inner, { document, voice, video });
+        Forwarding forward;
+        forward.setType(Forwarding::ForwardedMessage);
+        forward.setMessage(inner);
+        Message outer;
+        outer.setForwarded(forward);
+        const auto saved = HistoryMessageExtras::encode(outer);
+        Message restored;
+        HistoryMessageExtras::restore(saved, restored);
+        QVERIFY(MessageForward::hasQuote(restored));
+        const auto source = restored.forwarded().message();
+        QVERIFY(!MessageFileShares::hasFileShares(source));
+        QVERIFY(MessageFileShares::forDisplay(source).files.isEmpty());
+        QVERIFY(MessageFileShares::forDisplay(restored).files.isEmpty());
+        QVERIFY(MessageForward::sourceText(restored, false, false).isEmpty());
+        const auto files = Forwarding::attachments(source);
+        QCOMPARE(files.size(), 3);
+        QVERIFY(files.first().size == document.size);
+        QCOMPARE(files.at(1).amplitudes, voice.amplitudes);
+        const auto preview = MessageForward::quote(restored);
+        QCOMPARE(preview.contentFingerprint, MessageForward::quote(outer).contentFingerprint);
+        QVERIFY(preview.unstyled);
+        const auto lines = preview.text.split('\n');
+        QCOMPARE(lines.size(), 3);
+        QVERIFY(lines.first().contains("report.pdf") && lines.first().contains("download unavailable"));
+        QVERIFY(lines.at(1).contains("1:04") && lines.at(1).contains("spoken reply"));
+        QVERIFY(lines.last().contains("1920 × 1080"));
+        QVERIFY(MessageForward::plainText(restored).contains("video/mp4"));
+    }
+
+    void corruptAttachmentHistoryCannotIntroduceSources()
+    {
+        const QJsonObject file { { "name", "/private/path" }, { "type", "text/plain" },
+                                 { "url", "https://example.org/private" }, { "samples", QString(4096, 'A') } };
+        Message source;
+        source.setBody("caption");
+        QJsonArray items { file };
+        MessageForward::restoreAttachments(source, items);
+        const auto restored = Forwarding::attachments(source);
+        QCOMPARE(restored.size(), 1);
+        QVERIFY(restored.first().name.isEmpty() && restored.first().amplitudes.isEmpty());
+        QVERIFY(!MessageFileShares::hasFileShares(source));
+        while (items.size() <= Forwarding::MaxAttachments)
+            items.append(file);
+        Message clean;
+        clean.setBody("keep");
+        MessageForward::restoreAttachments(clean, items);
+        QVERIFY(Forwarding::attachments(clean).isEmpty());
+        QCOMPARE(clean.body(), QString("keep"));
+    }
+
     void multilingualQuoteSurvivesHistory()
     {
         Message inner;
