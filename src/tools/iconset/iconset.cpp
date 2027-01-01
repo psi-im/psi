@@ -481,7 +481,7 @@ QSize PsiIcon::size(const QSize &desiredSize) const
 {
     if (d->scalable) {
         QSize origSize = d->svgRenderer ? d->svgRenderer->defaultSize() : d->impix.size();
-        if (!desiredSize.width() && !desiredSize.height())
+        if (!desiredSize.isValid() || desiredSize.isNull())
             return origSize;
         if (!desiredSize.width()) {
             return origSize.scaled(origSize.width(), desiredSize.height(), Qt::KeepAspectRatio);
@@ -495,6 +495,9 @@ QSize PsiIcon::size(const QSize &desiredSize) const
 }
 
 bool PsiIcon::isScalable() const { return d->scalable; }
+
+// Icon packs may mark raster assets as scalable too.
+bool PsiIcon::isVector() const { return bool(d->svgRenderer); }
 
 const QString &PsiIcon::mimeType() const { return d->mime; }
 

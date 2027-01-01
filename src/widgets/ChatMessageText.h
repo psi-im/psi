@@ -48,6 +48,7 @@ protected:
     void       mousePressEvent(QMouseEvent *event) override;
     void       mouseReleaseEvent(QMouseEvent *event) override;
     void       resizeEvent(QResizeEvent *event) override;
+    bool       event(QEvent *event) override;
     void       changeEvent(QEvent *event) override;
     void       wheelEvent(QWheelEvent *event) override;
     bool       viewportEvent(QEvent *event) override;

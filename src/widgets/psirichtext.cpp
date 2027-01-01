@@ -127,7 +127,8 @@ public:
         IconMaxWidth  = QTextFormat::UserProperty + 7,
         IconMaxHeight = QTextFormat::UserProperty + 8,
         IconFontSize  = QTextFormat::UserProperty + 9,
-        Smiley        = QTextFormat::UserProperty + 10
+        Smiley        = QTextFormat::UserProperty + 10,
+        MessageHeight = QTextFormat::UserProperty + 11
     };
 };
 
@@ -324,7 +325,6 @@ private:
 
 QSizeF TextIconHandler::intrinsicSize(QTextDocument *doc, int posInDocument, const QTextFormat &format)
 {
-    Q_UNUSED(doc);
     Q_UNUSED(posInDocument)
     QSizeF                ret;
     const QTextCharFormat charFormat = format.toCharFormat();
@@ -349,6 +349,16 @@ QSizeF TextIconHandler::intrinsicSize(QTextDocument *doc, int posInDocument, con
     if (ret.isEmpty()) {
         // something went wrong with this icon
         return ret;
+    }
+
+    const int messageHeight = charFormat.intProperty(TextIconFormat::MessageHeight);
+    if (icon && messageHeight > 0) {
+        // The source is in physical pixels, the layout in logical pixels.
+        // Measurement clones share the handler with the displayed document.
+        const auto *device = view_ ? view_->viewport() : doc->documentLayout()->paintDevice();
+        const qreal dpr = device ? device->devicePixelRatioF() : 1.0;
+        const qreal scale = messageHeight / ret.height();
+        return ret * (icon->isVector() ? scale : qMin(scale, 1 / dpr));
     }
 
     auto propWidth     = charFormat.property(TextIconFormat::IconWidth);
@@ -467,8 +477,16 @@ void TextIconHandler::drawObject(QPainter *painter, const QRectF &rect, QTextDoc
         const bool smiley = format.boolProperty(TextIconFormat::Smiley);
         if (smiley && view_ && doc == view_->document())
             pixmap = frame(iconName, painter->worldTransform().mapRect(rect).toAlignedRect());
+        if (pixmap.isNull() && format.hasProperty(TextIconFormat::MessageHeight)) {
+            // Render SVGs at the backing store resolution. Keep raster frames
+            // at source resolution until the painter does the final downscale.
+            const auto *icon = IconsetFactory::iconPtr(iconName);
+            if (icon) {
+                const auto pixels = (rect.size() * painter->device()->devicePixelRatioF()).toSize();
+                pixmap = IconsetFactory::iconPixmap(iconName, icon->isVector() ? pixels : QSize());
+            }
+        }
         if (!pixmap.isNull()) {
-            // Scale live frames directly into the backing store.
             painter->save();
             painter->setRenderHint(QPainter::SmoothPixmapTransform);
             painter->drawPixmap(rect, pixmap, pixmap.rect());
@@ -671,10 +689,7 @@ void PsiRichText::applyBaseFont(QTextDocument *doc, const QFont &font, qreal emo
     }
     if (!graphicEmoji.isEmpty()) {
         auto iconFormat = familyFormat;
-        const auto height = QVariant::fromValue(HtmlSize { float(qRound(QFontInfo(font).pixelSize() * emojiScale)),
-                                                           HtmlSize::Px });
-        iconFormat.setProperty(TextIconFormat::IconMinHeight, height);
-        iconFormat.setProperty(TextIconFormat::IconMaxHeight, height);
+        iconFormat.setProperty(TextIconFormat::MessageHeight, qRound(QFontInfo(font).pixelSize() * emojiScale));
         for (const auto &[start, length] : std::as_const(graphicEmoji)) {
             cursor.setPosition(start);
             cursor.setPosition(start + length, QTextCursor::KeepAnchor);
@@ -1171,7 +1186,7 @@ void PsiRichText::restoreIconText(QTextDocument *doc)
         format.clearProperty(QTextFormat::ObjectType);
         format.clearProperty(QTextFormat::TextToolTip);
         format.clearProperty(QTextFormat::TextVerticalAlignment);
-        for (int key = TextIconFormat::IconName; key <= TextIconFormat::Smiley; ++key)
+        for (int key = TextIconFormat::IconName; key <= TextIconFormat::MessageHeight; ++key)
             format.clearProperty(key);
         cursor.insertText(alias, format);
     }

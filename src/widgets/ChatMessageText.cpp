@@ -517,6 +517,23 @@ void ChatMessageText::applyDocumentFont()
     updateGeometry();
 }
 
+bool ChatMessageText::event(QEvent *event)
+{
+    const bool handled = PsiTextView::event(event);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+    const bool scaleChanged = event->type() == QEvent::DevicePixelRatioChange;
+#else
+    const bool scaleChanged = event->type() == QEvent::ScreenChangeInternal;
+#endif
+    if (scaleChanged && hasMediaMarkup_) {
+        // Raster smileys have a different logical size on the new screen.
+        resetMeasuring();
+        document()->markContentsDirty(0, document()->characterCount());
+        updateGeometry();
+    }
+    return handled;
+}
+
 void ChatMessageText::changeEvent(QEvent *event)
 {
     PsiTextView::changeEvent(event);
