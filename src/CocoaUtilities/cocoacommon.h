@@ -20,3 +20,4 @@
 #pragma once
 
 int macosCommonFirstWeekday();
+void macosSetDefaultXmppHandler();

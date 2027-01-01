@@ -79,6 +79,7 @@
 #include "iris/s5b.h"
 #include "nativechattheme.h"
 #include "psioptions.h"
+#include "uriaccount.h"
 #include "psirichtext.h"
 #include "psithememanager.h"
 #include "psitoolbar.h"
@@ -772,7 +773,8 @@ bool PsiCon::init()
 
     connect(ActiveProfiles::instance(), SIGNAL(setStatusRequested(const QString &, const QString &)),
             SLOT(setStatusFromCommandline(const QString &, const QString &)));
-    connect(ActiveProfiles::instance(), SIGNAL(openUriRequested(const QString &)), SLOT(openUri(const QString &)));
+    connect(ActiveProfiles::instance(), &ActiveProfiles::openUriRequested, this, &PsiCon::openUriFromCommandLine,
+            Qt::QueuedConnection);
     connect(ActiveProfiles::instance(), SIGNAL(raiseRequested()), SLOT(raiseMainwin()));
     connect(ActiveProfiles::instance(), SIGNAL(quitRequested()), SLOT(closeProgram()));
 
@@ -1349,70 +1351,65 @@ void PsiCon::checkAccountsEmpty()
     }
 }
 
-void PsiCon::openUri(const QString &uri)
+void PsiCon::openUriFromCommandLine(const QString &uri, const QString &account)
 {
-    QUrl url = QUrl::fromUserInput(uri);
-    openUri(url);
+    const QUrl url(uri, account.isEmpty() ? QUrl::TolerantMode : QUrl::StrictMode);
+    if (account.isEmpty()) {
+        openUri(url);
+        return;
+    }
+    if (!url.isValid() || url.scheme() != QLatin1String("xmpp") || !url.authority().isEmpty()) {
+        QMessageBox::warning(nullptr, tr("Invalid URI"), tr("Use an XMPP link without an account in the URL."));
+        return;
+    }
+
+    const Jid requested(account);
+    auto *pa = UriAccount::find(d->contactList->enabledAccounts(), requested);
+    if (!pa || account.contains('/')) {
+        QMessageBox::warning(nullptr, tr("Account unavailable"),
+                             tr("Specify the bare JID of exactly one enabled account."));
+        return;
+    }
+
+    if (pa->isAvailable()) {
+        pa->openUri(url, true);
+        return;
+    }
+    // A cold start may still be logging in. Never redirect the request to another identity.
+    auto *wait = new QTimer(pa);
+    wait->setSingleShot(true);
+    connect(wait, &QTimer::timeout, wait, [wait] {
+        wait->deleteLater();
+        QMessageBox::warning(nullptr, tr("Account offline"), tr("The selected account did not come online."));
+    });
+    connect(pa, &PsiAccount::updatedActivity, wait, [this, pa, wait, requested, url] {
+        if (!wait->isActive() || !pa->isAvailable())
+            return;
+        wait->stop();
+        wait->deleteLater();
+        if (UriAccount::find(d->contactList->enabledAccounts(), requested) == pa)
+            pa->openUri(url, true);
+    }, Qt::QueuedConnection);
+    wait->start(60000);
 }
 
 void PsiCon::openUri(const QUrl &uri)
 {
-    // qDebug() << "uri:  " << uri.toString();
-
-    // scheme
-    if (uri.scheme() != "xmpp") {
-        QMessageBox::critical(nullptr, tr("Unsupported URI type"),
-                              QString("URI (link) type \"%1\" is not supported.").arg(uri.scheme()));
+    if (!uri.isValid() || uri.scheme() != QLatin1String("xmpp")) {
+        QMessageBox::critical(nullptr, tr("Unsupported URI type"), tr("Expected an XMPP link."));
         return;
     }
 
-    // authority
-    PsiAccount *pa = nullptr;
-    // if (uri.authority().isEmpty()) {
-    TabbableWidget *tw = findActiveTab();
-    if (tw) {
-        pa = tw->account();
-    }
-    if (!pa) {
+    // External links cannot select the local identity.
+    auto *tab = findActiveTab();
+    auto *pa  = tab ? tab->account() : nullptr;
+    if (!pa)
         pa = d->contactList->defaultAccount();
-    }
-
     if (!pa) {
         QMessageBox::critical(nullptr, tr("Error"),
-                              QString("You need to have an account configured and enabled to open URIs (links)."));
+                              tr("You need to have an account configured and enabled to open URIs (links)."));
         return;
     }
-    //
-    // TODO: finish authority component handling
-    //
-    //} else {
-    //    qDebug() << "uri auth: [" << uri.authority() << "]");
-
-    //    // is there such account ready to use?
-    //    Jid authJid = JIDUtil::fromString(uri.authority());
-    //    for (PsiAccount* acc: d->contactList->enabledAccounts()) {
-    //        if (acc->jid().compare(authJid, false)) {
-    //            pa = acc;
-    //        }
-    //    }
-
-    //    // or maybe it is configured but not enabled?
-    //    if (!pa) {
-    //        for (PsiAccount* acc: d->contactList->accounts()) {
-    //            if (acc->jid().compare(authJid, false)) {
-    //                QMessageBox::error(0, tr("Error"), QString("The account for %1 JID is disabled right
-    //                now.").arg(authJid.bare())); return;    // TODO: Should suggest enabling it now
-    //            }
-    //        }
-    //    }
-
-    //    // nope..
-    //    if (!pa) {
-    //        QMessageBox::error(0, tr("Error"), QString("You don't have an account for %1.").arg(authJid.bare()));
-    //        return;
-    //    }
-    //}
-
     pa->openUri(uri);
 }
 

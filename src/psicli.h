@@ -37,6 +37,8 @@ public:
                         "Cannot be used together with --remote.",
                         "do not translate --remote"));
 
+        defineParam("account", tr("JID"), tr("Use this account's bare JID for --uri. Place before --uri. "
+                                               "With ?join, enter the room immediately when online."));
         defineParam("uri", tr("URI", "translate in UPPER_CASE with no spaces"),
                     tr("Open XMPP URI. (e.g. xmpp:someone@example.org?chat) "
                        "For security reasons, this must be the last option."));
@@ -61,9 +63,9 @@ public:
     void showHelp(int textWidth = 78)
     {
         QString u1 = tr("Usage:") + " " + QFileInfo(QApplication::applicationFilePath()).fileName();
-        QString u2 = "%1 [--profile=%2] [--remote|--choose-profile] [--status=%3\t[--status-message=%4]] [--uri=%5]";
+        QString u2 = "%1 [--profile=%2] [--remote|--choose-profile] [--status=%3\t[--status-message=%4]] [[--account=%5] --uri=%6]";
         QString output
-            = wrap(u2.arg(u1, tr("PROFILE"), tr("STATUS"), tr("MSG"), tr("URI")), textWidth, u1.length() + 1, 0)
+            = wrap(u2.arg(u1, tr("PROFILE"), tr("STATUS"), tr("MSG"), tr("JID"), tr("URI")), textWidth, u1.length() + 1, 0)
                   .replace('\t', ' '); // non-breakable space ;)
 
         output += '\n';

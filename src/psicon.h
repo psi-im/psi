@@ -180,7 +180,7 @@ public slots:
     void setStatusFromCommandline(const QString &status, const QString &message);
     void proxy_settingsChanged();
     void updateMainwinStatus();
-    void openUri(const QString &uri);
+    void openUriFromCommandLine(const QString &uri, const QString &account);
     void openUri(const QUrl &uri);
     void openAtStyleUri(const QUrl &uri);
     void raiseMainwin();

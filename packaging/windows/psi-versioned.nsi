@@ -45,6 +45,8 @@ ManifestSupportedOS Win10
 !define APP_REGKEY "Software\psi-im.org\${APP_NAME}"
 !define APP_UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}"
 
+!include "xmpp-handler.nsh"
+
 Name "${APP_NAME} ${APP_VERSION}"
 OutFile "${OUTPUT_FILE}"
 InstallDir "$LOCALAPPDATA\Programs\${APP_NAME}"
@@ -93,6 +95,7 @@ versioned_install:
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
   WriteRegStr HKCU "${APP_REGKEY}" "InstallLocation" "$INSTDIR"
+  !insertmacro RegisterXmpp HKCU PsiLauncher.exe
   WriteRegStr HKCU "${APP_REGKEY}" "Version" "${APP_VERSION}"
 
   WriteRegStr HKCU "${APP_UNINSTALL_KEY}" "DisplayName" "${APP_NAME}"
@@ -165,6 +168,7 @@ Section "Uninstall"
   Delete "$INSTDIR\previous.version.new"
   Delete "$INSTDIR\failed.version.new"
 
+  !insertmacro UnregisterXmpp HKCU PsiLauncher.exe
   DeleteRegKey HKCU "${APP_UNINSTALL_KEY}"
   DeleteRegKey HKCU "${APP_REGKEY}"
 

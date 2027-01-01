@@ -58,6 +58,8 @@ SetCompressor /SOLID lzma
 !define APP_REGKEY "Software\psi-im.org\${APP_NAME}"
 !define APP_UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}"
 
+!include "xmpp-handler.nsh"
+
 Name "${APP_NAME} ${APP_VERSION}"
 OutFile "${OUTPUT_FILE}"
 InstallDir "$PROGRAMFILES${BITS}\${APP_NAME}"
@@ -115,6 +117,7 @@ Section "${APP_NAME}" SecPsi
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
   WriteRegStr HKLM "${APP_REGKEY}" "InstallLocation" "$INSTDIR"
+  !insertmacro RegisterXmpp HKLM ${APP_EXE}
   WriteRegStr HKLM "${APP_REGKEY}" "Version" "${APP_VERSION}"
 
   WriteRegStr HKLM "${APP_UNINSTALL_KEY}" "DisplayName" "${APP_NAME}"
@@ -159,6 +162,7 @@ Section "Uninstall"
 
   !include "${UNINSTALL_MANIFEST}"
 
+  !insertmacro UnregisterXmpp HKLM ${APP_EXE}
   DeleteRegKey HKLM "${APP_UNINSTALL_KEY}"
   DeleteRegKey HKLM "${APP_REGKEY}"
 

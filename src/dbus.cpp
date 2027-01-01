@@ -23,6 +23,7 @@ public:
     ~PsiConAdapter();
 public Q_SLOTS:
     void openURI(QString uri);
+    void openURIForAccount(QString uri, QString account);
     void setStatus(QString status, QString message);
     void raise();
     void sleep();
@@ -40,7 +41,12 @@ PsiConAdapter::PsiConAdapter(PsiCon *psicon_) : QDBusAbstractAdaptor(psicon_) { 
 
 PsiConAdapter::~PsiConAdapter() { }
 
-void PsiConAdapter::openURI(QString uri) { emit ActiveProfiles::instance() -> openUriRequested(uri); }
+void PsiConAdapter::openURI(QString uri) { emit ActiveProfiles::instance()->openUriRequested(uri, QString()); }
+
+void PsiConAdapter::openURIForAccount(QString uri, QString account)
+{
+    emit ActiveProfiles::instance()->openUriRequested(uri, account);
+}
 
 void PsiConAdapter::setStatus(QString status, QString message)
 {

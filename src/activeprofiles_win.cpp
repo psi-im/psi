@@ -199,7 +199,10 @@ bool ActiveProfiles::Private::nativeEvent(const QByteArray &eventType, void *mes
 
             if (list.count() > 1) {
                 if (list[0] == QStringLiteral("openUri")) {
-                    emit ap->openUriRequested(list.value(1));
+                    emit ap->openUriRequested(list.at(1), QString());
+                    *result = TRUE;
+                } else if (list[0] == QStringLiteral("openUriForAccount") && list.size() == 3) {
+                    emit ap->openUriRequested(list.at(1), list.at(2));
                     *result = TRUE;
                 } else if (list[0] == QStringLiteral("setStatus")) {
                     emit ap->setStatusRequested(list.value(1), list.value(2));
@@ -327,9 +330,11 @@ bool ActiveProfiles::raise(const QString &profile, bool withUI) const
     return res;
 }
 
-bool ActiveProfiles::openUri(const QString &profile, const QString &uri) const
+bool ActiveProfiles::openUri(const QString &profile, const QString &uri, const QString &account) const
 {
-    QStringList list { QStringLiteral("openUri"), uri };
+    // Older instances must not silently open an account-specific URI on the default account.
+    QStringList list = account.isEmpty() ? QStringList { QStringLiteral("openUri"), uri }
+                                         : QStringList { QStringLiteral("openUriForAccount"), uri, account };
     return d->sendStringList(profile.isEmpty() ? d->pickProfile() : profile, list);
 }
 

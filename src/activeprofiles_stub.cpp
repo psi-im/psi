@@ -59,8 +59,9 @@ bool ActiveProfiles::recvNextEvent(const QString &profile) const
     return true;
 }
 
-bool ActiveProfiles::openUri(const QString &profile, const QString &uri) const
+bool ActiveProfiles::openUri(const QString &profile, const QString &uri, const QString &account) const
 {
+    Q_UNUSED(account);
     Q_UNUSED(uri);
     Q_UNUSED(profile);
     return true;
