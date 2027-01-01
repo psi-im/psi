@@ -198,6 +198,12 @@ void PsiPqOmemo::manage(QWidget *parent, const Jid &peer)
     if (vault && owner != account->jid().bare())
         closeVault();
     if (panel) {
+        if (peer.isValid() && selected != peer.bare()) {
+            selected = peer.bare();
+            panel->findChild<QComboBox *>()->setEditText(selected);
+            refresh(selected);
+            updatePanel();
+        }
         panel->raise();
         panel->activateWindow();
         return;
@@ -253,6 +259,7 @@ void PsiPqOmemo::manage(QWidget *parent, const Jid &peer)
     label(layout, displayKey(vault->method()->fingerprint()));
     label(layout, { }, "publication");
     auto *publishButton = new QPushButton(tr("Publish public keys"));
+    publishButton->setObjectName("publishKeys");
     layout->addWidget(publishButton);
     connect(publishButton, &QPushButton::clicked, this, &PsiPqOmemo::publish);
     label(layout,
@@ -269,6 +276,8 @@ void PsiPqOmemo::manage(QWidget *parent, const Jid &peer)
     address->setEditText(selected);
     row->addWidget(address, 1);
     auto *load = new QPushButton(tr("Load devices"));
+    load->setObjectName("loadDevices");
+    load->setDefault(true);
     row->addWidget(load);
     layout->addLayout(row);
     connect(load, &QPushButton::clicked, this, [this, address] {
@@ -301,6 +310,8 @@ void PsiPqOmemo::updatePanel()
 {
     if (!panel)
         return;
+    panel->findChild<QPushButton *>("publishKeys")->setEnabled(client->isActive() && !publishing);
+    panel->findChild<QPushButton *>("loadDevices")->setEnabled(client->isActive());
     panel->findChild<QLabel *>("publication")
         ->setText(client->isActive() ? publication : tr("Connect to publish and check devices."));
     auto      *status  = panel->findChild<QLabel *>("status");
@@ -311,7 +322,17 @@ void PsiPqOmemo::updatePanel()
     else if (ready.contains(selected))
         info = devices.isEmpty() ? tr("No other devices found") : tr("Devices verified");
     status->setText(selected + " — " + info);
-    auto              *list   = new QWidget;
+    // An unrelated PEP update must not discard a partly reviewed checklist.
+    auto *scroll = panel->findChild<QScrollArea *>();
+    if (auto *current = scroll->widget()) {
+        if (current->property("peer").toString() == selected && current->property("devices").toMap() == devices
+            && current->property("loaded").toBool() == fingerprints.contains(selected))
+            return;
+    }
+    auto *list = new QWidget;
+    list->setProperty("peer", selected);
+    list->setProperty("devices", devices);
+    list->setProperty("loaded", fingerprints.contains(selected));
     auto              *layout = new QVBoxLayout(list);
     QList<QCheckBox *> checks;
     for (auto it = devices.begin(); it != devices.end(); ++it) {
@@ -324,8 +345,9 @@ void PsiPqOmemo::updatePanel()
         layout->addWidget(check);
         label(layout, displayKey(key));
     }
-    if (!checks.isEmpty() || vault->contacts().contains(selected)) {
-        auto *save = new QPushButton(tr("Save verified devices for %1").arg(selected));
+    if (fingerprints.contains(selected) && (!checks.isEmpty() || vault->contacts().contains(selected))) {
+        auto *save = new QPushButton(checks.isEmpty() ? tr("Forget previously verified devices for %1").arg(selected)
+                                                      : tr("Save verified devices for %1").arg(selected));
         layout->addWidget(save);
         save->setEnabled(!pending.contains(selected));
         connect(save, &QPushButton::clicked, this, [this, checks, jid = selected] {
@@ -341,8 +363,9 @@ void PsiPqOmemo::updatePanel()
         });
     }
     layout->addStretch();
-    auto *scroll = panel->findChild<QScrollArea *>();
-    if (auto *old = scroll->takeWidget())
+    if (auto *old = scroll->takeWidget()) {
+        old->hide();
         old->deleteLater();
+    }
     scroll->setWidget(list);
 }

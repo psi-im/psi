@@ -79,6 +79,7 @@ public:
         std::function<void(const HistoryArchive::Key &, HistoryArchive::Entry, QObject *,
                            std::function<void(bool, bool)>)>
             suppressionAsync;
+        std::function<void(const QString &, XMPP::EncryptionJob *)> observeDecryption;
     };
     static constexpr int PageSize = 40;
     HistorySync(PsiAccount *, const QString &peer, bool room, const QString &before, QObject *parent, int pageSize = PageSize);

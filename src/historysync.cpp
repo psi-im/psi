@@ -591,9 +591,11 @@ void HistorySync::decodeNext()
         auto *crypto = context_.client->encryptionManager();
         auto *method = crypto ? crypto->methodForStanza(stanza) : nullptr;
         const bool supported = method != nullptr;
-        // Recognize legacy OMEMO envelopes even without a registered provider,
+        // Recognize OMEMO envelopes even without a registered provider,
         // so an unavailable method is not mistaken for a plaintext message.
         if (!supported
+            && childElementsByTagNameNS(stanza, QStringLiteral("urn:monocles:omemo-pq:1"), QStringLiteral("encrypted"))
+                   .isEmpty()
             && childElementsByTagNameNS(stanza, QStringLiteral("urn:xmpp:omemo:2"), QStringLiteral("encrypted"))
                    .isEmpty()
             && childElementsByTagNameNS(stanza, QStringLiteral("eu.siacs.conversations.axolotl"),
@@ -714,6 +716,9 @@ void HistorySync::decodeNext()
         }
         XMPP::EncryptionContext context;
         context.setArchiveReplay();
+        // Use the archive's forwarding timestamp, never a timestamp embedded by the sender.
+        if (stamp.isValid())
+            context.options.insert(QStringLiteral("archiveTimestamp"), stamp);
         if (key_.room) {
             // XEP-0313 §6.1.2: a non-anonymous room's archive supplies
             // the historical sender in muc#user/item@jid. Never use the
@@ -745,6 +750,8 @@ void HistorySync::decodeNext()
                 archiveSessions_.insert(method->id(), session);
         }
         auto *job = session ? session->decrypt(stanza, context) : nullptr;
+        if (job && context_.observeDecryption)
+            context_.observeDecryption(method->id(), job);
         if (!job) {
             // Keep the archived entry visible as undecryptable; never turn a
             // failure to select a session into plaintext fallback.

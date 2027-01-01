@@ -252,6 +252,7 @@ struct Fixture {
 class ArchiveCipher final : public EncryptionMethod {
 public:
     int          decryptions = 0;
+    QDateTime    archiveTimestamp;
     bool         replay      = false;
     bool         fail        = false;
     bool         duplicate   = false;
@@ -279,6 +280,7 @@ public:
         {
             ++method->decryptions;
             method->replay = operation.isArchiveReplay();
+            method->archiveTimestamp = operation.options.value(QStringLiteral("archiveTimestamp")).toDateTime();
             method->mucRealSender = operation.options.value(QStringLiteral("mucRealSender")).toString();
             auto *job      = new EncryptionJob(this);
             if (method->duplicate) {
@@ -1171,13 +1173,35 @@ private slots:
         QCOMPARE(q.value(0).toInt(), 0);
     }
 
+    void lockedPqArchiveDoesNotDisplayFallbackAsPlaintext()
+    {
+        Fixture f;
+        HistorySync sync(f.context(), f.key.peer, false, {});
+        QSignalSpy done(&sync, &HistorySync::finished);
+        sync.go();
+        QTRY_COMPARE(f.wire.sent.size(), 1);
+        QVERIFY(f.reply(f.wire.sent.last(), { f.result("locked", 1,
+            "<encrypted xmlns='urn:monocles:omemo-pq:1'/><body>fallback</body>") }));
+        QTRY_COMPARE(done.size(), 1);
+        QVERIFY(sync.success());
+        QVERIFY(sync.message("locked").decryptionFailure() == Message::DecryptionFailure::Failed);
+        QVERIFY(sync.message("locked").body() != QStringLiteral("fallback"));
+    }
+
     void archiveDecryptionUsesReplayAndCachedPlaintext()
     {
         Fixture f;
         auto   *cipher = new ArchiveCipher;
         cipher->setParent(&f.client);
         QVERIFY(f.client.encryptionManager()->registerMethod(cipher));
-        HistorySync sync(f.context(), f.key.peer, false, {});
+        auto context = f.context();
+        int observed = 0;
+        context.observeDecryption = [&](const QString &id, EncryptionJob *job) {
+            QCOMPARE(id, cipher->id());
+            QVERIFY(job);
+            ++observed;
+        };
+        HistorySync sync(context, f.key.peer, false, {});
         QSignalSpy  done(&sync, &HistorySync::finished);
         sync.go();
         QTRY_COMPARE(f.wire.sent.size(), 1);
@@ -1186,6 +1210,8 @@ private slots:
         QVERIFY(sync.success());
         QCOMPARE(cipher->decryptions, 1);
         QVERIFY(cipher->replay);
+        QCOMPARE(observed, 1);
+        QCOMPARE(cipher->archiveTimestamp, QDateTime::fromString("2026-10-18T10:00:01Z", Qt::ISODate));
         QCOMPARE(sync.message("cipher").body(), QString("decrypted"));
         f.online = false;
         f.client.close();

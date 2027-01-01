@@ -31,9 +31,12 @@ private slots:
         auto body = doc.createElementNS("jabber:client", "body");
         body.appendChild(doc.createTextNode("secret"));
         msg.appendChild(body);
-        QByteArray                        fingerprint;
-        quint32                           id = 0;
-        std::unique_ptr<EncryptedSession> tx;
+        QByteArray        fingerprint;
+        quint32           id = 0;
+        EncryptionManager sender, receiver;
+        QVERIFY(sender.registerMethod(a.method()));
+        EncryptedSession *tx = nullptr;
+        QDomElement       first;
         {
             PqOmemoVault b(dir.path(), "b", bob);
             QVERIFY(b.open(password, true));
@@ -44,15 +47,21 @@ private slots:
             QVERIFY(b.approve(alice, { a.method()->fingerprint() }));
             QVERIFY(a.method()->setBundles(bob, { { id, b.method()->bundle() } }));
             QVERIFY(b.method()->setBundles(alice, { { a.method()->deviceId(), a.method()->bundle() } }));
-            tx.reset(a.method()->startSession(caps, { }));
-            std::unique_ptr<EncryptedSession> rx(b.method()->startSession(caps, { }));
+            QVERIFY(receiver.registerMethod(b.method()));
+            tx       = sender.startSession(a.method()->id(), caps, { });
+            auto *rx = receiver.startSession(b.method()->id(), caps, { });
             QVERIFY(tx && rx);
             auto *sent = tx->encrypt(msg);
             QVERIFY(sent->success());
             QVERIFY(!sent->stanza().text().contains("secret"));
-            auto *opened = rx->decrypt(sent->stanza());
+            first = sent->stanza();
+            QVERIFY(receiver.methodForStanza(first) == b.method());
+            auto *opened = rx->decrypt(first);
             QVERIFY2(opened->success(), qPrintable(opened->errorString()));
             QCOMPARE(opened->stanza().firstChildElement("body").text(), QString("secret"));
+            QVERIFY(opened->metadata().details.value("bundleChanged").toBool());
+            receiver.unregisterMethod(b.method());
+            QVERIFY(!receiver.methodForStanza(first));
         }
         QVERIFY(!PqOmemoVault(dir.path(), "b", bob).open("incorrect", false));
         QVERIFY(!PqOmemoVault(dir.path(), "b", bob).open(password, true));
@@ -63,8 +72,17 @@ private slots:
             QCOMPARE(b.method()->fingerprint(), fingerprint);
             QCOMPARE(b.trustLevel(b.method()->id(), alice, a.method()->fingerprint()),
                      EncryptionTrustLevel::Authenticated);
-            std::unique_ptr<EncryptedSession> rx(b.method()->startSession(caps, { }));
-            auto                             *sent = tx->encrypt(msg);
+            QVERIFY(receiver.registerMethod(b.method()));
+            auto *rx = receiver.startSession(b.method()->id(), caps, { });
+            QVERIFY(rx);
+            QVERIFY(!rx->decrypt(first)->success());
+            auto reply = msg.cloneNode(true).toElement();
+            reply.setAttribute("from", bob.bare());
+            reply.setAttribute("to", alice.bare());
+            auto *response = rx->encrypt(reply);
+            QVERIFY(response->success());
+            QVERIFY(tx->decrypt(response->stanza())->success());
+            auto *sent = tx->encrypt(msg);
             QVERIFY(sent->success());
             QVERIFY(rx->decrypt(sent->stanza())->success());
             QVERIFY(b.approve(alice, { }));

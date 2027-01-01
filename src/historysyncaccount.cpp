@@ -2,6 +2,7 @@
 #include "eventdb.h"
 #include "historysync.h"
 #include "psiaccount.h"
+#include "psiencryptioncontroller.h"
 
 namespace {
 HistorySync::CachedMessage cachedMessage(const EDBItemPtr &item)
@@ -23,6 +24,10 @@ HistorySync::Context accountContext(PsiAccount *account, const QString &peer, bo
     context.accountId = account->id();
     context.owner     = account->jid();
     context.client    = account->client();
+    context.observeDecryption = [account](const QString &methodId, XMPP::EncryptionJob *job) {
+        if (auto *controller = account->encryptionController())
+            controller->observeDecryption(methodId, job);
+    };
     context.connected = [account] { return !account->isServerless() && account->isConnected(); };
     context.logging = [account, peer, room] {
         return (account->edb()->features() & EDB::ArchiveCache)
