@@ -19,8 +19,8 @@ void AccountStatusMenu::chooseStatusActivated()
     XMPP::Status::Type lastStatus
         = XMPP::Status::txt2type(PsiOptions::instance()->getOption("options.status.last-status").toString());
     StatusSetDlg *w = new StatusSetDlg(account, makeLastStatus(lastStatus), lastPriorityNotEmpty());
-    connect(w, SIGNAL(set(const XMPP::Status &, bool, bool)), account,
-            SLOT(setStatus(const XMPP::Status &, bool, bool)));
+    connect(w, SIGNAL(set(const XMPP::Status &, bool, bool, const PresetPresence &)), account,
+            SLOT(setStatus(const XMPP::Status &, bool, bool, const PresetPresence &)));
     w->show();
 }
 

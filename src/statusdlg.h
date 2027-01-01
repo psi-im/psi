@@ -21,6 +21,7 @@
 #define STATUSDLG_H
 
 #include "iris/xmpp_jid.h"
+#include "presetpresence.h"
 
 #include <QDialog>
 #include <QList>
@@ -49,12 +50,13 @@ public:
     StatusSetDlg(PsiCon *, const Status &, bool withPriority = true);
     StatusSetDlg(PsiAccount *, const Status &, bool withPriority = true);
     ~StatusSetDlg();
+    void selectPreset(const QString &name);
 
     void setJid(const Jid &);
     void setJidList(const QList<XMPP::Jid> &);
 
 signals:
-    void set(const XMPP::Status &, bool withPriority, bool isManualStatus);
+    void set(const XMPP::Status &, bool withPriority, bool isManualStatus, const PresetPresence &presence);
     void cancelled();
     void setJid(const Jid &, const Status &);
     void setJidList(const QList<XMPP::Jid> &, const Status &);

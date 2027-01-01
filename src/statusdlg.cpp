@@ -22,6 +22,7 @@
 #include "common.h"
 #include "jidutil.h"
 #include "msgmle.h"
+#include "presetpresenceeditor.h"
 #include "priorityvalidator.h"
 #include "psiaccount.h"
 #include "psicon.h"
@@ -96,6 +97,7 @@ public:
     QCheckBox       *save         = nullptr;
     Jid              j;
     QList<XMPP::Jid> jl;
+    PresetPresenceEditor *presence = nullptr;
     setStatusEnum    setStatusMode;
 };
 
@@ -135,6 +137,7 @@ void StatusSetDlg::setJid(const Jid &j)
 {
     d->j = j;
     setWindowTitle(CAP(tr("Set Status for %1").arg(j.full())));
+    d->presence->hide();
     d->setStatusMode = setStatusForJid;
 }
 
@@ -142,6 +145,7 @@ void StatusSetDlg::setJidList(const QList<XMPP::Jid> &jl)
 {
     d->jl = jl;
     setWindowTitle(CAP(tr("Set Status for group")));
+    d->presence->hide();
     d->setStatusMode = setStatusForJidList;
 }
 
@@ -194,6 +198,8 @@ void StatusSetDlg::init()
     d->te->setAcceptRichText(false);
     d->te->setMinimumHeight(50);
     vb->addWidget(d->te);
+    d->presence = new PresetPresenceEditor(this);
+    vb->addWidget(d->presence);
     QHBoxLayout *hb = new QHBoxLayout;
     vb->addLayout(hb);
     QPushButton *pb1 = new QPushButton(tr("&Set"), this);
@@ -271,6 +277,8 @@ void StatusSetDlg::doButton()
             sp.setPriority(d->le_priority->text().toInt());
         }
 
+        if (d->setStatusMode == setStatusForAccount)
+            sp.presence = d->presence->value();
         sp.toOptions(PsiOptions::instance());
         PsiOptions::instance()->mapPut("options.status.presets", text);
 
@@ -289,7 +297,7 @@ void StatusSetDlg::doButton()
     if (d->le_priority->text().isEmpty())
         switch (d->setStatusMode) {
         case setStatusForAccount:
-            emit set(makeStatus(type, str), false, true);
+            emit set(makeStatus(type, str), false, true, d->presence->value());
             break;
         case setStatusForJid:
             emit setJid(d->j, makeStatus(type, str));
@@ -301,7 +309,7 @@ void StatusSetDlg::doButton()
     else {
         switch (d->setStatusMode) {
         case setStatusForAccount:
-            emit set(makeStatus(type, str, d->le_priority->text().toInt()), true, true);
+            emit set(makeStatus(type, str, d->le_priority->text().toInt()), true, true, d->presence->value());
             break;
         case setStatusForJid:
             emit setJid(d->j, makeStatus(type, str, d->le_priority->text().toInt()));
@@ -314,22 +322,24 @@ void StatusSetDlg::doButton()
     close();
 }
 
+void StatusSetDlg::selectPreset(const QString &name)
+{
+    const int index = d->cb_preset->findText(name);
+    if (index > 0)
+        d->cb_preset->setCurrentIndex(index);
+}
+
 void StatusSetDlg::chooseStatusPreset(int x)
 {
-    if (x < 1)
+    StatusPreset preset;
+    if (x > 0)
+        preset.fromOptions(PsiOptions::instance(), d->cb_preset->itemText(x));
+    d->presence->setValue(preset.presence);
+    if (preset.name().isEmpty())
         return;
-
-    QString base = *PsiOptions::instance()->mapLookup("options.status.presets", d->cb_preset->itemText(x));
-    d->te->setPlainText(PsiOptions::instance()->getOption(base + ".message").toString());
-    if (PsiOptions::instance()->getOption(base + ".force-priority").toBool()) {
-        d->le_priority->setText(QString::number(PsiOptions::instance()->getOption(base + ".priority").toInt()));
-    } else {
-        d->le_priority->clear();
-    }
-
-    XMPP::Status status;
-    status.setType(PsiOptions::instance()->getOption(base + ".status").toString());
-    d->cb_type->setStatus(status.type());
+    d->te->setPlainText(preset.message());
+    d->le_priority->setText(preset.priority().hasValue() ? QString::number(preset.priority().value()) : QString());
+    d->cb_type->setStatus(preset.status());
 }
 
 void StatusSetDlg::cancel()

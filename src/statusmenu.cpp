@@ -24,6 +24,7 @@
 #include "psiaccount.h"
 #include "psiiconset.h"
 #include "psioptions.h"
+#include "statuspreset.h"
 
 #include <cassert>
 
@@ -164,21 +165,18 @@ void StatusMenu::presetActivated()
     QAction     *action = static_cast<QAction *>(sender());
     QString      name   = action->property("preset").toString();
     PsiOptions  *o      = PsiOptions::instance();
-    QString      base   = *o->mapLookup("options.status.presets", name);
-    XMPP::Status status;
-    status.setType(o->getOption(base + ".status").toString());
-    status.setStatus(o->getOption(base + ".message").toString());
-    bool withPriority = false;
-    if (o->getOption(base + ".force-priority").toBool()) {
-        withPriority = true;
-        status.setPriority(o->getOption(base + ".priority").toInt());
-    }
+    StatusPreset preset;
+    preset.fromOptions(o, name);
+    if (preset.name().isEmpty())
+        return;
+    const bool   withPriority = preset.priority().hasValue();
+    XMPP::Status status(preset.status(), preset.message(), withPriority ? preset.priority().value() : 0);
     if (o->getOption("options.status.last-overwrite.by-template").toBool()) {
         o->setOption("options.status.last-priority", withPriority ? QString::number(status.priority()) : "");
         o->setOption("options.status.last-message", status.status());
         o->setOption("options.status.last-status", status.typeString());
     }
-    emit statusPresetSelected(status, withPriority, true);
+    emit statusPresetSelected(status, withPriority, true, preset.presence);
 }
 
 void StatusMenu::changePresetsActivated() { psi->doStatusPresets(); }

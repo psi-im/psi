@@ -509,8 +509,8 @@ MainWin::MainWin(bool _onTop, bool _asTool, PsiCon *psi) :
     d->statusMenu->setObjectName("statusMenu");
     connect(d->statusMenu, SIGNAL(statusSelected(XMPP::Status::Type, bool)), d->psi,
             SLOT(statusMenuChanged(XMPP::Status::Type, bool)));
-    connect(d->statusMenu, SIGNAL(statusPresetSelected(XMPP::Status, bool, bool)), d->psi,
-            SLOT(setGlobalStatus(XMPP::Status, bool, bool)));
+    connect(d->statusMenu, SIGNAL(statusPresetSelected(XMPP::Status, bool, bool, const PresetPresence &)), d->psi,
+            SLOT(setGlobalStatus(XMPP::Status, bool, bool, const PresetPresence &)));
     connect(d->statusMenu, SIGNAL(statusPresetDialogForced(const QString &)), d->psi,
             SLOT(showStatusDialog(const QString &)));
 
@@ -520,8 +520,8 @@ MainWin::MainWin(bool _onTop, bool _asTool, PsiCon *psi) :
     d->statusMenuMB->setObjectName("statusMenu");
     connect(d->statusMenuMB, SIGNAL(statusSelected(XMPP::Status::Type, bool)), d->psi,
             SLOT(statusMenuChanged(XMPP::Status::Type, bool)));
-    connect(d->statusMenuMB, SIGNAL(statusPresetSelected(XMPP::Status, bool, bool)), d->psi,
-            SLOT(setGlobalStatus(XMPP::Status, bool, bool)));
+    connect(d->statusMenuMB, SIGNAL(statusPresetSelected(XMPP::Status, bool, bool, const PresetPresence &)), d->psi,
+            SLOT(setGlobalStatus(XMPP::Status, bool, bool, const PresetPresence &)));
     connect(d->statusMenuMB, SIGNAL(statusPresetDialogForced(const QString &)), d->psi,
             SLOT(showStatusDialog(const QString &)));
 #endif
@@ -1181,11 +1181,11 @@ void MainWin::actChooseStatusActivated()
     XMPP::Status::Type lastStatus
         = XMPP::Status::txt2type(PsiOptions::instance()->getOption("options.status.last-status").toString());
     StatusSetDlg *w = new StatusSetDlg(d->psi, makeLastStatus(lastStatus), lastPriorityNotEmpty());
-    connect(w, SIGNAL(set(const XMPP::Status &, bool, bool)), d->psi,
-            SLOT(setGlobalStatus(const XMPP::Status &, bool, bool)));
+    connect(w, SIGNAL(set(const XMPP::Status &, bool, bool, const PresetPresence &)), d->psi,
+            SLOT(setGlobalStatus(const XMPP::Status &, bool, bool, const PresetPresence &)));
     connect(w, SIGNAL(cancelled()), d->psi, SLOT(updateMainwinStatus()));
     if (o->getOption("options.ui.systemtray.enable").toBool())
-        connect(w, SIGNAL(set(const XMPP::Status &, bool, bool)),
+        connect(w, SIGNAL(set(const XMPP::Status &, bool, bool, const PresetPresence &)),
                 SLOT(setTrayToolTip(const XMPP::Status &, bool, bool)));
     w->show();
 }

@@ -46,7 +46,8 @@ public slots:
 
 signals:
     void statusSelected(XMPP::Status::Type, bool);
-    void statusPresetSelected(const XMPP::Status &status, bool withPriority, bool isManualStatus);
+    void statusPresetSelected(const XMPP::Status &status, bool withPriority, bool isManualStatus,
+                              const PresetPresence &presence);
     void statusPresetDialogForced(const QString &presetName);
 
 private:

@@ -514,6 +514,7 @@ public:
     FileSharingDeviceOpener   *fileSharingDeviceOpener = nullptr;
     UserAccount                acc;
     Jid                        jid, nextJid;
+    PresetPresence             pendingPresence;
     Status                     loginStatus;
     QMetaObject::Connection    reconnectConnection;
     quint64                    connectionGeneration = 0;
@@ -2185,7 +2186,7 @@ void PsiAccount::applyAutoStatus()
         if (!preset.name().isEmpty() && Status(preset.status()).isAvailable()) {
             const auto priority = preset.priority();
             setStatus(Status(preset.status(), preset.message(), priority.hasValue() ? priority.value() : 0),
-                      priority.hasValue(), true);
+                      priority.hasValue(), true, preset.presence);
             return;
         }
     }
@@ -3128,6 +3129,8 @@ void PsiAccount::setPEPAvailable(bool b)
         return;
 
     d->pepAvailable = b;
+    if (b)
+        publishPresetPresence();
 
 #ifdef USE_PEP
     // Publish current tune information
@@ -4012,7 +4015,7 @@ Status PsiAccount::status() const { return d->loginStatus; }
 
 Status PsiAccount::loggedOutStatus() { return Status(Status::Offline, tr("Logged out"), 0); }
 
-void PsiAccount::setStatus(const Status &_s, bool withPriority, bool isManualStatus)
+void PsiAccount::setStatus(const Status &_s, bool withPriority, bool isManualStatus, const PresetPresence &presence)
 {
     Status s = _s;
     if (isServerless() && (!s.isAvailable() || s.isInvisible())) {
@@ -4023,6 +4026,7 @@ void PsiAccount::setStatus(const Status &_s, bool withPriority, bool isManualSta
         s.setPriority(d->acc.defaultPriority(s));
 
     if (isManualStatus) {
+        d->pendingPresence = s.isAvailable() && !s.isInvisible() && !isServerless() ? presence : PresetPresence { };
         d->setManualStatus(s);
 
         if (s.isAvailable()
@@ -4111,6 +4115,7 @@ void PsiAccount::showStatusDialog(const QString &presetName)
     Status        status(preset.status(), preset.message(),
                   preset.priority().hasValue() ? preset.priority().value() : this->status().priority());
     StatusSetDlg *w = new StatusSetDlg(this, status, preset.priority().hasValue());
+    w->selectPreset(presetName);
     connect(w, &StatusSetDlg::set, this, &PsiAccount::setStatus);
     w->show();
 }
@@ -4232,6 +4237,18 @@ void PsiAccount::setStatusActual(const Status &_s)
 
         clearCurrentConnectionError();
     }
+    publishPresetPresence();
+}
+
+void PsiAccount::publishPresetPresence()
+{
+    if (!loggedIn() || !d->pepAvailable || !serverInfoManager()->hasPEP() || d->loginStatus.isInvisible())
+        return;
+    auto pending = std::exchange(d->pendingPresence, PresetPresence { });
+    if (pending.mood)
+        publishPep(pending.mood->toXml(*client()->doc()));
+    if (pending.activity)
+        publishPep(pending.activity->toXml(*client()->doc()));
 }
 
 bool PsiAccount::noPopup() const { return d->noPopup(UserAction); }

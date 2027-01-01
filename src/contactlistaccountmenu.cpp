@@ -87,8 +87,8 @@ public:
         statusMenu_->setIcon(PsiIconset::instance()->status(makeSTATUS(account->status())).icon());
         connect(statusMenu_, SIGNAL(statusSelected(XMPP::Status::Type, bool)),
                 SLOT(statusChanged(XMPP::Status::Type, bool)));
-        connect(statusMenu_, SIGNAL(statusPresetSelected(const XMPP::Status &, bool, bool)), account,
-                SLOT(setStatus(const XMPP::Status &, bool, bool)));
+        connect(statusMenu_, SIGNAL(statusPresetSelected(const XMPP::Status &, bool, bool, const PresetPresence &)),
+                account, SLOT(setStatus(const XMPP::Status &, bool, bool, const PresetPresence &)));
         connect(statusMenu_, SIGNAL(statusPresetDialogForced(const QString &)), account,
                 SLOT(showStatusDialog(const QString &)));
         connect(statusMenu_, SIGNAL(reconnectActivated()), account, SLOT(reconnectOnce()));

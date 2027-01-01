@@ -32,6 +32,7 @@
 #include "iris/xmpp_rosterx.h"
 #include "iris/xmpp_status.h"
 #include "mood.h"
+#include "presetpresence.h"
 #include "psiactions.h"
 #include "psievent.h"
 #include <iris/xmpp_rtt.h>
@@ -372,7 +373,8 @@ signals:
 public slots:
     void sendFiles(const Jid &, const QStringList &fileList = QStringList());
     void fastLogout();
-    void setStatus(const XMPP::Status &, bool withPriority = false, bool isManualStatus = false);
+    void setStatus(const XMPP::Status &, bool withPriority = false, bool isManualStatus = false,
+                   const PresetPresence &presence = { });
     void showStatusDialog(const QString &presetName);
 
     void capsChanged(const Jid &);
@@ -559,6 +561,7 @@ private slots:
 
 private:
     void applyAutoStatus();
+    void publishPresetPresence();
     void syncNick(const QString &nick, VCardPublication::NickSource source,
                   std::function<void(const QStringList &)> done);
     void ownNickEvent(const QString &nick, VCardPublication::NickSource source);

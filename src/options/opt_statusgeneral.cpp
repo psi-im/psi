@@ -1,6 +1,7 @@
 #include "opt_statusgeneral.h"
 
 #include "common.h"
+#include "presetpresenceeditor.h"
 #include "priorityvalidator.h"
 #include "psiiconset.h"
 #include "psioptions.h"
@@ -11,7 +12,13 @@
 
 class OptStatusGeneralUI : public QWidget, public Ui::OptStatusGeneral {
 public:
-    OptStatusGeneralUI() : QWidget() { setupUi(this); }
+    PresetPresenceEditor *presence;
+    OptStatusGeneralUI() : QWidget()
+    {
+        setupUi(this);
+        presence = new PresetPresenceEditor(gbSelectedPreset);
+        verticalLayout_3->insertWidget(verticalLayout_3->indexOf(te_sp) + 1, presence);
+    }
 };
 
 OptionsTabStatusGeneral::OptionsTabStatusGeneral(QObject *parent) :
@@ -200,6 +207,7 @@ void OptionsTabStatusGeneral::loadStatusPreset()
 
     StatusPreset preset = presets[item->text()];
     preset.filterStatus();
+    d->presence->setValue(preset.presence);
     d->le_spName->setText(preset.name());
     d->le_spName->home(false);
     d->te_sp->setPlainText(preset.message());
@@ -221,6 +229,7 @@ void OptionsTabStatusGeneral::saveStatusPreset()
     QString oldName = item->text();
 
     StatusPreset sp;
+    sp.presence = d->presence->value();
     sp.setName(d->le_spName->text());
     sp.setMessage(d->te_sp->toPlainText());
     sp.setPriority(d->le_sp_priority->text());
@@ -309,6 +318,7 @@ void OptionsTabStatusGeneral::editStatusPreset()
 void OptionsTabStatusGeneral::cleanupSelectedPresetGroup()
 {
     OptStatusGeneralUI *d = static_cast<OptStatusGeneralUI *>(w);
+    d->presence->setValue({ });
     d->le_spName->setText("");
     d->te_sp->setPlainText("");
     d->le_sp_priority->setText("");

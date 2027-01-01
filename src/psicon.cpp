@@ -1165,11 +1165,11 @@ void PsiCon::statusMenuChanged(XMPP::Status::Type x, bool forceDialog)
     if (forceDialog
         || (!optionName.isEmpty() && o->getOption("options.status.ask-for-message-on-" + optionName).toBool())) {
         StatusSetDlg *w = new StatusSetDlg(this, makeLastStatus(x), lastPriorityNotEmpty());
-        connect(w, SIGNAL(set(const XMPP::Status &, bool, bool)),
-                SLOT(setGlobalStatus(const XMPP::Status &, bool, bool)));
+        connect(w, SIGNAL(set(const XMPP::Status &, bool, bool, const PresetPresence &)),
+                SLOT(setGlobalStatus(const XMPP::Status &, bool, bool, const PresetPresence &)));
         connect(w, SIGNAL(cancelled()), SLOT(updateMainwinStatus()));
         if (o->getOption("options.ui.systemtray.enable").toBool())
-            connect(w, SIGNAL(set(const XMPP::Status &, bool, bool)), d->mainwin,
+            connect(w, SIGNAL(set(const XMPP::Status &, bool, bool, const PresetPresence &)), d->mainwin,
                     SLOT(setTrayToolTip(const XMPP::Status &, bool, bool)));
         w->show();
     } else {
@@ -1240,7 +1240,7 @@ void PsiCon::setStatusFromCommandline(const QString &status, const QString &mess
     setGlobalStatus(s, false, isManualStatus);
 }
 
-void PsiCon::setGlobalStatus(const Status &s, bool withPriority, bool isManualStatus)
+void PsiCon::setGlobalStatus(const Status &s, bool withPriority, bool isManualStatus, const PresetPresence &presence)
 {
     // Check whether all accounts are logged off
     bool allOffline = true;
@@ -1256,7 +1256,7 @@ void PsiCon::setGlobalStatus(const Status &s, bool withPriority, bool isManualSt
     for (PsiAccount *account : d->contactList->enabledAccounts())
         if ((allOffline || account->isActive())
             && (!account->accountOptions().ignore_global_actions || s.type() == Status::Offline))
-            account->setStatus(s, withPriority, isManualStatus);
+            account->setStatus(s, withPriority, isManualStatus, presence);
 
     emit statusMessageChanged(s.status());
 }
@@ -1268,6 +1268,7 @@ void PsiCon::showStatusDialog(const QString &presetName)
     int           priority = preset.priority().hasValue() ? preset.priority().value() : 0;
     Status        status(preset.status(), preset.message(), priority);
     StatusSetDlg *w = new StatusSetDlg(this, status, preset.priority().hasValue());
+    w->selectPreset(presetName);
     connect(w, &StatusSetDlg::set, this, &PsiCon::setGlobalStatus);
     connect(w, &StatusSetDlg::cancelled, this, &PsiCon::updateMainwinStatus);
     if (PsiOptions::instance()->getOption("options.ui.systemtray.enable").toBool())
