@@ -319,8 +319,11 @@ PsiContactMenu::Private::Private(PsiContactMenu *menu, PsiContact *_contact) :
         menu_->addSeparator();
         menu_->addAction(vcardAction_);
         menu_->addAction(mucBookmarkAction_);
-        if (auto *gc = contact_->account()->findDialog<GCMainDlg *>(contact_->jid()))
+        if (auto *gc = contact_->account()->findDialog<GCMainDlg *>(contact_->jid())) {
             menu_->addAction(gc->inviteAction());
+            menu_->addAction(gc->setTopicAction());
+            menu_->addAction(gc->configureRoomAction());
+        }
         menu_->addAction(customStatusAction_);
         menu_->addAction(_copyMucJid);
         menu_->addAction(showLog);
