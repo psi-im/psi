@@ -382,6 +382,7 @@
         <file>iconsets/clients/default/asterisk.png</file>
         <file>iconsets/clients/default/atalk.png</file>
         <file>iconsets/clients/default/bitlbee.png</file>
+        <file>iconsets/clients/default/blabber.svg</file>
         <file>iconsets/clients/default/bot.png</file>
         <file>iconsets/clients/default/cheogram.png</file>
         <file>iconsets/clients/default/conv6ations.png</file>
@@ -415,6 +416,7 @@
         <file>iconsets/clients/default/qip.png</file>
         <file>iconsets/clients/default/quicksy.png</file>
         <file>iconsets/clients/default/qutim.png</file>
+        <file>iconsets/clients/default/sawim.svg</file>
         <file>iconsets/clients/default/smack-api.png</file>
         <file>iconsets/clients/default/snikket.png</file>
         <file>iconsets/clients/default/spark.png</file>

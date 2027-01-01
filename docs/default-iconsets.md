@@ -14,6 +14,12 @@ custom packs and troubleshooting.
 
 ## Sources
 
+* [blabber.im Android logo](https://github.com/Neustradamus/blabber.im/blob/4c9d5db979e0a814f7d2ff8b8fc2ca9ea4d75731/art/logo_android.png)
+  by the blabber.im contributors. The simplified SVG adaptation uses the
+  same [CC BY-SA 4.0 license](https://creativecommons.org/licenses/by-sa/4.0/).
+* [Sawim NE launcher icon](https://github.com/gerc99/SawimNE/blob/99b376ace9e164b1ec108179c4ed41e338d4c08b/Sawim/src/main/res/drawable-xxxhdpi/ic_launcher.png)
+  by the Sawim NE contributors. The simplified SVG adaptation uses the
+  same [GPL v2 license](https://github.com/gerc99/SawimNE/blob/99b376ace9e164b1ec108179c4ed41e338d4c08b/COPYING).
 * The gold and silver stars use Jason Kim's original star artwork from
   [Psi+ maintenance](https://github.com/psi-plus/maintenance/tree/baa7434de96c9114108b624ebe75fa54c7fa57fd/artwork)
   (`psi_star.svg`, also available as `psi_star.ai`). The state badges and

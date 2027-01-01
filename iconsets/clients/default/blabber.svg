@@ -1,0 +1,14 @@
+<!-- blabber.im contributors, CC BY-SA 4.0. Redrawn in SVG for the Psi roster.
+     https://github.com/Neustradamus/blabber.im/blob/4c9d5db979e0a814f7d2ff8b8fc2ca9ea4d75731/art/logo_android.png
+     https://creativecommons.org/licenses/by-sa/4.0/ -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 32 32">
+  <title>blabber.im</title>
+  <rect width="32" height="32" rx="4" fill="#ff9843"/>
+  <path fill="#ef8e3f" d="M23 8.5 32 17.5V28Q32 32 28 32H19L9 21Z"/>
+  <path fill="#fff" d="M10 8H22Q24 8 24 10V20Q24 22 22 22H19L16.6 23.8Q16 24.2 15.4 23.8L13 22H10Q8 22 8 20V10Q8 8 10 8Z"/>
+  <g fill="#ff9843">
+    <circle cx="12.6" cy="15" r="1.2"/>
+    <circle cx="16" cy="15" r="1.2"/>
+    <circle cx="19.4" cy="15" r="1.2"/>
+  </g>
+</svg>

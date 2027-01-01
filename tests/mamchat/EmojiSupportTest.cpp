@@ -80,6 +80,11 @@ private slots:
         QVERIFY(DefaultIconset::loadSystem(psi, QStringLiteral("psi")));
         QVERIFY(DefaultIconset::loadSystem(plus, QStringLiteral("psi+")));
         QVERIFY(clients.load(QStringLiteral(":/iconsets/clients/default")));
+        for (const auto &name : { "clients/blabber", "clients/sawim" }) {
+            const auto *icon = clients.icon(name);
+            QVERIFY2(icon && icon->isScalable(), name);
+            QCOMPARE(icon->pixmap(QSize(32, 32)).size(), QSize(32, 32));
+        }
         const auto *psiMark = clients.icon("clients/psi");
         const auto *plusMark = clients.icon("clients/psiplus");
         QVERIFY(psiMark && plusMark && psiMark->isScalable() && plusMark->isScalable());

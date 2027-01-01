@@ -37,6 +37,11 @@
     </icon>
 
     <icon>
+        <x xmlns='name'>clients/blabber</x>
+        <object mime='image/svg+xml'>blabber.svg</object>
+    </icon>
+
+    <icon>
         <x xmlns='name'>clients/bot</x>
         <object mime='image/png'>bot.png</object>
     </icon>
@@ -194,6 +199,11 @@
     <icon>
         <x xmlns='name'>clients/qutim</x>
         <object mime='image/png'>qutim.png</object>
+    </icon>
+
+    <icon>
+        <x xmlns='name'>clients/sawim</x>
+        <object mime='image/svg+xml'>sawim.svg</object>
     </icon>
 
     <icon>

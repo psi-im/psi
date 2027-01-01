@@ -1,0 +1,9 @@
+<!-- Sawim NE contributors, GPL-2.0. Redrawn in SVG for the Psi roster.
+     https://github.com/gerc99/SawimNE/blob/99b376ace9e164b1ec108179c4ed41e338d4c08b/Sawim/src/main/res/drawable-xxxhdpi/ic_launcher.png
+     https://github.com/gerc99/SawimNE/blob/99b376ace9e164b1ec108179c4ed41e338d4c08b/COPYING -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="14 13 164 164">
+  <title>Sawim NE</title>
+  <rect x="15" y="14" width="162" height="162" rx="36" fill="#0099cc"/>
+  <path fill="#fff" d="M84 25Q83 48 89 41L99 30 111 25Q99 48 111 41L123 36 137 35Q118 52 130 50L143 50 155 54Q131 62 146 66L157 70 166 78Q141 77 152 86L161 95 167 105Q144 93 151 106L157 118 159 130Q141 110 145 126L146 138 143 151Q130 124 130 140L126 152 119 163Q119 136 111 151L103 159 93 166Q103 141 91 151L81 157 68 160Q85 139 71 144L58 146 45 144Q70 132 52 131L40 128 30 121Q56 119 42 112L32 106 25 99Q52 104 37 93L31 84 27 75Q50 88 44 74L40 62 40 52Q56 73 54 56L55 45 60 33Q66 57 70 46L76 34Z"/>
+  <circle cx="96" cy="95" r="10" fill="#0099cc"/>
+</svg>
