@@ -41,6 +41,7 @@ public:
     ~XmlConsole();
     void enable();
     void showForJid(const QString &jid);
+    static bool startCommandLineLogging(QObject *owner, const QHash<QByteArray, QByteArray> &args);
     static void startProfileLogging(QObject *profile);
     static void startAccountLogging(PsiAccount *account);
     static bool openOnLogin(const QString &accountId);

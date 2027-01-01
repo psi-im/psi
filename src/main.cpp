@@ -35,6 +35,7 @@
 #include "psioptions.h"
 #include "qcaproviderpolicy.h"
 #include "translationmanager.h"
+#include "xmlconsole.h"
 
 #include <QBitmap>
 #include <QCheckBox>
@@ -586,6 +587,10 @@ PSI_EXPORT_FUNC int main(int argc, char *argv[])
 #endif
     QApplication::setApplicationName(ApplicationInfo::name());
     QApplication::setApplicationVersion(ApplicationInfo::version());
+    QObject diagnosticSession;
+    if (!cmdline.contains("help") && !cmdline.contains("version") && !cmdline.contains("remote")
+        && !XmlConsole::startCommandLineLogging(&diagnosticSession, cmdline))
+        return 1;
     QApplication::addLibraryPath(ApplicationInfo::resourcesDir());
 #ifdef Q_OS_WIN
     QApplication::addLibraryPath(QCoreApplication::applicationDirPath() + QStringLiteral("/qtplugins"));

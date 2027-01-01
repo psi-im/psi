@@ -23,6 +23,7 @@
 #include "applicationinfo.h"
 #include "coloropt.h"
 #include "diagnosticlog.h"
+#include <QApplication>
 #include <QDesktopServices>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -134,9 +135,29 @@ const QString excludeOption = QStringLiteral("options.xml-console.skip-login-acc
 const QString appLogOption = QStringLiteral("options.xml-console.log-application");
 const QString xmlLogOption = QStringLiteral("options.xml-console.log-accounts");
 
-QString logDirectory()
+// Process-only overrides. Never put these in the autosaved options tree.
+bool debugRequested = false;
+QString xmlTarget;
+QString directoryOverride;
+
+QString logDirectory(bool application = false)
 {
+    if (!directoryOverride.isEmpty())
+        return directoryOverride;
+    if (application && debugRequested)
+        return QDir(ApplicationInfo::homeDir(ApplicationInfo::CacheLocation)).filePath("diagnostics");
     return QDir(ApplicationInfo::currentProfileDir(ApplicationInfo::CacheLocation)).filePath("diagnostics");
+}
+
+bool loggingEnabled(PsiAccount *account)
+{
+    if (!account)
+        return debugRequested || PsiOptions::instance()->getOption(appLogOption).toBool();
+    if (account->id().isEmpty())
+        return false;
+    if (!xmlTarget.isEmpty())
+        return xmlTarget == "all" || account->jid().bare() == xmlTarget;
+    return PsiOptions::instance()->getOption(xmlLogOption).toStringList().contains(account->id());
 }
 
 void setXmlLogging(const QString &id, bool enabled)
@@ -154,21 +175,33 @@ class FileCapture final : public QObject {
 public:
     FileCapture(QObject *owner, PsiAccount *account) : QObject(owner), account_(account)
     {
-        connect(PsiOptions::instance(), &PsiOptions::optionChanged, this, [this](const QString &key) {
-            if (key == (account_ ? xmlLogOption : appLogOption))
-                update();
-        });
+        if (account_)
+            connect(account_, &PsiAccount::updatedAccount, this, &FileCapture::update);
+        const bool controlledByCli = account_ ? !xmlTarget.isEmpty() : debugRequested;
+        if (!controlledByCli) {
+            connect(PsiOptions::instance(), &PsiOptions::optionChanged, this, [this](const QString &key) {
+                if (key == (account_ ? xmlLogOption : appLogOption))
+                    update();
+            });
+        }
         update();
     }
+
+    void flush()
+    {
+        if (output_)
+            output_->drain();
+    }
+
+    bool active() const { return log_ && !failed_; }
 
 private:
     void update()
     {
-        auto *options = PsiOptions::instance();
-        const bool enabled = account_ ? !account_->id().isEmpty() && options->getOption(xmlLogOption).toStringList().contains(account_->id())
-                                      : options->getOption(appLogOption).toBool();
+        const bool enabled = loggingEnabled(account_);
         if (enabled == bool(log_))
             return;
+        failed_ = false;
         if (!enabled) {
             disconnect(incoming_);
             disconnect(outgoing_);
@@ -177,7 +210,7 @@ private:
             return;
         }
         const auto name = account_ ? DiagnosticLog::accountFile(account_->id()) : QStringLiteral("application.log");
-        log_ = std::make_unique<DiagnosticLog>(QDir(logDirectory()).filePath(name));
+        log_ = std::make_unique<DiagnosticLog>(QDir(logDirectory(!account_)).filePath(name));
         if (!log_->open()) {
             failed();
             return;
@@ -193,7 +226,8 @@ private:
                 failed();
                 return;
             }
-            output_->drain();
+            if (!debugRequested)
+                output_->drain();
             incoming_ = connect(output_.get(), &ConsoleOutput::records, this, [this](const QStringList &records) {
                 for (const auto &record : records) {
                     if (!log_->append(DiagnosticLog::applicationLine(record))) {
@@ -216,10 +250,17 @@ private:
     {
         disconnect(incoming_);
         disconnect(outgoing_);
+        failed_ = true;
         // Do not release the last capture while ConsoleOutput is emitting records.
         QTimer::singleShot(0, this, [this] {
-            if (!log_)
+            if (!failed_)
                 return;
+            if (!directoryOverride.isEmpty() || (account_ ? !xmlTarget.isEmpty() : debugRequested)) {
+                output_.reset();
+                log_.reset();
+                qWarning("Could not write diagnostic log in %s", qPrintable(logDirectory(!account_)));
+                return;
+            }
             if (account_)
                 setXmlLogging(account_->id(), false);
             else
@@ -229,6 +270,7 @@ private:
         });
     }
 
+    bool failed_ = false;
     PsiAccount *account_;
     std::unique_ptr<DiagnosticLog> log_;
     std::shared_ptr<ConsoleOutput> output_;
@@ -236,7 +278,47 @@ private:
 };
 }
 
-void XmlConsole::startProfileLogging(QObject *profile) { new FileCapture(profile, nullptr); }
+bool XmlConsole::startCommandLineLogging(QObject *owner, const QHash<QByteArray, QByteArray> &args)
+{
+    if (args.contains("xml-log")) {
+        const auto value = QString::fromLocal8Bit(args.value("xml-log")).trimmed();
+        if (value == "all") {
+            xmlTarget = value;
+        } else {
+            const XMPP::Jid jid(value);
+            if (!jid.isValid() || jid.node().isEmpty() || value.contains('/')) {
+                qWarning("--xml-log requires a bare account JID or all");
+                return false;
+            }
+            xmlTarget = jid.bare();
+        }
+    }
+    if (args.contains("log-dir")) {
+        const auto path = QString::fromLocal8Bit(args.value("log-dir"));
+        if (path.trimmed().isEmpty() || path.startsWith("--")) {
+            qWarning("--log-dir requires a directory");
+            return false;
+        }
+        directoryOverride = QDir(path).absolutePath();
+    }
+    debugRequested = args.contains("debug-log");
+    if (debugRequested) {
+        // The selected profile is not known yet. Use the application cache for this run.
+        auto *capture = new FileCapture(owner, nullptr);
+        if (!capture->active()) {
+            qWarning("Could not start application logging in %s", qPrintable(logDirectory(true)));
+            return false;
+        }
+        connect(qApp, &QCoreApplication::aboutToQuit, capture, [capture] { capture->flush(); });
+    }
+    return true;
+}
+
+void XmlConsole::startProfileLogging(QObject *profile)
+{
+    if (!debugRequested)
+        new FileCapture(profile, nullptr);
+}
 void XmlConsole::startAccountLogging(PsiAccount *account) { new FileCapture(account->client(), account); }
 
 void XmlConsole::configureLogging()
@@ -247,33 +329,51 @@ void XmlConsole::configureLogging()
     auto *options = PsiOptions::instance();
     auto *app = new QCheckBox(tr("Application output for this profile (all accounts)"), &dialog);
     auto *xml = new QCheckBox(tr("XMPP traffic for %1").arg(pa->nameWithJid()), &dialog);
-    app->setChecked(options->getOption(appLogOption).toBool());
-    xml->setEnabled(!pa->id().isEmpty());
-    xml->setChecked(options->getOption(xmlLogOption).toStringList().contains(pa->id()));
+    app->setEnabled(!debugRequested);
+    app->setChecked(loggingEnabled(nullptr));
+    xml->setEnabled(!pa->id().isEmpty() && xmlTarget.isEmpty());
+    xml->setChecked(loggingEnabled(pa));
     layout->addWidget(app);
     layout->addWidget(xml);
-    auto *notice = new QLabel(tr("Logging continues after closing the console and resumes on startup. "
+    if (debugRequested || !xmlTarget.isEmpty() || !directoryOverride.isEmpty()) {
+        auto *hint = new QLabel(tr("Command-line overrides apply only to this run. Locked choices cannot be changed here."), &dialog);
+        hint->setWordWrap(true);
+        layout->addWidget(hint);
+    }
+    auto *notice = new QLabel(tr("Logging continues after closing the console. Saved settings resume on startup. "
                                  "XML text and most attribute values are hidden. Application output may contain private data. "
                                  "Review logs before sharing. Each file keeps one backup at 5 MiB. "
                                  "Turning logging off leaves existing files on disk."), &dialog);
     notice->setWordWrap(true);
     layout->addWidget(notice);
-    auto *path = new QLabel(QDir::toNativeSeparators(logDirectory()) + "\n" + DiagnosticLog::accountFile(pa->id()), &dialog);
+    const QString appPath = QDir(logDirectory(true)).filePath("application.log");
+    const QString xmlPath = QDir(logDirectory()).filePath(DiagnosticLog::accountFile(pa->id()));
+    auto *path = new QLabel(QDir::toNativeSeparators(appPath + "\n" + xmlPath), &dialog);
     path->setTextFormat(Qt::PlainText);
     path->setTextInteractionFlags(Qt::TextSelectableByMouse);
     layout->addWidget(path);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-    auto *folder = buttons->addButton(tr("Open folder"), QDialogButtonBox::ActionRole);
-    connect(folder, &QPushButton::clicked, &dialog, [&dialog] {
-        if (!QDir().mkpath(logDirectory()) || !QDesktopServices::openUrl(QUrl::fromLocalFile(logDirectory())))
-            QMessageBox::warning(&dialog, tr("File logging"), tr("Could not open the log folder."));
-    });
+    auto addFolder = [&](const QString &caption, const QString &dir) {
+        auto *folder = buttons->addButton(caption, QDialogButtonBox::ActionRole);
+        connect(folder, &QPushButton::clicked, &dialog, [&dialog, dir] {
+            if (!QDir().mkpath(dir) || !QDesktopServices::openUrl(QUrl::fromLocalFile(dir)))
+                QMessageBox::warning(&dialog, tr("File logging"), tr("Could not open the log folder."));
+        });
+    };
+    if (logDirectory(true) != logDirectory()) {
+        addFolder(tr("Application folder"), logDirectory(true));
+        addFolder(tr("XMPP folder"), logDirectory());
+    } else {
+        addFolder(tr("Open folder"), logDirectory());
+    }
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     layout->addWidget(buttons);
     if (dialog.exec() == QDialog::Accepted) {
-        options->setOption(appLogOption, app->isChecked());
-        setXmlLogging(pa->id(), xml->isChecked());
+        if (app->isEnabled() && app->isChecked() != loggingEnabled(nullptr))
+            options->setOption(appLogOption, app->isChecked());
+        if (xml->isEnabled() && xml->isChecked() != loggingEnabled(pa))
+            setXmlLogging(pa->id(), xml->isChecked());
     }
 }
 
@@ -311,12 +411,11 @@ XmlConsole::XmlConsole(PsiAccount *_pa) : QWidget()
     ui_.outputNotice->hide();
     connect(ui_.capture, &QCheckBox::toggled, this, &XmlConsole::setCapture);
     auto refreshLogging = [this] {
-        auto *options = PsiOptions::instance();
-        const bool active = options->getOption(appLogOption).toBool()
-            || options->getOption(xmlLogOption).toStringList().contains(pa->id());
+        const bool active = loggingEnabled(nullptr) || loggingEnabled(pa);
         ui_.fileLogging->setText(active ? tr("File logging: on...") : tr("File logging..."));
     };
     refreshLogging();
+    connect(pa, &PsiAccount::updatedAccount, this, refreshLogging);
     connect(PsiOptions::instance(), &PsiOptions::optionChanged, this, [refreshLogging](const QString &key) {
         if (key == appLogOption || key == xmlLogOption)
             refreshLogging();
