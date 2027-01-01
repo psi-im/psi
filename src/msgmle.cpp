@@ -33,7 +33,6 @@
 #include "widgets/EmojiSupport.h"
 #include "widgets/emojiregistry.h"
 
-#include <QAbstractTextDocumentLayout>
 #include <QAction>
 #include <QApplication>
 #include <QClipboard>
@@ -41,19 +40,17 @@
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QLabel>
-#include <QLayout>
+#include <QHBoxLayout>
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
 #include <QMimeDatabase>
 #include <QRegularExpression>
-#include <QResizeEvent>
 #include <QTextBlock>
 #include <QTextCharFormat>
 #include <QTextDocument>
 #include <QTimer>
 #include <QToolButton>
-#include <QtMath>
 
 static const int           TIMEOUT        = 120000; // 2 min maximum time interval
 static const int           SECOND         = 1000;
@@ -255,7 +252,7 @@ private:
 };
 
 ChatEdit::ChatEdit(QWidget *parent) :
-    QTextEdit(parent), layout_(nullptr), recButton_(nullptr), overlay_(nullptr), timeout_(TIMEOUT)
+    ComposerTextEdit(parent), timeout_(TIMEOUT)
 {
     PsiRichText::installAnimatedIcons(this);
     controller_  = new HTMLTextController(this);
@@ -267,8 +264,6 @@ ChatEdit::ChatEdit(QWidget *parent) :
     setReadOnly(false);
     setUndoRedoEnabled(true);
 
-    setMinimumHeight(48);
-
     previous_position_ = 0;
     setCheckSpelling(checkSpellingGloballyEnabled());
     connect(PsiOptions::instance(), &PsiOptions::optionChanged, this, &ChatEdit::optionsChanged);
@@ -277,9 +272,6 @@ ChatEdit::ChatEdit(QWidget *parent) :
     setShortcuts();
     optionsChanged(capOption);
     optionsChanged(smileyOption);
-    optionsChanged(audioMessage);
-    connect(document()->documentLayout(), &QAbstractTextDocumentLayout::documentSizeChanged, this,
-            &ChatEdit::scheduleAutoResize);
 }
 
 ChatEdit::~ChatEdit()
@@ -365,75 +357,34 @@ void ChatEdit::setShortcuts()
     act_changeCase->setShortcuts(withAltGrAliases(ShortcutManager::instance()->shortcuts("chat.change-case")));
 }
 
-void ChatEdit::setDialog(QWidget *dialog) { dialog_ = dialog; }
-
-void ChatEdit::setAutoResizeEnabled(bool enabled)
+QToolButton *ChatEdit::createChatButton(const QString &name, const QString &label)
 {
-    if (autoResizeEnabled_ == enabled)
+    auto *button = new QToolButton(this);
+    button->setObjectName(name);
+    button->setFocusPolicy(Qt::NoFocus);
+    button->setCursor(Qt::PointingHandCursor);
+    button->setStyleSheet(QStringLiteral("border: 0; padding: 0; background: transparent;"));
+    button->setAccessibleName(label);
+    button->setToolTip(tr("%1\nRight-click for templates").arg(label));
+    button->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(button, &QWidget::customContextMenuRequested, this, &ChatEdit::templatesRequested);
+    return button;
+}
+
+void ChatEdit::enableChatActions()
+{
+    if (sendButton_)
         return;
-
-    autoResizeEnabled_ = enabled;
-    setWordWrapMode(enabled ? QTextOption::WrapAtWordBoundaryOrAnywhere : QTextOption::WordWrap);
-    setHorizontalScrollBarPolicy(enabled ? Qt::ScrollBarAlwaysOff : Qt::ScrollBarAsNeeded);
-    if (enabled) {
-        setMinimumHeight(0);
-        setMaximumHeight(sizeHint().height());
-        scheduleAutoResize();
-    } else {
-        setMaximumHeight(QWIDGETSIZE_MAX);
-        setMinimumHeight(48);
-    }
-    updateGeometry();
-}
-
-QSize ChatEdit::minimumSizeHint() const
-{
-    QSize sh = QTextEdit::minimumSizeHint();
-    if (autoResizeEnabled_) {
-        const int spacing = fontMetrics().lineSpacing() + 1;
-        const int sz      = hasSoundRecButton() ? qMax(recButtonHeigth() * 2 - 1, spacing) : spacing;
-        sh.setHeight(sz + QFrame::lineWidth() * 2);
-    }
-    return sh;
-}
-
-QSize ChatEdit::sizeHint() const
-{
-    if (!autoResizeEnabled_)
-        return minimumSizeHint();
-
-    QSize     sh      = QTextEdit::sizeHint();
-    const int dHeight = qCeil(document()->documentLayout()->documentSize().height());
-    const int sz      = hasSoundRecButton() ? qMax(recButtonHeigth() * 2 - 1, dHeight) : dHeight;
-    sh.setHeight(qMax(minimumSizeHint().height(), sz + QFrame::lineWidth() * 2));
-    return sh;
-}
-
-void ChatEdit::resizeEvent(QResizeEvent *e)
-{
-    QTextEdit::resizeEvent(e);
-    scheduleAutoResize();
-}
-
-void ChatEdit::scheduleAutoResize()
-{
-    if (!autoResizeEnabled_ || autoResizePending_)
-        return;
-
-    // The document can change size while QTextEdit or its parent layout is
-    // handling a resize. Coalesce updates and keep sizeHint() side-effect free.
-    autoResizePending_ = true;
-    QTimer::singleShot(0, this, [this] {
-        autoResizePending_ = false;
-        if (!autoResizeEnabled_)
-            return;
-
-        const int desired = sizeHint().height();
-        if (maximumHeight() != desired) {
-            setMaximumHeight(desired);
-            updateGeometry();
-        }
+    setSendButton(createChatButton(QStringLiteral("pb_send"), tr("Send")));
+    connect(sendButton_, &QToolButton::clicked, this, [this] {
+        if (document()->isEmpty())
+            emit templatesRequested();
+        else
+            emit sendRequested();
     });
+    optionsChanged(audioMessage);
+    if (!recButton_)
+        updateChatIcons();
 }
 
 void ChatEdit::setFont(const QFont &f)
@@ -442,7 +393,6 @@ void ChatEdit::setFont(const QFont &f)
     controller_->setFont(f);
     if (spellhighlighter_)
         spellhighlighter_->rehighlight();
-    scheduleAutoResize();
 }
 
 QMenu *ChatEdit::createStandardContextMenu(const QPoint &position)
@@ -476,10 +426,14 @@ bool ChatEdit::event(QEvent *event)
     if (event->type() == QEvent::ShortcutOverride) {
         return false;
     }
-    if (event->type() == QEvent::PaletteChange && recButton_) {
-        setRecButtonIcon();
-    }
-    return QTextEdit::event(event);
+    return ComposerTextEdit::event(event);
+}
+
+void ChatEdit::changeEvent(QEvent *event)
+{
+    ComposerTextEdit::changeEvent(event);
+    if (sendButton_ && (event->type() == QEvent::PaletteChange || event->type() == QEvent::FontChange))
+        updateChatIcons();
 }
 
 void ChatEdit::keyPressEvent(QKeyEvent *e)
@@ -640,7 +594,7 @@ void ChatEdit::optionsChanged(const QString &option)
         classicSmileyConversion_.setEnabled(PsiOptions::instance()->getOption(smileyOption).toBool());
     if (option == capOption)
         capitalizer_->setEnabled(PsiOptions::instance()->getOption(capOption).toBool());
-    if (option == audioMessage) {
+    if (option == audioMessage && sendButton_) {
         bool isEnabled = fileSharingEnabled_ && PsiOptions::instance()->getOption(audioMessage).toBool();
         if (!recButton_ && isEnabled) {
             addSoundRecButton();
@@ -955,28 +909,20 @@ void ChatEdit::startCorrection(const QString messageId, const QString &text)
 void ChatEdit::addSoundRecButton()
 {
     if (!recButton_) {
-        layout_    = new QHBoxLayout(this);
-        recButton_ = new QToolButton(this);
-        overlay_   = new QLabel(this);
+        setRecordButton(
+            createChatButton(QStringLiteral("composerRecord"), tr("Record and share audio note while pressed")));
+        updateChatIcons();
 
-        // Set text right margin for rec button
-        connect(document(), &QTextDocument::contentsChanged, this, &ChatEdit::setRigthMargin);
-
-        // Add text label and rec button to the right side of the editor
-        // Setting label color to grey with 70% opacity with red bold text
+        layout_ = new QHBoxLayout(viewport());
+        layout_->setContentsMargins(0, 0, 0, 0);
+        overlay_ = new QLabel(viewport());
         overlay_->setStyleSheet("background-color: rgba(169, 169, 169, 0.7); color: red; font-weight: bold;");
         overlay_->setAlignment(Qt::AlignCenter);
         setOverlayText(maxOverlayTime);
         overlay_->setVisible(false);
         layout_->addWidget(overlay_);
-        recButton_->setToolTip(tr("Record and share audio note while pressed"));
-        setRecButtonIcon();
-        auto iconSize = fontInfo().pixelSize() * 1.5;
-        recButton_->setMinimumSize(QSize(iconSize, iconSize));
-        layout_->addWidget(recButton_);
-        layout_->setAlignment(Qt::AlignRight | Qt::AlignBottom);
 
-        connect(recButton_, &QToolButton::pressed, this, [this]() { // Rec button pressed
+        connect(recButton_, &QToolButton::pressed, this, [this]() {
             if (recorder_) {
                 recorder_->disconnect();
                 recorder_.reset();
@@ -999,8 +945,8 @@ void ChatEdit::addSoundRecButton()
                 md.setData("application/x-psi-amplitudes", recorder_->amplitudes());
                 emit fileSharingRequested(&md);
             });
-            recButton_->setIcon(IconsetFactory::iconPixmap("psi/mic_rec", fontInfo().pixelSize() * 1.5));
             overlay_->setVisible(true);
+            updateChatIcons();
             timeout_ = TIMEOUT;
             timer_   = new QTimer(this); // countdown timer to stop recording while the button is pressed
             connect(timer_, &QTimer::timeout, this, [this]() {
@@ -1015,73 +961,51 @@ void ChatEdit::addSoundRecButton()
             timer_->start(SECOND);
             recorder_->record();
         });
-        connect(recButton_, &QToolButton::released, this, [this]() { // Rec button relesed
-            setRecButtonIcon();
+        connect(recButton_, &QToolButton::released, this, [this]() {
             if (timer_) {
                 timer_->stop();
                 delete timer_;
             }
             setOverlayText(maxOverlayTime);
             overlay_->setVisible(false);
+            updateChatIcons();
             if (recorder_) {
                 recorder_->stop();
             }
         });
-        scheduleAutoResize();
     }
 }
 
 void ChatEdit::removeSoundRecButton()
 {
+    delete timer_;
     delete recButton_;
+    setRecordButton(nullptr);
     delete overlay_;
     delete layout_;
     if (recorder_)
         disconnect(recorder_.get());
     recorder_.reset();
-    disconnect(document(), &QTextDocument::contentsChanged, this, &ChatEdit::setRigthMargin);
-    setRigthMargin();
-    scheduleAutoResize();
 }
 
 void ChatEdit::setOverlayText(int value) { overlay_->setText(tr("Recording (%1 sec left)").arg(value)); }
 
-void ChatEdit::setRecButtonIcon()
+void ChatEdit::updateChatIcons()
 {
-    auto isColorDark = [](int r, int g, int b) { return (r * 0.299 + g * 0.578 + b * 0.144) <= 186; };
+    const bool dark = qGray(viewport()->palette().color(QPalette::Base).rgb()) <= 186;
+    auto applyIcon = [dark](QToolButton *button, const QString &name, bool recording = false) {
+        const auto icon = IconsetFactory::icon(name);
+        const auto ratio = icon.isScalable() ? button->devicePixelRatioF() : 1.0;
+        auto image = icon.image(button->iconSize() * ratio);
+        if (!recording && dark)
+            image.invertPixels();
+        image.setDevicePixelRatio(ratio);
+        button->setIcon(QPixmap::fromImage(image));
+    };
+    applyIcon(sendButton_, QStringLiteral("psi/action_button_send"));
     if (recButton_) {
-        const QColor bcgColor(palette().color(backgroundRole()));
-        int          red, green, blue = 0;
-        bcgColor.getRgb(&red, &green, &blue);
-        auto mis = fontInfo().pixelSize() * 1.5;
-        if (isColorDark(red, green, blue)) {
-            // Invert icon pixmap if background color is dark
-            QImage recImage = IconsetFactory::icon("psi/mic").image(QSize(mis, mis));
-            recImage.invertPixels();
-            recButton_->setIcon(QPixmap::fromImage(recImage));
-        } else {
-            recButton_->setIcon(IconsetFactory::iconPixmap("psi/mic", mis));
-        }
-        const QColor toolTipBgColor(recButton_->palette().color(recButton_->backgroundRole()));
-        toolTipBgColor.getRgb(&red, &green, &blue);
-        const QString btnStyle
-            = QString("border: 0; color: %1;").arg(isColorDark(red, green, blue) ? "white" : "black");
-        recButton_->setStyleSheet(btnStyle);
-    }
-}
-
-int ChatEdit::recButtonHeigth() const { return recButton_ ? recButton_->minimumHeight() : 0; }
-
-void ChatEdit::setRigthMargin()
-{
-    // Set margin for text to avoid text placing under record button
-    const float      margin = recButtonHeigth() * 1.5;
-    QTextFrameFormat frmt   = document()->rootFrame()->frameFormat();
-    if (frmt.rightMargin() < margin || margin == 0) {
-        document()->blockSignals(true);
-        frmt.setRightMargin(margin);
-        document()->rootFrame()->setFrameFormat(frmt);
-        document()->blockSignals(false);
+        const bool recording = overlay_ && !overlay_->isHidden();
+        applyIcon(recButton_, recording ? QStringLiteral("psi/mic_rec") : QStringLiteral("psi/mic"), recording);
     }
 }
 

@@ -73,6 +73,7 @@ set(HEADERS
     actionlineedit.h
     busywidget.h
     emojiregistry.h
+    ComposerTextEdit.h
     EmojiSupport.h
     ReactionUsage.h
     emojidb.h

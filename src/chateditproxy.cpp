@@ -85,6 +85,7 @@ ChatEditProxy::ChatEditProxy(QWidget *parent) : QWidget(parent)
     });
     connect(PsiOptions::instance(), &PsiOptions::optionChanged, this, &ChatEditProxy::optionsChanged);
     optionsChanged(expandingLineEdit);
+    optionsChanged(QStringLiteral("options.ui.chat.css"));
 }
 
 bool ChatEditProxy::eventFilter(QObject *target, QEvent *event)
@@ -192,6 +193,10 @@ void ChatEditProxy::optionsChanged(const QString &option)
 {
     if (option == QLatin1String(ChatTimestamp::OptionKey))
         refreshReplyTimestamp();
+    if (option == QLatin1String("options.ui.chat.css")) {
+        const auto css = PsiOptions::instance()->getOption(option).toString();
+        textEdit_->setStyleSheet(css.isEmpty() ? ChatEdit::defaultStyleSheet() : QString());
+    }
     if (option == expandingLineEdit)
         textEdit_->setAutoResizeEnabled(PsiOptions::instance()->getOption(expandingLineEdit).toBool());
 }

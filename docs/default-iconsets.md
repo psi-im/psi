@@ -38,6 +38,9 @@ custom packs and troubleshooting.
 * The microphone icons adapt Sergei Ilinykh's
   [MatterLeast microphone](https://github.com/Ri0n/MatterLeast/blob/8c431feae0a803128b1abac6474d9bae95b3c98b/img/voice-microphone.svg)
   (LGPL-3.0-or-later) with separate idle and recording colors.
+* The send arrow adapts Sergei Ilinykh's
+  [MatterLeast mobile send icon](https://github.com/Ri0n/matterleast/blob/b9326724689b65a09438b0c94e4c3ad642501dc0/sources/mobile/icons/send.svg)
+  (MIT) with a neutral stroke for light and dark palettes.
 * The existing OMEMO, XMPP and topic artwork keeps its original credits.
   Other new artwork is drawn for Psi. The original Crystal and Stellar3
   credits in the manifests also cover the retained PNG animation strips.
@@ -56,7 +59,6 @@ and check the scalable and legacy rendering paths.
 
 | System SVG | Oxygen archive entry |
 | --- | --- |
-| `action_button_send.svg` | `send/key-enter.svgz` |
 | `action_paste_and_send.svg` | `common/edit-paste.svgz` |
 | `action_templates_edit.svg` | `common/document-edit.svgz` |
 | `activity.svg` | `applications-toys.svgz` |

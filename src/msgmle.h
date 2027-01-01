@@ -21,10 +21,9 @@
 #define MSGMLE_H
 
 #include "iris/xmpp_htmlelement.h"
-#include "widgets/EmojiSupport.h"
+#include "widgets/ComposerTextEdit.h"
 
 #include <QPointer>
-#include <QTextEdit>
 #include <memory>
 
 #define MAX_MESSAGE_HISTORY 50
@@ -37,12 +36,10 @@ class QEvent;
 class QImage;
 class QKeyEvent;
 class QLabel;
-class QResizeEvent;
 class QTimer;
-class QToolButton;
 class SpellHighlighter;
 
-class ChatEdit : public QTextEdit {
+class ChatEdit : public ComposerTextEdit {
     void editLastMessage();
     void updateCorrectionActions();
 
@@ -52,12 +49,9 @@ public:
     ChatEdit(QWidget *parent);
     ~ChatEdit();
 
-    void setDialog(QWidget *dialog);
+    void enableChatActions();
 
     // reimplemented
-    QSize  minimumSizeHint() const override;
-    QSize  sizeHint() const override;
-    void   setAutoResizeEnabled(bool enabled);
     void   setFont(const QFont &);
     QMenu *createStandardContextMenu(const QPoint &position);
 
@@ -72,10 +66,6 @@ public:
     const QString    &lastMessageId() { return lastId; }
     void              resetCorrection();
     CapitalLettersController *capitalizer();
-    void                      addSoundRecButton();
-    bool                      hasSoundRecButton() const { return !recButton_.isNull(); }
-    int                       recButtonHeigth() const;
-    void                      removeSoundRecButton();
     void                      setFileSharingEnabled(bool enabled);
 
 public slots:
@@ -97,9 +87,10 @@ protected slots:
     void showHistoryMessageLast();
     void changeActPasteAsQuoteState();
     void pasteAsQuote();
-    void setRigthMargin();
 
 signals:
+    void sendRequested();
+    void templatesRequested();
     void correctionChanged(const QString &originalText);
     void fileSharingRequested(const QMimeData *);
 
@@ -107,9 +98,9 @@ protected:
     // override the tab/esc behavior
     bool focusNextPrevChild(bool next);
     void keyPressEvent(QKeyEvent *);
-    bool event(QEvent *event);
+    bool event(QEvent *event) override;
+    void changeEvent(QEvent *event) override;
     void contextMenuEvent(QContextMenuEvent *e);
-    void resizeEvent(QResizeEvent *e) override;
     void showMessageHistory();
     void initActions();
     void setShortcuts();
@@ -120,14 +111,13 @@ protected:
 
 private:
     void setOverlayText(int value);
-    void setRecButtonIcon();
-    void scheduleAutoResize();
+    QToolButton *createChatButton(const QString &name, const QString &label);
+    void addSoundRecButton();
+    void removeSoundRecButton();
+    void updateChatIcons();
 
 private:
-    bool                      autoResizeEnabled_ = false;
-    bool                      autoResizePending_ = false;
     bool                      fileSharingEnabled_ = true;
-    QWidget                  *dialog_           = nullptr;
     bool                      check_spelling_   = false;
     SpellHighlighter         *spellhighlighter_ = nullptr;
     QPoint                    last_click_;
@@ -151,7 +141,6 @@ private:
     QString                        lastId;
     QString                        _correctionId;
     QPointer<QLayout>              layout_;
-    QPointer<QToolButton>          recButton_;
     QPointer<QLabel>               overlay_;
     QPointer<QTimer>               timer_;
     std::unique_ptr<AudioRecorder> recorder_;

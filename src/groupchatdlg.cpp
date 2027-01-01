@@ -1300,9 +1300,6 @@ GCMainDlg::GCMainDlg(PsiAccount *pa, const Jid &j, TabManager *tabManager) :
     d->act_send->setShortcutContext(Qt::WidgetWithChildrenShortcut);
     addAction(d->act_send);
     connect(d->act_send, SIGNAL(triggered()), SLOT(mle_returnPressed()));
-    ui_.pb_send->setIcon(IconsetFactory::icon("psi/action_button_send").icon());
-    connect(ui_.pb_send, SIGNAL(clicked()), SLOT(mle_returnPressed()));
-    connect(ui_.pb_send, SIGNAL(customContextMenuRequested(const QPoint)), SLOT(sendButtonMenu()));
     d->act_close = new QAction(this);
     addAction(d->act_close);
     connect(d->act_close, &QAction::triggered, this, &GCMainDlg::leave);
@@ -3290,12 +3287,6 @@ void GCMainDlg::setLooks()
         ui_.tb_emoticons->setVisible(PsiOptions::instance()->getOption("options.ui.emoticons.use-emoticons").toBool());
     }
 
-    if (PsiOptions::instance()->getOption("options.ui.disable-send-button").toBool()) {
-        ui_.pb_send->hide();
-    } else {
-        ui_.pb_send->show();
-    }
-
     setWindowOpacity(double(qMax(MINIMUM_OPACITY, PsiOptions::instance()->getOption("options.ui.chat.opacity").toInt()))
                      / 100);
 
@@ -3854,10 +3845,12 @@ void GCMainDlg::chatEditCreated()
     d->mCmdSite.setPrompt(ui_.mini_prompt);
     d->tabCompletion.setTextEdit(d->mle());
 
-    ui_.mle->chatEdit()->setDialog(this);
+    d->mle()->enableChatActions();
 
     ui_.mle->chatEdit()->installEventFilter(d);
     connect(d->mle(), &ChatEdit::textChanged, this, &GCMainDlg::updateCounter);
+    connect(d->mle(), &ChatEdit::sendRequested, this, &GCMainDlg::mle_returnPressed);
+    connect(d->mle(), &ChatEdit::templatesRequested, this, &GCMainDlg::sendButtonMenu);
     connect(ui_.mle->chatEdit(), &ChatEdit::fileSharingRequested, this, [this](const QMimeData *data) {
         shareFiles(data);
     });

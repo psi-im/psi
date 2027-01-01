@@ -276,3 +276,9 @@ set_target_properties(roster_header_test PROPERTIES AUTOUIC ON)
 target_include_directories(roster_header_test BEFORE PRIVATE roster ../../src)
 target_link_libraries(roster_header_test PRIVATE Qt${QT_DEFAULT_MAJOR_VERSION}::Widgets Qt${QT_DEFAULT_MAJOR_VERSION}::Test)
 add_test(NAME roster_header COMMAND roster_header_test)
+
+add_executable(composer_text_edit_test ComposerTextEditTest.cpp)
+target_include_directories(composer_text_edit_test PRIVATE ../../src)
+target_link_libraries(composer_text_edit_test PRIVATE
+    Qt${QT_DEFAULT_MAJOR_VERSION}::Widgets Qt${QT_DEFAULT_MAJOR_VERSION}::Test)
+add_test(NAME composer_text_edit COMMAND composer_text_edit_test)
