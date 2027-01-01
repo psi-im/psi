@@ -2,7 +2,9 @@
 #ifndef CHATREPLY_H
 #define CHATREPLY_H
 #include <QDateTime>
+#include <QList>
 #include <QMetaType>
+#include <QPair>
 #include <QString>
 
 namespace XMPP {
@@ -18,6 +20,8 @@ struct ChatReply {
     QDateTime timestamp; // Local UI context only; XEP-0461 does not carry this field.
     QString thread;
     QByteArray contentFingerprint; // Passive forward only, never a navigable reference.
+    bool unstyled = false;
+    QByteArray styles; // Inert per-character formatting for a forwarded body.
     // A reply normally references the quoted message by id (XEP-0461). In
     // rooms that do not assign stanza-ids (e.g. old ejabberd without MAM) a
     // quote may have no usable id; it is then sent as plain quoted body text.
@@ -26,7 +30,14 @@ struct ChatReply {
 };
 Q_DECLARE_METATYPE(ChatReply)
 
-ChatReply messageReply(const XMPP::Message &);
+struct ParsedMessageReply {
+    ChatReply              quote;
+    QList<QPair<int, int>> ranges; // Sorted, merged UTF-16 intervals in the original body.
+    QString                bodyWithoutQuote(QString body) const;
+};
+
+ParsedMessageReply parseMessageReply(const XMPP::Message &);
+inline ChatReply messageReply(const XMPP::Message &message) { return parseMessageReply(message).quote; }
 QString   messageReplyBody(const XMPP::Message &);
 void      applyMessageReply(XMPP::Message &, const ChatReply &);
 // Recognizes a leading plain-text quote ("> Nick:" then "> line"...), as sent

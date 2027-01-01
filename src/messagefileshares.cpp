@@ -668,13 +668,10 @@ Result forDisplay(const XMPP::Message &message)
                     || body.at(ref.end()).isHighSurrogate()))
                 ref.setRange(-1, -1);
         }
-        using Range = QPair<int, int>;
-        QList<Range> ranges;
-        for (const auto &range : message.bodyFallbacks(XMPP::StatelessFileSharing::NS)) {
-            int from, to;
-            if (range.toUtf16(body, from, to) && to > from)
-                ranges.append({ from, to });
-        }
+        auto ranges = message.bodyFallbackRangesUtf16(XMPP::StatelessFileSharing::NS);
+        ranges.erase(std::remove_if(ranges.begin(), ranges.end(), [](const auto &r) { return r.first == r.second; }),
+                     ranges.end());
+        const auto replies = message.bodyFallbackRangesUtf16(QStringLiteral("urn:xmpp:reply:0"));
         std::sort(ranges.begin(), ranges.end());
         int previousEnd = 0;
         for (int i = 0; i < ranges.size(); ++i) {
@@ -686,13 +683,8 @@ Result forDisplay(const XMPP::Message &message)
             const int owner = owners.value(body.mid(from, to - from), -1);
             if (owner < 0 || result.files.at(owner).manualFetch)
                 continue;
-            bool quoted = false;
-            for (const auto &reply : message.bodyFallbacks(QStringLiteral("urn:xmpp:reply:0"))) {
-                int start, end;
-                if (reply.toUtf16(body, start, end) && start < to && from < end)
-                    quoted = true;
-            }
-            if (quoted)
+            if (std::any_of(replies.cbegin(), replies.cend(),
+                            [from, to](const auto &r) { return r.first < to && from < r.second; }))
                 continue;
             auto &file = result.files[owner];
             if (file.reference.begin() < 0)
@@ -707,10 +699,9 @@ Result forDisplay(const XMPP::Message &message)
     // body order, to the media shares that have no range of their own.
     QList<QPair<int, int>> fallbackRanges; // UTF-16 [from, to)
     for (const auto &ns : { QStringLiteral("urn:xmpp:sims:1"), QStringLiteral("jabber:x:oob") }) {
-        for (const auto &range : message.bodyFallbacks(ns)) {
-            int from = -1, to = -1;
-            if (range.toUtf16(body, from, to) && to > from && !fallbackRanges.contains({ from, to }))
-                fallbackRanges.append({ from, to });
+        for (const auto &range : message.bodyFallbackRangesUtf16(ns)) {
+            if (range.second > range.first && !fallbackRanges.contains(range))
+                fallbackRanges.append(range);
         }
         if (!fallbackRanges.isEmpty())
             break; // Ranges for the shares take precedence; OOB ranges are a fallback for them.

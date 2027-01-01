@@ -9,12 +9,9 @@ namespace {
 const QString          replyNamespace = QStringLiteral("urn:xmpp:reply:0");
 QList<QPair<int, int>> fallbackRanges(const XMPP::Message &message)
 {
-    QList<QPair<int, int>> result;
-    for (const auto &range : message.bodyFallbacks(replyNamespace)) {
-        int first, last;
-        if (range.toUtf16(message.body(), first, last))
-            result.append({ first, last });
-    }
+    if (!message.reply().isValid())
+        return {};
+    auto result = message.bodyFallbackRangesUtf16(replyNamespace);
     std::sort(result.begin(), result.end());
     QList<QPair<int, int>> merged;
     for (const auto &range : result) {
@@ -27,16 +24,18 @@ QList<QPair<int, int>> fallbackRanges(const XMPP::Message &message)
 }
 }
 
-ChatReply messageReply(const XMPP::Message &message)
+ParsedMessageReply parseMessageReply(const XMPP::Message &message)
 {
     const auto reply = message.reply();
     if (!reply.isValid())
         return { };
-    ChatReply result {
+    ParsedMessageReply parsed;
+    parsed.quote = {
         reply.id, reply.to.full(), reply.to.resource().isEmpty() ? reply.to.bare() : reply.to.resource(), { }
     };
+    parsed.ranges = fallbackRanges(message);
     QStringList lines;
-    for (const auto &range : fallbackRanges(message))
+    for (const auto &range : parsed.ranges)
         lines.append(message.body().mid(range.first, range.second - range.first).split(QLatin1Char('\n')));
     for (auto &line : lines) {
         if (line.startsWith(QLatin1Char('>'))) {
@@ -45,19 +44,22 @@ ChatReply messageReply(const XMPP::Message &message)
                 line.remove(0, 1);
         }
     }
-    result.text = lines.join(QLatin1Char('\n')).trimmed();
-    return result;
+    parsed.quote.text = lines.join(QLatin1Char('\n')).trimmed();
+    return parsed;
+}
+
+QString ParsedMessageReply::bodyWithoutQuote(QString body) const
+{
+    for (auto it = ranges.crbegin(); it != ranges.crend(); ++it)
+        body.remove(it->first, it->second - it->first);
+    return body;
 }
 
 QString messageReplyBody(const XMPP::Message &message)
 {
-    QString body = message.body();
-    if (!message.reply().isValid())
-        return body;
-    const auto ranges = fallbackRanges(message);
-    for (auto it = ranges.crbegin(); it != ranges.crend(); ++it)
-        body.remove(it->first, it->second - it->first);
-    return body;
+    ParsedMessageReply parsed;
+    parsed.ranges = fallbackRanges(message);
+    return parsed.bodyWithoutQuote(message.body());
 }
 
 void applyMessageReply(XMPP::Message &message, const ChatReply &reply)

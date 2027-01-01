@@ -86,6 +86,7 @@
 #include "iris/jingle-session.h"
 #include "messagefileshares.h"
 #include "messageforward.h"
+#include "forwardselection.h"
 #include "mood.h"
 #include "mooddlg.h"
 #include "networkaccessmanager.h"
@@ -5718,10 +5719,10 @@ void PsiAccount::dj_sendMessage(Message &m, bool log)
     sendMessageInternal(m, log, nullptr, methodId, true);
 }
 
-void PsiAccount::sendForwardedMessage(const Jid &to, const Jid &from, const QString &originalId, const QString &text,
-                                      const QDateTime &timestamp, std::function<bool()> current)
+void PsiAccount::sendForwardedMessage(const Jid &to, const Jid &from, const ForwardSelection &selection)
 {
-    if (text.isEmpty() || !to.isValid() || to.isEmpty() || !isAvailable())
+    const auto &current = selection.current;
+    if (selection.text.isEmpty() || !to.isValid() || to.isEmpty() || !isAvailable())
         return;
 
     const auto *controller = d->encryptionController;
@@ -5731,7 +5732,8 @@ void PsiAccount::sendForwardedMessage(const Jid &to, const Jid &from, const QStr
     // selected provider can protect it. Never change the encryption method.
     const bool structured = d->client->capsManager()->features(peer).list().contains(QStringLiteral("urn:xmpp:forward:0"))
         && (method.isEmpty() || controller->fullContentAvailable(peer, method));
-    auto message = MessageForward::compose(to, from, originalId, text, timestamp, structured);
+    auto message = MessageForward::compose(to, from, selection.messageId, selection.text, selection.timestamp,
+                                           structured, selection.unstyled, selection.styles);
     if (message.isNull() || !current || !current())
         return;
     message.setId(d->client->genUniqueId());

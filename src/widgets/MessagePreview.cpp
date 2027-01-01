@@ -1,5 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "MessagePreview.h"
+#include "chatreply.h"
+#include "messagestyling.h"
+#include <QTextCursor>
 #include "ChatMessageBody.h"
 #include "ChatMessageText.h"
 #include "ChatSelectionCopy.h"
@@ -165,6 +168,59 @@ void MessagePreview::refreshColors()
     if (barColor_.isValid())
         barPalette.setColor(QPalette::Window, barColor_);
     bar_->setPalette(barPalette);
+}
+
+void MessagePreview::setForwardedContent(const ChatReply &quote, bool plainQuote)
+{
+    // Even Classic's literal quote prefixes must not turn a claimed URL into an action.
+    setActivatable(false);
+    bar_->setVisible(!plainQuote);
+    setTitle(plainQuote ? QStringLiteral("> %1:").arg(quote.author) : quote.author);
+    QString text;
+    QByteArray styles;
+    const bool styled = !quote.styles.isEmpty() && quote.styles.size() == quote.text.size();
+    for (int i = 0; i < quote.text.size(); ++i) {
+        if (plainQuote && (!i || quote.text.at(i - 1) == QLatin1Char('\n'))) {
+            text += QStringLiteral("> ");
+            if (styled)
+                styles.append(2, char(0));
+        }
+        text += quote.text.at(i);
+        if (styled)
+            styles += quote.styles.at(i);
+    }
+    plainText_ = text;
+    richText_.clear();
+    if (!styled && !quote.unstyled) {
+        ChatMessageBody::RichTextOptions options;
+        options.quoteStyling = false;
+        options.splitCode = false;
+        body_->setRichText(MessageStyling::toHtml(TextUtil::plain2rich(text)), options);
+    } else {
+        body_->setPlainText(text);
+        // Only the three validated style bits cross the XML/UI boundary.
+        QTextCursor cursor(body_->text()->document());
+        const int end = qMin(int(styles.size()), cursor.document()->characterCount() - 1);
+        for (int i = 0; i < end;) {
+            const int start = i;
+            const auto mask = styles.at(i++);
+            while (i < end && styles.at(i) == mask)
+                ++i;
+            if (!mask)
+                continue;
+            QTextCharFormat format;
+            if (mask & 1)
+                format.setFontWeight(QFont::Bold);
+            if (mask & 2)
+                format.setFontItalic(true);
+            if (mask & 4)
+                format.setFontStyleHint(QFont::Monospace);
+            cursor.setPosition(start);
+            cursor.setPosition(i, QTextCursor::KeepAnchor);
+            cursor.mergeCharFormat(format);
+        }
+    }
+    updatePreview();
 }
 
 void MessagePreview::setContent(const QString &heading, const QString &source, bool plainQuote)

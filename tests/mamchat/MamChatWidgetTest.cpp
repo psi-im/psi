@@ -4735,6 +4735,53 @@ private slots:
         QCOMPARE(chooser.last().first().toString(), QString("room-stanza-id"));
     }
 
+    void forwardedFormattingIsInertAcrossThemes()
+    {
+        for (const auto &theme : { QString("classic"), QString("modern"), QString("bubble") }) {
+            MamChatWidget chat;
+            chat.resize(640, 720);
+            chat.setTheme(NativeChatThemes::instance()->theme(theme), theme == "classic");
+            chat.setHistoryLoading(true);
+            ChatReply quote;
+            quote.author = "Forwarded from Alice";
+            quote.text = "*bold* https://example.org <img src='file:///private'>\n" + QString(3, QChar(96))
+                + "\n*code*\n" + QString(3, QChar(96));
+            for (int i = 0; i < 3; ++i) {
+                auto row = message(QString::number(i), "comment", i + 1);
+                quote.unstyled = i == 1;
+                if (i == 2) {
+                    quote.styles = QByteArray(quote.text.size(), 0);
+                    quote.styles[1] = 2;
+                    row.setReply(ChatReply { "missing", "peer", "Peer", "outer excerpt" });
+                }
+                row.setForwardedQuote(quote);
+                chat.appendMessage(row);
+            }
+            chat.show();
+            chat.setHistoryLoading(false);
+            for (int i = 0; i < 3; ++i) {
+                QTRY_VERIFY(chat.itemWidget(i));
+                auto *preview = chat.itemWidget(i)->findChild<MessagePreview *>("mamForwardedQuote");
+                QVERIFY(preview);
+                auto *doc = preview->findChild<QTextEdit *>("previewText")->document();
+                const auto bold = doc->find("bold");
+                QVERIFY(!bold.isNull());
+                QCOMPARE(bold.charFormat().fontWeight() >= QFont::Bold, i == 0);
+                if (i == 2) {
+                    QVERIFY(doc->find("b").charFormat().fontItalic());
+                    QVERIFY(chat.itemWidget(i)->findChild<MessagePreview *>("mamReplyPreview"));
+                }
+                QVERIFY(!doc->find("https").charFormat().isAnchor());
+                QVERIFY(doc->toPlainText().contains("<img src='file:///private'>"));
+                QVERIFY(doc->toPlainText().contains("*code*"));
+            }
+            chat.selectMessageRange(0, 2);
+            chat.copySelectedMessages();
+            const auto expected = QString(quote.text).replace(QLatin1Char('\n'), QStringLiteral("\n> "));
+            QCOMPARE(QApplication::clipboard()->text().count(expected), 3);
+        }
+    }
+
     void forwardedQuoteIsInertEvenIfAnInnerIdMatchesAnotherRow()
     {
         MamChatWidget chat;

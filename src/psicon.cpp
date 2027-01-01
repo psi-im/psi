@@ -19,6 +19,7 @@
 
 #include "psicon.h"
 #include "forwardselection.h"
+#include <QPlainTextEdit>
 #include <iris/xmpp_client.h>
 #include <iris/xmpp_status.h>
 #include <QSharedPointer>
@@ -2115,16 +2116,22 @@ void PsiCon::invokeForwardMessage(ForwardSelection selection, const Jid &from, P
         for (auto *contact : contacts) {
             auto *account = contact->account();
             if (account->isAvailable())
-                account->sendForwardedMessage(contact->jid(), from, selection.messageId, selection.text,
-                                              selection.timestamp, selection.current);
+                account->sendForwardedMessage(contact->jid(), from, selection);
         }
     };
 
-    dlg->resize(200, 600);
+    dlg->resize(340, 600);
     dlg->setAttribute(Qt::WA_DeleteOnClose);
     dlg->setWindowIcon(IconsetFactory::icon("psi/action_contacts_manager").icon());
     dlg->setWindowTitle(tr("Forward..."));
     auto layout = new QVBoxLayout(dlg);
+    // The picker shows exactly what is being shared, including any explicit reply excerpt.
+    auto *preview = new QPlainTextEdit(dlg);
+    preview->setObjectName(QStringLiteral("forwardSourcePreview"));
+    preview->setReadOnly(true);
+    preview->setPlainText(selection.text);
+    preview->setMaximumHeight(preview->fontMetrics().lineSpacing() * 6 + 12);
+    layout->addWidget(preview);
 
     auto roster = new PsiRosterWidget(d->mainwin);
     roster->setContactList(d->contactList);

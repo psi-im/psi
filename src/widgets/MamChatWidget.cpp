@@ -1447,6 +1447,8 @@ bool MamChatWidget::sameSender(const MessageView &a, const MessageView &b) const
 namespace {
 bool sameForward(const MessageView &a, const MessageView &b)
 {
+    if (a.stylingDisabled() != b.stylingDisabled() || a.forwardStyles() != b.forwardStyles())
+        return false;
     const auto &left = a.forwardedQuote();
     const auto &right = b.forwardedQuote();
     if (!left.contentFingerprint.isEmpty() || !right.contentFingerprint.isEmpty())
@@ -1459,6 +1461,10 @@ bool sameForward(const MessageView &a, const MessageView &b)
 quint64 historyTextHash(const MessageView &message)
 {
     auto text = message.text();
+    if (message.stylingDisabled())
+        text += QLatin1Char('\1');
+    if (!message.forwardStyles().isEmpty())
+        text += QLatin1Char('\0') + QString::fromLatin1(message.forwardStyles().toHex());
     const auto &quote = message.forwardedQuote();
     if (!quote.contentFingerprint.isEmpty()) {
         text += QLatin1Char('\0') + QString::fromLatin1(quote.contentFingerprint.toHex());
@@ -2411,7 +2417,8 @@ QString MamChatWidget::rcMemoryStats() const
     };
     qint64 bodyUnits = 0, userTextUnits = 0, searchUnits = 0, rowIds = 0, displayedIds = 0;
     for (const auto &row : items_) {
-        bodyUnits += row.message.text().size() + row.message.forwardedQuote().text.size() + row.message.forwardSource().size();
+        bodyUnits += row.message.text().size() + row.message.forwardedQuote().text.size() + row.message.forwardSource().size()
+            + (row.message.forwardStyles().size() + row.message.forwardedQuote().styles.size() + 1) / 2;
         userTextUnits += row.message.userText().size();
         row.forEachStanzaId([&](const QString &) { ++rowIds; });
         row.forEachDisplayedId([&](const QString &) { ++displayedIds; });
@@ -4218,8 +4225,7 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
         if (forwarded) {
             // A claimed original sender or ID must never activate an unrelated local message.
             preview->setObjectName(QStringLiteral("mamForwardedQuote"));
-            preview->setActivatable(false);
-            preview->setContent(quote.author, quote.text, plainQuotes_);
+            preview->setForwardedContent(quote, plainQuotes_);
             const auto full = ChatTimestamp::full(quote.timestamp);
             preview->setProperty("_psiQuotedAt", quote.timestamp);
             preview->setProperty("_psiQuotedFullTime", full);
@@ -5807,7 +5813,7 @@ QMenu *MamChatWidget::createMessageContextMenu(const QString &key, QWidget *targ
                     return;
                 }
                 emit forwardMessageRequested({ message.messageId(), message.userId(), text, message.dateTime(),
-                                               message.isLocal(), current });
+                                               message.isLocal(), current, message.stylingDisabled(), message.forwardStyles() });
             });
         });
     }

@@ -59,6 +59,7 @@ class GoogleFileTransfer;
 #endif
 class PrivacyManager;
 namespace VCardPublication { enum class NickSource; }
+struct ForwardSelection;
 class PsiAccount;
 class PsiCon;
 class PsiContact;
@@ -337,6 +338,8 @@ public:
 
     void setClientVersionInfoMap(const QVariantMap &info);
 
+    void sendForwardedMessage(const Jid &to, const Jid &from, const ForwardSelection &selection);
+
 signals:
     void accountDestroyed();
 #ifdef GROUPCHAT
@@ -389,8 +392,6 @@ public slots:
 
     // dj_ originally referred to 'direct jabber', if you care
     void dj_sendMessage(Message &, bool log = true);
-    void sendForwardedMessage(const Jid &to, const Jid &from, const QString &originalId, const QString &text,
-                              const QDateTime &timestamp, std::function<bool()> current);
     void sendRttMessage(const Jid &peer, const XMPP::Rtt::Packet &packet, const QString &methodId,
                         std::function<bool()> allowed, std::function<void(bool)> completed);
     void dj_sendMessage(Message &, bool log, XMPP::EncryptedSession *session, const QString &methodId,

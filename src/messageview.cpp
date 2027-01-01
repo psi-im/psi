@@ -111,26 +111,30 @@ QString MessageView::reactionTarget(const XMPP::Message &message)
     return message.originId().isEmpty() ? message.id() : message.originId();
 }
 
+void MessageView::setForwardSource(const XMPP::Message &message, bool filtered, bool rich)
+{
+    const auto language = TranslationManager::instance()->currentXMLLanguage();
+    const auto source = MessageForward::sourceText(message, filtered, rich, language);
+    payload().forwardSource = source;
+    payload().forwardStyles = rich && !source.isEmpty() && source == message.body()
+        ? XMPP::Forwarding::textStyles(message) : QByteArray();
+}
+
 void MessageView::setReplyMetadata(const XMPP::Message &message)
 {
-    if (MessageForward::hasQuote(message))
-        payload().forwarded = QSharedPointer<ChatReply>::create(MessageForward::quote(message, TranslationManager::instance()->currentXMLLanguage()));
-    else if (payload_ && payload_->forwarded)
+    if (MessageForward::hasQuote(message)) {
+        auto quote = MessageForward::quote(message, TranslationManager::instance()->currentXMLLanguage());
+        quote.unstyled |= !PsiOptions::instance()->getOption("options.ui.chat.legacy-formatting").toBool();
+        payload().forwarded = QSharedPointer<ChatReply>::create(quote);
+    } else if (payload_ && payload_->forwarded)
         payload().forwarded.clear();
     _thread = message.thread();
     setStylingDisabled(message.stylingDisabled());
     // XEP-0461 replies mark their compatibility quote with XEP-0428 ranges.
     // Without <reply/> (rooms without stanza-ids, older clients) recognize a
     // leading plain-text quote instead; it simply has no reference id.
-    ChatReply              parsed = messageReply(message);
-    QList<QPair<int, int>> ranges;
-    if (message.reply().isValid()) {
-        for (const auto &range : message.bodyFallbacks(QStringLiteral("urn:xmpp:reply:0"))) {
-            int first, last;
-            if (range.toUtf16(message.body(), first, last))
-                ranges.append({ first, last });
-        }
-    } else {
+    auto [parsed, ranges] = parseMessageReply(message);
+    if (!message.reply().isValid()) {
         // An image/file share may be the entire reply, with no caption after
         // the id-less compatibility quote. The media itself counts as the
         // reply's content; otherwise the plainQuotePrefix check would reject
@@ -152,8 +156,8 @@ void MessageView::setReplyMetadata(const XMPP::Message &message)
     setReply(parsed);
     if (!reply().isValid())
         return;
-    payload().reply->hasFallback = message.reply().isValid() ? messageReplyBody(message) != message.body()
-                                                        : !ranges.isEmpty();
+    payload().reply->hasFallback = std::any_of(ranges.cbegin(), ranges.cend(),
+                                               [](const auto &r) { return r.first < r.second; });
     payload().reply->formatted = formattedText();
     if (payload().reply->hasFallback) {
         // Preserve XHTML and plugin-provided rendering. Only apply the wire
@@ -162,11 +166,7 @@ void MessageView::setReplyMetadata(const XMPP::Message &message)
         // with inline objects. This also preserves SIMS/share objects in the
         // rest of the message instead of round-tripping them through Qt HTML.
         QString rich = text();
-        int prefixEnd = 0;
-        for (const auto &range : ranges) {
-            if (range.first == 0)
-                prefixEnd = qMax(prefixEnd, range.second);
-        }
+        const int prefixEnd = ranges.size() == 1 && ranges.first().first == 0 ? ranges.first().second : 0;
         const QString prefix = TextUtil::linkify(TextUtil::plain2rich(message.body().left(prefixEnd)));
         if (prefixEnd > 0 && rich.startsWith(prefix)) {
             rich.remove(0, prefix.size());
@@ -178,15 +178,7 @@ void MessageView::setReplyMetadata(const XMPP::Message &message)
         QTextDocument document;
         document.setHtml(text());
         if (document.toPlainText().startsWith(message.body())) {
-            std::sort(ranges.begin(), ranges.end());
-            QList<QPair<int, int>> merged;
-            for (const auto &range : ranges) {
-                if (!merged.isEmpty() && range.first <= merged.last().second)
-                    merged.last().second = qMax(merged.last().second, range.second);
-                else
-                    merged.append(range);
-            }
-            for (auto it = merged.crbegin(); it != merged.crend(); ++it) {
+            for (auto it = ranges.crbegin(); it != ranges.crend(); ++it) {
                 QTextCursor cursor(&document);
                 cursor.setPosition(it->first);
                 cursor.setPosition(it->second, QTextCursor::KeepAnchor);

@@ -49,7 +49,6 @@
 #include "mcmdsimplesite.h"
 #include "messagefileshares.h"
 #include "messageforward.h"
-#include "translationmanager.h"
 #include "messageview.h"
 #include "msgmle.h"
 #include "mucalertpolicy.h"
@@ -2795,8 +2794,9 @@ void GCMainDlg::message(const Message &_m, const PsiEvent::Ptr &e)
 
     // Do not mistake a nickname mentioned inside somebody else's quote for
     // a direct mention in the new message.
-    ChatReply quoted = messageReply(dm);
-    QString visibleBody = dm.reply().isValid() ? messageReplyBody(dm) : dm.body();
+    auto    reply       = parseMessageReply(dm);
+    auto   &quoted      = reply.quote;
+    QString visibleBody = reply.bodyWithoutQuote(dm.body());
     if (!dm.reply().isValid()) {
         // Old rooms without XEP-0359/MAM may send a plain-text quote instead
         // of a protocol reference. Extract its author before highlighting.
@@ -3220,7 +3220,7 @@ void GCMainDlg::appendMessage(const Message &m, bool alert, const MessageEvent::
     mv.setReplaceId(dm.replaceId());
     account()->psi()->fileSharingManager()->fillMessageView(mv, dm, account());
     mv.setReplyMetadata(dm);
-    mv.setForwardSource(MessageForward::sourceText(dm, false, renderHtml, TranslationManager::instance()->currentXMLLanguage()));
+    mv.setForwardSource(dm, false, renderHtml);
 
     dispatchMessage(mv, delivery);
 

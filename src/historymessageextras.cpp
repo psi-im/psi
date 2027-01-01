@@ -56,6 +56,14 @@ XMPP::Forwarding decodeQuote(const QJsonObject &quote)
         // Old rows and unknown versions expose only the compatibility projection.
         source.setBody(quote.value("body").toString());
     }
+    const auto encoded = quote.value("styles").toString();
+    // A base64 mask must have exactly one decoded byte per UTF-16 code unit.
+    const auto length = source.body().size();
+    if (quote.value("version").toInt() == 2 && length > 0 && length <= 65536
+        && encoded.size() == 4 * ((length + 2) / 3)) {
+        const auto styles = QByteArray::fromBase64(encoded.toLatin1(), QByteArray::AbortOnBase64DecodingErrors);
+        XMPP::Forwarding::setTextStyles(source, styles);
+    }
     const auto inner = XMPP::Forwarding::projectMessage(source);
     if (inner.isNull())
         return {};
@@ -342,6 +350,8 @@ QString HistoryMessageExtras::encode(const XMPP::Message &message, const QString
         return {};
     QJsonObject extra;
     const auto failure = message.decryptionFailure();
+    if (message.stylingDisabled())
+        extra.insert("psi:unstyled", true);
     extra.insert("psi:decoded", failure == XMPP::Message::DecryptionFailure::None);
     if (!ciphertextIdentity.isEmpty() && failure == XMPP::Message::DecryptionFailure::None)
         extra.insert("psi:ciphertext-fingerprint", ciphertextIdentity);
@@ -375,6 +385,9 @@ QString HistoryMessageExtras::encode(const XMPP::Message &message, const QString
             quote.insert("subjects", encodeTexts(inner.subjectMap()));
         if (!inner.lang().isEmpty())
             quote.insert("lang", inner.lang());
+        const auto styles = XMPP::Forwarding::textStyles(inner);
+        if (!styles.isEmpty())
+            quote.insert("styles", QString::fromLatin1(styles.toBase64()));
         if (inner.stylingDisabled())
             quote.insert("unstyled", true);
         if (!inner.id().isEmpty())
@@ -553,6 +566,8 @@ void HistoryMessageExtras::restore(const QString &json, XMPP::Message &message)
             ? XMPP::Message::DecryptionFailure::NotForThisDevice : XMPP::Message::DecryptionFailure::Failed);
         message.setWasEncrypted(true);
     }
+    if (extra.value("psi:unstyled").toBool())
+        message.setStylingDisabled(true);
     if (extra.value(QStringLiteral("psi:no-copy")).toBool())
         message.setProcessingHints(message.processingHints() | XMPP::Message::NoCopy);
     if (extra.contains(QStringLiteral("psi:thread")))
