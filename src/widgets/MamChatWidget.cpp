@@ -1449,12 +1449,15 @@ bool sameForward(const MessageView &a, const MessageView &b)
 {
     const auto &left = a.forwardedQuote();
     const auto &right = b.forwardedQuote();
-    return left.author == right.author && left.text == right.text && left.timestamp == right.timestamp;
+    return left.author == right.author && left.text == right.text && left.timestamp == right.timestamp
+        && a.forwardSource().isNull() == b.forwardSource().isNull() && a.forwardSource() == b.forwardSource();
 }
 
 quint64 historyTextHash(const MessageView &message)
 {
     auto text = message.text();
+    if (!message.forwardSource().isNull())
+        text += QLatin1Char('\0') + message.forwardSource();
     const auto &quote = message.forwardedQuote();
     if (quote.isValid())
         text += QLatin1Char('\0') + quote.author + QLatin1Char('\0') + quote.timestamp.toString(Qt::ISODateWithMs)
@@ -2400,7 +2403,7 @@ QString MamChatWidget::rcMemoryStats() const
     };
     qint64 bodyUnits = 0, userTextUnits = 0, searchUnits = 0, rowIds = 0, displayedIds = 0;
     for (const auto &row : items_) {
-        bodyUnits += row.message.text().size() + row.message.forwardedQuote().text.size();
+        bodyUnits += row.message.text().size() + row.message.forwardedQuote().text.size() + row.message.forwardSource().size();
         userTextUnits += row.message.userText().size();
         row.forEachStanzaId([&](const QString &) { ++rowIds; });
         row.forEachDisplayedId([&](const QString &) { ++displayedIds; });
@@ -5325,6 +5328,8 @@ QString MamChatWidget::plainMessage(const Row &row, bool forwarding) const
     QTextDocument document;
     // Preserve /me and the source text without inserting a private roster alias or display styling.
     const auto &message = row.message;
+    if (forwarding && !message.forwardSource().isNull())
+        return message.forwardSource();
     const auto rich = forwarding ? (message.hasReplyFallback() ? message.replyFormattedText() : message.text())
                                  : richMessage(row);
     PsiRichText::setText(&document, rich);
@@ -5764,16 +5769,38 @@ QMenu *MamChatWidget::createMessageContextMenu(const QString &key, QWidget *targ
     if (!historyBrowserMode_) {
         auto *forward = menu->addAction(tr("Forward"));
         forward->setObjectName(QStringLiteral("mamForwardMessage"));
-        forward->setEnabled(!isRetracted(items_.at(at)) && !plainMessage(items_.at(at), true).isEmpty());
-        connect(forward, &QAction::triggered, this, [this, key] {
-            const int at = indexOfKey(key);
-            if (at >= 0 && !isRetracted(items_.at(at))) {
-                const auto &message = items_.at(at).message;
-                const auto text = plainMessage(items_.at(at), true);
-                if (!text.isEmpty())
-                    emit forwardMessageRequested(message.messageId(), message.userId(), text, message.dateTime(),
-                                                 message.isLocal());
-            }
+        const auto &source = items_.at(at);
+        const auto current = [guard = QPointer<MamChatWidget>(this), generation = historyGeneration_,
+                              key, revision = source.payloadRevision, author = source.message.userId(),
+                              fingerprint = source.payloadEvicted ? source.evictedTextHash : historyTextHash(source.message)] {
+            const int index = guard ? guard->deliveryIndex(generation, key, revision) : -1;
+            if (index < 0)
+                return false;
+            const auto &row = guard->items_.at(index);
+            return !guard->isRetracted(row) && row.message.userId() == author
+                && (row.payloadEvicted ? row.evictedTextHash : historyTextHash(row.message)) == fingerprint;
+        };
+        const bool available = source.payloadEvicted || !plainMessage(source, true).trimmed().isEmpty();
+        forward->setEnabled(current() && available);
+        if (!available)
+            forward->setToolTip(tr("Forwarding is unavailable for no-copy messages, hidden content and attachments."));
+        connect(forward, &QAction::triggered, this, [this, key, current] {
+            restorePayloadBatch({ key }, [this, key, current](bool ok) {
+                const int index = indexOfKey(key);
+                if (!ok || index < 0 || !current() || items_.at(index).payloadEvicted) {
+                    QToolTip::showText(QCursor::pos(), tr("Message changed or unavailable. Select it again."), this);
+                    return;
+                }
+                const auto &row = items_.at(index);
+                const auto &message = row.message;
+                const auto text = plainMessage(row, true);
+                if (text.trimmed().isEmpty()) {
+                    QToolTip::showText(QCursor::pos(), tr("This message cannot be forwarded safely as text."), this);
+                    return;
+                }
+                emit forwardMessageRequested({ message.messageId(), message.userId(), text, message.dateTime(),
+                                               message.isLocal(), current });
+            });
         });
     }
     // A file card may contain labels, a status line, or control buttons. Walk

@@ -18,6 +18,10 @@
  */
 
 #include "psicon.h"
+#include "forwardselection.h"
+#include <iris/xmpp_client.h>
+#include <iris/xmpp_status.h>
+#include <QSharedPointer>
 
 #ifdef PSI_WINDOWS_AUTO_UPDATE
 #include "update/WindowsUpdateController.h"
@@ -2081,18 +2085,42 @@ int PsiCon::idle() const { return d->idleSettings_.secondsIdle; }
 
 ContactUpdatesManager *PsiCon::contactUpdatesManager() const { return contactUpdatesManager_; }
 
-void PsiCon::invokeForwardMessage(const QString &fromMessageId, const Jid &from, const QString &text,
-                                  const QDateTime &timestamp)
+void PsiCon::invokeForwardMessage(ForwardSelection selection, const Jid &from, PsiAccount *source)
 {
-    auto sender = [fromMessageId, from, text, timestamp](const QList<PsiContact *> &contacts) {
+    auto dlg = new QDialog(d->mainwin);
+    if (!from.resource().isEmpty()) {
+        // A room nickname can be reused. Keep this watch alive through a trust prompt.
+        struct Watch : QObject {
+            bool departed = false;
+        };
+        auto watch = QSharedPointer<Watch>::create();
+        auto *token = watch.data();
+        connect(source->client(), &XMPP::Client::groupChatPresence, token,
+                [token, from](const Jid &occupant, const XMPP::Status &status) {
+                    if (occupant == from && !status.isAvailable())
+                        token->departed = true;
+                });
+        connect(source->client(), &XMPP::Client::groupChatLeft, token, [token, from](const Jid &room) {
+            if (room.compare(from, false))
+                token->departed = true;
+        });
+        selection.current = [watch, current = selection.current] {
+            return !watch->departed && current();
+        };
+    }
+    auto sender = [selection, from, dlg](const QList<PsiContact *> &contacts) {
+        if (!selection.current || !selection.current()) {
+            QMessageBox::warning(dlg, tr("Forward"), tr("Message changed or unavailable. Select it again."));
+            return;
+        }
         for (auto *contact : contacts) {
             auto *account = contact->account();
             if (account->isAvailable())
-                account->sendForwardedMessage(contact->jid(), from, fromMessageId, text, timestamp);
+                account->sendForwardedMessage(contact->jid(), from, selection.messageId, selection.text,
+                                              selection.timestamp, selection.current);
         }
     };
 
-    auto dlg = new QDialog(d->mainwin);
     dlg->resize(200, 600);
     dlg->setAttribute(Qt::WA_DeleteOnClose);
     dlg->setWindowIcon(IconsetFactory::icon("psi/action_contacts_manager").icon());

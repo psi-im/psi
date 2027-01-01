@@ -7,6 +7,7 @@
 #include "MamHistorySource.h"
 #include "chattimestamp.h"
 #include "messageview.h"
+#include "../forwardselection.h"
 #include <QPixmap>
 #include <QPointer>
 #include <functional>
@@ -206,8 +207,7 @@ signals:
     void contactMenuRequested(const QString &nick, const QPoint &globalPosition);
     void replyRequested(const ChatReply &reply);
     void quoteTextRequested(const QString &text);
-    void forwardMessageRequested(const QString &messageId, const QString &sender, const QString &text,
-                                 const QDateTime &timestamp, bool local);
+    void forwardMessageRequested(const ForwardSelection &selection);
     void editMessageRequested(const QString &messageId, const QString &text);
     void deleteHistoryMessagesRequested(const QList<qint64> &eventIds);
     void deleteMessageLocallyRequested(qint64 historyId, const QString &clientId, bool local);

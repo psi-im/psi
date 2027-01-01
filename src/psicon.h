@@ -43,6 +43,7 @@ class PopupManager;
 class ProxyManager;
 class PsiAccount;
 class PsiActionList;
+struct ForwardSelection;
 class PsiCon;
 class PsiContact;
 class PsiContactList;
@@ -141,8 +142,7 @@ public:
     PopupManager *popupManager() const;
     QStringList   xmppFatures() const;
 
-    void invokeForwardMessage(const QString &fromMessageId, const Jid &from, const QString &text,
-                              const QDateTime &timestamp);
+    void invokeForwardMessage(ForwardSelection selection, const Jid &from, PsiAccount *source);
 signals:
     void quit(int);
     void accountAdded(PsiAccount *);

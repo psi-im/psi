@@ -20,6 +20,63 @@ public:
 class ChatReplyTest : public QObject {
     Q_OBJECT
 private slots:
+    void noCopySurvivesHistory()
+    {
+        Message source;
+        source.setBody("private");
+        source.setProcessingHints(Message::NoCopy);
+        Message restored;
+        HistoryMessageExtras::restore(HistoryMessageExtras::encode(source), restored);
+        QVERIFY(restored.processingHints().testFlag(Message::NoCopy));
+    }
+
+    void forwardOnlyApprovedText()
+    {
+        Message m;
+        const auto text = QString::fromUtf8("  /me  🦊\n\nhttps://example.org/  ");
+        m.setBody(text);
+        m.setProcessingHints(Message::NoStore);
+        QCOMPARE(MessageForward::sourceText(m, false, false), text);
+        QVERIFY(MessageForward::sourceText(m, false, true).isNull());
+        auto blocked = [](const QString &s) { return !s.isNull() && s.isEmpty(); };
+        QVERIFY(blocked(MessageForward::sourceText(m, true, false)));
+        m.setProcessingHints(Message::NoCopy);
+        QVERIFY(blocked(MessageForward::sourceText(m, false, false)));
+        Forwarding quote;
+        quote.setType(Forwarding::ForwardedMessage);
+        Message outer;
+        outer.setBody("caption");
+        for (const auto &key : { QString("AESGCM://files.example/key#secret"),
+                                 QString("xmpp:peer@example.org?jingle;id=psi-omemo-secret") }) {
+            Message inner;
+            inner.setBody(key);
+            quote.setMessage(inner);
+            outer.setForwarded(quote);
+            QVERIFY(blocked(MessageForward::sourceText(outer, false, false)));
+            for (bool structured : { false, true })
+                QVERIFY(MessageForward::compose(Jid("bob@example.org"), Jid("a@example.org"), "id",
+                                                "caption " + key, {}, structured).isNull());
+        }
+    }
+
+    void identicalTextDoesNotIdentifyTheAuthorOrDestination()
+    {
+        const Jid a("room@example.org/Alice"), b("room@example.org/Bob");
+        const Jid first("one@example.org"), second("two@example.org");
+        const auto stamp = QDateTime::fromMSecsSinceEpoch(10000);
+        auto one = MessageForward::compose(first, a, "same", "hello", stamp, true);
+        auto two = MessageForward::compose(second, b, "same", "hello", stamp.addSecs(5), true);
+        one.setId("out-1");
+        two.setId("out-2");
+        QCOMPARE(one.id(), QString("out-1"));
+        QCOMPARE(one.to().full(), first.full());
+        QCOMPARE(two.to().full(), second.full());
+        QCOMPARE(one.forwarded().message().from().full(), a.full());
+        QCOMPARE(two.forwarded().message().from().full(), b.full());
+        QCOMPARE(two.forwarded().timeStamp(), stamp.addSecs(5));
+        QVERIFY(!MessageForward::quote(two).hasReference());
+    }
+
     void composeForwardUsesEitherStructuredQuoteOrPlainText()
     {
         const Jid recipient("peer@example.org");

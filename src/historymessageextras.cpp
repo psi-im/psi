@@ -306,6 +306,9 @@ QString HistoryMessageExtras::encode(const XMPP::Message &message, const QString
         if (extra.contains("psi:media-refs"))
             extra.insert("psi:media-resources", 2);
     }
+    if (message.processingHints().testFlag(XMPP::Message::NoCopy)
+        || (MessageForward::hasQuote(message) && MessageForward::restricted(message.forwarded().message())))
+        extra.insert(QStringLiteral("psi:no-copy"), true);
     if (!message.thread().isEmpty())
         extra.insert(QStringLiteral("psi:thread"), message.thread());
     if (message.reply().isValid())
@@ -491,6 +494,8 @@ void HistoryMessageExtras::restore(const QString &json, XMPP::Message &message)
             ? XMPP::Message::DecryptionFailure::NotForThisDevice : XMPP::Message::DecryptionFailure::Failed);
         message.setWasEncrypted(true);
     }
+    if (extra.value(QStringLiteral("psi:no-copy")).toBool())
+        message.setProcessingHints(message.processingHints() | XMPP::Message::NoCopy);
     if (extra.contains(QStringLiteral("psi:thread")))
         message.setThread(extra.value(QStringLiteral("psi:thread")).toString(), true);
     const auto reply = extra.value(QStringLiteral("urn:xmpp:reply:0")).toObject();

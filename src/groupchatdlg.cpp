@@ -1085,10 +1085,14 @@ GCMainDlg::GCMainDlg(PsiAccount *pa, const Jid &j, TabManager *tabManager) :
     connect(nativeTimeline_, &MamChatWidget::replyRequested, ui_.mle, &ChatEditProxy::setReply);
     connect(nativeTimeline_, &MamChatWidget::quoteTextRequested, ui_.mle, &ChatEditProxy::insertAsQuote);
     connect(nativeTimeline_, &MamChatWidget::forwardMessageRequested, this,
-            [this](const QString &id, const QString &sender, const QString &text, const QDateTime &timestamp) {
-                const XMPP::Jid from(sender);
-                if (from.compare(jid(), false))
-                    account()->psi()->invokeForwardMessage(id, from, text, timestamp);
+            [this](ForwardSelection selection) {
+                selection.current = [dialog = QPointer<GCMainDlg>(this), source = QPointer<PsiAccount>(account()),
+                                     peer = jid(), current = selection.current] {
+                    return dialog && source && dialog->account() == source.data() && dialog->jid() == peer && current();
+                };
+                const XMPP::Jid from(selection.sender);
+                if (from.compare(jid(), false) && !from.resource().isEmpty())
+                    account()->psi()->invokeForwardMessage(selection, from, account());
             });
     // Preserve Psi's established per-nickname coloring policy in both native
     // layouts, including fixed/hash palettes and muted MAM/history records.
@@ -3178,8 +3182,9 @@ void GCMainDlg::appendMessage(const Message &m, bool alert, const MessageEvent::
     MessageView mv(MessageView::Message);
     if (dm.body() != dm.body(dm.lang()))
         mv.preserveHistoryPayload();
-    if (PsiOptions::instance()->getOption("options.html.chat.render").toBool()
-        && !dm.html().body().firstChild().isNull()) {
+    const bool renderHtml = PsiOptions::instance()->getOption("options.html.chat.render").toBool()
+        && !dm.html().body().firstChild().isNull();
+    if (renderHtml) {
         mv.setHtml(dm.html().toString("span"));
     } else {
         mv.setPlainText(dm.body());
@@ -3214,6 +3219,7 @@ void GCMainDlg::appendMessage(const Message &m, bool alert, const MessageEvent::
     mv.setReplaceId(dm.replaceId());
     account()->psi()->fileSharingManager()->fillMessageView(mv, dm, account());
     mv.setReplyMetadata(dm);
+    mv.setForwardSource(MessageForward::sourceText(dm, false, renderHtml));
 
     dispatchMessage(mv, delivery);
 

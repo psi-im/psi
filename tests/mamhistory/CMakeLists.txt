@@ -17,7 +17,7 @@ if(TARGET iris)
     target_include_directories(chat_reply_test PRIVATE ../../src)
     target_link_libraries(chat_reply_test PRIVATE iris Qt${QT_DEFAULT_MAJOR_VERSION}::Test)
     add_test(NAME chat_reply COMMAND chat_reply_test)
-    add_executable(history_sync_test HistorySyncTest.cpp ../../src/historysync.cpp ../../src/historysync.h
+    add_executable(history_sync_test HistorySyncTest.cpp ../../src/chatreply.cpp ../../src/historysync.cpp ../../src/historysync.h
         ../../src/historyarchive.cpp ../../src/historylocaldeletion.cpp ../../src/historymessagestate.cpp ../../src/historymessageextras.cpp ../../src/messagefileshares.cpp)
     set_target_properties(history_sync_test PROPERTIES AUTOMOC ON)
     target_include_directories(history_sync_test PRIVATE ../../src)

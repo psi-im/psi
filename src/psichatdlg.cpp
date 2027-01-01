@@ -734,21 +734,22 @@ void PsiChatDlg::initUi()
     connect(nativeTimeline_, &MamChatWidget::replyRequested, ui_.mle, &ChatEditProxy::setReply);
     connect(nativeTimeline_, &MamChatWidget::quoteTextRequested, ui_.mle, &ChatEditProxy::insertAsQuote);
     connect(nativeTimeline_, &MamChatWidget::forwardMessageRequested, this,
-            [this](const QString &id, const QString &sender, const QString &text, const QDateTime &timestamp, bool local) {
-                XMPP::Jid from(sender);
+            [this](ForwardSelection selection) {
+                selection.current = [dialog = QPointer<PsiChatDlg>(this), source = QPointer<PsiAccount>(account()),
+                                     peer = jid(), current = selection.current] {
+                    return dialog && source && dialog->account() == source.data() && dialog->jid() == peer && current();
+                };
+                XMPP::Jid from(selection.sender);
                 if (roomOccupantChat_) {
                     // A private room conversation must not reveal the account behind a nickname.
-                    if (!from.compare(jid(), false) || from.resource().isEmpty()) {
-                        const auto nick = local ? account()->client()->groupChatNick(jid().domain(), jid().node())
-                                                : jid().resource();
-                        from = jid().withResource(nick);
-                    }
+                    if (!from.compare(jid(), false) || from.resource().isEmpty())
+                        return;
                 } else {
                     if (from.isEmpty())
-                        from = local ? account()->jid() : jid();
+                        from = selection.local ? account()->jid() : jid();
                     from = from.withResource({});
                 }
-                account()->psi()->invokeForwardMessage(id, from, text, timestamp);
+                account()->psi()->invokeForwardMessage(selection, from, account());
             });
     connect(nativeTimeline_, &Mattermost::LongListWidget::visibleRangeChanged, this,
             [this](int, int) { QTimer::singleShot(0, this, [this] { updateDisplayedState(); }); });

@@ -278,10 +278,6 @@ XMPP::StatelessFileSharing::FileSharing encryptedSharing(const XMPP::Reference &
 
 bool requiresEncryption(const XMPP::Message &message)
 {
-    const auto containsKey = [](const QString &text) {
-        return text.contains(QLatin1String("aesgcm://"), Qt::CaseInsensitive)
-            || text.contains(QLatin1String("?jingle;id=psi-omemo-"), Qt::CaseInsensitive);
-    };
     if (containsKey(message.body()))
         return true;
     for (const auto &reference : message.references()) {

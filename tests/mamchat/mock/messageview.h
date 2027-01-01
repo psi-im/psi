@@ -119,10 +119,14 @@ public:
     const QString   &text() const { return body_; }
     void             setText(const QString &text) { body_ = text; }
     void             setPlainText(const QString &body) { body_ = body; }
+    QString forwardSource_;
+    const QString &forwardSource() const { return forwardSource_; }
+    void setForwardSource(const QString &source) { forwardSource_ = source; }
     void discardHistoryPayload()
-    { body_.clear(); userText_.clear(); reply_ = {}; forwarded_ = {}; replyBody_.clear(); hasReplyFallback_ = false; }
+    { forwardSource_.clear(); body_.clear(); userText_.clear(); reply_ = {}; forwarded_ = {}; replyBody_.clear(); hasReplyFallback_ = false; }
     void restoreHistoryPayload(const MessageView &source)
     {
+        forwardSource_ = source.forwardSource_;
         body_ = source.body_; userText_ = source.userText_; reply_ = source.reply_; forwarded_ = source.forwarded_;
         replyBody_ = source.replyBody_; hasReplyFallback_ = source.hasReplyFallback_;
         if (references_.isEmpty()) references_ = source.references_;

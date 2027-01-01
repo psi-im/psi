@@ -390,7 +390,7 @@ public slots:
     // dj_ originally referred to 'direct jabber', if you care
     void dj_sendMessage(Message &, bool log = true);
     void sendForwardedMessage(const Jid &to, const Jid &from, const QString &originalId, const QString &text,
-                              const QDateTime &timestamp);
+                              const QDateTime &timestamp, std::function<bool()> current);
     void sendRttMessage(const Jid &peer, const XMPP::Rtt::Packet &packet, const QString &methodId,
                         std::function<bool()> allowed, std::function<void(bool)> completed);
     void dj_sendMessage(Message &, bool log, XMPP::EncryptedSession *session, const QString &methodId,
@@ -592,14 +592,14 @@ private:
     void          processPgpEncryptedMessageNext();
     void          processPgpEncryptedMessageDone();
     void sendMessageInternal(Message &message, bool log, XMPP::EncryptedSession *session, const QString &methodId,
-                             bool allowTransientSession, const MessageEvent::Ptr &delivery = {}, bool echoOnSuccess = false);
+                             bool allowTransientSession, const MessageEvent::Ptr &delivery = {}, std::function<bool()> forwardCurrent = {});
     void finishSentMessage(const Message &message, bool log, const QString &ciphertextIdentity = {},
                            const MessageEvent::Ptr &delivery = {}, bool echoOnSuccess = false);
     void pgp_encryptFinished(GpgTransaction *, const MessageEvent::Ptr &delivery);
     XMPP::EncryptedSession *outgoingEncryptionSession(const QString &methodId, const Jid &peer, bool &transient);
     void sendEncryptedMessage(const Message &message, bool log, const QString &methodId,
                               XMPP::EncryptedSession *session, bool allowTransientSession,
-                              const MessageEvent::Ptr &delivery = {}, bool echoOnSuccess = false);
+                              const MessageEvent::Ptr &delivery = {}, std::function<bool()> forwardCurrent = {});
     void verifyStatus(const Jid &j, const Status &s);
     bool passwordPrompt();
     void sentInitialPresence();
