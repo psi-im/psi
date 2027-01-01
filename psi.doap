@@ -218,6 +218,7 @@
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0054.html'/>
         <xmpp:status>complete</xmpp:status>
         <xmpp:version>1.3.0</xmpp:version>
+        <xmpp:note xml:lang='en'>Psi updates NICKNAME in the account vCard when the server has not already synchronized it.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
 
@@ -589,7 +590,7 @@
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0172.html'/>
         <xmpp:status>partial</xmpp:status>
         <xmpp:version>1.1</xmpp:version>
-        <xmpp:note xml:lang='en'>Nicknames in messages and subscription requests are supported. Publishing and following the PEP nickname node is not implemented.</xmpp:note>
+        <xmpp:note xml:lang='en'>Psi supports nicknames in messages and subscription requests. It publishes the account nickname over PEP and synchronizes it with vCard4 and vcard-temp. The roster does not display nickname updates from contacts' PEP nodes.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
 
@@ -811,7 +812,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0292.html'/>
         <xmpp:status>complete</xmpp:status>
-        <xmpp:version>0.12.0</xmpp:version>
+        <xmpp:version>0.12.2</xmpp:version>
+        <xmpp:note xml:lang='en'>Psi retrieves and publishes vCard4 over PEP. Nickname edits preserve other fields and synchronize with XEP-0172 and vcard-temp.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
 
