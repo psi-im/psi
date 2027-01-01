@@ -191,20 +191,20 @@ public:
 };
 
 // A grid is a single inline object for QTextDocument's layout engine, but
-// stores every original image format (URL, tooltip, etc.) for per-tile actions.
+// stores every original media format (URL, tooltip, etc.) for per-tile actions.
 // Resolving missing dimensions once also makes document clones independent of
 // whether they can retrieve the original image resource while measuring.
-QVector<QTextImageFormat> gridImages(const QTextFormat &format)
+QVector<QTextCharFormat> gridImages(const QTextFormat &format)
 {
     const QVariantList stored = format.property(ImageGridImages).toList();
-    QVector<QTextImageFormat> images;
+    QVector<QTextCharFormat> images;
     images.reserve(stored.size());
     for (const auto &value : stored)
-        images.append(value.value<QTextFormat>().toImageFormat());
+        images.append(value.value<QTextFormat>().toCharFormat());
     return images;
 }
 
-QTextCharFormat gridFormat(const QVector<QTextImageFormat> &images)
+QTextCharFormat gridFormat(const QVector<QTextCharFormat> &images)
 {
     QVariantList stored;
     stored.reserve(images.size());
@@ -217,7 +217,7 @@ QTextCharFormat gridFormat(const QVector<QTextImageFormat> &images)
 }
 
 Psi::ImageGridLayout::Result gridLayout(QTextDocument *doc, int position,
-                                       const QVector<QTextImageFormat> &images,
+                                       const QVector<QTextCharFormat> &images,
                                        qreal textWidth, int maximumHeight)
 {
     Psi::ImageGridLayout::Options options;
@@ -235,8 +235,14 @@ Psi::ImageGridLayout::Result gridLayout(QTextDocument *doc, int position,
         // QTextImageFormat can carry arbitrary dimensions from rich text.
         return std::isfinite(value) ? qRound(qBound<qreal>(1, value, 1000000)) : 1;
     };
-    for (const auto &image : images)
+    for (const auto &tile : images) {
+        if (tile.hasProperty(PsiTextView::GalleryVideo)) {
+            sizes.append(QSize(320, 180));
+            continue;
+        }
+        const auto image = tile.toImageFormat();
         sizes.append(QSize(dimension(image.width()), dimension(image.height())));
+    }
     return Psi::ImageGridLayout::calculate(sizes, options);
 }
 
@@ -268,13 +274,37 @@ public:
         painter->setPen(QPen(border, 1.0));
         painter->setBrush(Qt::NoBrush);
         for (int i = 0; i < grid.items.size(); ++i) {
-            const QImage bitmap = loadImage(doc, images.at(i));
+            const QRectF tile = QRectF(grid.items.at(i)).translated(rect.topLeft());
+            const auto &media = images.at(i);
+            if (media.hasProperty(PsiTextView::GalleryVideo)) {
+                // Never instantiate players or fetch video frames during layout.
+                painter->save();
+                painter->setClipRect(tile, Qt::IntersectClip);
+                painter->fillRect(tile, QColor(32, 34, 38));
+                painter->setRenderHint(QPainter::Antialiasing);
+                painter->setPen(Qt::NoPen);
+                painter->setBrush(Qt::white);
+                const auto center = tile.center();
+                const qreal r = qMin<qreal>(14, qMin(tile.width(), tile.height()) / 5);
+                painter->drawPolygon(QPolygonF() << center + QPointF(-r * .6, -r)
+                                                 << center + QPointF(r, 0) << center + QPointF(-r * .6, r));
+                const auto metrics = painter->fontMetrics();
+                if (tile.height() / 2 > r + metrics.height() + 8 && tile.width() > 16) {
+                    painter->setPen(Qt::white);
+                    const auto label = metrics.elidedText(media.stringProperty(PsiTextView::GalleryVideo),
+                                                          Qt::ElideMiddle, int(tile.width()) - 12);
+                    painter->drawText(tile.adjusted(6, 0, -6, -4), Qt::AlignBottom | Qt::AlignHCenter, label);
+                }
+                painter->restore();
+                continue;
+            }
+            const auto image = media.toImageFormat();
+            const QImage bitmap = loadImage(doc, image);
             if (bitmap.isNull())
                 continue;
-            const QRectF tile = QRectF(grid.items.at(i)).translated(rect.topLeft());
             QRectF fitted(QPointF(), QSizeF(bitmap.size()).scaled(tile.size(), Qt::KeepAspectRatio));
             fitted.moveCenter(tile.center());
-            const auto frame = GifPreviews::frame(doc, position, i, images.at(i), fitted, painter);
+            const auto frame = GifPreviews::frame(doc, position, i, image, fitted, painter);
             if (frame.isNull())
                 painter->drawImage(fitted, bitmap);
             else
@@ -403,7 +433,7 @@ void ChatMessageText::isolateLargeMedia()
     struct MediaRun {
         int first;
         int end;
-        QVector<QTextImageFormat> images; // empty for non-gallery media
+        QVector<QTextCharFormat> images; // empty for non-gallery media
         bool existingGrid = false;
     };
 
@@ -430,6 +460,8 @@ void ChatMessageText::isolateLargeMedia()
                 if (format.objectType() == ImageGridObject) {
                     run.images = gridImages(format);
                     run.existingGrid = true;
+                } else if (format.hasProperty(GalleryVideo)) {
+                    run.images.append(format);
                 } else if (format.isImageFormat()) {
                     QTextImageFormat image = format.toImageFormat();
                     const QSizeF natural = fittedImageSize(doc, image, -1, 0);
@@ -649,7 +681,7 @@ std::optional<ChatMessageText::InlineObjectHit> ChatMessageText::objectHitAt(con
                     for (int i = 0; i < grid.items.size(); ++i) {
                         const QRectF tile = QRectF(grid.items.at(i)).translated(rect.topLeft());
                         if (tile.contains(point))
-                            return InlineObjectHit { images.at(i), tile };
+                            return InlineObjectHit { images.at(i), tile, true };
                     }
                     continue; // The spacing between tiles is not an image.
                 }
@@ -728,8 +760,15 @@ void ChatMessageText::mouseReleaseEvent(QMouseEvent *event)
         }
         return;
     }
-    if (event->modifiers() == Qt::NoModifier && !textCursor().hasSelection() && !objectAt(event->pos()))
-        emit plainClicked();
+    if (event->modifiers() == Qt::NoModifier && !textCursor().hasSelection()) {
+        const auto hit = objectHitAt(event->pos());
+        if (!hit)
+            emit plainClicked();
+        else if (hit->inGrid && hit->format.hasProperty(GalleryVideo) && hit->rect.contains(*pressPosition)
+                 && (textInteractionFlags() & Qt::LinksAccessibleByMouse)
+                 && openGalleryVideo(hit->format.property(MediaSource).toUrl()))
+            event->accept();
+    }
 }
 
 void ChatMessageText::resizeEvent(QResizeEvent *event)

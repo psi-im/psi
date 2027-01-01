@@ -93,6 +93,7 @@ public:
     bool                     keepAtBottom             = true;
     FileSharingDeviceOpener *mediaOpener              = nullptr;
     ITEAudioController      *voiceMsgCtrl             = nullptr;
+    bool hasVideoViewer = false;
     ITEVideoController      *videoCtrl                = nullptr;
 
     // handler function accepts everything after tag name upto but exluding final ">"
@@ -197,6 +198,8 @@ span.emojis {
                   auto format = audio ? d->voiceMsgCtrl->makeFormat(source, opener, true)
                                       : d->videoCtrl->makeFormat(source, opener, QSize(320, 220), true);
                   format.setProperty(MediaSource, source);
+                  if (!audio && d->hasVideoViewer)
+                      format.setProperty(GalleryVideo, item->displayName());
                   const auto link = item->simpleSource();
                   if (link.isValid() && !link.host().isEmpty()
                       && (link.scheme() == QLatin1String("https") || link.scheme() == QLatin1String("http")))
@@ -238,7 +241,8 @@ span.emojis {
                       connect(item, &FileSharingItem::downloadFinished, this, [this, anchorName, url, item, insertAfter, source]() {
                           if (!item->isCached())
                               return; // failed; the link stays until a download succeeds
-                          item->disconnect(this);
+                          // Other occurrences of this URL have their own markers.
+                          // Their completion handlers must run as well.
                           const QImage image = item->preview(QSize(640, 480));
                           if (image.isNull())
                               return; // Preserve the visible filename/link on decode failure.
@@ -689,7 +693,13 @@ QString PsiTextView::getPlainText() const { return getTextHelper(false); }
 void PsiTextView::setMediaOpener(FileSharingDeviceOpener *opener) { d->mediaOpener = opener; }
 void PsiTextView::setVideoOpenHandler(std::function<bool(const QUrl &, qint64, bool)> handler)
 {
+    d->hasVideoViewer = bool(handler);
     d->videoCtrl->setWindowHandler(std::move(handler));
+}
+
+bool PsiTextView::openGalleryVideo(const QUrl &source)
+{
+    return d->videoCtrl->requestWindow(source, 0, false);
 }
 void PsiTextView::setVideoTransferHandler(
     std::function<bool(const QUrl &, QWidget *, std::function<bool()>, bool)> handler)

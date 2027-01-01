@@ -62,7 +62,7 @@ Result collect(const XMPP::Message &message);
 bool addMediaLinkOob(XMPP::Message &message);
 
 // Presentation projection: leave OOB URLs embedded in prose as ordinary links,
-// locate standalone URLs and apply file-sharing fallback ranges in the body.
+// infer previews for standalone and multiple body links, and apply fallback ranges.
 // Does not change the message.
 Result forDisplay(const XMPP::Message &message);
 
