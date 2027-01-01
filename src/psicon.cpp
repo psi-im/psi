@@ -19,6 +19,8 @@
 
 #include "psicon.h"
 #include "forwardselection.h"
+#include "psiencryptioncontroller.h"
+#include <QProgressDialog>
 #include <QPlainTextEdit>
 #include <iris/xmpp_client.h>
 #include <iris/xmpp_status.h>
@@ -2085,6 +2087,66 @@ int PsiCon::idle() const { return d->idleSettings_.secondsIdle; }
 
 ContactUpdatesManager *PsiCon::contactUpdatesManager() const { return contactUpdatesManager_; }
 
+void PsiCon::confirmForwardFile(const ForwardSelection &selection, const Jid &from, QPointer<PsiAccount> source,
+                                PsiContact *contact)
+{
+    QPointer<PsiAccount> target = contact->account();
+    const auto to = contact->jid();
+    auto *controller = target ? target->encryptionController() : nullptr;
+    if (!to.isValid() || to.isEmpty() || !target || !target->isAvailable() || !controller
+        || !controller->selectedMethod(to).isEmpty()) {
+        QMessageBox::warning(d->mainwin, tr("Forward"), tr("This file requires an online destination without encryption. "
+                                                    "The encryption setting was left unchanged."));
+        return;
+    }
+    const auto peer = controller->capabilityJid(to);
+    auto current = [source, target, to, peer, current = selection.current] {
+        return source && target && target->isAvailable() && current() && target->encryptionController()
+            && target->encryptionController()->selectedMethod(to).isEmpty()
+            && target->encryptionController()->capabilityJid(to) == peer;
+    };
+    auto *confirm = new QMessageBox(QMessageBox::Question, tr("Forward file"),
+        tr("Upload a new unencrypted copy of %1 (%2 bytes) to share with %3 using %4?")
+            .arg(selection.file->name, QString::number(selection.file->size), to.full(), target->jid().bare()),
+        QMessageBox::Yes | QMessageBox::Cancel, d->mainwin);
+    confirm->setAttribute(Qt::WA_DeleteOnClose);
+    confirm->setTextFormat(Qt::PlainText);
+    confirm->setDefaultButton(QMessageBox::Cancel);
+    connect(confirm, &QMessageBox::finished, this, [this, selection, from, source, target, to, current](int result) {
+        if (result != QMessageBox::Yes)
+            return;
+        if (!current()) {
+            QMessageBox::warning(d->mainwin, tr("Forward file"), tr("The conversation changed."));
+            return;
+        }
+        auto *progress = new QProgressDialog(tr("Verifying and uploading file…"), tr("Cancel"), 0, 0, d->mainwin);
+        progress->setWindowTitle(tr("Forward file"));
+        progress->setMinimumDuration(0);
+        connect(progress, &QProgressDialog::canceled, progress, &QObject::deleteLater);
+        connect(target, &PsiAccount::disconnected, progress, [progress] {
+            progress->cancel();
+            progress->deleteLater();
+        });
+        connect(target, &QObject::destroyed, progress, &QObject::deleteLater);
+        connect(source, &QObject::destroyed, progress, &QObject::deleteLater);
+        progress->show();
+        auto valid = [progress, current] { return !progress->wasCanceled() && current(); };
+        fileSharingManager()->publishCopy(*selection.file, source, target, progress, valid,
+            [target, to, from, selection, valid, progress](const XMPP::Reference &ref, const QString &error) {
+                progress->deleteLater();
+                if (progress->wasCanceled())
+                    return;
+                if (!error.isEmpty() || !valid()) {
+                    QMessageBox::warning(progress->parentWidget(), tr("Forward file"),
+                                         error.isEmpty() ? tr("The conversation changed.") : error);
+                    return;
+                }
+                target->sendForwardedMessage(to, from, selection, ref);
+            });
+    });
+    confirm->open();
+}
+
 void PsiCon::invokeForwardMessage(ForwardSelection selection, const Jid &from, PsiAccount *source)
 {
     auto dlg = new QDialog(d->mainwin);
@@ -2108,9 +2170,21 @@ void PsiCon::invokeForwardMessage(ForwardSelection selection, const Jid &from, P
             return !watch->departed && current();
         };
     }
-    auto sender = [selection, from, dlg](const QList<PsiContact *> &contacts) {
-        if (!selection.current || !selection.current()) {
+    auto sender = [this, selection, from, dlg, source = QPointer<PsiAccount>(source)](const QList<PsiContact *> &contacts) {
+        if (!source || !selection.current || !selection.current()) {
             QMessageBox::warning(dlg, tr("Forward"), tr("Message changed or unavailable. Select it again."));
+            return;
+        }
+        if (selection.file) {
+            if (contacts.size() != 1) {
+                QMessageBox::warning(dlg, tr("Forward"), tr("Select one recipient for this file."));
+                return;
+            }
+            if (contacts.first()->isConference() || contacts.first()->isPrivate()) {
+                QMessageBox::warning(dlg, tr("Forward"), tr("Choose a direct contact for this file."));
+                return;
+            }
+            confirmForwardFile(selection, from, source, contacts.first());
             return;
         }
         for (auto *contact : contacts) {
@@ -2129,7 +2203,18 @@ void PsiCon::invokeForwardMessage(ForwardSelection selection, const Jid &from, P
     auto *preview = new QPlainTextEdit(dlg);
     preview->setObjectName(QStringLiteral("forwardSourcePreview"));
     preview->setReadOnly(true);
-    preview->setPlainText(selection.text);
+    if (selection.file) {
+        if (!fileSharingManager()->localForwardSource(*selection.file, source)) {
+            dlg->deleteLater();
+            QMessageBox::information(d->mainwin, tr("Forward file"),
+                                     tr("Download this file first, then try forwarding it again."));
+            return;
+        }
+        preview->setPlainText(tr("%1 (%2 bytes)").arg(selection.file->name, QString::number(selection.file->size))
+                              + QLatin1Char('\n') + selection.file->caption);
+    } else {
+        preview->setPlainText(selection.text);
+    }
     preview->setMaximumHeight(preview->fontMetrics().lineSpacing() * 6 + 12);
     layout->addWidget(preview);
 

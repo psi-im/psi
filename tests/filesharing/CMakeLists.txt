@@ -206,10 +206,11 @@ endif()
 
 if(TARGET iris)
     add_executable(filesharing_publication_test publication.cpp ../../src/filesharingpublication.cpp
-        ../../src/filesharingresponder.cpp)
+        ../../src/filesharingfilejob.cpp ../../src/filesharingresponder.cpp)
     set_target_properties(filesharing_publication_test PROPERTIES AUTOMOC ON)
     target_include_directories(filesharing_publication_test PRIVATE ../../src)
-    target_link_libraries(filesharing_publication_test PRIVATE iris Qt${QT_DEFAULT_MAJOR_VERSION}::Test)
+    target_link_libraries(filesharing_publication_test PRIVATE iris Qt${QT_DEFAULT_MAJOR_VERSION}::Test
+        Qt${QT_DEFAULT_MAJOR_VERSION}::Concurrent)
     add_test(NAME filesharing_publication COMMAND filesharing_publication_test)
     set_tests_properties(filesharing_publication PROPERTIES TIMEOUT 20)
 endif()

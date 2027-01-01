@@ -25,6 +25,7 @@
 #include "psievent.h"
 
 #include <QList>
+#include <QPointer>
 #include <functional>
 
 class AccountsComboBox;
@@ -197,6 +198,8 @@ public slots:
     void networkSessionOpened();
 
 private:
+    void confirmForwardFile(const ForwardSelection &selection, const Jid &from, QPointer<PsiAccount> source,
+                            PsiContact *contact);
     class Private;
     Private *d;
     friend class Private;

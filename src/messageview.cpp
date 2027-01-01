@@ -116,6 +116,7 @@ void MessageView::setForwardSource(const XMPP::Message &message, bool filtered, 
     const auto language = TranslationManager::instance()->currentXMLLanguage();
     const auto source = MessageForward::sourceText(message, filtered, rich, language);
     payload().forwardSource = source;
+    payload().forwardFile = MessageForward::publicFile(message, filtered, rich);
     payload().forwardStyles = rich && !source.isEmpty() && source == message.body()
         ? XMPP::Forwarding::textStyles(message) : QByteArray();
 }

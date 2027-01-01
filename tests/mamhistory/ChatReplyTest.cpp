@@ -173,6 +173,53 @@ private slots:
         QVERIFY(fallback.toStanza(&stream).element().firstChildElement("forwarded").isNull());
     }
 
+    void forwardPublicFileUsesOnlyTheNewPublication()
+    {
+        const QString oldUrl = "https://original.example/private?token=secret";
+        const QString newUrl = "https://destination.example/new";
+        const auto hash = Hash::from(Hash::Sha256, QByteArray("abc"));
+        const auto upload = [&](const QString &url) {
+            MediaSharing media;
+            media.file.setName("test.txt");
+            media.file.setMediaType("text/plain");
+            media.file.setSize(3);
+            media.file.addHash(hash);
+            media.sources.append(url);
+            Reference ref(Reference::Data, url);
+            ref.setMediaSharing(media);
+            return ref;
+        };
+        const QString caption = QString::fromUtf8("🦊 document");
+        auto source = MessageFileShares::composePlain(caption, { { 0, upload(oldUrl) } }, {});
+        const auto selected = MessageForward::publicFile(source, false, false);
+        QVERIFY(selected);
+        QCOMPARE(selected->caption, caption);
+        QCOMPARE(selected->sha256, hash.data());
+        QVERIFY(!MessageForward::publicFile(source, true, false));
+        QVERIFY(!MessageForward::publicFile(source, false, true));
+        ReplyConnector connector;
+        ClientStream stream(&connector);
+        for (bool structured : { false, true }) {
+            const auto quote = MessageForward::compose(Jid("third@example.org"), Jid("alice@example.org"),
+                                                       "src", selected->caption, {}, structured);
+            const auto result = MessageForward::withPublication(quote, *selected, upload(newUrl), {});
+            QVERIFY(!result.isNull());
+            QCOMPARE(result.to().bare(), QString("third@example.org"));
+            QCOMPARE(MessageForward::hasQuote(result), structured);
+            QCOMPARE(MessageForward::plainText(result).count(caption), 1);
+            const auto wire = result.toStanza(&stream).toString();
+            QVERIFY(!wire.contains("original.example") && !wire.contains("secret"));
+            QVERIFY(wire.contains(newUrl));
+            QCOMPARE(MessageFileShares::forDisplay(result).files.size(), 1);
+            QVERIFY(MessageForward::withPublication(quote, *selected, upload("http://unsafe.example/file"), {}).isNull());
+        }
+        source.setProcessingHints(Message::NoCopy);
+        QVERIFY(!MessageForward::publicFile(source, false, false));
+        source.setProcessingHints({});
+        source.setWasEncrypted(true);
+        QVERIFY(!MessageForward::publicFile(source, false, false));
+    }
+
     void passiveGallerySurvivesHistoryWithoutBecomingFileShares()
     {
         Forwarding::Attachment document, voice, video;

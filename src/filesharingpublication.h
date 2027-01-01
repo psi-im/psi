@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #pragma once
 #include "filesharingresponder.h"
+#include "mediadownloadpolicy.h"
 #include <QObject>
 #include <QPointer>
 #include <QFile>
@@ -11,6 +12,8 @@
 #include <iris/xmpp_file-sharing.h>
 #include <iris/xmpp_reference.h>
 #include <iris/xmpp_url.h>
+class QTemporaryDir;
+struct ForwardFile;
 namespace XMPP {
 class Client;
 class HttpFileUpload;
@@ -39,6 +42,10 @@ public:
     enum class Mode { Plain, Aes256Gcm, Aes256GcmWithExtension };
     FileSharingPublication(XMPP::Client *client, const XMPP::Jingle::FileTransfer::File &file, const QString &path,
                            const XMPP::Jid &selfJid, QObject *parent = nullptr, Mode mode = Mode::Plain);
+    static void publishCopy(XMPP::Client *client, const ForwardFile &file, const QString &localPath,
+                            const std::shared_ptr<QTemporaryDir> &directory, MediaDownloadPolicy::DownloadBudget::Lease lease,
+                            QObject *owner, std::function<bool()> current,
+                            std::function<void(const XMPP::Reference &, const QString &)> complete);
     void               start(const QStringList &cachedSources, const FileSharingResponder::Lookup &lookup = {},
                              const QByteArray &omemoId = {});
     const QStringList &sources() const { return _sources; }

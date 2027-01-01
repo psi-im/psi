@@ -5719,7 +5719,8 @@ void PsiAccount::dj_sendMessage(Message &m, bool log)
     sendMessageInternal(m, log, nullptr, methodId, true);
 }
 
-void PsiAccount::sendForwardedMessage(const Jid &to, const Jid &from, const ForwardSelection &selection)
+void PsiAccount::sendForwardedMessage(const Jid &to, const Jid &from, const ForwardSelection &selection,
+                                      const XMPP::Reference &upload)
 {
     const auto &current = selection.current;
     if (selection.text.isEmpty() || !to.isValid() || to.isEmpty() || !isAvailable())
@@ -5734,6 +5735,12 @@ void PsiAccount::sendForwardedMessage(const Jid &to, const Jid &from, const Forw
         && (method.isEmpty() || controller->fullContentAvailable(peer, method));
     auto message = MessageForward::compose(to, from, selection.messageId, selection.text, selection.timestamp,
                                            structured, selection.unstyled, selection.styles);
+    if (selection.file) {
+        if (!method.isEmpty() || !controller || !upload.isValid())
+            return;
+        message = MessageForward::withPublication(message, *selection.file, upload,
+                                                   d->client->capsManager()->features(peer));
+    }
     if (message.isNull() || !current || !current())
         return;
     message.setId(d->client->genUniqueId());

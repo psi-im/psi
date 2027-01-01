@@ -1377,6 +1377,42 @@ private slots:
         QTest::newRow("retraction") << false;
     }
 
+    void forwardFileRequiresKnownPlaintext()
+    {
+        for (int state = 0; state < 3; ++state) {
+            MamChatWidget chat;
+            chat.resize(550, 350);
+            chat.setHistoryLoading(true);
+            auto original = message("source", "rendered");
+            auto file = QSharedPointer<ForwardFile>::create();
+            file->name = "photo.jpg";
+            original.file_ = file;
+            original.setForwardSource(QStringLiteral(""));
+            if (state)
+                original.setEncrypted(state == 2);
+            chat.appendMessage(original);
+            chat.show();
+            QTRY_VERIFY(chat.itemWidget(0));
+            auto *row = chat.itemWidget(0);
+            QContextMenuEvent event(QContextMenuEvent::Mouse, QPoint(3, 3), row->mapToGlobal(QPoint(3, 3)));
+            QApplication::sendEvent(row, &event);
+            auto *menu = chat.findChild<QMenu *>("mamMessageContextMenu");
+            QVERIFY(menu);
+            auto *action = menu->findChild<QAction *>("mamForwardMessage");
+            QVERIFY(action);
+            QCOMPARE(action->isEnabled(), state == 1);
+            if (state == 1) {
+                QSignalSpy spy(&chat, &MamChatWidget::forwardMessageRequested);
+                action->trigger();
+                QCOMPARE(spy.size(), 1);
+                const auto selection = spy.first().first().value<ForwardSelection>();
+                QCOMPARE(selection.text, file->name);
+                QVERIFY(selection.file && selection.current());
+            }
+            delete menu;
+        }
+    }
+
     void forwardSelectionTracksExactRevision()
     {
         MamChatWidget chat;

@@ -16,8 +16,17 @@ Incoming manual quotes show one literal summary per attachment. The summary
 includes the available name, MIME type, byte count, dimensions, duration and
 description. It has no media opener or download action. History keeps the
 bounded metadata, including voice samples, separately from live file shares.
-The forward action stays disabled for these quotes until Psi can publish the
-file for the new recipient. Plain links alone do not create an attachment.
+The forward action stays disabled for these metadata-only quotes. Plain links
+alone do not create an attachment.
+
+A regular unencrypted message with one local file can be forwarded to one
+unencrypted direct contact after explicit confirmation. The source must have a
+known size within the temporary budget and a SHA-256 digest. Psi verifies the
+staged bytes against the announced hashes, uploads them through the destination
+account and sends the new share outside the quoted text. It never reuses the
+original publication URL. A missing local copy requires downloading the file
+first. Protected files, multiple attachments, room destinations and Jingle-only
+publication are outside this workflow.
 
 MUC nicknames and avatars delegate to `GCMainDlg`'s existing roster menu.
 Departed participants get nickname actions and, when presence disclosed it,

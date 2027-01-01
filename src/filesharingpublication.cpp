@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "filesharingpublication.h"
 #include "aesgcmurl.h"
+#include "filesharingfilejob.h"
+#include "forwardselection.h"
+#include <QTemporaryDir>
 #include "filesourceselector.h"
 #include "messagefileshares.h"
 #include <QFile>
@@ -150,6 +153,50 @@ FileSharingPublication::FileSharingPublication(XMPP::Client *client, const XMPP:
     QObject(parent), _client(client), _file(file), _path(path), _selfJid(selfJid), _mode(mode)
 {
     connect(client, &QObject::destroyed, this, &QObject::deleteLater);
+}
+
+void FileSharingPublication::publishCopy(XMPP::Client *client, const ForwardFile &file, const QString &localPath,
+                                         const std::shared_ptr<QTemporaryDir> &directory,
+                                         MediaDownloadPolicy::DownloadBudget::Lease lease, QObject *owner,
+                                         std::function<bool()> current,
+                                         std::function<void(const XMPP::Reference &, const QString &)> complete)
+{
+    if (!client || !directory || !lease || lease->bytes != file.size || directory->path() != lease->outputDirectory
+        || !current()) {
+        complete({}, tr("The file or conversation is no longer available."));
+        return;
+    }
+    QList<XMPP::Hash> expected { XMPP::Hash(XMPP::Hash::Sha256, file.sha256) };
+    if (!file.sha1.isEmpty())
+        expected.append(XMPP::Hash(XMPP::Hash::Sha1, file.sha1));
+    FileSharingFileJob::prepareCopy(localPath, directory, file.size, expected, owner,
+        [file, expected, directory, lease, target = QPointer<XMPP::Client>(client), owner, current, complete]
+        (const QString &path) {
+            if (path.isEmpty() || !target || !current()) {
+                complete({}, tr("The file could not be verified or the conversation changed."));
+                return;
+            }
+            XMPP::Jingle::FileTransfer::File metadata;
+            metadata.setName(file.name);
+            metadata.setMediaType(file.mime);
+            metadata.setSize(file.size);
+            metadata.setHashes(expected);
+            // Do not register the local path for Jingle or consult the original
+            // account's catalog. The new recipient gets only a fresh upload.
+            auto *upload = new FileSharingPublication(target, metadata, path, target->jid(), owner);
+            QObject::connect(upload, &FileSharingPublication::finished, owner, [upload, directory, lease, current, complete] {
+                upload->deleteLater();
+                const auto reference = upload->reference();
+                const QUrl url(reference.isValid() ? reference.uri() : QString(), QUrl::StrictMode);
+                if (!current() || !url.isValid() || url.scheme() != "https" || url.host().isEmpty()
+                    || url.hasFragment() || !url.userInfo().isEmpty()) {
+                    complete({}, tr("The upload failed or the conversation changed. No message was sent."));
+                    return;
+                }
+                complete(reference, {});
+            });
+            upload->start({});
+        });
 }
 
 void FileSharingPublication::start(const QStringList &cachedSources, const FileSharingResponder::Lookup &lookup,
