@@ -176,6 +176,8 @@ Boolean values are ON/OFF unless noted. Platform-specific options are available 
 | INSTALL_PLUGINS_SDK | OFF | Install plugin API headers and build metadata for separately built plugins. |
 | ENABLE_AVCALL | ON | Native secure audio/video calls; actual calls also require the media provider. |
 | ENABLE_OMEMO | ON | Native OMEMO via Iris. |
+| ENABLE_PQOMEMO | ON | Use experimental PQ-OMEMO when available. Set OFF to disable it. Bundled Iris detects PQOmemo (AGPLv3, `libpqomemo-dev`) and OpenSSL 3 Crypto at configure time. A system Iris must already provide PQ-OMEMO. |
+| PSI_REQUIRE_PQOMEMO | OFF | Fail configuration if PQ-OMEMO cannot be enabled. Used by CI and release builds. |
 | USE_PSI | variant-dependent | Select Psi versus Psi+ when compiling PsiMedia. |
 | BUILD_DEMO | OFF (integrated) | Build PsiMedia demo. |
 | PSIMEDIA_ENABLE_SRTP | ON | Enable direct SRTP packet protection in PsiMedia. |
