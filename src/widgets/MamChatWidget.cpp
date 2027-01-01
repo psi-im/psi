@@ -2451,11 +2451,9 @@ QString MamChatWidget::appendMessage(const MessageView &view, quint64 *payloadRe
         return {};
     }
 
-    // A newly sent local message is an explicit navigation intent: go to the
-    // live tail even if the user was reading older history. Editing an old
-    // message must NOT change the viewport.
-    const bool sentNewMessage
-        = view.type() == MessageView::Message && view.isLocal() && !view.isSpooled() && view.replaceId().isEmpty();
+    // Only new sends may pull a reader away from older messages.
+    const bool scrollOnSend = scrollOnSend_ && view.type() == MessageView::Message && view.isLocal()
+        && !view.isSpooled() && view.replaceId().isEmpty();
     if (view.type() == MessageView::Message) {
         const int existing = findRelatedMessage(view, false);
         if (existing >= 0) {
@@ -2464,7 +2462,7 @@ QString MamChatWidget::appendMessage(const MessageView &view, quint64 *payloadRe
             if (payloadRevision)
                 *payloadRevision = revision;
             resolveDisplayedMarkers();
-            if (sentNewMessage)
+            if (scrollOnSend)
                 scrollToEnd();
             return key;
         }
@@ -2476,7 +2474,7 @@ QString MamChatWidget::appendMessage(const MessageView &view, quint64 *payloadRe
     if (hasHistoryKey(key))
         return {};
 
-    const bool followTail = followingInitialTail_ || isAtEnd() || sentNewMessage;
+    const bool followTail = followingInitialTail_ || isAtEnd() || scrollOnSend;
     // An active reader may be browsing older rows. New MUC traffic is unread
     // until the live tail is actually viewed, not merely until tab activation.
     if (groupChat_ && view.type() == MessageView::Message && !view.isLocal() && !view.isSpooled()

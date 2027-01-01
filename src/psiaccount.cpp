@@ -1832,7 +1832,8 @@ const UserAccount &PsiAccount::userAccount() const
     d->acc.roster.clear();
     d->acc.pgpKnownKeys.clear();
     for (UserListItem *u : std::as_const(d->userList)) {
-        if (u->inList())
+        // Joined rooms are visible in the roster but lose their conference flag on disk.
+        if (u->inList() && !u->isConference())
             d->acc.roster += *u;
 
         if (!u->publicKeyID().isEmpty())

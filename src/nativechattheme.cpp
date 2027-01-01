@@ -213,6 +213,8 @@ void configureNativeChat(MamChatWidget *view, PsiAccount *account, bool groupCha
         if (key.isEmpty() || key == QLatin1String("options.ui.chat.open-links-on-click"))
             view->setProperty(ChatInteraction::OpenLinksOnClick,
                               PsiOptions::instance()->getOption("options.ui.chat.open-links-on-click").toBool());
+        if (key.isEmpty() || key == QLatin1String("options.ui.chat.auto-scroll-to-bottom"))
+            view->setScrollOnSend(PsiOptions::instance()->getOption("options.ui.chat.auto-scroll-to-bottom").toBool());
         if (key.isEmpty() || key == QLatin1String("options.ui.chat.smooth-scrolling"))
             view->setSmoothScrollingEnabled(PsiOptions::instance()->getOption("options.ui.chat.smooth-scrolling").toBool());
         if (key.isEmpty() || key == QLatin1String("options.ui.chat.show-reactions"))
