@@ -118,7 +118,7 @@ public:
     const QString  &presenceError() const;
     bool            isSelf() const;
     QString         makeTip(bool trim = true, bool doLinkify = true) const;
-    QString         makeBareTip(bool trim, bool doLinkify, const QString &identityHtml = {}) const;
+    QString         makeBareTip(bool trim, bool doLinkify, const QString &roomProfileHtml = {}) const;
     QString         makeDesc() const;
     bool            isPrivate() const;
     const Mood     &mood() const;

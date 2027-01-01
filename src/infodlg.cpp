@@ -361,13 +361,22 @@ InfoWidget::InfoWidget(int type, const Jid &j, const VCard4::VCard &vcard, PsiAc
         connect(pa, &PsiAccount::updatedAccount, this, &InfoWidget::updateStatus);
         if (auto *room = pa->findDialog<GCMainDlg *>(j))
             connect(room, &GCMainDlg::roomInfoChanged, this, &InfoWidget::updateStatus);
+    } else {
+        connect(d->pa->client(), SIGNAL(resourceAvailable(const Jid &, const Resource &)),
+                SLOT(contactAvailable(const Jid &, const Resource &)));
+        connect(d->pa->client(), SIGNAL(resourceUnavailable(const Jid &, const Resource &)),
+                SLOT(contactUnavailable(const Jid &, const Resource &)));
+        const auto &items = d->findRelevant(j);
+        for (UserListItem *u : items) {
+            const auto &rList = u->userResourceList();
+            for (const UserResource &r : rList) {
+                requestResourceInfo(d->jid.withResource(r.name()));
+            }
+            if (u->userResourceList().isEmpty() && u->lastAvailable().isNull()) {
+                requestLastActivity();
+            }
+        }
     }
-
-    // Add a status tab
-    connect(d->pa->client(), SIGNAL(resourceAvailable(const Jid &, const Resource &)),
-            SLOT(contactAvailable(const Jid &, const Resource &)));
-    connect(d->pa->client(), SIGNAL(resourceUnavailable(const Jid &, const Resource &)),
-            SLOT(contactUnavailable(const Jid &, const Resource &)));
     connect(d->pa, SIGNAL(updateContact(const Jid &)), SLOT(contactUpdated(const Jid &)));
     if (d->type == Self) {
         connect(pa->avatarFactory(), &AvatarFactory::avatarChanged, this, [this](const Jid &jid) {
@@ -395,16 +404,6 @@ InfoWidget::InfoWidget(int type, const Jid &j, const VCard4::VCard &vcard, PsiAc
     m_ui.te_status->setKeepAtBottom(false);
     PsiRichText::install(m_ui.te_status->document());
     updateStatus();
-    const auto &items = d->findRelevant(j);
-    for (UserListItem *u : items) {
-        const auto &rList = u->userResourceList();
-        for (const UserResource &r : rList) {
-            requestResourceInfo(d->jid.withResource(r.name()));
-        }
-        if (u->userResourceList().isEmpty() && u->lastAvailable().isNull()) {
-            requestLastActivity();
-        }
-    }
 
     setData(d->vcard);
     if (type == Self)
@@ -1244,8 +1243,8 @@ void InfoWidget::updateStatus()
             lines << QStringLiteral("<b>%1</b>").arg(name.toHtmlEscaped());
         lines << QStringLiteral("<a href=\"%1\">%2</a>").arg(uri, bare.toHtmlEscaped());
         lines << tr("Account: %1").arg(d->pa->nameWithJid().toHtmlEscaped());
-        if (!description.isEmpty())
-            lines << TextUtil::plain2rich(description);
+        if (!description.trimmed().isEmpty())
+            lines << tr("Description: %1").arg(TextUtil::plain2rich(description));
         const auto identity = QStringLiteral("<div>") + lines.join(QStringLiteral("<br>")) + QStringLiteral("</div>");
         PsiRichText::setText(m_ui.te_status->document(), u ? u->makeBareTip(false, true, identity) : identity);
     } else if (u) {
