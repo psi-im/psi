@@ -490,7 +490,8 @@ private slots:
         QCOMPARE(TooltipIcon::tag(wide.name()), QStringLiteral(R"(<icon name="test/wide-svg">)"));
         QCOMPARE(TooltipIcon::tag(small.name()), QStringLiteral(R"(<icon name="test/tooltip-png">)"));
 
-        const auto check = [](const QString &tag, int pixels, const QSizeF &expected) {
+        const auto check = [](const QString &tag, int pixels, const QSizeF &expected,
+                              QTextCharFormat::VerticalAlignment alignment = QTextCharFormat::AlignBottom) {
             QTextDocument doc;
             QFont font;
             font.setPixelSize(pixels);
@@ -502,20 +503,52 @@ private slots:
             auto *handler = doc.documentLayout()->handlerForObject(format.objectType());
             QVERIFY(handler);
             QCOMPARE(handler->intrinsicSize(&doc, 0, format), expected);
+            QCOMPARE(format.verticalAlignment(), alignment);
         };
         // The same tooltip markup must work for every icon pack and font size.
         const auto *info = pack.icon(QStringLiteral("psi/info"));
         QVERIFY(info);
         const QSizeF infoSize = info->size();
-        for (int pixels : { 12, 24 }) {
-            check(QStringLiteral(R"(name="psi/info")"), pixels, infoSize.scaled(pixels, pixels, Qt::KeepAspectRatio));
-            check(QStringLiteral(R"(name="psi/xmpp")"), pixels, QSizeF(pixels, pixels));
-            check(QStringLiteral(R"(name="test/wide-svg")"), pixels, QSizeF(pixels, pixels / 2));
+        for (int pixels : { 12, 13, 24 }) {
+            const int side = qRound(pixels * EmojiSupport::InlineScale);
+            check(QStringLiteral(R"(name="psi/info")"), pixels, infoSize.scaled(side, side, Qt::KeepAspectRatio));
+            check(QStringLiteral(R"(name="psi/xmpp")"), pixels, QSizeF(side, side));
+            check(QStringLiteral(R"(name="test/wide-svg")"), pixels, QSizeF(side, side / 2.0));
             check(QStringLiteral(R"(name="test/tooltip-png")"), pixels, QSizeF(8, 8));
         }
-        check(QStringLiteral(R"(name="test/wide-svg" height="32")"), 12, QSizeF(64, 32));
-        check(QStringLiteral(R"(name="avatars/test" max-width="64")"), 12, QSizeF(64, 64));
+        check(QStringLiteral(R"(name="psi/xmpp" valign="middle")"), 13, QSizeF(17, 17), QTextCharFormat::AlignMiddle);
+        check(QStringLiteral(R"(name="test/wide-svg" height="32")"), 12, QSizeF(64, 32), QTextCharFormat::AlignNormal);
+        check(QStringLiteral(R"(name="avatars/test" max-width="64")"), 12, QSizeF(64, 64), QTextCharFormat::AlignNormal);
         pack.removeFromFactory();
+    }
+
+    void tooltipStatusOverride()
+    {
+        Iconset roster;
+        QVERIFY(roster.load(QStringLiteral(":/iconsets/roster/default")));
+        roster.addToFactory();
+        const auto *online = roster.icon(QStringLiteral("status/online"));
+        QVERIFY(online);
+        QFont font;
+        font.setPixelSize(13);
+        QCOMPARE(TooltipIcon::statusTag(*online, font), QStringLiteral(R"(<icon name="status/online">)"));
+
+        PsiIcon custom;
+        custom.setName(online->name());
+        QPixmap frame(64, 64);
+        frame.fill(Qt::red);
+        custom.setImpix(Impix(frame));
+        QTextDocument doc;
+        doc.setDefaultFont(font);
+        PsiRichText::install(&doc);
+        PsiRichText::setText(&doc, TooltipIcon::statusTag(custom, font) + QStringLiteral(" Desktop"));
+        const auto format = doc.find(QString(QChar::ObjectReplacementCharacter)).charFormat().toImageFormat();
+        QVERIFY(format.isValid());
+        QCOMPARE(format.verticalAlignment(), QTextCharFormat::AlignBottom);
+        const auto image = doc.resource(QTextDocument::ImageResource, QUrl(format.name())).value<QImage>();
+        QCOMPARE(image.size(), QSize(17, 17));
+        QCOMPARE(image.pixelColor(0, 0), QColor(Qt::red));
+        roster.removeFromFactory();
     }
 
     void messageGraphicsRespectSourceResolution()

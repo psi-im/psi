@@ -30,8 +30,6 @@
 #include "tooltipicon.h"
 
 #include <QApplication>
-#include <QBuffer>
-#include <QFontInfo>
 #include <QList>
 #include <QPixmap>
 // for TextUtil::escape()
@@ -544,19 +542,8 @@ QString UserListItem::makeBareTip(bool trim, bool doLinkify, const QString &room
                 hr = "<hr/>";
             str += hr + "<div style='white-space:pre'>";
 
-            auto     fontPixelSize = QFontInfo(qApp->font()).pixelSize();
-            PsiIcon *statusIcon    = PsiIconset::instance()->statusPtr(jid(), makeSTATUS(r.status()));
-            if (statusIcon) {
-                QByteArray imageArray;
-                QBuffer    buff(&imageArray);
-
-                auto image = statusIcon->image(QSize(fontPixelSize, fontPixelSize));
-                if (image.height() > fontPixelSize * 1.3)
-                    image = image.scaled(fontPixelSize, fontPixelSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-                image.save(&buff, "png");
-                QString imgBase64(QUrl::toPercentEncoding(imageArray.toBase64()));
-                str += QString(R"(<img src="data:image/png;base64,%1" alt="img"/>)").arg(imgBase64);
-            }
+            if (const auto *icon = PsiIconset::instance()->statusPtr(jid(), makeSTATUS(r.status())))
+                str += TooltipIcon::statusTag(*icon, qApp->font());
 
             str += QString(" <b>%1</b> ").arg(TextUtil::escape(name)) + QString("(%1)").arg(r.priority());
             if (!r.status().mucItem().jid().isEmpty())

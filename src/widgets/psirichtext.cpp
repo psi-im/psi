@@ -128,7 +128,8 @@ public:
         IconMaxHeight = QTextFormat::UserProperty + 8,
         IconFontSize  = QTextFormat::UserProperty + 9,
         Smiley        = QTextFormat::UserProperty + 10,
-        MessageHeight = QTextFormat::UserProperty + 11
+        MessageHeight = QTextFormat::UserProperty + 11,
+        InlineSymbol  = QTextFormat::UserProperty + 12
     };
 };
 
@@ -361,22 +362,21 @@ QSizeF TextIconHandler::intrinsicSize(QTextDocument *doc, int posInDocument, con
         return ret * (icon->isVector() ? scale : qMin(scale, 1 / dpr));
     }
 
+    // Match chat emoji without stretching non-square artwork or enlarging bitmaps.
+    if (icon && format.boolProperty(TextIconFormat::InlineSymbol)) {
+        const auto font = charFormat.font().resolve(doc->defaultFont());
+        const int  side = qRound(QFontInfo(font).pixelSize() * EmojiSupport::InlineScale);
+        if (icon->isVector() || ret.width() > side || ret.height() > side)
+            ret.scale(QSizeF(side, side), Qt::KeepAspectRatio);
+        return ret;
+    }
+
     auto propWidth     = charFormat.property(TextIconFormat::IconWidth);
     auto propHeight    = charFormat.property(TextIconFormat::IconHeight);
     auto propMinWidth  = charFormat.property(TextIconFormat::IconMinWidth);
     auto propMinHeight = charFormat.property(TextIconFormat::IconMinHeight);
     auto propMaxWidth  = charFormat.property(TextIconFormat::IconMaxWidth);
     auto propMaxHeight = charFormat.property(TextIconFormat::IconMaxHeight);
-
-    // An SVG canvas is not a layout size. Fit inline symbols in one em,
-    // leaving smileys and explicitly sized objects (e.g. avatars) alone.
-    if (icon && !format.boolProperty(TextIconFormat::Smiley) && !propWidth.isValid() && !propHeight.isValid()
-        && !propMinWidth.isValid() && !propMinHeight.isValid() && !propMaxWidth.isValid() && !propMaxHeight.isValid()) {
-        const int side = QFontInfo(charFormat.font().resolve(doc->defaultFont())).pixelSize();
-        if (icon->isVector() || ret.width() > side || ret.height() > side)
-            ret.scale(QSizeF(side, side), Qt::KeepAspectRatio);
-        return ret;
-    }
 
     std::optional<int> width;
     std::optional<int> height;
@@ -901,10 +901,16 @@ static QString convertIconsToObjectReplacementCharacters(const QStringView &text
             }
 
             if (!iconName.isEmpty() || !iconText.isEmpty()) {
+                const bool inlineSymbol = !iconName.isEmpty() && iconType != QLatin1String("smiley")
+                    && !width && !height && !minWidth && !minHeight && !maxWidth && !maxHeight;
+                if (inlineSymbol && !valign)
+                    valign = QTextCharFormat::AlignBottom;
                 auto format = new TextIconFormat(iconName, iconText, std::move(width), std::move(height),
                                                  std::move(minWidth), std::move(minHeight), std::move(maxWidth),
                                                  std::move(maxHeight), std::move(valign), std::move(fontSize));
-                if (iconType == QLatin1String("smiley")) {
+                if (inlineSymbol) {
+                    format->setProperty(TextIconFormat::InlineSymbol, true);
+                } else if (iconType == QLatin1String("smiley")) {
                     format->setProperty(TextIconFormat::Smiley, true);
                     if (!iconName.isEmpty())
                         format->setToolTip(iconText);

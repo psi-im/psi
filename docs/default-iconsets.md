@@ -14,9 +14,10 @@ custom packs and troubleshooting.
 
 ## Contact and room participant tooltips
 
-Named inline symbols fit within one em of the document font. SVGs render at
-the display pixel density and bitmaps only shrink. Explicit size constraints
-(for example, the avatar limit) and chat smileys have separate sizing rules.
+Named inline symbols use the same scale (1.3 em) and bottom alignment as
+graphic emoji in mixed chat messages. SVGs render at the display pixel
+density and bitmaps only shrink. Explicit dimensions and alignment take
+precedence. Contact and transport status overrides keep their own artwork.
 
 For moods, activities and room affiliations, a pack can provide a single
 emoji in the icon's `<text>` element, optionally with the emoji presentation
