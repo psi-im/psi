@@ -423,7 +423,7 @@ QString UserListItem::makeTip(bool trim, bool doLinkify) const
     return "<qt>" + makeBareTip(trim, doLinkify) + "</qt>";
 }
 
-QString UserListItem::makeBareTip(bool trim, bool doLinkify) const
+QString UserListItem::makeBareTip(bool trim, bool doLinkify, const QString &roomProfileHtml) const
 {
     // NOTE: If you add something to the tooltip,
     // you most probably want to wrap it with TextUtil::escape()
@@ -460,7 +460,11 @@ QString UserListItem::makeBareTip(bool trim, bool doLinkify) const
     }
     str += "<td>";
 
-    QString nick = displayName();
+    // A room roster resource describes our own presence.
+    if (!roomProfileHtml.isEmpty())
+        return str + roomProfileHtml + QStringLiteral("</td></tr></table>");
+
+    const QString nick = displayName();
     if (!mucItem) {
         if (jid().full() != nick)
             str += QString("<div style='white-space:pre'>%1 &lt;%2&gt;</div>")

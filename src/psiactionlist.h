@@ -29,6 +29,9 @@ public:
     PsiActionList(PsiCon *psi);
     ~PsiActionList();
 
+    // Keep the stored key so existing toolbar layouts and shortcuts use the room profile.
+    static constexpr const char *RoomProfileAction = "gchat_info";
+
     enum ActionsType {
         Actions_Common  = (1 << 0),
         Actions_MainWin = (1 << 1),

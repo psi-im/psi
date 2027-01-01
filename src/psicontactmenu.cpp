@@ -313,6 +313,7 @@ PsiContactMenu::Private::Private(PsiContactMenu *menu, PsiContact *_contact) :
 
         updateActions();
     } else {
+        vcardAction_->setText(tr("Room Profile"));
         menu_->addAction(mucHideAction_);
         menu_->addAction(mucShowAction_);
         menu_->addAction(mucLeaveAction_);

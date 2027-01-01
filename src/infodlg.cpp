@@ -25,6 +25,7 @@
 #include "desktoputil.h"
 #include "discodlg.h"
 #include "fileutil.h"
+#include "groupchatdlg.h"
 #include "iconset.h"
 #include "iris/xmpp-im/xmpp_caps.h"
 #include "iris/xmpp-im/xmpp_vcard4.h"
@@ -356,11 +357,26 @@ InfoWidget::InfoWidget(int type, const Jid &j, const VCard4::VCard &vcard, PsiAc
         d->userListItem = nullptr;
     }
 
-    // Add a status tab
-    connect(d->pa->client(), SIGNAL(resourceAvailable(const Jid &, const Resource &)),
-            SLOT(contactAvailable(const Jid &, const Resource &)));
-    connect(d->pa->client(), SIGNAL(resourceUnavailable(const Jid &, const Resource &)),
-            SLOT(contactUnavailable(const Jid &, const Resource &)));
+    if (type == MucView || type == MucAdm) {
+        connect(pa, &PsiAccount::updatedAccount, this, &InfoWidget::updateStatus);
+        if (auto *room = pa->findDialog<GCMainDlg *>(j))
+            connect(room, &GCMainDlg::roomInfoChanged, this, &InfoWidget::updateStatus);
+    } else {
+        connect(d->pa->client(), SIGNAL(resourceAvailable(const Jid &, const Resource &)),
+                SLOT(contactAvailable(const Jid &, const Resource &)));
+        connect(d->pa->client(), SIGNAL(resourceUnavailable(const Jid &, const Resource &)),
+                SLOT(contactUnavailable(const Jid &, const Resource &)));
+        const auto &items = d->findRelevant(j);
+        for (UserListItem *u : items) {
+            const auto &rList = u->userResourceList();
+            for (const UserResource &r : rList) {
+                requestResourceInfo(d->jid.withResource(r.name()));
+            }
+            if (u->userResourceList().isEmpty() && u->lastAvailable().isNull()) {
+                requestLastActivity();
+            }
+        }
+    }
     connect(d->pa, SIGNAL(updateContact(const Jid &)), SLOT(contactUpdated(const Jid &)));
     if (d->type == Self) {
         connect(pa->avatarFactory(), &AvatarFactory::avatarChanged, this, [this](const Jid &jid) {
@@ -388,16 +404,6 @@ InfoWidget::InfoWidget(int type, const Jid &j, const VCard4::VCard &vcard, PsiAc
     m_ui.te_status->setKeepAtBottom(false);
     PsiRichText::install(m_ui.te_status->document());
     updateStatus();
-    const auto &items = d->findRelevant(j);
-    for (UserListItem *u : items) {
-        const auto &rList = u->userResourceList();
-        for (const UserResource &r : rList) {
-            requestResourceInfo(d->jid.withResource(r.name()));
-        }
-        if (u->userResourceList().isEmpty() && u->lastAvailable().isNull()) {
-            requestLastActivity();
-        }
-    }
 
     setData(d->vcard);
     if (type == Self)
@@ -1224,7 +1230,24 @@ void InfoWidget::clearPhoto()
 void InfoWidget::updateStatus()
 {
     UserListItem *u = d->find(d->jid);
-    if (u) {
+    if (d->type == MucView || d->type == MucAdm) {
+        const auto *room = d->pa->findDialog<GCMainDlg *>(d->jid);
+        const auto bare = d->jid.bare();
+        auto name = room ? room->roomDiscoName() : QString();
+        if (name.isEmpty() && u)
+            name = u->name();
+        const auto description = room ? room->roomDiscoDescription() : QString();
+        const auto uri = QStringLiteral("xmpp:%1?join").arg(QString::fromLatin1(QUrl::toPercentEncoding(bare, "@")));
+        QStringList lines;
+        if (!name.isEmpty() && name != bare)
+            lines << QStringLiteral("<b>%1</b>").arg(name.toHtmlEscaped());
+        lines << QStringLiteral("<a href=\"%1\">%2</a>").arg(uri, bare.toHtmlEscaped());
+        lines << tr("Account: %1").arg(d->pa->nameWithJid().toHtmlEscaped());
+        if (!description.trimmed().isEmpty())
+            lines << tr("Description: %1").arg(TextUtil::plain2rich(description));
+        const auto identity = QStringLiteral("<div>") + lines.join(QStringLiteral("<br>")) + QStringLiteral("</div>");
+        PsiRichText::setText(m_ui.te_status->document(), u ? u->makeBareTip(false, true, identity) : identity);
+    } else if (u) {
         PsiRichText::setText(m_ui.te_status->document(), u->makeDesc());
     } else if (d->jid.node().isEmpty() && d->jid.domain() == d->pa->jid().domain()) { // requesting info for our server.
         // let's add some more stuff..
@@ -1409,6 +1432,9 @@ InfoDlg::InfoDlg(int type, const Jid &j, const VCard4::VCard &vc, PsiAccount *pa
     m_ui.setupUi(this);
     m_iw = new InfoWidget(type, j, vc, pa, this);
     m_ui.loContents->addWidget(m_iw);
+
+    if (type == InfoWidget::MucView)
+        setWindowTitle(tr("Room Profile — %1").arg(j.bare()));
 
     if (type == InfoWidget::Self) {
         m_ui.pb_disco->hide();
