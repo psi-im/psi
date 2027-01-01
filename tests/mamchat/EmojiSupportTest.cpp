@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "anim.h"
+#include "clienticonrules.h"
 #include "defaulticonset.h"
 #include "qiteanimation.h"
 #include <QBuffer>
@@ -60,6 +61,19 @@ class EmojiSupportTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void clientIconLookup()
+    {
+        const auto rules = ClientIconRules::parse(
+            { "psi psi,psi-im", "psi-plus psi+,psi#fork,psi#plus", "both psi#fork#plus", "psi-ny psi#ny" },
+            { "psi", "psi-plus", "both", "psi-ny" });
+        QCOMPARE(ClientIconRules::match(rules, "psiplus.com"), QStringLiteral("psi-plus"));
+        QCOMPARE(ClientIconRules::match(rules, "psi fork"), QStringLiteral("psi-plus"));
+        QCOMPARE(ClientIconRules::match(rules, "psi plus fork"), QStringLiteral("both"));
+        QCOMPARE(ClientIconRules::match(rules, "psi ny"), QStringLiteral("psi-ny"));
+        QCOMPARE(ClientIconRules::match(rules, "psi.org"), QStringLiteral("psi"));
+        QCOMPARE(ClientIconRules::match(rules, "psi-im plus"), QStringLiteral("psi"));
+    }
+
     void bundledPsiLogos()
     {
         Iconset psi, plus, clients;
