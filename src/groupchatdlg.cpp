@@ -1239,8 +1239,7 @@ GCMainDlg::GCMainDlg(PsiAccount *pa, const Jid &j, TabManager *tabManager) :
     connect(d->act_mini_cmd, SIGNAL(triggered()), d, SLOT(doMiniCmd()));
     addAction(d->act_mini_cmd);
 
-    auto actSetTopic = d->actions->action("gchat_set_topic");
-    ui_.le_topic->addAction(actSetTopic);
+    ui_.le_topic->addAction(setTopicAction());
 
     d->act_bookmark = new IconAction(this);
     connect(d->act_bookmark, SIGNAL(triggered()), SLOT(doBookmark()));
@@ -2170,7 +2169,7 @@ void GCMainDlg::goDisc()
     if (d->state != Private::Idle && d->state != Private::ForcedLeave) {
         d->state = Private::Idle;
         invalidateRoomConfiguration();
-        d->actions->action("gchat_set_topic")->setEnabled(false);
+        setTopicAction()->setEnabled(false);
         d->act_invite->setEnabled(false);
         setStatusTabIcon(STATUS_OFFLINE);
         appendSysMsg(tr("Disconnected."), true);
@@ -2189,6 +2188,10 @@ void GCMainDlg::goForcedLeave()
 }
 
 QAction *GCMainDlg::inviteAction() const { return d->act_invite; }
+
+QAction *GCMainDlg::setTopicAction() const { return d->actions->action("gchat_set_topic"); }
+
+QAction *GCMainDlg::configureRoomAction() const { return d->actions->action("gchat_configure"); }
 
 bool GCMainDlg::isInactive() const { return d->state == Private::ForcedLeave; }
 
@@ -2261,7 +2264,7 @@ void GCMainDlg::leave()
 
 void GCMainDlg::error(int, const QString &str)
 {
-    d->actions->action("gchat_set_topic")->setEnabled(false);
+    setTopicAction()->setEnabled(false);
     d->act_invite->setEnabled(false);
     setStatusTabIcon(STATUS_ERROR);
 
@@ -2358,7 +2361,7 @@ void GCMainDlg::presence(const QString &nick, const Status &s)
         if (d->configDlg) {
             d->configDlg->setRoleAffiliation(s.mucItem().role(), s.mucItem().affiliation());
         }
-        d->actions->action("gchat_configure")->setEnabled(s.mucItem().affiliation() >= MUCItem::Member);
+        configureRoomAction()->setEnabled(s.mucItem().affiliation() >= MUCItem::Member);
     }
 
     PsiOptions *options_ = PsiOptions::instance();
@@ -2882,7 +2885,7 @@ void GCMainDlg::joined()
         d->technicalRemoval = false;
         ui_.pb_rejoin->hide();
         d->state = Private::Connected;
-        d->actions->action("gchat_set_topic")->setEnabled(true);
+        setTopicAction()->setEnabled(true);
         d->act_invite->setEnabled(true);
         setStatusTabIcon(STATUS_ONLINE);
         ui_.mle->chatEdit()->setEnabled(true);
@@ -3837,7 +3840,7 @@ void GCMainDlg::buildMenu()
     d->pm_settings->addSeparator();
     d->pm_settings->addAction(d->actions->action("gchat_info"));
     d->pm_settings->addAction(d->actions->action("gchat_clear"));
-    d->pm_settings->addAction(d->actions->action("gchat_configure"));
+    d->pm_settings->addAction(configureRoomAction());
     // #ifdef WHITEBOARDING
     //     d->act_whiteboard->addTo( d->pm_settings );
     // #endif
@@ -3846,7 +3849,7 @@ void GCMainDlg::buildMenu()
     d->pm_settings->addAction(d->act_nick);
     d->pm_settings->addAction(d->act_bookmark);
     d->pm_settings->addAction(d->act_invite);
-    d->pm_settings->addAction(d->actions->action("gchat_set_topic"));
+    d->pm_settings->addAction(setTopicAction());
     if (PsiOptions::instance()->getOption("options.ui.tabs.multi-rows").toBool() && d->tabmode) {
         d->pm_settings->addSeparator();
         d->pm_settings->addAction(d->actions->action("gchat_pin_tab"));
