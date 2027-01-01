@@ -453,12 +453,10 @@ void FileShareDlg::finish(bool confirmed)
             originComposer_->chatEdit()->resetCorrection();
         QList<Message> messages;
         if (!encryptedUpload_) {
-            bool sfsOnly = false;
-            if (!recipient_.resource().isEmpty() && account && account->client()) {
-                const auto peer = account->client()->capsManager()->features(recipient_);
-                sfsOnly = peer.test(XMPP::StatelessFileSharing::NS) && !peer.test(QStringLiteral("urn:xmpp:sims:1"));
-            }
-            messages.append(MessageFileShares::composePlain(caption, readyReferences, positions, sfsOnly));
+            XMPP::Features peer;
+            if (!recipient_.resource().isEmpty() && account && account->client())
+                peer = account->client()->capsManager()->features(recipient_);
+            messages.append(MessageFileShares::composePlain(caption, readyReferences, positions, peer));
         } else if (encryptionOptions_.standaloneEncryptedUrls) {
             // XEP-0454 receivers may require exactly one encrypted URL per
             // message. The caption is a separate ordinary encrypted message.

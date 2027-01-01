@@ -72,7 +72,8 @@ private slots:
         const auto    expected = prefix + a + " B " + b + a + " end " + a;
         for (bool sfsOnly : { true, false }) {
             auto sent = MessageFileShares::composePlain(caption, { { 1, first }, { 0, share(b, "another") } },
-                                                        { { pos, 1 }, { pos + 3, 0 }, { pos + 3, 1 } }, sfsOnly);
+                                                        { { pos, 1 }, { pos + 3, 0 }, { pos + 3, 1 } },
+                                                        sfsOnly ? Features(StatelessFileSharing::NS) : Features());
             sent.setType(sfsOnly ? Message::Type::Chat : Message::Type::Groupchat);
             Message    received;
             const auto wire = sent.toStanza(&stream);
@@ -113,6 +114,50 @@ private slots:
         }
     }
 
+    void preferSfsWithoutLosingSources()
+    {
+        const QString  url    = "https://example.org/photo.png";
+        const QString  jingle = "xmpp:room@conference.example.org/nick?jingle-ft";
+        const Features dual(QStringList { StatelessFileSharing::NS, "urn:xmpp:sims:1" });
+        auto           upload = share(url);
+        auto           media  = upload.mediaSharing();
+        media.sources.append(jingle);
+        upload.setMediaSharing(media);
+        const auto sent = MessageFileShares::composePlain({ }, { { 0, upload } }, { }, dual);
+        QVERIFY(sent.references().isEmpty());
+        QCOMPARE(sent.fileSharings().size(), 1);
+        QDomDocument                            doc;
+        const StatelessFileSharing::FileSharing parsed(sent.fileSharings().first().toXml(&doc));
+        const auto                              sources = parsed.sources().items();
+        QCOMPARE(sources.size(), 2);
+        QCOMPARE(sources.first().url(), QUrl(url));
+        QCOMPARE(sources.last().jinglePub().from().full(), QString("room@conference.example.org/nick"));
+        QCOMPARE(sources.last().jinglePub().id(), "psi-file-" + media.file.computedHashes().first().toString());
+        const auto files = MessageFileShares::forDisplay(sent).files;
+        QCOMPARE(files.size(), 1);
+        QCOMPARE(files.first().reference.mediaSharing().sources, media.sources);
+
+        const auto legacy
+            = MessageFileShares::composePlain({ }, { { 0, upload } }, { }, Features(QStringLiteral("urn:xmpp:sims:1")));
+        QCOMPARE(legacy.references().size(), 1);
+        QCOMPARE(legacy.fileSharings().size(), 1);
+        QCOMPARE(MessageFileShares::collect(legacy).files.size(), 1);
+
+        const auto mixed
+            = MessageFileShares::composePlain({ }, { { 0, upload }, { 1, share(jingle, "another") } }, { }, dual);
+        QCOMPARE(mixed.fileSharings().size(), 2);
+        QCOMPARE(mixed.references().size(), 1);
+        QCOMPARE(mixed.references().first().uri(), jingle);
+        QCOMPARE(mixed.bodyFallbacks(StatelessFileSharing::NS).size(), 1);
+        QCOMPARE(MessageFileShares::forDisplay(mixed).files.size(), 2);
+
+        media.sources.append("cid:thumbnail@example.org");
+        upload.setMediaSharing(media);
+        const auto extra = MessageFileShares::composePlain({ }, { { 0, upload } }, { }, dual);
+        QCOMPARE(extra.references().size(), 1);
+        QCOMPARE(extra.references().first().mediaSharing().sources, media.sources);
+    }
+
     void resolveOnlyUnambiguousSourceRanges()
     {
         const QString url = "https://e.org/a";
@@ -148,7 +193,7 @@ private slots:
     void invalidSimsRangeDoesNotHideSfs()
     {
         const QString url     = "https://e.org/a";
-        auto          message = MessageFileShares::composePlain({ }, { { 0, share(url) } }, { }, false);
+        auto          message = MessageFileShares::composePlain({ }, { { 0, share(url) } }, { });
         auto          ref     = message.references().first();
         ref.setRange(0, 999);
         message.setReferences({ ref });
@@ -174,11 +219,11 @@ private slots:
     void captionLinksAndSecretSources()
     {
         const QString url   = "https://e.org/a";
-        const auto    plain = MessageFileShares::composePlain(url, { { 0, share(url) } }, { }, false);
+        const auto    plain = MessageFileShares::composePlain(url, { { 0, share(url) } }, { });
         QCOMPARE(plain.body(), url + " " + url);
         QCOMPARE(plain.bodyFallbacks(StatelessFileSharing::NS).first().start, url.size() + 1);
-        const auto encrypted = MessageFileShares::composePlain(
-            { }, { { 0, share("aesgcm://e.org/a#" + QString(88, 'a')) } }, { }, false);
+        const auto encrypted
+            = MessageFileShares::composePlain({ }, { { 0, share("aesgcm://e.org/a#" + QString(88, 'a')) } }, { });
         QVERIFY(encrypted.fileSharings().isEmpty());
         QVERIFY(encrypted.urlList().isEmpty());
         QVERIFY(encrypted.body().isEmpty());

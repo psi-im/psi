@@ -14,9 +14,12 @@ messages recommended for legacy compatibility in
 [XEP-0447 §4.2](https://xmpp.org/extensions/xep-0447.html) for a single readable
 body. Each occurrence contributes a URL to the body. Adjacent occurrences have
 no implicit separator, so a legacy linkifier may treat them as one link.
-The URL list also travels as OOB. Rooms and unknown or mixed recipients get
-SIMS references alongside SFS. A directly addressed SFS-only resource can
-omit SIMS when every upload has an SFS representation.
+The URL list also travels as OOB. Psi prefers SFS for a directly addressed
+resource advertising SFS, even if it also supports SIMS. A registered Jingle
+session is included as a JinglePub source alongside available HTTP URLs.
+Rooms, bare JIDs and resources without confirmed SFS support receive SIMS
+alongside SFS. Psi also retains SIMS for individual files when it provides
+an extra source or the only usable placement, including Jingle-only shares.
 
 Each SFS fallback range selects one exact URL in the original body. Offsets
 count Unicode code points and exclude the end. The first SIMS placement uses

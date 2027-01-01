@@ -2,6 +2,7 @@
 #pragma once
 
 #include "aesgcmurl.h"
+#include "iris/xmpp_features.h"
 #include "iris/xmpp_message.h"
 #include "iris/xmpp_reference.h"
 #include "iris/xmpp_url.h"
@@ -56,13 +57,16 @@ struct Result {
     XMPP::UrlList    links; // OOB URLs that are not HTTP(S), shown as plain links
 };
 
+// Registration and the SFS source must name the same published session.
+inline QString plainPublicationId(const XMPP::Hash &hash) { return QStringLiteral("psi-file-") + hash.toString(); }
+
 // Positions are UTF-16 insertion points in the caption, in document order.
 struct Placement {
     int offset;
     int slot;
 };
 XMPP::Message composePlain(const QString &caption, const QMap<int, XMPP::Reference> &uploads,
-                           const QList<Placement> &positions, bool sfsOnly);
+                           const QList<Placement> &positions, const XMPP::Features &peer = { });
 
 // Stable protocol order: file references, then SFS, then remaining HTTP(S) OOB.
 // Does not infer body ranges or apply presentation filtering.

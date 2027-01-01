@@ -383,7 +383,7 @@ private slots:
         media.sources       = QStringList { url };
         Reference ref(Reference::Data, url);
         ref.setMediaSharing(media);
-        const auto sent = MessageFileShares::composePlain("ABC", { { 0, ref } }, { { 1, 0 }, { 2, 0 } }, false);
+        const auto sent = MessageFileShares::composePlain("ABC", { { 0, ref } }, { { 1, 0 }, { 2, 0 } });
         Message    restored;
         restored.setBody(sent.body());
         HistoryMessageExtras::restore(HistoryMessageExtras::encode(sent), restored);

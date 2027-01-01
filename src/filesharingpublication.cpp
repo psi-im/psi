@@ -2,15 +2,16 @@
 #include "filesharingpublication.h"
 #include "aesgcmurl.h"
 #include "filesourceselector.h"
+#include "messagefileshares.h"
 #include <QFile>
 #include <QFileInfo>
 #include <QMimeDatabase>
-#include <algorithm>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QPointer>
 #include <QTimer>
 #include <QUuid>
+#include <algorithm>
 #include <iris/httpfileupload.h>
 #include <iris/jingle-ft.h>
 #include <iris/jingle-pub.h>
@@ -36,7 +37,7 @@ static XMPP::Jingle::JinglePub registerFile(XMPP::Client *client, const XMPP::Ji
             return {};
         publication.setId(QStringLiteral("psi-omemo-") + QString::fromLatin1(omemoId.toHex()));
     } else {
-        publication.setId(QStringLiteral("psi-file-") + file.computedHashes().first().toString());
+        publication.setId(MessageFileShares::plainPublicationId(file.computedHashes().first()));
         manager->unregisterPublishedSession(publication.id());
     }
     QDomDocument doc;

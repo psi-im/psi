@@ -330,7 +330,7 @@ static void indexUrl(Owners &owners, const QString &url, int owner)
 }
 
 XMPP::Message composePlain(const QString &caption, const QMap<int, XMPP::Reference> &uploads,
-                           const QList<Placement> &positions, bool sfsOnly)
+                           const QList<Placement> &positions, const XMPP::Features &peer)
 {
     using namespace XMPP::StatelessFileSharing;
     XMPP::Message message;
@@ -342,10 +342,24 @@ XMPP::Message composePlain(const QString &caption, const QMap<int, XMPP::Referen
     QMap<int, QString> targets;
     XMPP::UrlList      oob;
     QSet<QString>      seen;
+    QSet<int>          complete;
     for (auto it = uploads.cbegin(); it != uploads.cend(); ++it) {
         const auto media = it->mediaSharing();
+        const auto hashes = media.file.computedHashes();
         Sources    sources;
         for (const auto &uri : media.sources) {
+            // Plain publication adds this URI only after session registration.
+            // Preserve the advertised room occupant address in anonymous MUC.
+            const auto suffix = QStringLiteral("?jingle-ft");
+            if (!hashes.isEmpty() && uri.startsWith(QLatin1String("xmpp:")) && uri.endsWith(suffix)) {
+                XMPP::Jingle::JinglePub pub;
+                pub.setFrom(XMPP::Jid(uri.mid(5, uri.size() - 5 - suffix.size())));
+                pub.setId(plainPublicationId(hashes.first()));
+                pub.addDescription(XMPP::Jingle::FileTransfer::NS);
+                if (pub.isValid())
+                    sources.add(Source::fromJinglePub(pub));
+                continue;
+            }
             const auto url = QUrl(uri, QUrl::StrictMode);
             if (!httpLink(uri).isValid())
                 continue;
@@ -358,11 +372,9 @@ XMPP::Message composePlain(const QString &caption, const QMap<int, XMPP::Referen
             sources.add(Source::fromUrl(url));
         }
         // SIMS and SFS must have a strong common identity for coalescing.
-        const auto hashes = media.file.computedHashes();
-        if (sources.isEmpty() || !httpLink(it->uri()).isValid()
-            || std::none_of(hashes.cbegin(), hashes.cend(), [](const XMPP::Hash &hash) {
-                   return hash.type() != XMPP::Hash::Sha1 && !hash.data().isEmpty();
-               }))
+        if (sources.isEmpty() || std::none_of(hashes.cbegin(), hashes.cend(), [](const XMPP::Hash &hash) {
+                return hash.type() != XMPP::Hash::Sha1 && !hash.data().isEmpty();
+            }))
             continue;
         FileSharing sharing;
         sharing.setId(QString::number(it.key() + 1));
@@ -371,7 +383,10 @@ XMPP::Message composePlain(const QString &caption, const QMap<int, XMPP::Referen
         sharing.setSources(sources);
         if (sharing.isValid()) {
             message.addFileSharing(sharing);
-            targets.insert(it.key(), QUrl(it->uri()).toString(QUrl::FullyEncoded));
+            if (httpLink(it->uri()).isValid())
+                targets.insert(it.key(), QUrl(it->uri()).toString(QUrl::FullyEncoded));
+            if (sources.items().size() == media.sources.size())
+                complete.insert(it.key());
         }
     }
 
@@ -394,12 +409,17 @@ XMPP::Message composePlain(const QString &caption, const QMap<int, XMPP::Referen
         body += text;
         const int start = points;
         points += text.toUcs4().size();
-        if (targets.contains(slot) && owners.value(text, -1) == slot)
+        const bool positioned = targets.contains(slot) && owners.value(text, -1) == slot;
+        if (positioned)
             ranges.append({ start, points });
         if (!placed.contains(slot)) {
             // Psi references use inclusive UTF-16. Repeats only need a fallback.
             ref.setRange(begin, body.size() - 1);
-            references.append(ref);
+            // Prefer SFS even for dual-capable resources. Rooms and bare
+            // JIDs have no single capability set. Keep SIMS for them and
+            // whenever it carries an extra source or the only position.
+            if (!peer.test(NS) || !complete.contains(slot) || !positioned)
+                references.append(ref);
             placed.insert(slot);
         }
     };
@@ -425,7 +445,7 @@ XMPP::Message composePlain(const QString &caption, const QMap<int, XMPP::Referen
     }
     message.setBody(body);
     message.setUrlList(oob);
-    message.setReferences(sfsOnly && targets.size() == uploads.size() ? QList<XMPP::Reference>() : references);
+    message.setReferences(references);
     if (!ranges.isEmpty())
         message.setFallbacks({ { NS, ranges, { } } });
     return message;
