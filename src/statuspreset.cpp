@@ -135,6 +135,20 @@ void StatusPreset::filterStatus()
     }
 }
 
+QString StatusPreset::defaultKey(XMPP::Status::Type type)
+{
+    return QStringLiteral("options.status.default-presets.") + XMPP::Status(type).typeString();
+}
+
+StatusPreset StatusPreset::defaultFor(OptionsTree *options, XMPP::Status::Type type)
+{
+    const auto   name = options->getOption(defaultKey(type), QString()).toString();
+    StatusPreset preset;
+    if (!name.isEmpty())
+        preset.fromOptions(options, name);
+    return !preset.name().isEmpty() && preset.status() == type ? preset : StatusPreset();
+}
+
 void StatusPreset::toOptions(OptionsTree *o)
 {
     QString base = o->mapPut("options.status.presets", name());

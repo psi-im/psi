@@ -51,6 +51,8 @@ signals:
     void statusPresetDialogForced(const QString &presetName);
 
 private:
+    void applyPreset(const class StatusPreset &);
+    void selectStatus(XMPP::Status::Type, bool forceDialog);
     // It is empty here, because in global menu we'll use global action, but for account menu we'll create new action
     virtual void addChoose()    = 0;
     virtual void addReconnect() = 0;

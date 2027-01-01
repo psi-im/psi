@@ -51,6 +51,9 @@ public:
     void               clearPriority();
     void               filterStatus();
 
+    static QString      defaultKey(XMPP::Status::Type);
+    static StatusPreset defaultFor(OptionsTree *, XMPP::Status::Type);
+
     void        toOptions(OptionsTree *o);
     void        fromOptions(OptionsTree *o, QString name);
     QDomElement toXml(QDomDocument &) const;

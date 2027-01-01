@@ -7,15 +7,21 @@
 #include "psioptions.h"
 #include "ui_opt_statusgeneral.h"
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QMessageBox>
 
 class OptStatusGeneralUI : public QWidget, public Ui::OptStatusGeneral {
 public:
+    QCheckBox            *useDefault;
     PresetPresenceEditor *presence;
     OptStatusGeneralUI() : QWidget()
     {
         setupUi(this);
+        useDefault = new QCheckBox(OptionsTabStatusGeneral::tr("Use by default for this status"), gbSelectedPreset);
+        useDefault->setToolTip(OptionsTabStatusGeneral::tr(
+            "Apply immediately when selecting this status. Right-click the status to edit before applying."));
+        verticalLayout_3->insertWidget(verticalLayout_3->indexOf(te_sp), useDefault);
         presence = new PresetPresenceEditor(gbSelectedPreset);
         verticalLayout_3->insertWidget(verticalLayout_3->indexOf(te_sp) + 1, presence);
     }
@@ -110,6 +116,10 @@ void OptionsTabStatusGeneral::applyOptions()
         o->removeOption(key, true);
     }
 
+    o->removeOption("options.status.default-presets", true);
+    for (auto it = defaults.cbegin(); it != defaults.cend(); ++it)
+        o->setOption(StatusPreset::defaultKey(it.key()), it.value());
+
     // Recreate presets considering order from list widget
     for (int i = 0; i < d->lw_presets->count(); i++) {
         QListWidgetItem *item = d->lw_presets->item(i);
@@ -145,12 +155,15 @@ void OptionsTabStatusGeneral::restoreOptions()
     // TODO: Restore function is calling 3 times! Do something with it! Or maybe it's normal?
     d->lw_presets->clear();
     presets.clear();
+    defaults.clear();
 
     const auto &names = o->mapKeyList("options.status.presets", true);
     for (const QVariant &name : names) {
         StatusPreset sp;
         sp.fromOptions(o, name.toString());
         sp.filterStatus();
+        if (o->getOption(StatusPreset::defaultKey(sp.status()), QString()).toString() == sp.name())
+            defaults.insert(sp.status(), sp.name());
 
         presets[name.toString()] = sp;
 #ifdef Q_OS_MACOS
@@ -162,6 +175,7 @@ void OptionsTabStatusGeneral::restoreOptions()
         d->lw_presets->addItem(item);
     }
 
+    updateDefaultMarkers();
     cleanupSelectedPresetGroup();
     switchPresetMode(false);
 
@@ -207,6 +221,7 @@ void OptionsTabStatusGeneral::loadStatusPreset()
 
     StatusPreset preset = presets[item->text()];
     preset.filterStatus();
+    d->useDefault->setChecked(!preset.name().isEmpty() && defaults.value(preset.status()) == preset.name());
     d->presence->setValue(preset.presence);
     d->le_spName->setText(preset.name());
     d->le_spName->home(false);
@@ -235,6 +250,9 @@ void OptionsTabStatusGeneral::saveStatusPreset()
     sp.setPriority(d->le_sp_priority->text());
     sp.setStatus(d->cb_sp_status->status());
     sp.filterStatus();
+    const auto oldStatus = presets.value(oldName).status();
+    if (defaults.value(oldStatus) == oldName && !oldName.isEmpty())
+        defaults.remove(oldStatus);
     if (oldName != sp.name()) {
         presets.remove(oldName);
         item->setText(sp.name());
@@ -242,7 +260,21 @@ void OptionsTabStatusGeneral::saveStatusPreset()
 #ifndef Q_OS_MACOS
     item->setIcon(PsiIconset::instance()->status(sp.status()).icon());
 #endif
+    if (d->useDefault->isChecked())
+        defaults.insert(sp.status(), sp.name());
     presets[sp.name()] = sp;
+    updateDefaultMarkers();
+}
+
+void OptionsTabStatusGeneral::updateDefaultMarkers()
+{
+    auto *d = static_cast<OptStatusGeneralUI *>(w);
+    for (int i = 0; i < d->lw_presets->count(); ++i) {
+        auto *item = d->lw_presets->item(i);
+        auto  font = item->font();
+        font.setBold(defaults.value(presets.value(item->text()).status()) == item->text());
+        item->setFont(font);
+    }
 }
 
 void OptionsTabStatusGeneral::newStatusPreset()
@@ -266,6 +298,9 @@ void OptionsTabStatusGeneral::deleteStatusPreset()
         return;
 
     QListWidgetItem *item = d->lw_presets->takeItem(current);
+    const auto       type = presets.value(item->text()).status();
+    if (!item->text().isEmpty() && defaults.value(type) == item->text())
+        defaults.remove(type);
     presets.remove(item->text());
 
     // select a new entry if possible
@@ -318,6 +353,7 @@ void OptionsTabStatusGeneral::editStatusPreset()
 void OptionsTabStatusGeneral::cleanupSelectedPresetGroup()
 {
     OptStatusGeneralUI *d = static_cast<OptStatusGeneralUI *>(w);
+    d->useDefault->setChecked(false);
     d->presence->setValue({ });
     d->le_spName->setText("");
     d->te_sp->setPlainText("");

@@ -167,6 +167,12 @@ void StatusMenu::presetActivated()
     PsiOptions  *o      = PsiOptions::instance();
     StatusPreset preset;
     preset.fromOptions(o, name);
+    applyPreset(preset);
+}
+
+void StatusMenu::applyPreset(const StatusPreset &preset)
+{
+    auto *o = PsiOptions::instance();
     if (preset.name().isEmpty())
         return;
     const bool   withPriority = preset.priority().hasValue();
@@ -200,7 +206,18 @@ void StatusMenu::statusActivated()
 {
     QAction           *action = static_cast<QAction *>(sender());
     XMPP::Status::Type status = actionStatus(action);
-    emit               statusSelected(status, false);
+    selectStatus(status, false);
+}
+
+void StatusMenu::selectStatus(XMPP::Status::Type status, bool forceDialog)
+{
+    const auto preset = StatusPreset::defaultFor(PsiOptions::instance(), status);
+    if (preset.name().isEmpty())
+        emit statusSelected(status, forceDialog);
+    else if (forceDialog)
+        emit statusPresetDialogForced(preset.name());
+    else
+        applyPreset(preset);
 }
 
 bool StatusMenu::eventFilter(QObject *obj, QEvent *event)
@@ -213,7 +230,7 @@ bool StatusMenu::eventFilter(QObject *obj, QEvent *event)
         if (action && e->button() == Qt::RightButton) {
             if (!action->property("type").isNull()) {
                 XMPP::Status::Type status = actionStatus(action);
-                emit               statusSelected(status, true);
+                selectStatus(status, true);
                 return true;
             } else if (!action->property("preset").isNull()) {
                 QString presetName = action->property("preset").toString();
