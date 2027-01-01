@@ -32,13 +32,8 @@ class Jid;
 class AddUserDlg : public QDialog, public Ui::AddUser {
     Q_OBJECT
 public:
-    AddUserDlg(const QStringList &services, const QStringList &names, const QStringList &groups, PsiAccount *);
-    AddUserDlg(const XMPP::Jid &jid, const QString &nick, const QString &group, const QStringList &groups,
-               PsiAccount *);
+    AddUserDlg(PsiAccount *, const XMPP::Jid &jid, const QString &nick, const QString &group);
     ~AddUserDlg();
-
-signals:
-    void add(const XMPP::Jid &, const QString &, const QStringList &, bool authReq);
 
 private slots:
     void ok();
@@ -55,7 +50,7 @@ private slots:
     void jid_Changed();
 
 private:
-    void init(const QStringList &groups, PsiAccount *);
+    void setAccount(PsiAccount *);
     class Private;
     Private *d;
 

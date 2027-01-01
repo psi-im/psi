@@ -25,9 +25,11 @@
 #include "iris/xmpp_client.h"
 #include "iris/xmpp_tasks.h"
 #include "iris/xmpp_vcard4.h"
+#include "jidutil.h"
 #include "psiaccount.h"
 #include "psiiconset.h"
 #include "tasklist.h"
+#include "userlist.h"
 #include "vcardfactory.h"
 
 #include <QCheckBox>
@@ -36,91 +38,44 @@
 #include <QLayout>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QPointer>
 #include <QPushButton>
 #include <QStringList>
+#include <utility>
 
 class AddUserDlg::Private {
 public:
-    Private() = default;
-
-    PsiAccount *pa    = nullptr;
-    BusyWidget *busy  = nullptr;
-    JT_Gateway *jt    = nullptr;
-    TaskList   *tasks = nullptr;
-
-    QStringList services;
+    PsiAccount           *pa = nullptr;
+    QPointer<JT_Gateway>  jt;
+    TaskList              tasks;
 };
 
-AddUserDlg::AddUserDlg(const QStringList &services, const QStringList &names, const QStringList &groups,
-                       PsiAccount *pa) : QDialog(nullptr)
-{
-    init(groups, pa);
-    d->services = services;
-
-    cb_service->setItemIcon(0, IconsetFactory::icon("psi/xmpp").icon());
-    QStringList::ConstIterator it1 = services.begin();
-    QStringList::ConstIterator it2 = names.begin();
-    for (; it1 != services.end(); ++it1, ++it2)
-        cb_service->addItem(PsiIconset::instance()->status(*it1, STATUS_ONLINE).icon(), *it2);
-    connect(cb_service, SIGNAL(activated(int)), SLOT(serviceActivated(int)));
-
-    connect(le_transPrompt, SIGNAL(textChanged(const QString &)), SLOT(le_transPromptChanged(const QString &)));
-    pb_transGet->setEnabled(false);
-}
-
-AddUserDlg::AddUserDlg(const XMPP::Jid &jid, const QString &nick, const QString &group, const QStringList &groups,
-                       PsiAccount *pa)
-{
-    init(groups, pa);
-
-    le_jid->setText(jid.full()); // TODO: do we want to encourage adding jids with resource?
-    le_nick->setText(nick);
-
-    QStringList suggestedGroups = groups.filter(group, Qt::CaseInsensitive);
-    if (suggestedGroups.size() > 0) {
-        cb_group->lineEdit()->setText(suggestedGroups[0]);
-    } else {
-        cb_group->lineEdit()->setText(group);
-    }
-
-    QSize s(tb_info->width(), w_serviceTranslation->sizeHint().height());
-    w_serviceTranslation->hide();
-    w_serviceTranslation->setEnabled(false);
-    tb_info->hide();
-
-    resize(size() - s);
-}
-
-void AddUserDlg::init(const QStringList &groups, PsiAccount *pa)
+AddUserDlg::AddUserDlg(PsiAccount *pa, const XMPP::Jid &jid, const QString &nick, const QString &group) :
+    d(new Private)
 {
     setupUi(this);
     setModal(false);
     setAttribute(Qt::WA_DeleteOnClose);
-    d     = new Private;
-    d->pa = pa;
-    lb_ident->setAccount(pa);
-    d->pa->dialogRegister(this);
-    d->jt    = nullptr;
-    d->tasks = new TaskList;
-    connect(d->tasks, SIGNAL(started()), busy, SLOT(start()));
-    connect(d->tasks, SIGNAL(finished()), busy, SLOT(stop()));
+    connect(&d->tasks, &TaskList::started, busy, &BusyWidget::start);
+    connect(&d->tasks, &TaskList::finished, busy, &BusyWidget::stop);
 
     setWindowTitle(CAP(windowTitle()));
     setWindowIcon(IconsetFactory::icon("psi/addContact").icon());
     setWindowFlags(Qt::Dialog | Qt::WindowTitleHint | Qt::WindowMinimizeButtonHint | Qt::WindowCloseButtonHint
                    | Qt::CustomizeWindowHint);
 
-    d->busy = busy;
+    cb_ident->setController(pa->psi());
+    connect(cb_ident, &AccountsComboBox::senderAvailable, pb_add, &QWidget::setEnabled);
+    connect(cb_ident, &AccountsComboBox::senderAvailable, w_serviceTranslation, &QWidget::setEnabled);
+    connect(cb_ident, &AccountsComboBox::senderAvailable, this, &AddUserDlg::jid_Changed);
+    cb_ident->setSendingAccount(pa);
+    connect(cb_ident, qOverload<PsiAccount *>(&AccountsComboBox::activated), this, &AddUserDlg::setAccount);
+    setAccount(pa);
 
-    QString str = tr("<None>");
-    cb_group->addItem(str);
-    QStringList temp = groups;
-    temp.sort();
-    cb_group->addItems(temp);
-    str = tr("Hidden");
-    if (!groups.contains(str)) {
-        cb_group->addItem(str);
-    }
+    cb_service->setItemIcon(0, IconsetFactory::icon("psi/xmpp").icon());
+    connect(cb_service, SIGNAL(activated(int)), SLOT(serviceActivated(int)));
+    connect(le_transPrompt, SIGNAL(textChanged(const QString &)), SLOT(le_transPromptChanged(const QString &)));
+    pb_transGet->setEnabled(false);
 
     pb_add->setDefault(true);
     connect(pb_add, SIGNAL(clicked()), SLOT(ok()));
@@ -135,12 +90,61 @@ void AddUserDlg::init(const QStringList &groups, PsiAccount *pa)
     ck_authreq->setChecked(true);
     ck_close->setChecked(true);
 
+    if (!jid.isEmpty()) {
+        le_jid->setText(jid.full());
+        le_nick->setText(nick);
+        if (!group.isEmpty()) {
+            const int index = cb_group->findText(group, Qt::MatchContains);
+            cb_group->setEditText(index < 0 ? group : cb_group->itemText(index));
+        }
+        QSize s(tb_info->width(), w_serviceTranslation->sizeHint().height());
+        w_serviceTranslation->hide();
+        tb_info->hide();
+        resize(size() - s);
+    }
     le_jid->setFocus();
+}
+
+void AddUserDlg::setAccount(PsiAccount *pa)
+{
+    if (!pa) {
+        reject();
+        return;
+    }
+    if (pa == d->pa)
+        return;
+    if (d->pa) {
+        serviceActivated(0);
+        cb_service->setEnabled(true);
+        le_transPrompt->setEnabled(true);
+        lb_transDesc->clear();
+        d->pa->dialogUnregister(this);
+    }
+    d->pa = pa;
+    pa->dialogRegister(this);
+
+    while (cb_service->count() > 1)
+        cb_service->removeItem(1);
+    QStringList groups;
+    for (const auto *user : std::as_const(*pa->userList())) {
+        if (user->isTransport()) {
+            const auto address = user->jid().full();
+            cb_service->addItem(PsiIconset::instance()->status(address, STATUS_ONLINE).icon(),
+                                JIDUtil::nickOrJid(user->name(), address), address);
+        }
+        groups.append(user->groups());
+    }
+    groups.removeDuplicates();
+    groups.sort();
+    cb_group->clear();
+    cb_group->addItem(tr("<None>"));
+    cb_group->addItems(groups);
+    if (!groups.contains(tr("Hidden")))
+        cb_group->addItem(tr("Hidden"));
 }
 
 AddUserDlg::~AddUserDlg()
 {
-    delete d->tasks;
     d->pa->dialogUnregister(this);
     delete d;
 }
@@ -157,7 +161,7 @@ void AddUserDlg::cancel()
 
 void AddUserDlg::ok()
 {
-    if (!d->pa->checkConnected()) {
+    if (cb_ident->currentIndex() < 0 || !d->pa->checkConnected()) {
         return;
     }
 
@@ -179,7 +183,7 @@ void AddUserDlg::ok()
         list += gname;
     }
 
-    emit add(jid(), le_nick->text(), list, ck_authreq->isChecked());
+    d->pa->dj_add(jid(), le_nick->text(), list, ck_authreq->isChecked());
 
     QMessageBox::information(this, tr("Add User: Success"), tr("Added %1 to your roster.").arg(jid().full()));
     le_jid->setText("");
@@ -197,22 +201,16 @@ void AddUserDlg::serviceActivated(int x)
     if (d->jt) {
         delete d->jt;
         d->jt = nullptr;
-        d->busy->stop();
     }
     gb_trans->setEnabled(false);
     le_transPrompt->setText("");
 
-    // XMPP entry
-    if (x == 0)
-        return;
-    --x;
-
-    if (x >= 0 && x < int(d->services.count())) {
+    if (x > 0 && x < cb_service->count()) {
         d->jt = new JT_Gateway(d->pa->client()->rootTask());
         connect(d->jt, SIGNAL(finished()), SLOT(jt_getFinished()));
-        d->jt->get(Jid(d->services[x]));
+        d->jt->get(Jid(cb_service->itemData(x).toString()));
+        d->tasks.append(d->jt);
         d->jt->go(true);
-        d->tasks->append(d->jt);
     }
 }
 
@@ -226,9 +224,9 @@ void AddUserDlg::getTransID()
 
     d->jt = new JT_Gateway(d->pa->client()->rootTask());
     connect(d->jt, SIGNAL(finished()), SLOT(jt_setFinished()));
-    d->jt->set(Jid(d->services[cb_service->currentIndex() - 1]), le_transPrompt->text());
+    d->jt->set(Jid(cb_service->currentData().toString()), le_transPrompt->text());
+    d->tasks.append(d->jt);
     d->jt->go(true);
-    d->tasks->append(d->jt);
 }
 
 void AddUserDlg::jt_getFinished()
@@ -307,8 +305,8 @@ void AddUserDlg::getVCardActivated()
 void AddUserDlg::resolveNickActivated()
 {
     auto *jt = VCardFactory::instance()->getVCard(d->pa, jid());
-    connect(jt, &VCardRequest::finished, this, [this, jt]() {
-        if (!jt->success()) {
+    connect(jt, &VCardRequest::finished, this, [this, jt, account = d->pa]() {
+        if (account != d->pa || !jt->success() || jt->jid().bare() != jid().bare()) {
             return;
         }
         auto vcard = jt->vcard();
@@ -348,7 +346,7 @@ void AddUserDlg::resolveNickActivated()
  */
 void AddUserDlg::jid_Changed()
 {
-    bool enableVCardButtons = jid().isValid();
+    bool enableVCardButtons = cb_ident->currentIndex() >= 0 && jid().isValid();
     tb_vCard->setEnabled(enableVCardButtons);
     tb_resolveNick->setEnabled(enableVCardButtons);
 }
