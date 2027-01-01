@@ -2,7 +2,9 @@
 #pragma once
 
 #include "chatreply.h"
+#include "messagefileshares.h"
 #include <iris/xmpp_forwarding.h>
+#include <iris/xmpp_htmlelement.h>
 #include <QCoreApplication>
 
 namespace MessageForward {
@@ -41,9 +43,32 @@ inline QString plainText(const XMPP::Message &message)
     return text;
 }
 
+inline bool restricted(const XMPP::Message &message)
+{
+    return message.processingHints().testFlag(XMPP::Message::NoCopy)
+        || message.decryptionFailure() != XMPP::Message::DecryptionFailure::None
+        || MessageFileShares::requiresEncryption(message)
+        || MessageFileShares::containsKey(message.body(message.lang()))
+        || (message.containsHTML() && MessageFileShares::containsKey(message.html().toString("span")))
+        || (MessageFileShares::hasFileShares(message) && !MessageFileShares::collect(message).files.isEmpty());
+}
+
+// Null asks the renderer for visible text only. A non-null empty value
+// explicitly forbids forwarding, including any nested preview.
+inline QString sourceText(const XMPP::Message &message, bool filtered, bool rich)
+{
+    if (filtered || restricted(message) || (hasQuote(message) && restricted(message.forwarded().message())))
+        return QStringLiteral("");
+    if (rich)
+        return {};
+    return hasQuote(message) ? plainText(message) : messageReplyBody(message);
+}
+
 inline XMPP::Message compose(const XMPP::Jid &to, const XMPP::Jid &from, const QString &originalId,
                              const QString &text, const QDateTime &timestamp, bool structured)
 {
+    if (text.trimmed().isEmpty() || MessageFileShares::containsKey(text))
+        return {};
     XMPP::Message original;
     original.setFrom(from);
     original.setId(originalId);

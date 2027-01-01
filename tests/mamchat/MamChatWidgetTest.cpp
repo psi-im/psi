@@ -1370,6 +1370,51 @@ private slots:
         QCOMPARE(roomModerated.size(), 2);
     }
 
+    void forwardSelectionTracksExactRevision_data()
+    {
+        QTest::addColumn<bool>("edit");
+        QTest::newRow("correction") << true;
+        QTest::newRow("retraction") << false;
+    }
+
+    void forwardSelectionTracksExactRevision()
+    {
+        MamChatWidget chat;
+        chat.resize(550, 350);
+        chat.setHistoryLoading(true);
+        auto original = message("source", "rendered");
+        const auto text = QString::fromUtf8("  🦊  code\n\n  ");
+        original.setForwardSource(text);
+        chat.appendMessage(original);
+        chat.show();
+        QTRY_VERIFY(chat.itemWidget(0));
+        auto *row = chat.itemWidget(0);
+        QContextMenuEvent event(QContextMenuEvent::Mouse, QPoint(3, 3), row->mapToGlobal(QPoint(3, 3)));
+        QApplication::sendEvent(row, &event);
+        auto *menu = chat.findChild<QMenu *>("mamMessageContextMenu");
+        QVERIFY(menu);
+        auto *action = menu->findChild<QAction *>("mamForwardMessage");
+        QVERIFY(action && action->isEnabled());
+        QSignalSpy spy(&chat, &MamChatWidget::forwardMessageRequested);
+        action->trigger();
+        QCOMPARE(spy.size(), 1);
+        const auto selection = spy.first().first().value<ForwardSelection>();
+        QCOMPARE(selection.text, text);
+        QVERIFY(selection.current());
+        QFETCH(bool, edit);
+        if (edit) {
+            auto corrected = message("revision", "updated");
+            corrected.setReplaceId("source");
+            chat.appendMessage(corrected);
+        } else {
+            MessageView retract(MessageView::MessageRetraction);
+            retract.setRetractionId("source");
+            chat.appendMessage(retract);
+        }
+        QVERIFY(!selection.current());
+        delete menu;
+    }
+
     void forwardEmoteKeepsOriginalTextWithoutRosterAlias()
     {
         MamChatWidget chat;
@@ -1391,9 +1436,9 @@ private slots:
         QSignalSpy forwarded(&chat, &MamChatWidget::forwardMessageRequested);
         forward->trigger();
         QCOMPARE(forwarded.size(), 1);
-        QCOMPARE(forwarded.first().at(2).toString(), QString("/me waves"));
-        QCOMPARE(forwarded.first().at(3).toDateTime(), original.dateTime());
-        QVERIFY(forwarded.first().at(4).toBool());
+        QCOMPARE(forwarded.first().first().value<ForwardSelection>().text, QString("/me waves"));
+        QCOMPARE(forwarded.first().first().value<ForwardSelection>().timestamp, original.dateTime());
+        QVERIFY(forwarded.first().first().value<ForwardSelection>().local);
         delete menu;
     }
 
@@ -1467,11 +1512,11 @@ private slots:
         QSignalSpy forwarded(&chat, &MamChatWidget::forwardMessageRequested);
         menu->findChild<QAction *>("mamForwardMessage")->trigger();
         QCOMPARE(forwarded.size(), 1);
-        QCOMPARE(forwarded.first().at(0).toString(), original.messageId());
-        QCOMPARE(forwarded.first().at(1).toString(), reply.to);
-        QCOMPARE(forwarded.first().at(2).toString(), reply.text);
-        QCOMPARE(forwarded.first().at(3).toDateTime(), original.dateTime());
-        QCOMPARE(forwarded.first().at(4).toBool(), original.isLocal());
+        QCOMPARE(forwarded.first().first().value<ForwardSelection>().messageId, original.messageId());
+        QCOMPARE(forwarded.first().first().value<ForwardSelection>().sender, reply.to);
+        QCOMPARE(forwarded.first().first().value<ForwardSelection>().text, reply.text);
+        QCOMPARE(forwarded.first().first().value<ForwardSelection>().timestamp, original.dateTime());
+        QCOMPARE(forwarded.first().first().value<ForwardSelection>().local, original.isLocal());
         menu->findChild<QAction *>("mamSelectMessage")->trigger();
         QCOMPARE(chat.selectedMessageCount(), 1);
         delete menu;
@@ -9695,6 +9740,8 @@ private slots:
         for (int i = 1; i <= 400; ++i) {
             auto view = message(QString::number(i), i == 1 ? QStringLiteral("unique needle")
                                                           : QStringLiteral("ordinary text"), i);
+            if (i == 1)
+                view.setForwardSource("  unique needle  ");
             stored.insert(i, view);
             quint64 revision = 0;
             const auto key = chat.appendMessage(view, &revision);
@@ -9714,6 +9761,7 @@ private slots:
         QCOMPARE(chat.currentSearchIndex(), 0);
         QTRY_VERIFY(!chat.historySource().rows().first().payloadEvicted);
         QCOMPARE(chat.historySource().rows().first().message.text(), QStringLiteral("unique needle"));
+        QCOMPARE(chat.historySource().rows().first().message.forwardSource(), QString("  unique needle  "));
         QVERIFY(maxBatch <= 40);
         chat.clearTextSearch();
         chat.scrollToEnd();

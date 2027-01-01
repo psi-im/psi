@@ -113,6 +113,8 @@ public:
     bool hasReplyFallback() const;
 
     Type type() const { return _type; }
+    const QString &forwardSource() const { return payload_ ? payload_->forwardSource : emptyString(); }
+    void setForwardSource(const QString &source) { payload().forwardSource = source; }
     const QString &text() const { return payload_ ? payload_->text : emptyString(); }
     void setText(const QString &text) { payload().text = text; }
     const QString &userText() const { return payload_ ? payload_->userText : emptyString(); }
@@ -262,7 +264,7 @@ private:
         bool hasFallback = false;
     };
     struct Payload : QSharedData {
-        QString text, userText;
+        QString text, userText, forwardSource;
         QList<FileSharingItem *> references;
         QSharedDataPointer<ReplyData> reply;
         QSharedPointer<const ChatReply> forwarded;

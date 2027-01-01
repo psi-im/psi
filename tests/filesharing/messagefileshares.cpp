@@ -689,6 +689,9 @@ private slots:
         Message incoming;
         incoming.setReferences({ XMPP::Reference(XMPP::Reference::Data, address) });
         QVERIFY(MessageFileShares::requiresEncryption(incoming));
+        incoming.setBody("caption");
+        QVERIFY(MessageFileShares::requiresEncryption(incoming));
+        QVERIFY(MessageFileShares::containsKey("caption\n" + address));
         Message plain;
         plain.setBody("https://files.example.org/file");
         QVERIFY(!MessageFileShares::requiresEncryption(plain));

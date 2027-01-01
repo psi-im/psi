@@ -1192,6 +1192,7 @@ void ChatDlg::appendMessage(const Message &m, bool local, qint64 historyId, cons
     mv.setReplaceId(dm.replaceId());
     account()->psi()->fileSharingManager()->fillMessageView(mv, dm, account());
     mv.setReplyMetadata(dm);
+    mv.setForwardSource(MessageForward::sourceText(dm, content.changedByFilter, content.renderHtml));
 
     dispatchMessage(mv, delivery);
     emit messageAppended(body, chatTimeline());

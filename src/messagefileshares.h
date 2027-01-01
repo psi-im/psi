@@ -15,6 +15,12 @@
 // unrelated to attaching one message to another (XEP-0367).
 namespace MessageFileShares {
 // An aesgcm URL contains the decryption key and must never be sent in clear.
+inline bool containsKey(const QString &text)
+{
+    return text.contains(QLatin1String("aesgcm://"), Qt::CaseInsensitive)
+        || text.contains(QLatin1String("?jingle;id=psi-omemo-"), Qt::CaseInsensitive);
+}
+
 bool requiresEncryption(const XMPP::Message &message);
 
 QList<QByteArray> omemoPublicationIds(const XMPP::Message &message, const XMPP::Jid &publisher);

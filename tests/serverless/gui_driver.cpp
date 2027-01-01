@@ -1410,7 +1410,7 @@ public:
                     continue;
                 chat = widget;
                 if (qEnvironmentVariableIsSet("PSI_UI_FORWARD") && !omemoBarrier("forward-plain-done")) {
-                    probeForward(alice, false, peer, QStringLiteral("forward-plain-source"));
+                    probeForward(alice, false, peer, QStringLiteral("forward-plain-source  🦊"));
                     return;
                 }
                 auto *menu = encryptionMenu(chat);

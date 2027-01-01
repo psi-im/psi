@@ -5710,7 +5710,7 @@ void PsiAccount::dj_sendMessage(Message &m, bool log)
 }
 
 void PsiAccount::sendForwardedMessage(const Jid &to, const Jid &from, const QString &originalId, const QString &text,
-                                      const QDateTime &timestamp)
+                                      const QDateTime &timestamp, std::function<bool()> current)
 {
     if (text.isEmpty() || !to.isValid() || to.isEmpty() || !isAvailable())
         return;
@@ -5723,9 +5723,16 @@ void PsiAccount::sendForwardedMessage(const Jid &to, const Jid &from, const QStr
     const bool structured = d->client->capsManager()->features(peer).list().contains(QStringLiteral("urn:xmpp:forward:0"))
         && (method.isEmpty() || controller->fullContentAvailable(peer, method));
     auto message = MessageForward::compose(to, from, originalId, text, timestamp, structured);
+    if (message.isNull() || !current || !current())
+        return;
     message.setId(d->client->genUniqueId());
     message.setTimeStamp(QDateTime::currentDateTime());
-    sendMessageInternal(message, true, nullptr, method, true, {}, true);
+    auto valid = [this, to, peer, method, current] {
+        auto *controller = d->encryptionController;
+        return isAvailable() && current() && controller && controller->selectedMethod(to) == method
+            && controller->capabilityJid(to) == peer;
+    };
+    sendMessageInternal(message, true, nullptr, method, true, {}, valid);
 }
 
 void PsiAccount::sendRttMessage(const Jid &peer, const XMPP::Rtt::Packet &packet, const QString &methodId,
@@ -5809,7 +5816,7 @@ void PsiAccount::dj_sendMessage(Message &m, bool log, XMPP::EncryptedSession *se
 }
 
 void PsiAccount::sendMessageInternal(Message &m, bool log, XMPP::EncryptedSession *session, const QString &methodId,
-                                     bool allowTransientSession, const MessageEvent::Ptr &delivery, bool echoOnSuccess)
+                                     bool allowTransientSession, const MessageEvent::Ptr &delivery, std::function<bool()> forwardCurrent)
 {
     const bool protectedShare = MessageFileShares::requiresEncryption(m);
     if (protectedShare && methodId.isEmpty()) {
@@ -5864,21 +5871,24 @@ void PsiAccount::sendMessageInternal(Message &m, bool log, XMPP::EncryptedSessio
         }
     }
 
+    if (forwardCurrent && (!forwardCurrent() || MessageFileShares::requiresEncryption(m)))
+        return;
+
     if (!methodId.isEmpty()) {
         // The legacy OpenPGP chat path submits an already wrapped message
         // with no method ID. Never send plaintext for an explicit method.
-        sendEncryptedMessage(m, log, methodId, session, allowTransientSession, delivery, echoOnSuccess);
+        sendEncryptedMessage(m, log, methodId, session, allowTransientSession, delivery, forwardCurrent);
         return;
     }
 
     // Use the final body after outgoing plugins have transformed it.
     MessageFileShares::addMediaLinkOob(m);
     d->client->sendMessage(m);
-    finishSentMessage(m, log, {}, delivery, echoOnSuccess);
+    finishSentMessage(m, log, {}, delivery, forwardCurrent);
 }
 
 void PsiAccount::finishSentMessage(const Message &sent, bool log, const QString &ciphertextIdentity,
-                                   const MessageEvent::Ptr &delivery, bool echoOnSuccess)
+                                   const MessageEvent::Ptr &delivery, std::function<bool()> forwardCurrent)
 {
     const bool hasText = !sent.body().isEmpty() || MessageForward::hasQuote(sent);
     // Let the chat show whether this message actually went out encrypted.
@@ -5902,8 +5912,8 @@ void PsiAccount::finishSentMessage(const Message &sent, bool log, const QString 
         me->setTimeStamp(recorded.timeStamp());
         const AddressList al = sent.addresses();
         if (al.isEmpty()) {
-            logEvent(sent.to(), me, type, echoOnSuccess ? me : delivery);
-            if (echoOnSuccess) {
+            logEvent(sent.to(), me, type, forwardCurrent ? me : delivery);
+            if (forwardCurrent) {
                 if (auto *chat = findChatDialogEx(sent.to()))
                     chat->incomingMessage(recorded, RttDelivery::None, me);
             }
@@ -5952,7 +5962,7 @@ XMPP::EncryptedSession *PsiAccount::outgoingEncryptionSession(const QString &met
 
 void PsiAccount::sendEncryptedMessage(const Message &message, bool log, const QString &methodId,
                                       XMPP::EncryptedSession *session, bool allowTransientSession,
-                                      const MessageEvent::Ptr &delivery, bool echoOnSuccess)
+                                      const MessageEvent::Ptr &delivery, std::function<bool()> forwardCurrent)
 {
     const auto fail = [&](const QString &reason) {
         if (delivery)
@@ -6019,7 +6029,7 @@ void PsiAccount::sendEncryptedMessage(const Message &message, bool log, const QS
         session->close();
     const Jid  recipient       = sent.to();
     const auto finishEncrypted = [this, job, recipient, trustPeer, sent, log, methodId, sessionGuard,
-                                  boundToChatSession, delivery, echoOnSuccess, sendTimer] {
+                                  boundToChatSession, delivery, forwardCurrent, sendTimer] {
         qCDebug(chatSendTiming) << "encryptAndSendMs" << sendTimer.elapsed();
         // The Client convenience API consumes the encryption result before
         // notifying this caller. Success means encryption, not delivery.
@@ -6027,7 +6037,7 @@ void PsiAccount::sendEncryptedMessage(const Message &message, bool log, const QS
         if (job->success()) {
             finishSentMessage(sent, log,
                               HistoryArchive::ciphertextIdentity(job->metadata().methodId,
-                                                                 job->metadata().ciphertextFingerprint), delivery, echoOnSuccess);
+                                                                 job->metadata().ciphertextFingerprint), delivery, forwardCurrent);
             return;
         }
 
@@ -6044,7 +6054,7 @@ void PsiAccount::sendEncryptedMessage(const Message &message, bool log, const QS
             // Reuse the filtered stanza and its original echo. Sending through
             // the composer again would also consume the user's next draft.
             const auto resume = [account = QPointer<PsiAccount>(this), chat = QPointer<ChatDlg>(parent),
-                                 sent, log, methodId, sessionGuard, boundToChatSession, delivery, trustPeer, echoOnSuccess] {
+                                 sent, log, methodId, sessionGuard, boundToChatSession, delivery, trustPeer, forwardCurrent] {
                 if (!account || !account->d->encryptionController)
                     return false;
                 const bool changed = delivery
@@ -6052,7 +6062,7 @@ void PsiAccount::sendEncryptedMessage(const Message &message, bool log, const QS
                         || chat->encryptionMethodId() != methodId || chat->encryptionSession() != sessionGuard.data());
                 EncryptionContext operation;
                 const auto currentPeer = account->d->encryptionController->prepareMessageRoute(methodId, sent.to(), operation);
-                if (!account->isAvailable() || changed || currentPeer != trustPeer
+                if (!account->isAvailable() || changed || currentPeer != trustPeer || (forwardCurrent && !forwardCurrent())
                     || (boundToChatSession && (!sessionGuard || sessionGuard->isClosing()))) {
                     account->d->encryptionController->reportError(
                         sent.to(), tr("Message NOT sent: the original encrypted chat session is unavailable."));
@@ -6061,7 +6071,7 @@ void PsiAccount::sendEncryptedMessage(const Message &message, bool log, const QS
                 if (delivery)
                     delivery->beginHistoryCommit();
                 account->sendEncryptedMessage(sent, log, methodId, sessionGuard.data(), !boundToChatSession, delivery,
-                                              echoOnSuccess);
+                                              forwardCurrent);
                 return true;
             };
             const bool hasContent = !sent.body().isEmpty() || MessageForward::hasQuote(sent)
