@@ -71,7 +71,8 @@ void OptionsTabGroupchat::applyOptions()
     o->setOption("options.muc.show-joins", d->ck_showJoins->isChecked());
     o->setOption("options.ui.muc.show-initial-joins", d->ck_showInitialJoins->isChecked());
     o->setOption("options.muc.show-status-changes", d->ck_showStatusChanges->isChecked());
-    o->setOption("options.muc.show-technical-kicks", d->ck_showTechnicalKicks->isChecked());
+    o->setOption("options.muc.show-role-affiliation", d->ck_showRoleAffiliation->isChecked());
+    o->setOption("options.ui.muc.show-technical-kicks", d->ck_showTechnicalKicks->isChecked());
     o->setOption("options.ui.muc.status-with-priority", d->ck_showStatusPriority->isChecked());
 
     QStringList highlight;
@@ -112,6 +113,7 @@ void OptionsTabGroupchat::restoreOptions()
     d->lw_nickColors->clear();
     d->ck_showJoins->setChecked(o->getOption("options.muc.show-joins").toBool());
     d->ck_showInitialJoins->setChecked(o->getOption("options.ui.muc.show-initial-joins").toBool());
+    d->ck_showRoleAffiliation->setChecked(o->getOption("options.muc.show-role-affiliation").toBool());
     d->ck_showTechnicalKicks->setChecked(o->getOption("options.ui.muc.show-technical-kicks").toBool());
     d->ck_showStatusChanges->setChecked(o->getOption("options.muc.show-status-changes").toBool());
     d->ck_showStatusPriority->setChecked(o->getOption("options.ui.muc.status-with-priority").toBool());

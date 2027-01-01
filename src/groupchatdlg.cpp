@@ -2513,14 +2513,17 @@ void GCMainDlg::presence(const QString &nick, const Status &s)
                                  tr("%1 has been removed from the room due to technical problem"),
                                  tr("%1 has been removed from the room by %2 due to technical problem"));
             suppressDefault = true;
-        } else // 333 and 307 can come together. so "else" is here
-            if (s.getMUCStatuses().contains(307)) {
-                // Kick
+        } else if (s.getMUCStatuses().contains(307)) {
+            const auto actor    = s.mucItem().actor();
+            const bool hasActor = !actor.nick.isEmpty() || !actor.jid.isEmpty();
+            if (nick == d->self || !MucAlertPolicy::isOpenfirePingTimeout(s.mucItem().reason(), hasActor)
+                || options_->getOption("options.ui.muc.show-technical-kicks").toBool()) {
                 mucKickMsgHelper(nick, s, nickJid, tr("Kicked"), tr("You have been kicked from the room"),
                                  tr("You have been kicked from the room by %1"), tr("%1 has been kicked"),
                                  tr("%1 has been kicked by %2"));
-                suppressDefault = true;
             }
+            suppressDefault = true;
+        }
         if (s.getMUCStatuses().contains(321)) {
             // Remove due to affiliation change
             mucKickMsgHelper(nick, s, nickJid, tr("Removed"),
