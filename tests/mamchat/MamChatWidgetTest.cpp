@@ -2925,6 +2925,31 @@ private slots:
         QCOMPARE(clicked.size(), 1);
     }
 
+    void standaloneEmojiFitTheMessageRow()
+    {
+        MamChatWidget list;
+        list.setHistoryLoading(true);
+        list.resize(480, 500);
+        list.setTheme(NativeChatThemes::instance()->theme(QStringLiteral("classic")));
+        const auto tree = QStringLiteral(R"(<icon text="🎄" type="smiley">)");
+        list.appendMessage(message(QStringLiteral("one"), tree));
+        list.appendMessage(message(QStringLiteral("two"), tree + tree, 1));
+        list.show();
+        QTRY_VERIFY(list.itemWidget(0) && list.itemWidget(1));
+        for (int i : { 0, 1 }) {
+            auto *body = list.itemWidget(i)->findChild<ChatMessageText *>(QStringLiteral("mamBody"));
+            QVERIFY(body);
+            const auto match = body->document()->find(QStringLiteral("🎄"));
+            QVERIFY(!match.isNull());
+            const auto base = body->font();
+            if (base.pointSizeF() > 0)
+                QCOMPARE(match.charFormat().fontPointSize(), base.pointSizeF() * (3 - i));
+            else
+                QCOMPARE(match.charFormat().font().pixelSize(), base.pixelSize() * (3 - i));
+            QTRY_VERIFY(body->height() >= body->document()->size().height());
+        }
+    }
+
     void unicodeEmojiShareTheMessageTextBaseline()
     {
         ChatMessageText text;

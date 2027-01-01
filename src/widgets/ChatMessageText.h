@@ -17,7 +17,7 @@ class ChatMessageText : public PsiTextView {
     Q_OBJECT
 public:
     explicit ChatMessageText(QWidget *parent = nullptr);
-    void    setRichText(const QString &text);
+    void    setRichText(const QString &text, qreal emojiScale = 0);
     // Update both the live widget font and the QTextDocument's explicit
     // character sizes. Inherited FontChange events can lag theme/QSS changes.
     void    synchronizeBaseFont(const QFont &font);
@@ -48,6 +48,7 @@ protected:
     void       mousePressEvent(QMouseEvent *event) override;
     void       mouseReleaseEvent(QMouseEvent *event) override;
     void       resizeEvent(QResizeEvent *event) override;
+    bool       event(QEvent *event) override;
     void       changeEvent(QEvent *event) override;
     void       wheelEvent(QWheelEvent *event) override;
     bool       viewportEvent(QEvent *event) override;
@@ -68,6 +69,7 @@ private:
     QMargins       textChrome() const;
     void isolateLargeMedia();
 
+    qreal emojiScale_ = 0;
     // Only media-rich messages need rescanning when async SIMS previews arrive.
     bool hasMediaMarkup_ = false;
     bool isolatingMedia_ = false;

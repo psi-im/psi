@@ -14,6 +14,7 @@ public:
     QPixmap pixmap() const { return {}; }
     QSize size() const { return QSize(16, 16); }
     bool  isScalable() const { return true; }
+    bool  isVector() const { return true; }
 signals:
     void pixmapChanged();
 };

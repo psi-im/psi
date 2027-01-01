@@ -121,6 +121,7 @@ public:
     const QByteArray &raw() const;
     QSize             size(const QSize &desiredSize = QSize()) const;
     bool              isScalable() const;
+    bool              isVector() const;
     const QString    &mimeType() const;
 
     virtual const Impix &impix() const;
