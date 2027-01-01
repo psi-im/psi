@@ -7,6 +7,14 @@
 // Shared MUC highlight policy: a verified reply reference is authoritative;
 // id-less plain-text quotes can only be matched by the quoted nickname.
 namespace MucAlertPolicy {
+// Some Openfire versions report a failed ping as an ordinary kick (307).
+// Only filter the exact default reason without a named actor. This is a
+// display preference, never a reason to rejoin a room automatically.
+inline bool isOpenfirePingTimeout(const QString &reason, bool hasActor)
+{
+    return !hasActor && reason == QLatin1String("User seems to be unreachable (didn't respond to a ping request).");
+}
+
 inline bool quotesSelf(const ChatReply &reply, const QString &ownNick, bool addressedToSelf,
                        bool referencesOwnMessage)
 {

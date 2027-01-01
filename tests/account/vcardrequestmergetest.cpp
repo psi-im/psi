@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "vcardfactory.h"
+#include "contactnickname.h"
 #include "vcardpublication.h"
 #include "ownavatarpresence.h"
 #include "iris/xmpp_vcard4.h"
@@ -13,6 +14,65 @@
 class VCardRequestMergeTest final : public QObject {
     Q_OBJECT
 private slots:
+    void contactPepNickIsOnlyADisplayFallback()
+    {
+        using namespace XMPP;
+        using Type = PubSubEvent::Type;
+        const QString node = QStringLiteral("http://jabber.org/protocol/nick");
+        const QString jid = QStringLiteral("alice@example.org");
+        QDomDocument doc;
+        ContactNickname contact;
+        auto apply = [&](const QString &id, const QString &nick) {
+            const PubSubItem item(id, VCardPublication::nickPayload(doc, nick));
+            return contact.apply(PubSubEvent(Type::Items, node, { item }, {}, {}));
+        };
+        QCOMPARE(contact.displayName({}, jid), jid);
+        QVERIFY(apply("one", "  Alice  "));
+        QCOMPARE(contact.displayName({}, jid), QStringLiteral("Alice"));
+        QVERIFY(!apply("one", "Alice"));
+        QVERIFY(apply("two", "Ally"));
+        QCOMPARE(contact.displayName("Local alias", jid), QStringLiteral("Local alias"));
+        QCOMPARE(contact.displayName({}, jid), QStringLiteral("Ally"));
+        QVERIFY(!contact.apply(PubSubEvent(Type::Items, node, {}, { PubSubRetraction("one") }, {})));
+        QCOMPARE(contact.displayName({}, jid), QStringLiteral("Ally"));
+
+        const PubSubItem replacement("three", VCardPublication::nickPayload(doc, "A & B"));
+        QVERIFY(contact.apply(PubSubEvent(Type::Items, node, { replacement }, { PubSubRetraction("two") }, {})));
+        QCOMPARE(contact.displayName({}, jid), QStringLiteral("A & B"));
+        QVERIFY(contact.apply(PubSubEvent(Type::Items, node, {}, { PubSubRetraction("three") }, {})));
+        QCOMPARE(contact.displayName({}, jid), jid);
+        QCOMPARE(contact.displayName("Local alias", jid), QStringLiteral("Local alias"));
+
+        for (auto type : { Type::Purge, Type::Delete }) {
+            QVERIFY(apply("current", "Alice"));
+            QVERIFY(contact.apply(PubSubEvent(type, node, {}, {}, {})));
+            QCOMPARE(contact.displayName({}, jid), jid);
+        }
+        QVERIFY(apply("current", "Alice"));
+        QVERIFY(apply("current", "   "));
+        QCOMPARE(contact.displayName({}, jid), jid);
+    }
+
+    void contactPepNickIgnoresMalformedUpdates()
+    {
+        using namespace XMPP;
+        const QString node = QStringLiteral("http://jabber.org/protocol/nick");
+        QDomDocument doc;
+        ContactNickname contact;
+        const auto apply = [&](const QString &name, const QDomElement &payload) {
+            return contact.apply(PubSubEvent(PubSubEvent::Type::Items, name,
+                                             { PubSubItem("current", payload) }, {}, {}));
+        };
+        QVERIFY(apply(node, VCardPublication::nickPayload(doc, "Alice")));
+        QVERIFY(!apply("urn:test", VCardPublication::nickPayload(doc, "Other")));
+        QVERIFY(!apply(node, doc.createElementNS("urn:test", "nick")));
+        QVERIFY(!apply(node, doc.createElementNS(node, "other")));
+        auto nested = doc.createElementNS(node, "nick");
+        nested.appendChild(VCardPublication::nickPayload(doc, "Other"));
+        QVERIFY(!apply(node, nested));
+        QCOMPARE(contact.displayName({}, {}), QStringLiteral("Alice"));
+    }
+
     void nickChangesPropagateWithoutWritingBackToTheOrigin()
     {
         using namespace VCardPublication;

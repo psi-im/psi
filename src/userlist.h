@@ -21,6 +21,7 @@
 #define USERLIST_H
 
 #include "activity.h"
+#include "contactnickname.h"
 #include "geolocation.h"
 #include "iris/xmpp_liverosteritem.h"
 #include "iris/xmpp_resource.h"
@@ -107,6 +108,9 @@ public:
     ~UserListItem() = default;
 
     bool            inList() const;
+    QString         displayName() const;
+    QString         displayNick() const;
+    bool            applyNickname(const XMPP::PubSubEvent &event);
     bool            isTransport() const;
     bool            isConference() const;
     bool            isAvailable() const;
@@ -170,6 +174,7 @@ private:
     QStringList      secList;
     QString          v_keyID;
     QPixmap          v_avatar;
+    ContactNickname  contactNickname_;
     Mood             v_mood;
     Activity         v_activity;
     QString          v_tune;

@@ -375,7 +375,23 @@ const QString &UserListItem::presenceError() const { return v_perr; }
 
 bool UserListItem::isSelf() const { return v_self; }
 
-void UserListItem::setInList(bool b) { v_inList = b; }
+void UserListItem::setInList(bool b)
+{
+    v_inList = b;
+    if (!b)
+        contactNickname_ = {};
+}
+
+QString UserListItem::displayNick() const { return contactNickname_.displayName(name(), {}); }
+
+QString UserListItem::displayName() const { return contactNickname_.displayName(name(), jid().full()); }
+
+bool UserListItem::applyNickname(const XMPP::PubSubEvent &event)
+{
+    if (!inList() || isSelf() || isConference() || isPrivate() || !jid().resource().isEmpty())
+        return false;
+    return contactNickname_.apply(event);
+}
 
 void UserListItem::setLastAvailable(const QDateTime &t) { v_t = t; }
 
@@ -444,12 +460,12 @@ QString UserListItem::makeBareTip(bool trim, bool doLinkify, const QString &room
     }
     str += "<td>";
 
-    // A room's roster resource describes our own presence, not the room.
+    // A room roster resource describes our own presence.
     if (!roomProfileHtml.isEmpty())
         return str + roomProfileHtml + QStringLiteral("</td></tr></table>");
 
+    const QString nick = displayName();
     if (!mucItem) {
-        const QString nick = JIDUtil::nickOrJid(name(), jid().full());
         if (jid().full() != nick)
             str += QString("<div style='white-space:pre'>%1 &lt;%2&gt;</div>")
                        .arg(TextUtil::escape(nick), TextUtil::escape(JIDUtil::toString(jid(), true)));
