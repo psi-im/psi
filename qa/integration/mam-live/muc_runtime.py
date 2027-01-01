@@ -15,7 +15,6 @@ import socket
 import sqlite3
 import subprocess
 import time
-import xml.etree.ElementTree as ET
 from xml.sax.saxutils import escape
 
 
@@ -124,14 +123,6 @@ def profile(root, port, profile_name, user="user01", password="ci-pass-01"):
 </options></options>''')
 
 
-def check_roster_cache(path, room):
-    root = ET.parse(path).getroot()
-    account = root.find("./{*}accounts/{*}a0")
-    assert account is not None and account.find("{*}auto-same-status") is not None, "profile was not saved"
-    for jid in account.findall("./{*}roster-cache/*/{*}jid"):
-        assert (jid.text or "").split("/", 1)[0] != room, "joined room persisted as a roster contact"
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--psi", type=Path, required=True)
@@ -231,10 +222,6 @@ def main():
                 except subprocess.TimeoutExpired:
                     process.kill()
                     process.wait()
-            # Iris handles SIGTERM through the same quit path as the toolbar.
-            if run == "cold" and args.mode == "initial":
-                assert process.returncode == 0, "Psi did not exit cleanly with the room open"
-                check_roster_cache(args.output / "profile" / "profiles" / profile_name / "accounts.xml", room)
 
 
 if __name__ == "__main__":

@@ -8,11 +8,19 @@ from pathlib import Path
 import re
 import subprocess
 import time
+import xml.etree.ElementTree as ET
 from xml.sax.saxutils import quoteattr
 
 from muc_runtime import FixtureClient, profile
 
 COUNT = 64
+
+
+def check_roster_cache(path, room, contact):
+    root = ET.parse(path).getroot()
+    cached = {jid.text.split("/", 1)[0] for jid in root.findall(".//{*}roster-cache/*/{*}jid") if jid.text}
+    assert contact in cached, "ordinary roster contact with no subscription was lost"
+    assert room not in cached, "joined room persisted as a roster contact"
 
 
 def main():
@@ -55,6 +63,11 @@ def main():
                        f"<storage xmlns='storage:bookmarks'><conference jid={quoteattr(room)} autojoin='true' name='Traffic'>"
                        "<nick>Reader</nick></conference></storage></query></iq>")
         bookmarks.iq("bookmarks")
+        # A real contact with subscription=none must survive the same snapshot.
+        contact = "user02@localhost"
+        bookmarks.send("<iq type='set' id='contact'><query xmlns='jabber:iq:roster'>"
+                       f"<item jid={quoteattr(contact)} name='Contact'/></query></iq>")
+        bookmarks.iq("contact")
 
         for mode in ("disabled", "enabled"):
             out = args.output / mode
@@ -146,7 +159,11 @@ def main():
                     except subprocess.TimeoutExpired:
                         process.kill()
                         process.wait()
+                    exit_code = process.returncode
                     process = None
+                # Iris handles SIGTERM through the same quit path as the toolbar.
+                assert exit_code == 0, "Psi did not exit cleanly with the room open"
+                check_roster_cache(config.with_name("accounts.xml"), room, contact)
     finally:
         if process is not None:
             process.kill()
