@@ -517,6 +517,7 @@ public:
     bool                       loginWithPriority    = false;
     // bool reconnectingOnce;
     bool                          nickFromVCard = false;
+    bool                          publishingNick = false;
     bool                          pepAvailable  = false;
     bool                          vcardChecked  = false;
     EventQueue                   *eventQueue    = nullptr;
@@ -4698,6 +4699,16 @@ void PsiAccount::itemRetracted(const Jid &j, const QString &n)
 
 void PsiAccount::itemPublished(const Jid &j, const QString &n, const PubSubItem &item)
 {
+    if (n == QLatin1String("http://jabber.org/protocol/nick")) {
+        const auto payload = item.payload();
+        const auto nick = payload.text().trimmed();
+        if (!d->publishingNick && j.compare(d->jid, false) && payload.namespaceURI() == n
+            && payload.localName() == QLatin1String("nick") && !nick.isEmpty()) {
+            d->nickFromVCard = true;
+            setNick(nick);
+        }
+        return;
+    }
     // User Tune
     if (n == "http://jabber.org/protocol/tune") {
         // Parse tune
@@ -7286,6 +7297,25 @@ QStringList PsiAccount::hiddenChats(const Jid &j) const
         list += chat->jid().resource();
 
     return list;
+}
+
+bool PsiAccount::canPublishNick() const { return isAvailable() && !isServerless() && !d->publishingNick; }
+
+void PsiAccount::publishNick(const QString &nick)
+{
+    if (!canPublishNick() || nick.trimmed().isEmpty()) {
+        emit nickPublicationFinished({ tr("Connect before updating your nickname.") });
+        return;
+    }
+    d->publishingNick = true;
+    VCardFactory::instance()->publishOwnNick(this, nick, [this, nick](bool saved, const QStringList &errors) {
+        d->publishingNick = false;
+        if (saved) {
+            d->nickFromVCard = true;
+            setNick(nick);
+        }
+        emit nickPublicationFinished(errors);
+    });
 }
 
 void PsiAccount::setNick(const QString &nick)

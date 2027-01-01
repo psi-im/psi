@@ -6,6 +6,9 @@
 #include <QStringList>
 #include <functional>
 
+class QDomDocument;
+class QDomElement;
+
 namespace XMPP {
 class Task;
 namespace VCard4 {
@@ -14,6 +17,9 @@ namespace VCard4 {
 }
 
 namespace VCardPublication {
+
+QDomElement nickPayload(QDomDocument &doc, const QString &nick);
+QDomElement withNickname(const QDomElement &original, const QString &nick);
 
 XMPP::VCard4::VCard profileWithName(const QString &fullName);
 

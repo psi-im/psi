@@ -18,6 +18,7 @@
  */
 
 #include "vcardfactory.h"
+#include "vcardpublication.h"
 #include <utility>
 
 #include "applicationinfo.h"
@@ -259,6 +260,44 @@ VCardRequest *VCardFactory::getVCard(PsiAccount *account, const Jid &jid, Flags 
 VCardRequest *VCardFactory::getVCardPhoto(PsiAccount *account, const Jid &jid, Flags flags)
 {
     return queuedLoader_->enqueue(account, jid, flags | PhotoOnly, QueuedLoader::HighPriority);
+}
+
+void VCardFactory::publishOwnNick(PsiAccount *account, const QString &nick,
+                                  std::function<void(bool, const QStringList &)> finished)
+{
+    const auto jid = account->jid().withResource({});
+    const auto current = [account, jid] { return account->isAvailable() && jid.compare(account->jid(), false); };
+    const auto complete = [this, current, jid, nick, finished](bool saved, const QStringList &errors) {
+        if (saved && current()) {
+            auto card = vcard(jid);
+            card.detach();
+            card.setNickName(VCard4::PStringLists {});
+            card.setNickName(QStringList { nick });
+            saveVCard(jid, card, {});
+        }
+        finished(saved && current(), errors);
+    };
+    const bool pep = account->serverInfoManager()->hasPEP();
+    const auto updateLegacy = [account, nick, pep, current, complete](const QStringList &errors) {
+        const bool published = pep && errors.isEmpty();
+        if (!current() || (published && !account->serverInfoManager()->serverFeatures().hasVCard())) {
+            complete(published, errors);
+            return;
+        }
+        auto *task = new JT_VCard(account->client()->rootTask());
+        task->edit([nick](const QDomElement &original) { return VCardPublication::withNickname(original, nick); },
+                   current);
+        VCardPublication::watchWrites(account, { task }, [complete, published, errors](const QStringList &legacy) {
+            complete(published || legacy.isEmpty(), errors + legacy);
+        });
+        task->go(true);
+    };
+    if (!pep) {
+        updateLegacy({});
+        return;
+    }
+    auto *task = account->publishPep(VCardPublication::nickPayload(*account->client()->doc(), nick));
+    VCardPublication::watchWrites(account, { task }, updateLegacy);
 }
 
 Task *VCardFactory::publishOwnFields(PsiAccount *account, const VCard4::VCard &fields)

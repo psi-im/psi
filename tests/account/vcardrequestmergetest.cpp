@@ -13,6 +13,39 @@
 class VCardRequestMergeTest final : public QObject {
     Q_OBJECT
 private slots:
+    void nickPublicationPreservesOtherProfileFields()
+    {
+        QDomDocument doc;
+        const auto nick = QStringLiteral("A & B <3");
+        const auto payload = VCardPublication::nickPayload(doc, nick);
+        QCOMPARE(payload.namespaceURI(), QStringLiteral("http://jabber.org/protocol/nick"));
+        QCOMPARE(payload.localName(), QStringLiteral("nick"));
+        QCOMPARE(payload.text(), nick);
+
+        const auto ns = QStringLiteral("vcard-temp");
+        auto card = doc.createElementNS(ns, QStringLiteral("vCard"));
+        for (const auto &name : { "FN", "PHOTO", "EMAIL" }) {
+            auto field = doc.createElementNS(ns, QString::fromLatin1(name));
+            field.appendChild(doc.createTextNode(QStringLiteral("unchanged")));
+            card.appendChild(field);
+        }
+        auto extra = doc.createElementNS(QStringLiteral("urn:test"), QStringLiteral("NICKNAME"));
+        extra.appendChild(doc.createTextNode(QStringLiteral("private")));
+        card.appendChild(extra);
+        const auto added = VCardPublication::withNickname(card, nick);
+        QCOMPARE(card.childNodes().count(), 4);
+        QCOMPARE(added.childNodes().count(), 5);
+        QCOMPARE(added.lastChildElement().text(), nick);
+        QVERIFY(VCardPublication::withNickname(added, nick) == added);
+        const auto changed = VCardPublication::withNickname(added, QStringLiteral("New"));
+        QCOMPARE(changed.childNodes().count(), 5);
+        QCOMPARE(changed.lastChildElement().text(), QStringLiteral("New"));
+        QCOMPARE(changed.childNodes().at(3).toElement().text(), QStringLiteral("private"));
+        QCOMPARE(changed.firstChildElement(QStringLiteral("PHOTO")).text(), QStringLiteral("unchanged"));
+        QCOMPARE(added.lastChildElement().text(), nick);
+        QVERIFY(VCardPublication::withNickname(extra, nick).isNull());
+    }
+
     void profileWaitsForActualWrites()
     {
         class Write final : public XMPP::Task {

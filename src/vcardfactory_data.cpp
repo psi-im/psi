@@ -129,6 +129,36 @@ bool VCardFactory::replacePhoto(XMPP::VCard4::VCard &cached, const QByteArray &p
     return true;
 }
 
+QDomElement VCardPublication::nickPayload(QDomDocument &doc, const QString &nick)
+{
+    auto payload = doc.createElementNS(QStringLiteral("http://jabber.org/protocol/nick"), QStringLiteral("nick"));
+    payload.appendChild(doc.createTextNode(nick));
+    return payload;
+}
+
+QDomElement VCardPublication::withNickname(const QDomElement &original, const QString &nick)
+{
+    const auto ns = QStringLiteral("vcard-temp");
+    if (original.namespaceURI() != ns || original.localName() != QLatin1String("vCard") || nick.isEmpty())
+        return {};
+    // JT_VCard::edit skips the SET when we return the original node. Check
+    // the actual value after PEP publication, not the avatar conversion flag.
+    auto card = original.cloneNode(true).toElement();
+    auto doc = card.ownerDocument();
+    auto field = doc.createElementNS(ns, QStringLiteral("NICKNAME"));
+    field.appendChild(doc.createTextNode(nick));
+    for (auto child = card.firstChildElement(); !child.isNull(); child = child.nextSiblingElement()) {
+        if (child.namespaceURI() != ns || child.localName() != QLatin1String("NICKNAME"))
+            continue;
+        if (child.text() == nick)
+            return original;
+        card.replaceChild(field, child);
+        return card;
+    }
+    card.appendChild(field);
+    return card;
+}
+
 XMPP::VCard4::VCard VCardPublication::profileWithName(const QString &fullName)
 {
     // A default-constructed card has no XML payload. Clearing the last field

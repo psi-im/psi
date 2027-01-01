@@ -60,6 +60,8 @@ public:
     void forgetMucVCard(const Jid &j);
 
     Task *setVCard(PsiAccount *account, const VCard4::VCard &v, const Jid &targetJid, VCardFactory::Flags flags);
+    void publishOwnNick(PsiAccount *account, const QString &nick,
+                        std::function<void(bool, const QStringList &)> finished);
     Task *publishOwnFields(PsiAccount *account, const VCard4::VCard &fields);
     Task *publishOwnPhoto(PsiAccount *account, const QByteArray &png, std::function<bool()> current);
     VCardRequest *getVCard(PsiAccount *account, const Jid &, VCardFactory::Flags flags = {});

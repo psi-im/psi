@@ -178,6 +178,8 @@ public:
     bool               noPopup() const;
     bool               loggedIn() const;
     void               setNick(const QString &);
+    bool               canPublishNick() const;
+    void               publishNick(const QString &nick);
     QString            nick() const;
     const Mood        &mood() const;
     const Activity    &activity() const;
@@ -348,6 +350,7 @@ signals:
     void updateContact(const Jid &, bool);
     void removeContact(const Jid &);
     void nickChanged();
+    void nickPublicationFinished(const QStringList &errors);
     void pgpKeyChanged();
     void encryptedMessageSent(int, bool, int, const QString &);
     void enabledChanged();

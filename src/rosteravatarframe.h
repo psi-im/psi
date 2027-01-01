@@ -31,13 +31,13 @@ public:
     void setAvatar(const QPixmap &avatar);
     void setStatusIcon(const QIcon &ico);
     void setNick(const QString &nick);
+    void setNickEditable(bool editable);
     void setStatusMenu(QMenu *menu);
     void setTuneAction(QAction *action);
 
 signals:
     void statusMessageChanged(QString);
-    void setMood();
-    void setActivity();
+    void nickSubmitted(const QString &nick);
 
 protected:
     void keyPressEvent(QKeyEvent *event);
@@ -48,13 +48,11 @@ private slots:
 
 public slots:
     void setStatusMessage(const QString &message);
-    void setMoodIcon(const QString &mood);
-    void setActivityIcon(const QString &activity);
 
 private:
     Ui::RosterAvatarFrame ui_;
     QString               statusMessage_;
-    QMenu                *statusMenu_;
+    QString               nick_;
     QPixmap               avatarPixmap;
 
     void drawAvatar();
