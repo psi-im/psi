@@ -51,7 +51,7 @@ bool protocolOnlyRecord(const QSqlRecord &record)
     const auto extra = QJsonDocument::fromJson(record.value("extra_data").toString().toUtf8()).object();
     if (extra.contains("psi:protocol-only"))
         return extra.value("psi:protocol-only").toBool();
-    if (!record.value("m_text").toString().isEmpty())
+    if (!record.value("m_text").toString().isEmpty() || extra.contains("urn:xmpp:forward:0"))
         return false;
     QDomDocument doc;
 #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)

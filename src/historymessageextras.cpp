@@ -1,8 +1,10 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "historymessageextras.h"
+#include "iris/xmpp_forwarding.h"
 #include "iris/xmpp_htmlelement.h"
 #include "iris/xmpp_reference.h"
 #include "iris/xmpp_stanza.h"
+#include "messageforward.h"
 #include "oobmediapolicy.h"
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -15,6 +17,7 @@
 
 namespace {
 const QString fallbackNS = QStringLiteral("urn:xmpp:fallback:0");
+const QString forwardNS  = QStringLiteral("urn:xmpp:forward:0");
 
 // XEP-0428 ranges as [start, end] pairs; an empty pair is a whole element.
 QJsonArray encodeRanges(const QList<XMPP::Message::FallbackRange> &ranges)
@@ -308,6 +311,17 @@ QString HistoryMessageExtras::encode(const XMPP::Message &message, const QString
     if (message.reply().isValid())
         extra.insert(QStringLiteral("urn:xmpp:reply:0"),
                      QJsonObject { { "id", message.reply().id }, { "to", message.reply().to.full() } });
+    if (failure == XMPP::Message::DecryptionFailure::None && MessageForward::hasQuote(message)) {
+        // Keep the quote separate from the envelope and never persist its protocol actions.
+        const auto &forward = message.forwarded();
+        const auto  inner   = forward.message();
+        QJsonObject quote { { "from", inner.from().full() }, { "body", inner.body() } };
+        if (!inner.id().isEmpty())
+            quote.insert("id", inner.id());
+        if (forward.timeStamp().isValid())
+            quote.insert("stamp", forward.timeStamp().toUTC().toString(Qt::ISODateWithMs));
+        extra.insert(forwardNS, quote);
+    }
     QJsonArray urls;
     for (const auto &url : message.urlList()) {
         if (url.url().isEmpty())
@@ -482,6 +496,20 @@ void HistoryMessageExtras::restore(const QString &json, XMPP::Message &message)
     const auto reply = extra.value(QStringLiteral("urn:xmpp:reply:0")).toObject();
     if (!reply.isEmpty())
         message.setReply({ XMPP::Jid(reply.value("to").toString()), reply.value("id").toString() });
+    const auto quote = extra.value(forwardNS).toObject();
+    if (!quote.value("body").toString().isEmpty() && message.decryptionFailure() == XMPP::Message::DecryptionFailure::None
+        && extra.value("psi:decoded").toBool()) {
+        XMPP::Message inner;
+        inner.setBody(quote.value("body").toString());
+        inner.setFrom(XMPP::Jid(quote.value("from").toString()));
+        inner.setId(quote.value("id").toString());
+        inner.setOriginId({});
+        XMPP::Forwarding forward;
+        forward.setType(XMPP::Forwarding::ForwardedMessage);
+        forward.setMessage(inner);
+        forward.setTimeStamp(QDateTime::fromString(quote.value("stamp").toString(), Qt::ISODateWithMs));
+        message.setForwarded(forward);
+    }
     if (extra.value("psi:has-body").toBool() && message.body().isEmpty())
         message.setBody(QStringLiteral(""));
     if (extra.value("psi:encrypted").toBool()) {

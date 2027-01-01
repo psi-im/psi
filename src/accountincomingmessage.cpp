@@ -2,6 +2,7 @@
 #include "accountincomingmessage.h"
 #include "historyarchivevalues.h"
 #include "messagefileshares.h"
+#include "messageforward.h"
 
 #include <iris/xmpp_client.h>
 #include <iris/xmpp_forwarding.h>
@@ -19,7 +20,7 @@ AccountIncomingMessage::Content classifyContent(const XMPP::Message &message)
         && display.xencrypted().isEmpty() && message.decryptionFailure() == Message::DecryptionFailure::None
         && message.forwarded().type() == Forwarding::ForwardedNone;
     const bool normal = display.type() == Message::Type::Error || !body.isEmpty() || display.containsHTML()
-        || MessageFileShares::hasFileShares(display)
+        || MessageForward::hasQuote(display) || MessageFileShares::hasFileShares(display)
         || !display.invite().isEmpty() || display.containsEvents() || display.chatState() != StateNone
         || !display.mucDecline().isNull() || !display.subject().isNull() || !display.rosterExchangeItems().isEmpty()
         || !display.mucInvites().isEmpty()

@@ -85,6 +85,7 @@
 #endif
 #include "iris/jingle-session.h"
 #include "messagefileshares.h"
+#include "messageforward.h"
 #include "mood.h"
 #include "mooddlg.h"
 #include "networkaccessmanager.h"
@@ -3608,12 +3609,13 @@ static bool siblingChat(const Message &message, const Jid &owner)
 {
     const auto dm = message.displayMessage();
     const auto type = message.forwarded().type();
-    const bool direct = type == Forwarding::ForwardedNone;
+    const bool direct = type == Forwarding::ForwardedNone || type == Forwarding::ForwardedMessage;
     return (direct || message.forwarded().isCarbons())
         && (dm.type() == Message::Type::Chat || dm.type() == Message::Type::Normal)
         && !message.mamResult().isValid() && message.decryptionFailure() == Message::DecryptionFailure::None
         && dm.decryptionFailure() == Message::DecryptionFailure::None
-        && !dm.hasMUCUser() && (!dm.body().isEmpty() || dm.containsHTML() || MessageFileShares::hasFileShares(dm))
+        && !dm.hasMUCUser() && (!dm.body().isEmpty() || dm.containsHTML() || MessageForward::hasQuote(dm)
+                                || MessageFileShares::hasFileShares(dm))
         && SelfChatEcho::sibling(owner, dm.from(), dm.to(), direct);
 }
 
@@ -5704,6 +5706,25 @@ void PsiAccount::dj_sendMessage(Message &m, bool log)
     sendMessageInternal(m, log, nullptr, methodId, true);
 }
 
+void PsiAccount::sendForwardedMessage(const Jid &to, const Jid &from, const QString &originalId, const QString &text,
+                                      const QDateTime &timestamp)
+{
+    if (text.isEmpty() || !to.isValid() || to.isEmpty() || !isAvailable())
+        return;
+
+    const auto *controller = d->encryptionController;
+    const auto method = controller ? controller->selectedMethod(to) : QString();
+    const auto peer   = controller ? controller->capabilityJid(to) : to;
+    // Only put text outside the body when the peer understands it and the
+    // selected provider can protect it. Never change the encryption method.
+    const bool structured = d->client->capsManager()->features(peer).list().contains(QStringLiteral("urn:xmpp:forward:0"))
+        && (method.isEmpty() || controller->fullContentAvailable(peer, method));
+    auto message = MessageForward::compose(to, from, originalId, text, timestamp, structured);
+    message.setId(d->client->genUniqueId());
+    message.setTimeStamp(QDateTime::currentDateTime());
+    sendMessageInternal(message, true, nullptr, method, true, {}, true);
+}
+
 void PsiAccount::sendRttMessage(const Jid &peer, const XMPP::Rtt::Packet &packet, const QString &methodId,
                                 std::function<bool()> allowed, std::function<void(bool)> completed)
 {
@@ -5785,7 +5806,7 @@ void PsiAccount::dj_sendMessage(Message &m, bool log, XMPP::EncryptedSession *se
 }
 
 void PsiAccount::sendMessageInternal(Message &m, bool log, XMPP::EncryptedSession *session, const QString &methodId,
-                                     bool allowTransientSession, const MessageEvent::Ptr &delivery)
+                                     bool allowTransientSession, const MessageEvent::Ptr &delivery, bool echoOnSuccess)
 {
     const bool protectedShare = MessageFileShares::requiresEncryption(m);
     if (protectedShare && methodId.isEmpty()) {
@@ -5843,25 +5864,26 @@ void PsiAccount::sendMessageInternal(Message &m, bool log, XMPP::EncryptedSessio
     if (!methodId.isEmpty()) {
         // The legacy OpenPGP chat path submits an already wrapped message
         // with no method ID. Never send plaintext for an explicit method.
-        sendEncryptedMessage(m, log, methodId, session, allowTransientSession, delivery);
+        sendEncryptedMessage(m, log, methodId, session, allowTransientSession, delivery, echoOnSuccess);
         return;
     }
 
     // Use the final body after outgoing plugins have transformed it.
     MessageFileShares::addMediaLinkOob(m);
     d->client->sendMessage(m);
-    finishSentMessage(m, log, {}, delivery);
+    finishSentMessage(m, log, {}, delivery, echoOnSuccess);
 }
 
 void PsiAccount::finishSentMessage(const Message &sent, bool log, const QString &ciphertextIdentity,
-                                   const MessageEvent::Ptr &delivery)
+                                   const MessageEvent::Ptr &delivery, bool echoOnSuccess)
 {
+    const bool hasText = !sent.body().isEmpty() || MessageForward::hasQuote(sent);
     // Let the chat show whether this message actually went out encrypted.
-    if (sent.type() != Message::Type::Groupchat && !sent.id().isEmpty() && !sent.body().isEmpty())
+    if (sent.type() != Message::Type::Groupchat && !sent.id().isEmpty() && hasText)
         if (ChatDlg *chat = findChatDialogEx(sent.to()))
             chat->outgoingMessageSecurity(sent.id(), sent.wasEncrypted(), sent.encryptionProtocol());
     // only toggle if not an invite or body is not empty
-    if (sent.invite().isEmpty() && !sent.body().isEmpty())
+    if (sent.invite().isEmpty() && hasText)
         toggleSecurity(sent.to(), sent.wasEncrypted());
 
     // don't log groupchat or OpenPGP-wrapped messages
@@ -5876,9 +5898,13 @@ void PsiAccount::finishSentMessage(const Message &sent, bool log, const QString 
         me->setOriginLocal(true);
         me->setTimeStamp(recorded.timeStamp());
         const AddressList al = sent.addresses();
-        if (al.isEmpty())
-            logEvent(sent.to(), me, type, delivery);
-        else {
+        if (al.isEmpty()) {
+            logEvent(sent.to(), me, type, echoOnSuccess ? me : delivery);
+            if (echoOnSuccess) {
+                if (auto *chat = findChatDialogEx(sent.to()))
+                    chat->incomingMessage(recorded, RttDelivery::None, me);
+            }
+        } else {
             // An echo has only one peer. Never attach an arbitrary recipient's
             // local history ID to it when sending one stanza to many peers.
             if (delivery)
@@ -5894,7 +5920,7 @@ void PsiAccount::finishSentMessage(const Message &sent, bool log, const QString 
         d->noteSelfChatDelivery(sent.to(), sent.id(), SelfChatEcho::Event::ReceiptRequested);
 
     // don't sound when sending groupchat messages or message events
-    if (sent.type() != Message::Type::Groupchat && !sent.body().isEmpty() && log)
+    if (sent.type() != Message::Type::Groupchat && hasText && log)
         playSound(eSend);
 
     // auto close an open messagebox (if non-chat)
@@ -5923,7 +5949,7 @@ XMPP::EncryptedSession *PsiAccount::outgoingEncryptionSession(const QString &met
 
 void PsiAccount::sendEncryptedMessage(const Message &message, bool log, const QString &methodId,
                                       XMPP::EncryptedSession *session, bool allowTransientSession,
-                                      const MessageEvent::Ptr &delivery)
+                                      const MessageEvent::Ptr &delivery, bool echoOnSuccess)
 {
     const auto fail = [&](const QString &reason) {
         if (delivery)
@@ -5957,6 +5983,8 @@ void PsiAccount::sendEncryptedMessage(const Message &message, bool log, const QS
         fail(policyError);
         return;
     }
+    if (MessageForward::hasQuote(sent))
+        operation.requireFullContent = true;
     if (MessageFileShares::requiresEncryption(sent)) {
         // An SFS-only message has no key in the body. Never silently drop its
         // encrypted source when selecting a body-only encryption provider.
@@ -5988,7 +6016,7 @@ void PsiAccount::sendEncryptedMessage(const Message &message, bool log, const QS
         session->close();
     const Jid  recipient       = sent.to();
     const auto finishEncrypted = [this, job, recipient, trustPeer, sent, log, methodId, sessionGuard,
-                                  boundToChatSession, delivery, sendTimer] {
+                                  boundToChatSession, delivery, echoOnSuccess, sendTimer] {
         qCDebug(chatSendTiming) << "encryptAndSendMs" << sendTimer.elapsed();
         // The Client convenience API consumes the encryption result before
         // notifying this caller. Success means encryption, not delivery.
@@ -5996,7 +6024,7 @@ void PsiAccount::sendEncryptedMessage(const Message &message, bool log, const QS
         if (job->success()) {
             finishSentMessage(sent, log,
                               HistoryArchive::ciphertextIdentity(job->metadata().methodId,
-                                                                 job->metadata().ciphertextFingerprint), delivery);
+                                                                 job->metadata().ciphertextFingerprint), delivery, echoOnSuccess);
             return;
         }
 
@@ -6013,7 +6041,7 @@ void PsiAccount::sendEncryptedMessage(const Message &message, bool log, const QS
             // Reuse the filtered stanza and its original echo. Sending through
             // the composer again would also consume the user's next draft.
             const auto resume = [account = QPointer<PsiAccount>(this), chat = QPointer<ChatDlg>(parent),
-                                 sent, log, methodId, sessionGuard, boundToChatSession, delivery, trustPeer] {
+                                 sent, log, methodId, sessionGuard, boundToChatSession, delivery, trustPeer, echoOnSuccess] {
                 if (!account || !account->d->encryptionController)
                     return false;
                 const bool changed = delivery
@@ -6029,10 +6057,12 @@ void PsiAccount::sendEncryptedMessage(const Message &message, bool log, const QS
                 }
                 if (delivery)
                     delivery->beginHistoryCommit();
-                account->sendEncryptedMessage(sent, log, methodId, sessionGuard.data(), !boundToChatSession, delivery);
+                account->sendEncryptedMessage(sent, log, methodId, sessionGuard.data(), !boundToChatSession, delivery,
+                                              echoOnSuccess);
                 return true;
             };
-            const bool hasContent = !sent.body().isEmpty() || MessageFileShares::hasFileShares(sent);
+            const bool hasContent = !sent.body().isEmpty() || MessageForward::hasQuote(sent)
+                || MessageFileShares::hasFileShares(sent);
             const bool requested = d->encryptionController->requestTrustDecision(
                 methodId, trustPeer, true, parent,
                 [this, recipient, delivery, resume, hasContent](bool retry) {
@@ -6346,6 +6376,7 @@ void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationTy
     if (activationType != FromXml && !transient) {
         if (e->type() == PsiEvent::Message || e->type() == PsiEvent::Auth) {
             if (!me || !me->message().displayMessage().body().isEmpty()
+                || MessageForward::hasQuote(me->message().displayMessage())
                 || MessageFileShares::hasFileShares(me->message().displayMessage())
                 || me->message().displayMessage().containsHTML()
                 || me->message().displayMessage().messageReceipt() == ReceiptReceived
@@ -6422,7 +6453,7 @@ void PsiAccount::handleEvent(const PsiEvent::Ptr &e, ActivationType activationTy
 
         // Pass message events to chat window
         if ((dm.containsEvents() || dm.chatState() != StateNone) && dm.body().isEmpty()
-            && dm.type() != Message::Type::Groupchat) {
+            && !MessageForward::hasQuote(dm) && dm.type() != Message::Type::Groupchat) {
             if (selfMessage) {
                 return; // ignore own composing for carbon. TODO should we?
             }
@@ -7037,7 +7068,8 @@ void PsiAccount::logEvent(const Jid &j, const PsiEvent::Ptr &e, int type, const 
         const auto message = e.staticCast<MessageEvent>()->message().displayMessage();
         // Respect no-store hints on body-bearing messages. Existing receipt
         // and marker persistence policy is not changed here.
-        if ((!message.body().isEmpty() || message.containsHTML() || MessageFileShares::hasFileShares(message))
+        if ((!message.body().isEmpty() || message.containsHTML() || MessageForward::hasQuote(message)
+             || MessageFileShares::hasFileShares(message))
             && (message.processingHints() & (Message::NoStore | Message::NoPermanentStore))) {
             notStored();
             return;

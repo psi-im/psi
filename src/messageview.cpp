@@ -23,6 +23,7 @@
 #include <algorithm>
 
 #include "common.h"
+#include "messageforward.h"
 #include "psioptions.h"
 #include "iris/xmpp_reference.h"
 #include "textutil.h"
@@ -111,6 +112,10 @@ QString MessageView::reactionTarget(const XMPP::Message &message)
 
 void MessageView::setReplyMetadata(const XMPP::Message &message)
 {
+    if (MessageForward::hasQuote(message))
+        payload().forwarded = QSharedPointer<ChatReply>::create(MessageForward::quote(message));
+    else if (payload_ && payload_->forwarded)
+        payload().forwarded.clear();
     _thread = message.thread();
     setStylingDisabled(message.stylingDisabled());
     // XEP-0461 replies mark their compatibility quote with XEP-0428 ranges.
@@ -191,6 +196,12 @@ void MessageView::setReplyMetadata(const XMPP::Message &message)
             payload().reply->formatted = presentation.formattedText();
         }
     }
+}
+
+const ChatReply &MessageView::forwardedQuote() const
+{
+    static const ChatReply empty;
+    return payload_ && payload_->forwarded ? *payload_->forwarded : empty;
 }
 
 const ChatReply &MessageView::reply() const

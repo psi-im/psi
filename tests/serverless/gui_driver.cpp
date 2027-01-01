@@ -1168,6 +1168,7 @@ public:
                 return;
             }
             QSet<QString> keys;
+            bool structured = false;
             for (auto *child : timeline->findChildren<QWidget *>()) {
                 if (!child->isVisible())
                     continue;
@@ -1178,11 +1179,18 @@ public:
                 auto *row = child;
                 while (row && !row->property("_psiMamRowKey").isValid())
                     row = row->parentWidget();
-                if (row)
+                if (row) {
                     keys.insert(row->property("_psiMamRowKey").toString());
+                    structured |= row->findChild<QWidget *>("mamForwardedQuote") != nullptr;
+                }
             }
             if (keys.size() == 2) {
-                qInfo().noquote() << "FORWARD RECEIVED" << phase;
+                const bool expectQuote = !encrypted || qEnvironmentVariable("PSI_UI_OMEMO_PROFILE") == "omemo2";
+                if (structured != expectQuote) {
+                    fail("Unexpected forwarded message format");
+                    return;
+                }
+                qInfo().noquote() << "FORWARD RECEIVED" << phase << (structured ? "quote" : "body");
                 forwardStep = 3;
             }
             return;

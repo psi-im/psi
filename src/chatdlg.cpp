@@ -33,6 +33,7 @@
 #include "iconselect.h"
 #include "jidutil.h"
 #include "messagefileshares.h"
+#include "messageforward.h"
 #include "pgputil.h"
 #include "widgets/MamChatWidget.h"
 #ifdef PSI_PLUGINS
@@ -1053,7 +1054,8 @@ void ChatDlg::incomingMessage(const Message &m, RttDelivery rtt, const MessageEv
     }
     const bool local = (delivery && delivery->originLocal()) || m.forwarded().type() == Forwarding::ForwardedCarbonsSent;
     historyState = false;
-    if (dm.body().isEmpty() && dm.subject().isEmpty() && !MessageFileShares::hasFileShares(dm)) {
+    if (dm.body().isEmpty() && dm.subject().isEmpty() && !MessageFileShares::hasFileShares(dm)
+        && !MessageForward::hasQuote(dm)) {
         // Event message
         if (dm.containsEvent(CancelEvent)) {
             setContactChatState(XMPP::StatePaused);

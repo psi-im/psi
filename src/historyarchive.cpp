@@ -671,6 +671,7 @@ RecentChats recentChats(QSqlDatabase db, QSqlError *error)
             WHERE e.contact_id=c.id AND e.type IN (0,1,9)
               AND (e.message_flags & :hidden)=0
               AND (e.m_text<>'' OR e.subject<>'' OR instr(e.extra_data,'"psi:html"')>0
+                   OR instr(e.extra_data,'"urn:xmpp:forward:0"')>0
                    OR instr(e.extra_data,'"urn:xmpp:reference:0"')>0
                    OR instr(e.extra_data,'"urn:xmpp:sfs:0"')>0
                    OR instr(e.extra_data,'"jabber:x:oob"')>0)
@@ -862,9 +863,10 @@ qint64 matchingLocalPlaintext(QSqlDatabase db, const Key &key, const Entry &entr
         if (!own)
             continue;
         const bool protocolEvent = !extra.value("psi:events").toObject().isEmpty();
-        const bool hasBody       = !q.value(2).toString().isEmpty();
-        if ((!hasBody && !protocolEvent)
-            || (q.value(3).toLongLong() == 0 && (!protocolEvent || hasBody || !extra.value("psi:decoded").toBool())))
+        const bool hasContent    = !q.value(2).toString().isEmpty()
+            || !extra.value("urn:xmpp:forward:0").toObject().value("body").toString().isEmpty();
+        if ((!hasContent && !protocolEvent)
+            || (q.value(3).toLongLong() == 0 && (!protocolEvent || hasContent || !extra.value("psi:decoded").toBool())))
             continue;
         const auto recordedOrigin = extra.value("psi:origin").toString();
         const bool sameId         = !entry.messageId.isEmpty() && envelope.value("id").toString() == entry.messageId;
@@ -1312,7 +1314,7 @@ bool storePage(QSqlDatabase db, const Key &key, const QString &before, int limit
                                           "psi:encrypted", "psi:encryption-protocol", "psi:decoded", "psi:has-body",
                                           "psi:moderation", "psi:mam-tombstone",
                                           "psi:decryption-error", "psi:decryption-not-for-device", "psi:protocol-only", "psi:media-refs", "psi:media-resources",
-                                          "urn:xmpp:reference:0", "urn:xmpp:sfs:0", "jabber:x:oob" })
+                                          "urn:xmpp:forward:0", "urn:xmpp:reference:0", "urn:xmpp:sfs:0", "jabber:x:oob" })
                     merged.remove(QLatin1String(name));
                 for (auto it = incoming.begin(); it != incoming.end(); ++it)
                     merged.insert(it.key(), it.value());

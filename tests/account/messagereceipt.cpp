@@ -416,6 +416,29 @@ private slots:
         QCOMPARE(f.stream.written.size(), 1);
     }
 
+    void directQuoteIsVisibleButCannotTriggerProtocolActions()
+    {
+        Fixture f;
+        auto original = f.request();
+        original.setBody("quoted");
+        Forwarding quote;
+        quote.setType(Forwarding::ForwardedMessage);
+        quote.setMessage(original);
+        Message outer(f.client.jid());
+        outer.setType(Message::Type::Chat);
+        outer.setFrom(Jid("bob@example.test/laptop"));
+        outer.setBody(QStringLiteral(""));
+        outer.setForwarded(quote);
+        AccountIncomingMessage incoming(outer);
+        QVERIFY(incoming.content().normal);
+        QVERIFY(!incoming.content().liveRtt);
+        QVERIFY(!incoming.isRelayableText());
+        QVERIFY(!incoming.directReplyMethod(true, f.client.jid()));
+        incoming.sendReceipt(&f.client);
+        QCoreApplication::processEvents();
+        QVERIFY(f.stream.written.isEmpty());
+    }
+
     void onlyOriginalDeliveryGetsAReceipt()
     {
         Fixture f;

@@ -6,6 +6,7 @@
 #include "historysync.h"
 #include "iris/xmpp_htmlelement.h"
 #include "messagefileshares.h"
+#include "messageforward.h"
 #include "messageview.h"
 #include "mucmessageauthor.h"
 #include "psiaccount.h"
@@ -89,7 +90,7 @@ void installNativeHistoryPayloadLoader(MamChatWidget *timeline, PsiAccount *acco
 MessageView nativeHistoryMessage(PsiAccount *account, const XMPP::Jid &peer, const XMPP::Message &message, bool local, bool applyPlugins)
 {
     const bool subject = message.body().isEmpty() && !message.subject().isNull()
-        && !MessageFileShares::hasFileShares(message) && message.html().body().isNull();
+        && !MessageFileShares::hasFileShares(message) && !MessageForward::hasQuote(message) && message.html().body().isNull();
     ChatMessageFilter filter;
 #ifdef PSI_PLUGINS
     if (account && applyPlugins && !subject) {

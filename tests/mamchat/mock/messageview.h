@@ -120,10 +120,10 @@ public:
     void             setText(const QString &text) { body_ = text; }
     void             setPlainText(const QString &body) { body_ = body; }
     void discardHistoryPayload()
-    { body_.clear(); userText_.clear(); reply_ = {}; replyBody_.clear(); hasReplyFallback_ = false; }
+    { body_.clear(); userText_.clear(); reply_ = {}; forwarded_ = {}; replyBody_.clear(); hasReplyFallback_ = false; }
     void restoreHistoryPayload(const MessageView &source)
     {
-        body_ = source.body_; userText_ = source.userText_; reply_ = source.reply_;
+        body_ = source.body_; userText_ = source.userText_; reply_ = source.reply_; forwarded_ = source.forwarded_;
         replyBody_ = source.replyBody_; hasReplyFallback_ = source.hasReplyFallback_;
         if (references_.isEmpty()) references_ = source.references_;
     }
@@ -135,6 +135,8 @@ public:
     QString          formattedUserText() const { return userText_; }
     const QString &thread() const { return thread_; }
     void setThread(const QString &thread) { thread_ = thread; }
+    const ChatReply &forwardedQuote() const { return forwarded_; }
+    void setForwardedQuote(const ChatReply &quote) { forwarded_ = quote; }
     const ChatReply &reply() const { return reply_; }
     void setReply(const ChatReply &reply, const QString &body = {}, bool fallback = false)
     { reply_ = reply; replyBody_ = body; hasReplyFallback_ = fallback; }
@@ -145,7 +147,7 @@ public:
 
 private:
     QList<FileSharingItem *> references_;
-    ChatReply reply_;
+    ChatReply reply_, forwarded_;
     QString thread_;
     QString replyBody_;
     bool hasReplyFallback_ = false;

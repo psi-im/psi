@@ -1370,6 +1370,33 @@ private slots:
         QCOMPARE(roomModerated.size(), 2);
     }
 
+    void forwardEmoteKeepsOriginalTextWithoutRosterAlias()
+    {
+        MamChatWidget chat;
+        chat.resize(550, 350);
+        chat.setHistoryLoading(true);
+        auto original = message("action", "/me waves", 42, true);
+        original.setNick("Private alias");
+        original.setEmote();
+        chat.appendMessage(original);
+        chat.show();
+        QTRY_VERIFY(chat.itemWidget(0));
+        auto *row = chat.itemWidget(0);
+        QContextMenuEvent event(QContextMenuEvent::Mouse, QPoint(3, 3), row->mapToGlobal(QPoint(3, 3)));
+        QApplication::sendEvent(row, &event);
+        auto *menu = chat.findChild<QMenu *>("mamMessageContextMenu");
+        QVERIFY(menu);
+        auto *forward = menu->findChild<QAction *>("mamForwardMessage");
+        QVERIFY(forward && forward->isEnabled());
+        QSignalSpy forwarded(&chat, &MamChatWidget::forwardMessageRequested);
+        forward->trigger();
+        QCOMPARE(forwarded.size(), 1);
+        QCOMPARE(forwarded.first().at(2).toString(), QString("/me waves"));
+        QCOMPARE(forwarded.first().at(3).toDateTime(), original.dateTime());
+        QVERIFY(forwarded.first().at(4).toBool());
+        delete menu;
+    }
+
     void nativeMessageMenuCopiesQuotesSelectsAndForwards()
     {
         MamChatWidget chat;
@@ -1440,8 +1467,11 @@ private slots:
         QSignalSpy forwarded(&chat, &MamChatWidget::forwardMessageRequested);
         menu->findChild<QAction *>("mamForwardMessage")->trigger();
         QCOMPARE(forwarded.size(), 1);
+        QCOMPARE(forwarded.first().at(0).toString(), original.messageId());
         QCOMPARE(forwarded.first().at(1).toString(), reply.to);
         QCOMPARE(forwarded.first().at(2).toString(), reply.text);
+        QCOMPARE(forwarded.first().at(3).toDateTime(), original.dateTime());
+        QCOMPARE(forwarded.first().at(4).toBool(), original.isLocal());
         menu->findChild<QAction *>("mamSelectMessage")->trigger();
         QCOMPARE(chat.selectedMessageCount(), 1);
         delete menu;
@@ -4658,6 +4688,47 @@ private slots:
         bar->findChild<QPushButton *>("mamChooseReaction")->click();
         QCOMPARE(chooser.size(), 2);
         QCOMPARE(chooser.last().first().toString(), QString("room-stanza-id"));
+    }
+
+    void forwardedQuoteIsInertEvenIfAnInnerIdMatchesAnotherRow()
+    {
+        MamChatWidget chat;
+        chat.resize(550, 460);
+        chat.setHistoryLoading(true);
+        chat.appendMessage(message("collision", "Unrelated local text"));
+        const auto when = QDateTime::fromString(QStringLiteral("2024-01-01T10:00:00Z"), Qt::ISODate);
+        const ChatReply quote { "collision", {}, "Forwarded from Alex", "<b>literal</b>", when };
+        auto bare = message("outer", {}, 1);
+        bare.setForwardedQuote(quote);
+        chat.appendMessage(bare);
+        auto annotated = message("annotated", "My comment", 2, true);
+        annotated.setForwardedQuote(quote);
+        chat.appendMessage(annotated);
+        chat.show();
+        chat.setHistoryLoading(false);
+
+        for (int i : { 1, 2 }) {
+            QTRY_VERIFY(chat.itemWidget(i));
+            auto *preview = chat.itemWidget(i)->findChild<MessagePreview *>("mamForwardedQuote");
+            QVERIFY(preview);
+            QCOMPARE(preview->findChild<QLabel *>("previewTitle")->text(), quote.author);
+            QCOMPARE(preview->findChild<QTextEdit *>("previewText")->toPlainText(), quote.text);
+            QCOMPARE(preview->property("_psiQuotedAt").toDateTime(), when);
+            QVERIFY(!chat.itemWidget(i)->findChild<MessagePreview *>("mamReplyPreview"));
+        }
+        QCOMPARE(chat.itemWidget(2)->findChild<QTextEdit *>("mamBody")->toPlainText(), QString("My comment"));
+        chat.selectMessageRange(1, 2);
+        chat.copySelectedMessages();
+        const auto copied = QApplication::clipboard()->text();
+        QCOMPARE(copied.count(quote.text), 2);
+        QVERIFY(copied.contains("My comment"));
+        QVERIFY(!copied.contains("Unrelated local text"));
+
+        MessageView retract(MessageView::MessageRetraction);
+        retract.setRetractionId("outer");
+        chat.appendMessage(retract);
+        QTRY_VERIFY(chat.itemWidget(1) && !chat.itemWidget(1)->findChild<MessagePreview *>("mamForwardedQuote"));
+        QVERIFY(chat.itemWidget(2)->findChild<MessagePreview *>("mamForwardedQuote"));
     }
 
     void plainTextQuoteIsNotResolvedToAnIdLessRoomRow()
