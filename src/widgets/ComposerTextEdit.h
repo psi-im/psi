@@ -6,12 +6,13 @@
 #include <QAbstractTextDocumentLayout>
 #include <QEvent>
 #include <QPointer>
+#include <QSignalBlocker>
 #include <QTextEdit>
 #include <QTimer>
 #include <QToolButton>
 #include <QtMath>
 
-// Geometry shared by the chat editor and its optional recording control.
+// The microphone and send arrow share one fixed-width slot in the editor.
 class ComposerTextEdit : public QTextEdit {
 public:
     explicit ComposerTextEdit(QWidget *parent = nullptr) : QTextEdit(parent)
@@ -24,6 +25,18 @@ public:
         });
         connect(document()->documentLayout(), &QAbstractTextDocumentLayout::documentSizeChanged, this,
                 &ComposerTextEdit::scheduleAutoResize);
+    }
+
+    // Prefilled XMPP links must preserve undo history and bypass auto-capitalization.
+    void replaceDraft(const QString &text)
+    {
+        selectAll();
+        {
+            const QSignalBlocker blocker(document());
+            insertPlainText(text);
+        }
+        moveCursor(QTextCursor::End);
+        updateAction();
     }
 
     static QString defaultStyleSheet()
@@ -56,7 +69,7 @@ public:
             // The document can round fractional line metrics differently from QFontMetrics.
             const int line = document()->isEmpty() ? qCeil(document()->size().height())
                                                    : fontMetrics().height() + qCeil(2 * document()->documentMargin());
-            sh.setHeight(qMax(line + verticalInsets(), recButton_ ? recButton_->height() : 0));
+            sh.setHeight(qMax(line + verticalInsets(), actionButton() ? actionButton()->height() : 0));
         }
         return sh;
     }
@@ -73,10 +86,21 @@ public:
     }
 
 protected:
+    void setSendButton(QToolButton *button)
+    {
+        sendButton_ = button;
+        connect(this, &QTextEdit::textChanged, this, &ComposerTextEdit::updateAction);
+        updateButtonGeometry();
+        updateAction();
+    }
+
     void setRecordButton(QToolButton *button)
     {
         recButton_ = button;
+        if (button)
+            connect(button, &QToolButton::released, this, &ComposerTextEdit::updateAction);
         updateButtonGeometry();
+        updateAction();
     }
 
     void resizeEvent(QResizeEvent *event) override
@@ -96,6 +120,7 @@ protected:
     }
 
     QPointer<QToolButton> recButton_;
+    QPointer<QToolButton> sendButton_;
 
 private:
     int verticalInsets() const
@@ -104,15 +129,29 @@ private:
         return margins.top() + margins.bottom();
     }
 
+    QToolButton *actionButton() const { return sendButton_ ? sendButton_.data() : recButton_.data(); }
+
+    void updateAction()
+    {
+        // Keep a held recording button alive until it receives the release.
+        const bool record = recButton_ && (!sendButton_ || document()->isEmpty() || recButton_->isDown());
+        if (recButton_)
+            recButton_->setVisible(record);
+        if (sendButton_)
+            sendButton_->setVisible(!record);
+    }
+
     void updateButtonGeometry()
     {
-        if (recButton_) {
-            const int side = qRound(fontInfo().pixelSize() * EmojiSupport::InlineScale);
-            recButton_->setIconSize(QSize(side, side));
-            recButton_->setFixedSize(side + 4, side + 4);
+        const int side = qRound(fontInfo().pixelSize() * EmojiSupport::InlineScale);
+        for (auto *button : { recButton_.data(), sendButton_.data() }) {
+            if (button) {
+                button->setIconSize(QSize(side, side));
+                button->setFixedSize(side + 4, side + 4);
+            }
         }
         // Reserve the trailing edge without adding formatting or undo steps to the draft.
-        const int inset = recButton_ ? recButton_->width() : 0;
+        const int inset = actionButton() ? actionButton()->width() : 0;
         setViewportMargins(isRightToLeft() ? inset : 0, 0, isRightToLeft() ? 0 : inset, 0);
         positionButton();
         scheduleAutoResize();
@@ -120,11 +159,16 @@ private:
 
     void positionButton()
     {
-        if (!recButton_)
+        auto *button = actionButton();
+        if (!button)
             return;
-        const QRect area = viewport()->geometry();
-        const int   x    = isRightToLeft() ? area.left() - recButton_->width() : area.right() + 1;
-        recButton_->move(x, (height() - recButton_->height()) / 2);
+        const QRect  area = viewport()->geometry();
+        const int    x    = isRightToLeft() ? area.left() - button->width() : area.right() + 1;
+        const QPoint pos(x, (height() - button->height()) / 2);
+        if (recButton_)
+            recButton_->move(pos);
+        if (sendButton_)
+            sendButton_->move(pos);
     }
 
     void scheduleAutoResize()

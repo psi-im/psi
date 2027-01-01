@@ -8,6 +8,7 @@
 class TestEditor : public ComposerTextEdit {
 public:
     using ComposerTextEdit::setRecordButton;
+    using ComposerTextEdit::setSendButton;
 
     int scrollBarShows = 0;
 
@@ -61,6 +62,55 @@ private slots:
         edit.setLayoutDirection(Qt::RightToLeft);
         QTRY_VERIFY(mic.geometry().right() < edit.viewport()->geometry().left());
         QVERIFY(edit.rect().contains(mic.geometry()));
+    }
+
+    void switchBetweenRecordingAndSending()
+    {
+        TestEditor edit;
+        edit.setStyleSheet(edit.defaultStyleSheet());
+        edit.setAutoResizeEnabled(true);
+        QToolButton send(&edit);
+        edit.setSendButton(&send);
+        edit.resize(360, edit.sizeHint().height());
+        edit.show();
+        QTRY_VERIFY(send.isVisible());
+        const int width = edit.viewport()->width();
+
+        QToolButton mic(&edit);
+        edit.setRecordButton(&mic);
+        QVERIFY(mic.isVisible() && send.isHidden());
+        QCOMPARE(edit.viewport()->width(), width);
+        edit.insertPlainText(QStringLiteral(" "));
+        QVERIFY(mic.isHidden() && send.isVisible());
+        QCOMPARE(send.geometry(), mic.geometry());
+        edit.undo();
+        QVERIFY(mic.isVisible() && send.isHidden());
+        edit.redo();
+        QVERIFY(mic.isHidden() && send.isVisible());
+        edit.clear();
+        QVERIFY(mic.isVisible() && send.isHidden());
+        edit.replaceDraft(QStringLiteral("prefilled"));
+        QVERIFY(mic.isHidden() && send.isVisible());
+        edit.undo();
+        QVERIFY(mic.isVisible() && send.isHidden());
+
+        // Typing while holding the microphone must not lose the release or send the draft.
+        int sends = 0;
+        connect(&send, &QToolButton::clicked, &edit, [&sends] { ++sends; });
+        connect(&mic, &QToolButton::pressed, &edit, [&edit, &mic] {
+            edit.insertPlainText(QStringLiteral("draft"));
+            QVERIFY(mic.isVisible());
+        });
+        mic.click();
+        QCOMPARE(sends, 0);
+        QVERIFY(mic.isHidden() && send.isVisible());
+        QCOMPARE(edit.viewport()->width(), width);
+        send.click();
+        QCOMPARE(sends, 1);
+        edit.setRecordButton(nullptr);
+        edit.clear();
+        QVERIFY(send.isVisible());
+        QCOMPARE(edit.viewport()->width(), width);
     }
 
     void scrollOnlyWhenConstrained()

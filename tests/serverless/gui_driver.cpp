@@ -40,6 +40,7 @@
 #include <QTextCursor>
 #include <QTextDocument>
 #include <QTimer>
+#include <QToolButton>
 #include <QTreeView>
 #include <QSplitter>
 #include <QtTest>
@@ -267,17 +268,15 @@ public:
 
     bool sendChatMessage(QWidget *widget, const QString &body)
     {
-        auto *send = widget->findChild<QPushButton *>("pb_send");
-        if (!send)
+        auto *editor = composer(widget);
+        if (!editor)
             return false;
-        for (auto *editor : widget->findChildren<QTextEdit *>()) {
-            if (editor->isReadOnly())
-                continue;
-            editor->setPlainText(body);
-            send->click();
-            return true;
-        }
-        return false;
+        editor->setPlainText(body);
+        auto *send = editor->findChild<QToolButton *>("pb_send");
+        if (!send || send->isHidden() || !send->isEnabled())
+            return false;
+        send->click();
+        return true;
     }
     bool checkComposerHistoryShortcuts(QWidget *widget)
     {
@@ -733,6 +732,27 @@ public:
         return true;
     }
 
+    bool checkTemplateMenu(QToolButton *button)
+    {
+        if (!button || button->isHidden())
+            return false;
+        const QSignalBlocker blocker(&timer);
+        bool opened = false;
+        QTimer probe;
+        probe.setSingleShot(true);
+        connect(&probe, &QTimer::timeout, this, [&opened] {
+            if (auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget())) {
+                opened = menu->inherits("SendButtonTemplatesMenu") && !menu->actions().isEmpty();
+                menu->close();
+            }
+        });
+        probe.start(0);
+        const QPoint pos = button->rect().center();
+        QContextMenuEvent event(QContextMenuEvent::Mouse, pos, button->mapToGlobal(pos));
+        QApplication::sendEvent(button, &event);
+        return opened;
+    }
+
     bool checkComposerAutoResize(QWidget *widget)
     {
         QPointer<QTextEdit> editor = composer(widget);
@@ -740,11 +760,18 @@ public:
             return false;
         QPointer<QTextDocument> document = editor->document();
 
+        auto *send = editor->findChild<QToolButton *>("pb_send");
+        auto *mic = editor->findChild<QToolButton *>("composerRecord");
+        if (!checkTemplateMenu(mic ? mic : send))
+            return false;
+
         // A draft containing emoji exercises the always-active syntax highlighter,
         // even on builds without spelling dictionaries.
         const auto initial = QStringLiteral("Draft 🙂");
         const auto suffix = QStringLiteral(" with more text");
         editor->setPlainText(initial);
+        if ((mic && !mic->isHidden()) || !checkTemplateMenu(send) || editor->toPlainText() != initial)
+            return false;
         editor->moveCursor(QTextCursor::End);
         editor->insertPlainText(suffix);
         auto cursor = editor->textCursor();

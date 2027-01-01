@@ -49,7 +49,7 @@ public:
     ChatEdit(QWidget *parent);
     ~ChatEdit();
 
-    void setDialog(QWidget *dialog);
+    void enableChatActions();
 
     // reimplemented
     void   setFont(const QFont &);
@@ -66,9 +66,6 @@ public:
     const QString    &lastMessageId() { return lastId; }
     void              resetCorrection();
     CapitalLettersController *capitalizer();
-    void                      addSoundRecButton();
-    bool                      hasSoundRecButton() const { return !recButton_.isNull(); }
-    void                      removeSoundRecButton();
     void                      setFileSharingEnabled(bool enabled);
 
 public slots:
@@ -92,6 +89,8 @@ protected slots:
     void pasteAsQuote();
 
 signals:
+    void sendRequested();
+    void templatesRequested();
     void correctionChanged(const QString &originalText);
     void fileSharingRequested(const QMimeData *);
 
@@ -112,11 +111,13 @@ protected:
 
 private:
     void setOverlayText(int value);
-    void setRecButtonIcon();
+    QToolButton *createChatButton(const QString &name, const QString &label);
+    void addSoundRecButton();
+    void removeSoundRecButton();
+    void updateChatIcons();
 
 private:
     bool                      fileSharingEnabled_ = true;
-    QWidget                  *dialog_           = nullptr;
     bool                      check_spelling_   = false;
     SpellHighlighter         *spellhighlighter_ = nullptr;
     QPoint                    last_click_;

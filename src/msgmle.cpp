@@ -272,7 +272,6 @@ ChatEdit::ChatEdit(QWidget *parent) :
     setShortcuts();
     optionsChanged(capOption);
     optionsChanged(smileyOption);
-    optionsChanged(audioMessage);
 }
 
 ChatEdit::~ChatEdit()
@@ -358,7 +357,35 @@ void ChatEdit::setShortcuts()
     act_changeCase->setShortcuts(withAltGrAliases(ShortcutManager::instance()->shortcuts("chat.change-case")));
 }
 
-void ChatEdit::setDialog(QWidget *dialog) { dialog_ = dialog; }
+QToolButton *ChatEdit::createChatButton(const QString &name, const QString &label)
+{
+    auto *button = new QToolButton(this);
+    button->setObjectName(name);
+    button->setFocusPolicy(Qt::NoFocus);
+    button->setCursor(Qt::PointingHandCursor);
+    button->setStyleSheet(QStringLiteral("border: 0; padding: 0; background: transparent;"));
+    button->setAccessibleName(label);
+    button->setToolTip(tr("%1\nRight-click for templates").arg(label));
+    button->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(button, &QWidget::customContextMenuRequested, this, &ChatEdit::templatesRequested);
+    return button;
+}
+
+void ChatEdit::enableChatActions()
+{
+    if (sendButton_)
+        return;
+    setSendButton(createChatButton(QStringLiteral("pb_send"), tr("Send")));
+    connect(sendButton_, &QToolButton::clicked, this, [this] {
+        if (document()->isEmpty())
+            emit templatesRequested();
+        else
+            emit sendRequested();
+    });
+    optionsChanged(audioMessage);
+    if (!recButton_)
+        updateChatIcons();
+}
 
 void ChatEdit::setFont(const QFont &f)
 {
@@ -405,8 +432,8 @@ bool ChatEdit::event(QEvent *event)
 void ChatEdit::changeEvent(QEvent *event)
 {
     ComposerTextEdit::changeEvent(event);
-    if (recButton_ && (event->type() == QEvent::PaletteChange || event->type() == QEvent::FontChange))
-        setRecButtonIcon();
+    if (sendButton_ && (event->type() == QEvent::PaletteChange || event->type() == QEvent::FontChange))
+        updateChatIcons();
 }
 
 void ChatEdit::keyPressEvent(QKeyEvent *e)
@@ -567,7 +594,7 @@ void ChatEdit::optionsChanged(const QString &option)
         classicSmileyConversion_.setEnabled(PsiOptions::instance()->getOption(smileyOption).toBool());
     if (option == capOption)
         capitalizer_->setEnabled(PsiOptions::instance()->getOption(capOption).toBool());
-    if (option == audioMessage) {
+    if (option == audioMessage && sendButton_) {
         bool isEnabled = fileSharingEnabled_ && PsiOptions::instance()->getOption(audioMessage).toBool();
         if (!recButton_ && isEnabled) {
             addSoundRecButton();
@@ -882,11 +909,9 @@ void ChatEdit::startCorrection(const QString messageId, const QString &text)
 void ChatEdit::addSoundRecButton()
 {
     if (!recButton_) {
-        setRecordButton(new QToolButton(this));
-        recButton_->setStyleSheet(QStringLiteral("border: 0; padding: 0; background: transparent;"));
-        recButton_->setToolTip(tr("Record and share audio note while pressed"));
-        setRecButtonIcon();
-        recButton_->show();
+        setRecordButton(
+            createChatButton(QStringLiteral("composerRecord"), tr("Record and share audio note while pressed")));
+        updateChatIcons();
 
         layout_ = new QHBoxLayout(viewport());
         layout_->setContentsMargins(0, 0, 0, 0);
@@ -921,7 +946,7 @@ void ChatEdit::addSoundRecButton()
                 emit fileSharingRequested(&md);
             });
             overlay_->setVisible(true);
-            setRecButtonIcon();
+            updateChatIcons();
             timeout_ = TIMEOUT;
             timer_   = new QTimer(this); // countdown timer to stop recording while the button is pressed
             connect(timer_, &QTimer::timeout, this, [this]() {
@@ -943,7 +968,7 @@ void ChatEdit::addSoundRecButton()
             }
             setOverlayText(maxOverlayTime);
             overlay_->setVisible(false);
-            setRecButtonIcon();
+            updateChatIcons();
             if (recorder_) {
                 recorder_->stop();
             }
@@ -965,17 +990,23 @@ void ChatEdit::removeSoundRecButton()
 
 void ChatEdit::setOverlayText(int value) { overlay_->setText(tr("Recording (%1 sec left)").arg(value)); }
 
-void ChatEdit::setRecButtonIcon()
+void ChatEdit::updateChatIcons()
 {
-    const bool recording = overlay_ && !overlay_->isHidden();
-    const auto name = recording ? QStringLiteral("psi/mic_rec") : QStringLiteral("psi/mic");
-    const auto icon = IconsetFactory::icon(name);
-    const auto ratio = icon.isScalable() ? recButton_->devicePixelRatioF() : 1.0;
-    auto image = icon.image(recButton_->iconSize() * ratio);
-    if (!recording && qGray(viewport()->palette().color(QPalette::Base).rgb()) <= 186)
-        image.invertPixels();
-    image.setDevicePixelRatio(ratio);
-    recButton_->setIcon(QPixmap::fromImage(image));
+    const bool dark = qGray(viewport()->palette().color(QPalette::Base).rgb()) <= 186;
+    auto applyIcon = [dark](QToolButton *button, const QString &name, bool recording = false) {
+        const auto icon = IconsetFactory::icon(name);
+        const auto ratio = icon.isScalable() ? button->devicePixelRatioF() : 1.0;
+        auto image = icon.image(button->iconSize() * ratio);
+        if (!recording && dark)
+            image.invertPixels();
+        image.setDevicePixelRatio(ratio);
+        button->setIcon(QPixmap::fromImage(image));
+    };
+    applyIcon(sendButton_, QStringLiteral("psi/action_button_send"));
+    if (recButton_) {
+        const bool recording = overlay_ && !overlay_->isHidden();
+        applyIcon(recButton_, recording ? QStringLiteral("psi/mic_rec") : QStringLiteral("psi/mic"), recording);
+    }
 }
 
 #include "msgmle.moc"
