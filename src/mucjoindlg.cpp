@@ -52,7 +52,7 @@ MUCJoinDlg::MUCJoinDlg(PsiCon *psi, PsiAccount *pa) : QDialog(nullptr), nickAlre
     setModal(false);
     ui_.setupUi(this);
     auto *unique = ui_.le_room->addAction(IconsetFactory::icon("psi/add").icon(), QLineEdit::TrailingPosition);
-    unique->setText(tr("Request a unique room address"));
+    unique->setText(tr("Generate a unique room address"));
     unique->setToolTip(unique->text());
     connect(unique, &QAction::triggered, this, &MUCJoinDlg::requestUniqueRoom);
     connect(ui_.le_room, &QLineEdit::textEdited, this, [this](const QString &text) {
@@ -331,11 +331,11 @@ void MUCJoinDlg::requestUniqueRoom()
     }
     auto *dialog = new QInputDialog(this);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
-    dialog->setWindowTitle(tr("Request a unique room address"));
+    dialog->setWindowTitle(tr("Generate a unique room address"));
     dialog->setLabelText(tr("Conference service"));
     dialog->setComboBoxItems(services);
     dialog->setComboBoxEditable(true);
-    dialog->setOkButtonText(tr("Request"));
+    dialog->setOkButtonText(tr("Generate"));
     connect(dialog, &QInputDialog::textValueSelected, this, [this, account = account_](const QString &text) {
         if (!account || account != account_ || !account->isConnected() || uniqueRoom_)
             return;
@@ -355,11 +355,8 @@ void MUCJoinDlg::requestUniqueRoom()
             uniqueRoom_.clear();
             ui_.busy->stop();
             setWidgetsEnabled(true);
-            if (!task->success()) {
-                showError(task->unsupported() ? tr("This service does not support unique room names.")
-                                              : tr("Could not obtain a unique room name from this service."));
+            if (!task->success() || !account_ || !account_->isConnected())
                 return;
-            }
             ui_.le_pass->clear();
             setJid(task->room());
             ui_.le_nick->setFocus();

@@ -5,13 +5,14 @@
 #include "iris/xmpp_jid.h"
 #include "iris/xmpp_xmlcommon.h"
 #include <QDomDocument>
+#include <QUuid>
 
-// XEP-0307 reserves a name at the service. Only a later join creates the room.
+// Prefer a service-provided name. A local UUID is only a suggestion until the user joins.
 class MucUniqueRoom final : public XMPP::Task {
 public:
     inline static const QString ns = QStringLiteral("http://jabber.org/protocol/muc#unique");
 
-    MucUniqueRoom(Task *parent, const XMPP::Jid &service) : Task(parent), service_(service) { setTimeout(20); }
+    MucUniqueRoom(Task *parent, const XMPP::Jid &service) : Task(parent), service_(service) { setTimeout(8); }
 
     static XMPP::Jid serviceAddress(const QString &input)
     {
@@ -47,15 +48,15 @@ public:
     }
 
     XMPP::Jid room() const { return room_; }
-    bool      unsupported() const { return unsupported_; }
 
     void onGo() override
     {
         auto *info = new XMPP::DiscoInfoTask(this);
         connect(info, &Task::finished, this, [this, info] {
+            if (room_.isValid())
+                return;
             if (!info->success() || !info->item().features().test(ns)) {
-                unsupported_ = info->success();
-                setError();
+                useLocalName();
                 return;
             }
             requested_ = true;
@@ -67,6 +68,8 @@ public:
 
     bool take(const QDomElement &iq) override
     {
+        if (room_.isValid())
+            return false;
         if (!requested_)
             return Task::take(iq);
         if (!iqVerify(iq, service_, id()))
@@ -75,12 +78,19 @@ public:
         if (room_.isValid())
             setSuccess();
         else
-            setError();
+            useLocalName();
         return true;
     }
 
 private:
+    void onTimeout() override { useLocalName(); }
+
+    void useLocalName()
+    {
+        room_ = service_.withNode(QUuid::createUuid().toString(QUuid::WithoutBraces));
+        setSuccess();
+    }
+
     XMPP::Jid service_, room_;
     bool      requested_   = false;
-    bool      unsupported_ = false;
 };

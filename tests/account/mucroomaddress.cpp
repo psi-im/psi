@@ -85,7 +85,10 @@ private slots:
 
     void discoverBeforeRequesting()
     {
-        for (bool supported : { false, true }) {
+        enum Scenario { Supported, Unsupported, DiscoError, Rejected, Invalid, Timeout };
+        QSet<QString> localNames;
+        for (const auto scenario : { Supported, Unsupported, DiscoError, Rejected, Invalid, Timeout }) {
+            const bool         supported = scenario != Unsupported && scenario != DiscoError;
             NoNetworkConnector connector;
             RecordingStream    stream(&connector);
             XMPP::Client       client;
@@ -94,6 +97,8 @@ private slots:
             const XMPP::Jid service("conference.example.test");
             MucUniqueRoom   task(client.rootTask(), service);
             QSignalSpy      finished(&task, &XMPP::Task::finished);
+            if (scenario == Timeout)
+                task.setTimeout(1);
             task.go();
             QTRY_COMPARE(stream.written.size(), 1);
             const auto disco = stream.written.takeFirst();
@@ -110,7 +115,12 @@ private slots:
             feature.setAttribute("var",
                                  supported ? MucUniqueRoom::ns : QStringLiteral("http://jabber.org/protocol/muc"));
             query.appendChild(feature);
-            reply.appendChild(query);
+            if (scenario == DiscoError) {
+                reply.setAttribute("type", "error");
+                reply.appendChild(doc.createElement("error"));
+            } else {
+                reply.appendChild(query);
+            }
             QVERIFY(task.take(reply));
             if (supported) {
                 QTRY_COMPARE(stream.written.size(), 1);
@@ -125,12 +135,33 @@ private slots:
                 reply.setAttribute("from", "another.example.test");
                 QVERIFY(!task.take(reply));
                 reply.setAttribute("from", service.domain());
-                QVERIFY(task.take(reply));
-                QCOMPARE(task.room().bare(), QString("new-room@conference.example.test"));
+                if (scenario == Timeout) {
+                    QTRY_COMPARE(finished.size(), 1);
+                    const auto before = task.room().full();
+                    QVERIFY(!task.take(reply));
+                    QCOMPARE(task.room().full(), before);
+                } else {
+                    if (scenario == Rejected)
+                        reply.setAttribute("type", "error");
+                    if (scenario == Invalid)
+                        unique.firstChild().setNodeValue("wrong@other.test");
+                    QVERIFY(task.take(reply));
+                }
             }
             QCOMPARE(finished.size(), 1);
-            QCOMPARE(task.success(), supported);
-            QCOMPARE(task.unsupported(), !supported);
+            QVERIFY(task.success());
+            if (scenario == Supported) {
+                QCOMPARE(task.room().bare(), QString("new-room@conference.example.test"));
+            } else {
+                QCOMPARE(task.room().domain(), service.domain());
+                QVERIFY(task.room().resource().isEmpty());
+                const auto  node = task.room().node();
+                const QUuid uuid(node);
+                QVERIFY(!uuid.isNull());
+                QCOMPARE(uuid.toString(QUuid::WithoutBraces), node);
+                QVERIFY(!localNames.contains(node));
+                localNames.insert(node);
+            }
             QVERIFY(stream.written.isEmpty());
         }
     }
