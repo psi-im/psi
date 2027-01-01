@@ -28,6 +28,7 @@
 #include "psiaccount.h"
 #include "psicon.h"
 #include "messageforward.h"
+#include "translationmanager.h"
 #include "psievent.h"
 #include "psiiconset.h"
 #include "psioptions.h"
@@ -373,7 +374,7 @@ void PsiPopup::setData(const Jid &j, const Resource &r, const UserListItem *u, c
 
             if (!jmessage.subject().isEmpty())
                 message += "<font color=\"red\"><b>" + tr("Subject:") + " " + jmessage.subject() + "</b></font><br>";
-            message += TextUtil::plain2rich(MessageForward::plainText(jmessage));
+            message += TextUtil::plain2rich(MessageForward::plainText(jmessage, TranslationManager::instance()->currentXMLLanguage()));
 
             if (!message.isEmpty()) {
                 contactText += "<br/><font size=\"+1\">" + message + "</font>";
@@ -406,7 +407,7 @@ void PsiPopup::setData(const Jid &j, const Resource &r, const UserListItem *u, c
         QString        message;
         if (!jmessage->subject().isEmpty())
             message += "<font color=\"red\"><b>" + tr("Subject:") + ' ' + jmessage->subject() + "</b></font><br>";
-        message += TextUtil::plain2rich(MessageForward::plainText(*jmessage));
+        message += TextUtil::plain2rich(MessageForward::plainText(*jmessage, TranslationManager::instance()->currentXMLLanguage()));
 
         QLabel *messageLabel = new QLabel(d->popup);
         QFont   font         = messageLabel->font();

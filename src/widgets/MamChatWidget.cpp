@@ -1449,6 +1449,9 @@ bool sameForward(const MessageView &a, const MessageView &b)
 {
     const auto &left = a.forwardedQuote();
     const auto &right = b.forwardedQuote();
+    if (!left.contentFingerprint.isEmpty() || !right.contentFingerprint.isEmpty())
+        return left.contentFingerprint == right.contentFingerprint
+            && a.forwardSource().isEmpty() == b.forwardSource().isEmpty();
     return left.author == right.author && left.text == right.text && left.timestamp == right.timestamp
         && a.forwardSource().isNull() == b.forwardSource().isNull() && a.forwardSource() == b.forwardSource();
 }
@@ -1456,10 +1459,15 @@ bool sameForward(const MessageView &a, const MessageView &b)
 quint64 historyTextHash(const MessageView &message)
 {
     auto text = message.text();
-    if (!message.forwardSource().isNull())
-        text += QLatin1Char('\0') + message.forwardSource();
     const auto &quote = message.forwardedQuote();
-    if (quote.isValid())
+    if (!quote.contentFingerprint.isEmpty()) {
+        text += QLatin1Char('\0') + QString::fromLatin1(quote.contentFingerprint.toHex());
+        if (message.forwardSource().isEmpty())
+            text += QLatin1Char('\0');
+    } else if (!message.forwardSource().isNull()) {
+        text += QLatin1Char('\0') + message.forwardSource();
+    }
+    if (quote.isValid() && quote.contentFingerprint.isEmpty())
         text += QLatin1Char('\0') + quote.author + QLatin1Char('\0') + quote.timestamp.toString(Qt::ISODateWithMs)
             + QLatin1Char('\0') + quote.text;
     const auto bytes = QByteArray::fromRawData(reinterpret_cast<const char *>(text.utf16()),

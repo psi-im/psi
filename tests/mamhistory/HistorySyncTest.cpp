@@ -1001,6 +1001,8 @@ private slots:
         const auto quote = QStringLiteral(
             "<forwarded xmlns='urn:xmpp:forward:0'><delay xmlns='urn:xmpp:delay' stamp='2025-09-01T09:00:00Z'/>"
             "<message xmlns='jabber:client' id='inner' from='carol@example.test'><body>quoted</body>"
+            "<body xml:lang='fr'>citation</body><subject xml:lang='fr'>Sujet</subject>"
+            "<unstyled xmlns='urn:xmpp:styling:0'/>"
             "<retract xmlns='urn:xmpp:message-retract:1' id='other'/></message></forwarded>");
         QString payload;
         if (encrypted)
@@ -1037,6 +1039,8 @@ private slots:
                 QCOMPARE(message.forwarded().type(), Forwarding::ForwardedMessage);
                 QCOMPARE(message.forwarded().message().body(), QStringLiteral("quoted"));
                 QVERIFY(message.forwarded().message().retraction().isEmpty());
+                QCOMPARE(MessageForward::quote(message, "fr-CA").text, QString("Sujet\ncitation"));
+                QVERIFY(message.forwarded().message().stylingDisabled());
             }
             QCOMPARE(HistoryArchive::recentChats(f.db).value({ f.key.account, f.key.peer }),
                      QDateTime::fromString("2026-10-18T10:00:01Z", Qt::ISODate).toMSecsSinceEpoch());

@@ -107,6 +107,83 @@ private slots:
         QVERIFY(fallback.toStanza(&stream).element().firstChildElement("forwarded").isNull());
     }
 
+    void multilingualQuoteSurvivesHistory()
+    {
+        Message inner;
+        inner.setLang("de");
+        inner.setBody("");
+        inner.setBody("hello", "en");
+        inner.setBody("bonjour", "fr");
+        inner.setBody("salut", "fr-CA");
+        inner.setSubject("Sujet", "fr");
+        inner.setStylingDisabled(true);
+        Forwarding quote;
+        quote.setType(Forwarding::ForwardedMessage);
+        quote.setMessage(inner);
+        Message outer;
+        outer.setBody("comment");
+        outer.setForwarded(quote);
+        const auto json = HistoryMessageExtras::encode(outer);
+        Message copy;
+        HistoryMessageExtras::restore(json, copy);
+        const auto restored = copy.forwarded().message();
+        QCOMPARE(restored.bodyMap(), inner.bodyMap());
+        QCOMPARE(restored.subjectMap(), inner.subjectMap());
+        QCOMPARE(restored.lang(), inner.lang());
+        QVERIFY(restored.stylingDisabled());
+        QVERIFY(!copy.forwarded().timeStamp().isValid());
+        const auto exact = MessageForward::quote(copy, "fr_CA");
+        QCOMPARE(exact.text, QString("Sujet\nsalut"));
+        QCOMPARE(MessageForward::quote(outer, "fr_CA").contentFingerprint, exact.contentFingerprint);
+        QCOMPARE(MessageForward::quote(copy, "fr-BE").text, QString("Sujet\nbonjour"));
+        QCOMPARE(MessageForward::selectText(restored.bodyMap(), "it"), QString("hello"));
+        QCOMPARE(MessageForward::quote(copy, "en").contentFingerprint, exact.contentFingerprint);
+        QVERIFY(MessageForward::plainText(copy, "fr-CA").contains("> Sujet\n> salut"));
+        inner.setBody("AESGCM://private", "ru");
+        QVERIFY(MessageForward::restricted(inner));
+        QVERIFY(MessageForward::quote(outer, "fr_CA").contentFingerprint != exact.contentFingerprint);
+    }
+
+    void storedQuoteUsesXmppTimestampRules()
+    {
+        const auto restore = [](const QString &stamp) {
+            const QJsonObject quote { { "body", "quoted" }, { "stamp", stamp } };
+            const QJsonObject extra { { "psi:decoded", true }, { "urn:xmpp:forward:0", quote } };
+            Message message;
+            message.setBody("comment");
+            HistoryMessageExtras::restore(QString::fromUtf8(QJsonDocument(extra).toJson()), message);
+            return message;
+        };
+        const auto valid = restore("2026-01-01T02:30:00.125+02:30");
+        QCOMPARE(valid.forwarded().timeStamp().toUTC().toString(Qt::ISODateWithMs), QString("2026-01-01T00:00:00.125Z"));
+        const auto invalid = restore("2026-01-01T02:30Z");
+        QVERIFY(!MessageForward::hasQuote(invalid));
+        QCOMPARE(invalid.body(), QString("comment"));
+    }
+
+    void subjectOnlyAndLegacyQuotes()
+    {
+        Message outer;
+        Message inner;
+        inner.setSubject("topic");
+        Forwarding forward;
+        forward.setType(Forwarding::ForwardedMessage);
+        forward.setMessage(inner);
+        outer.setForwarded(forward);
+        Message copy;
+        const auto json = HistoryMessageExtras::encode(outer);
+        HistoryMessageExtras::restore(json, copy);
+        QCOMPARE(MessageForward::quote(copy).text, QString("topic"));
+        auto extra = QJsonDocument::fromJson(json.toUtf8()).object();
+        QCOMPARE(extra.value("urn:xmpp:forward:0").toObject().value("body").toString(), QString("topic"));
+        extra.insert("urn:xmpp:forward:0", QJsonObject { { "body", "old" }, { "unknown", true } });
+        HistoryMessageExtras::restore(QString::fromUtf8(QJsonDocument(extra).toJson()), copy);
+        QCOMPARE(MessageForward::quote(copy).text, QString("old"));
+        extra.insert("urn:xmpp:forward:0", QJsonObject { { "version", 2 }, { "bodies", QJsonObject{{"bad tag", "secret"}} } });
+        HistoryMessageExtras::restore(QString::fromUtf8(QJsonDocument(extra).toJson()), copy);
+        QVERIFY(!MessageForward::hasQuote(copy));
+    }
+
     void encryptedForwardWithoutCommentRestoresOnlyQuotedTextAndProvenance()
     {
         Message inner;

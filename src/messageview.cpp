@@ -24,6 +24,7 @@
 
 #include "common.h"
 #include "messageforward.h"
+#include "translationmanager.h"
 #include "psioptions.h"
 #include "iris/xmpp_reference.h"
 #include "textutil.h"
@@ -113,7 +114,7 @@ QString MessageView::reactionTarget(const XMPP::Message &message)
 void MessageView::setReplyMetadata(const XMPP::Message &message)
 {
     if (MessageForward::hasQuote(message))
-        payload().forwarded = QSharedPointer<ChatReply>::create(MessageForward::quote(message));
+        payload().forwarded = QSharedPointer<ChatReply>::create(MessageForward::quote(message, TranslationManager::instance()->currentXMLLanguage()));
     else if (payload_ && payload_->forwarded)
         payload().forwarded.clear();
     _thread = message.thread();

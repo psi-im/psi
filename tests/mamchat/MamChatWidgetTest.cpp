@@ -9740,8 +9740,14 @@ private slots:
         for (int i = 1; i <= 400; ++i) {
             auto view = message(QString::number(i), i == 1 ? QStringLiteral("unique needle")
                                                           : QStringLiteral("ordinary text"), i);
-            if (i == 1)
+            if (i == 1) {
                 view.setForwardSource("  unique needle  ");
+                ChatReply quote;
+                quote.author = "Forwarded from Alice";
+                quote.text = "hello";
+                quote.contentFingerprint = "same multilingual quote";
+                view.setForwardedQuote(quote);
+            }
             stored.insert(i, view);
             quint64 revision = 0;
             const auto key = chat.appendMessage(view, &revision);
@@ -9751,6 +9757,10 @@ private slots:
         chat.setHistoryLoading(false);
         chat.scrollToEnd();
         QTRY_VERIFY(chat.historySource().rows().first().payloadEvicted);
+        auto translated = stored[1].forwardedQuote();
+        translated.author = "Transmis par Alice";
+        translated.text = "bonjour";
+        stored[1].setForwardedQuote(translated);
         QVERIFY(chat.residentMessageCount() <= MamChatWidget::RecentPayloadLimit + chat.materializationLimit() + 20);
         QCOMPARE(chat.messageCount(), 400);
         QCOMPARE(chat.itemCount(), 400);
@@ -9762,6 +9772,7 @@ private slots:
         QTRY_VERIFY(!chat.historySource().rows().first().payloadEvicted);
         QCOMPARE(chat.historySource().rows().first().message.text(), QStringLiteral("unique needle"));
         QCOMPARE(chat.historySource().rows().first().message.forwardSource(), QString("  unique needle  "));
+        QCOMPARE(chat.historySource().rows().first().message.forwardedQuote().text, QString("bonjour"));
         QVERIFY(maxBatch <= 40);
         chat.clearTextSearch();
         chat.scrollToEnd();
