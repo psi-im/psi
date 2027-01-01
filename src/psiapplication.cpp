@@ -28,6 +28,9 @@
 
 #ifdef Q_OS_MACOS
 #include <Carbon/Carbon.h>
+#include <QFileOpenEvent>
+#include <QUrl>
+#include <utility>
 #endif
 #include <QEvent>
 #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
@@ -120,6 +123,17 @@ QString PsiApplication::preferredColorMode() const
 
 bool PsiApplication::event(QEvent *event)
 {
+#ifdef Q_OS_MACOS
+    if (event->type() == QEvent::FileOpen) {
+        const auto url = static_cast<QFileOpenEvent *>(event)->url();
+        if (url.isValid() && url.scheme() == QLatin1String("xmpp")) {
+            // Launch Services can deliver the first link before a profile is ready.
+            pendingXmppLinks_.append(url.toString(QUrl::FullyEncoded));
+            emit xmppLinkReceived();
+            return true;
+        }
+    }
+#endif
     const bool handled = QApplication::event(event);
     if (event->type() == QEvent::ApplicationPaletteChange) {
         schedulePaletteNotification();
@@ -160,6 +174,8 @@ void PsiApplication::init(bool GUIenabled)
 }
 
 #ifdef Q_OS_MACOS
+QStringList PsiApplication::takeXmppLinks() { return std::exchange(pendingXmppLinks_, QStringList()); }
+
 bool PsiApplication::macEventFilter(EventHandlerCallRef, EventRef inEvent)
 {
     UInt32 eclass = GetEventClass(inEvent);

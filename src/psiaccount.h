@@ -378,7 +378,7 @@ public slots:
 
     void showCert();
 
-    void openUri(const QUrl &uri);
+    void openUri(const QUrl &uri, bool joinImmediately = false);
 
     // dj_ originally referred to 'direct jabber', if you care
     void dj_sendMessage(Message &, bool log = true);

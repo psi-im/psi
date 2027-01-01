@@ -88,7 +88,7 @@ ActiveProfiles *ActiveProfiles::instance()
  */
 
 /**
- * \fn bool ActiveProfiles::openUri(const QString &profile, const QString &uri) const
+ * \fn bool ActiveProfiles::openUri(const QString &profile, const QString &uri, const QString &account) const
  * \brief Requests Psi instance running \a profile to open \a uri.
  * If \a profile is empty, other running instance is selected.
  * If the request cannot be sent, function returns false.
@@ -106,7 +106,7 @@ ActiveProfiles *ActiveProfiles::instance()
  */
 
 /**
- * \fn void ActiveProfiles::openUriRequested(const QUrl &uri)
+ * \fn void ActiveProfiles::openUriRequested(const QString &uri, const QString &account)
  * \brief Signal emitted when other Psi instance requested to open \a uri.
  */
 

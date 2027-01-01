@@ -196,9 +196,13 @@ bool ActiveProfiles::setStatus(const QString &profile, const QString &status, co
     return true;
 }
 
-bool ActiveProfiles::openUri(const QString &profile, const QString &uri) const
+bool ActiveProfiles::openUri(const QString &profile, const QString &uri, const QString &account) const
 {
-    QDBusInterface(d->dbusName(profile), "/Main", PSIDBUSMAINIF).call(QDBus::NoBlock, "openURI", uri);
+    QDBusInterface remote(d->dbusName(profile), "/Main", PSIDBUSMAINIF);
+    if (account.isEmpty())
+        remote.call(QDBus::NoBlock, "openURI", uri);
+    else
+        remote.call(QDBus::NoBlock, "openURIForAccount", uri, account);
     return true;
 }
 

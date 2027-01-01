@@ -56,6 +56,13 @@ bash "$driver/configure.sh" "$ARCH" "$target" \
 cmake --build build-cross --parallel 3
 binary=$(find build-cross -path '*/Psi.app/Contents/MacOS/Psi' -print -quit)
 test -x "$binary"
+python3 - "$(dirname "$binary")/../Info.plist" <<'PYTHON'
+import plistlib, sys
+with open(sys.argv[1], 'rb') as f:
+    types = plistlib.load(f).get('CFBundleURLTypes', [])
+if not any('xmpp' in item.get('CFBundleURLSchemes', []) for item in types):
+    sys.exit("Psi.app does not declare the xmpp URL scheme")
+PYTHON
 python3 "$driver/macos_macho.py" "$ARCH" "$target" "$binary"
 [[ $PACKAGE == true ]] || exit 0
 

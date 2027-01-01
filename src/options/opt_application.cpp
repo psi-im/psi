@@ -8,6 +8,11 @@
 #include "ui_opt_application.h"
 #include "varlist.h"
 
+#ifdef Q_OS_MACOS
+#include "CocoaUtilities/cocoacommon.h"
+#include <QPushButton>
+#endif
+
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
@@ -67,6 +72,9 @@ QWidget *OptionsTabApplication::widget()
                                     "window use a small titlebar."));
 
 #ifdef Q_OS_MACOS
+    auto *handler = new QPushButton(tr("Make %1 the default for XMPP links").arg(ApplicationInfo::name()), d);
+    d->layout()->addWidget(handler);
+    connect(handler, &QPushButton::clicked, d, &macosSetDefaultXmppHandler);
     d->gb_docklet->hide();
     d->ck_auto_load->hide();
 #endif
