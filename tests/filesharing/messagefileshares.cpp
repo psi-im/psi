@@ -3,6 +3,9 @@
 #include "aesgcmurl.h"
 
 #include "iris/jingle-pub.h"
+#include "iris/xmpp.h"
+#include "iris/xmpp_clientstream.h"
+#include "iris/xmpp_forwarding.h"
 #include "iris/xmpp_hash.h"
 #include "iris/xmpp_message.h"
 #include "iris/xmpp_reference.h"
@@ -16,13 +19,13 @@ using namespace XMPP;
 class MessageFileSharesTest : public QObject {
     Q_OBJECT
 
-    Reference share(const QString &source)
+    Reference share(const QString &source, const QByteArray &payload = "payload")
     {
         MediaSharing media;
         media.file.setName("photo.png");
         media.file.setMediaType("image/png");
         media.file.setSize(7);
-        media.file.addHash(Hash(Hash::Sha256, QCryptographicHash::hash("payload", QCryptographicHash::Sha256)));
+        media.file.addHash(Hash(Hash::Sha256, QCryptographicHash::hash(payload, QCryptographicHash::Sha256)));
         media.sources.append(source);
         Reference reference(Reference::Data, source);
         reference.setMediaSharing(media);
@@ -48,6 +51,139 @@ class MessageFileSharesTest : public QObject {
     }
 
 private slots:
+    void inlineRoundTrip()
+    {
+        class ConnectorStub : public Connector {
+        public:
+            void        setOptHostPort(const QString &, quint16) override { }
+            void        connectToServer(const QString &) override { }
+            ByteStream *stream() const override { return nullptr; }
+            void        done() override { }
+        } connector;
+        ClientStream  stream(&connector);
+        const QString a = "https://e.org/a", b = "https://e.org/b";
+        auto          first = share(a);
+        auto          media = first.mediaSharing();
+        media.sources.append("https://e.org/mirror");
+        first.setMediaSharing(media);
+        const QString prefix   = QString::fromUtf8("  🌍é ");
+        const int     pos      = prefix.size();
+        const auto    caption  = prefix + " B  end " + a;
+        const auto    expected = prefix + a + " B " + b + a + " end " + a;
+        for (bool sfsOnly : { true, false }) {
+            auto sent = MessageFileShares::composePlain(caption, { { 1, first }, { 0, share(b, "another") } },
+                                                        { { pos, 1 }, { pos + 3, 0 }, { pos + 3, 1 } }, sfsOnly);
+            sent.setType(sfsOnly ? Message::Type::Chat : Message::Type::Groupchat);
+            Message    received;
+            const auto wire = sent.toStanza(&stream);
+            QVERIFY(received.fromStanza(wire));
+            QCOMPARE(received.body(), expected);
+            QCOMPARE(received.references().size(), sfsOnly ? 0 : 2);
+            QCOMPARE(received.urlList().size(), 3);
+            const auto files = received.fileSharings();
+            QCOMPARE(files.size(), 2);
+            QVERIFY(!files.first().id().isEmpty() && files.first().id() != files.last().id());
+            QCOMPARE(files.last().sources().items().size(), 2);
+            QCOMPARE(files.last().disposition(), StatelessFileSharing::Disposition::Inline);
+            const auto ranges = received.bodyFallbacks(StatelessFileSharing::NS);
+            QCOMPARE(ranges.size(), 3);
+            QCOMPARE(ranges.first().start, pos - 1);
+            QCOMPARE(ranges.first().end, pos - 1 + a.size());
+            QCOMPARE(ranges.last().start, ranges.at(1).end);
+            const auto display = MessageFileShares::forDisplay(received);
+            QCOMPARE(display.files.size(), 2);
+            const auto &image = display.files.at(sfsOnly ? 1 : 0);
+            QCOMPARE(image.reference.begin(), pos);
+            QCOMPARE(image.reference.end(), pos + a.size() - 1);
+            QCOMPARE(image.repeats.size(), 1);
+            QCOMPARE(image.repeats.first().first, pos + a.size() + 3 + b.size());
+            QCOMPARE(display.files.at(sfsOnly ? 0 : 1).reference.begin(), pos + a.size() + 3);
+            QCOMPARE(MessageFileShares::collect(received).files.size(), 2);
+            QCOMPARE(received.body(), expected);
+            for (const auto type : { Forwarding::ForwardedCarbonsSent, Forwarding::ForwardedCarbonsReceived }) {
+                Forwarding carbon;
+                carbon.setType(type);
+                carbon.setMessage(received);
+                Message outer;
+                outer.setForwarded(carbon);
+                const auto copy = MessageFileShares::forDisplay(outer.displayMessage());
+                QCOMPARE(copy.files.size(), 2);
+                QCOMPARE(copy.files.at(sfsOnly ? 1 : 0).repeats, image.repeats);
+            }
+        }
+    }
+
+    void resolveOnlyUnambiguousSourceRanges()
+    {
+        const QString url = "https://e.org/a";
+        const int     end = url.size();
+        Message       message;
+        message.setBody(url + " " + url);
+        const auto ns = StatelessFileSharing::NS;
+        message.setFallbacks({ { ns, { { 0, end } }, { } } });
+        const auto pending = sharing({ });
+        message.addFileSharing(pending);
+        const auto begin = [&] { return MessageFileShares::forDisplay(message).files.first().reference.begin(); };
+        QCOMPARE(begin(), -1);
+        auto file = sharing({ "https://e.org/mirror", url, url });
+        message.setFileSharings({ file });
+        QCOMPARE(begin(), 0);
+        message.addFileSharing(sharing({ url }, false));
+        QCOMPARE(begin(), -1);
+        file.setDisposition(StatelessFileSharing::Disposition::Attachment);
+        message.setFileSharings({ file });
+        QCOMPARE(begin(), -1);
+        file.setDisposition(StatelessFileSharing::Disposition::Inline);
+        message.setFileSharings({ file });
+        message.setFallbacks({ { ns, { { 0, end }, { 1, 4 }, { 0, 999 } }, { } } });
+        QCOMPARE(begin(), -1);
+        message.setFallbacks({ { ns, { { 0, end - 1 }, { end, end + 1 } }, { } } });
+        QCOMPARE(begin(), -1);
+        message.setFallbacks(
+            { { "urn:xmpp:reply:0", { { 0, end + 1 } }, { } }, { ns, { { 0, end }, { end + 1, 2 * end + 1 } }, { } } });
+        QCOMPARE(begin(), end + 1);
+        QCOMPARE(MessageFileShares::collect(message).files.first().reference.begin(), -1);
+    }
+
+    void invalidSimsRangeDoesNotHideSfs()
+    {
+        const QString url     = "https://e.org/a";
+        auto          message = MessageFileShares::composePlain({ }, { { 0, share(url) } }, { }, false);
+        auto          ref     = message.references().first();
+        ref.setRange(0, 999);
+        message.setReferences({ ref });
+        const auto files = MessageFileShares::forDisplay(message).files;
+        QCOMPARE(files.size(), 1);
+        QCOMPARE(files.first().reference.end(), url.size() - 1);
+        QVERIFY(files.first().repeats.isEmpty());
+        QCOMPARE(message.references().first().end(), 999);
+    }
+
+    void encryptedPositionsRequireProtectedBody()
+    {
+        const QString url = "aesgcm://example.org/a#" + QString(88, 'a');
+        Message       message;
+        message.addFileSharing(MessageFileShares::encryptedSharing(share(url)));
+        message.setBody("A" + url);
+        message.setFallbacks({ { StatelessFileSharing::NS, { { 1, int(url.size()) + 1 } }, { } } });
+        QCOMPARE(MessageFileShares::forDisplay(message).files.first().reference.begin(), -1);
+        message.setWasEncrypted(true);
+        QCOMPARE(MessageFileShares::forDisplay(message).files.first().reference.begin(), 1);
+    }
+
+    void captionLinksAndSecretSources()
+    {
+        const QString url   = "https://e.org/a";
+        const auto    plain = MessageFileShares::composePlain(url, { { 0, share(url) } }, { }, false);
+        QCOMPARE(plain.body(), url + " " + url);
+        QCOMPARE(plain.bodyFallbacks(StatelessFileSharing::NS).first().start, url.size() + 1);
+        const auto encrypted = MessageFileShares::composePlain(
+            { }, { { 0, share("aesgcm://e.org/a#" + QString(88, 'a')) } }, { }, false);
+        QVERIFY(encrypted.fileSharings().isEmpty());
+        QVERIFY(encrypted.urlList().isEmpty());
+        QVERIFY(encrypted.body().isEmpty());
+    }
+
     void privateJingleSourceRoundTrip()
     {
         const QString uri = "xmpp:alice@example.org/desktop?jingle;id=psi-omemo-0123456789abcdef0123456789abcdef";

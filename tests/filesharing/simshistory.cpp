@@ -376,6 +376,25 @@ private slots:
         QCOMPARE(MessageFileShares::collect(full).files.size(), 1);
         QVERIFY(MessageFileShares::collect(full).files.first().manualFetch);
     }
+    void inlinePositionsSurviveHistory()
+    {
+        const QString url   = "https://example.org/movie.webm";
+        auto          media = sample(7).mediaSharing();
+        media.sources       = QStringList { url };
+        Reference ref(Reference::Data, url);
+        ref.setMediaSharing(media);
+        const auto sent = MessageFileShares::composePlain("ABC", { { 0, ref } }, { { 1, 0 }, { 2, 0 } }, false);
+        Message    restored;
+        restored.setBody(sent.body());
+        HistoryMessageExtras::restore(HistoryMessageExtras::encode(sent), restored);
+        QCOMPARE(MessageFileShares::collect(restored).files.size(), 1);
+        const auto files = MessageFileShares::forDisplay(restored).files;
+        QCOMPARE(files.size(), 1);
+        QCOMPARE(files.first().reference.begin(), 1);
+        QCOMPARE(files.first().repeats.size(), 1);
+        QCOMPARE(files.first().repeats.first().first, 2 + url.size());
+    }
+
     void uriLessShareAndFallbackSurviveHistory()
     {
         // XEP-0385 form: no outer reference URI; the body URL is located by

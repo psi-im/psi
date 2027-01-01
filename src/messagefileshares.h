@@ -7,6 +7,7 @@
 #include "iris/xmpp_url.h"
 
 #include <QList>
+#include <QMap>
 #include <QString>
 #include <QUrl>
 
@@ -42,6 +43,8 @@ struct FileShare {
     bool            fromOob     = false; // OOB-only announcement; the view chooses its placement
     bool            previewOnly = false; // Inferred from body text. Keep the original link when previews are disabled.
 
+    QList<QPair<int, int>> repeats = { }; // Additional inclusive UTF-16 ranges, presentation only.
+
     // A file known by its hashes.
     bool hasContentHashes() const;
     // The HTTP(S) URL of a file known by nothing else, invalid for any other share.
@@ -52,6 +55,14 @@ struct Result {
     QList<FileShare> files;
     XMPP::UrlList    links; // OOB URLs that are not HTTP(S), shown as plain links
 };
+
+// Positions are UTF-16 insertion points in the caption, in document order.
+struct Placement {
+    int offset;
+    int slot;
+};
+XMPP::Message composePlain(const QString &caption, const QMap<int, XMPP::Reference> &uploads,
+                           const QList<Placement> &positions, bool sfsOnly);
 
 // Stable protocol order: file references, then SFS, then remaining HTTP(S) OOB.
 // Does not infer body ranges or apply presentation filtering.

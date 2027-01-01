@@ -797,39 +797,43 @@ void FileSharingManager::fillMessageView(MessageView &mv, const Message &m, PsiA
     QString htmlDesc;
     htmlDesc.reserve(desc.size() + files.count() * 64);
 
-    std::sort(files.begin(), files.end(),
-              [](const auto &a, const auto &b) { return a.reference.begin() < b.reference.begin(); });
-
-    int lastEnd = 0;
-    for (const auto &file : files) {
-        const auto &r = file.reference;
-        // qDebug() << "BEGIN:" << r.begin() << "END:" << r.end();
-        // Every SIMS file needs a share object, not only inline media.
-        // Non-media files can have an unknown size (streaming sources).
+    struct Occurrence {
+        int     begin, end;
+        QString id, attrs;
+    };
+    QList<Occurrence> occurrences;
+    for (const auto &file : std::as_const(files)) {
         auto item = fromShare(file, m.from(), acc);
         if (!item)
             continue;
         mv.addReference(item);
-        const QString itemAttrs = previewAttr + (file.manualFetch ? QString() : autoAttr);
-
-        if (r.begin() >= lastEnd && r.end() >= r.begin() && r.end() < desc.size()) {
-            auto refText = desc.mid(r.begin(), r.end() - r.begin() + 1);
+        const auto id    = item->sums()[0].toString();
+        const auto attrs = previewAttr + (file.manualFetch ? QString() : autoAttr);
+        occurrences.append({ file.reference.begin(), file.reference.end(), id, attrs });
+        for (const auto &range : file.repeats)
+            occurrences.append({ range.first, range.second, id, attrs });
+    }
+    std::stable_sort(occurrences.begin(), occurrences.end(),
+                     [](const auto &a, const auto &b) { return a.begin < b.begin; });
+    int lastEnd = 0;
+    for (const auto &r : std::as_const(occurrences)) {
+        if (r.begin >= lastEnd && r.end >= r.begin && r.end < desc.size()) {
+            auto refText = desc.mid(r.begin, r.end - r.begin + 1);
 
             QUrl url(refText.trimmed());
             if (url.isValid())
                 refText = url.toString(QUrl::FullyEncoded);
 
-            QString shareStr(
-                QString::fromLatin1("<share id=\"%1\" account=\"%2\" text=\"%3\"%4/>")
-                    .arg(item->sums()[0].toString(), TextUtil::escape(acc->id()), TextUtil::escape(refText), itemAttrs));
+            QString shareStr(QString::fromLatin1("<share id=\"%1\" account=\"%2\" text=\"%3\"%4/>")
+                                 .arg(r.id, TextUtil::escape(acc->id()), TextUtil::escape(refText), r.attrs));
 
             // add text before reference
-            htmlDesc += TextUtil::linkify(TextUtil::plain2rich(desc.mid(lastEnd, r.begin() - lastEnd)));
+            htmlDesc += TextUtil::linkify(TextUtil::plain2rich(desc.mid(lastEnd, r.begin - lastEnd)));
             htmlDesc += shareStr; // something instead of link
-            lastEnd = r.end() + 1;
+            lastEnd = r.end + 1;
         } else {
             tailReferences += QString::fromLatin1("<share id=\"%1\" account=\"%2\"%3/>")
-                                  .arg(item->sums()[0].toString(), TextUtil::escape(acc->id()), itemAttrs);
+                                  .arg(r.id, TextUtil::escape(acc->id()), r.attrs);
         }
     }
     if (lastEnd < desc.size()) {
