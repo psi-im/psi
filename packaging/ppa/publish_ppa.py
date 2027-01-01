@@ -17,6 +17,7 @@ PACKAGES = {
     "psi-plus": ("psi-plus", {"psi-plus"}),
     "jdns": ("libjdns", {"libjdns3", "libjdns-dev", "libqjdns-qt6-3", "libqjdns-qt6-dev", "jdns"}),
     "qca": ("qca3", {"libqca3-qt6-3", "libqca3-qt6-dev", "libqca3-qt6-plugins", "qca3-qt6-utils"}),
+    "pqomemo": ("pqomemo", {"libpqomemo0", "libpqomemo-dev"}),
     "iris": ("iris", {"libiris-qt6-1", "libiris-qt6-dev"}),
 }
 ACTIVE = {"Pending", "Published"}
@@ -186,7 +187,7 @@ def entry_ready(archive, entry, explicit_revision=False):
 
 def advance(archive, data, directory, fingerprint, gpg_command, explicit_revision=False):
     entries = data["packages"]
-    groups = [entries[:2], entries[2:]] if data["component"] == "iris" else [entries]
+    groups = [entries[:-1], entries[-1:]] if data["component"] == "iris" else [entries]
     for group in groups:
         for entry in group:
             explicit = explicit_revision and entry["component"] == data["component"]
@@ -209,6 +210,8 @@ def validate_manifest(data, directory=None):
     entries = data["packages"]
     component = data["component"]
     expected = ["jdns", "qca", "iris"] if component == "iris" else [component]
+    if component == "iris" and len(entries) == 4:
+        expected.insert(2, "pqomemo")
     if component not in PACKAGES or [p["component"] for p in entries] != expected:
         raise ValueError("Unexpected package order")
     for entry in entries:
@@ -216,6 +219,8 @@ def validate_manifest(data, directory=None):
         source = PACKAGES[name][0]
         upstream = entry["upstream"]
         pattern = r"(?:[0-9]+\.[0-9]+(?:\.[0-9]+)?|1\.6~(?:b|rc)[1-9][0-9]*)" if name == "psi" else r"[13]\.[0-9]+\.[0-9]+"
+        if name == "pqomemo":
+            pattern = r"0\.[0-9]+\.[0-9]+"
         if name == "psi-plus":
             if not re.fullmatch(r"[a-f0-9]{40}", entry["commit"]):
                 raise ValueError("Invalid Psi+ commit")

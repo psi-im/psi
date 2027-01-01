@@ -7,10 +7,10 @@ reconciles real publication requests every 15 minutes.
 
 ## Manual or release-triggered use
 
-Run **PPA library source packages** on Psi master. Choose JDNS, QCA or Iris,
+Run **PPA library source packages** on Psi master. Choose JDNS, QCA, PQOmemo or Iris,
 optionally enter a stable tag (otherwise the latest release), and leave
-`publish` off for unsigned source artifacts. Iris also prepares the exact JDNS
-and QCA releases from its dependency lock. Tags must refer to published
+`publish` off for unsigned source artifacts. Iris also prepares the exact JDNS, QCA
+and optional PQOmemo releases from its dependency lock. Tags must refer to published
 non-prerelease GitHub releases; an optional expected commit is checked.
 
 The automatic entry point is an explicit workflow dispatch from the successful
@@ -19,6 +19,13 @@ Pass the component, exact published tag and commit, and publish=true. Use a
 dedicated GitHub App installation token or fine-grained token with Actions
 write on Psi only. The release caller integrations are a separate step after
 this workflow is reviewed and merged. No cross-repository signing key copies.
+
+For PQOmemo, review the release tag, full commit and source archive SHA-256 in
+`packaging/ppa/pqomemo.json`. Merging a change to that file on master
+requests both series via the same dispatch and protected signing workflow.
+Both series use the same verified upstream source archive with vendored
+Cargo dependencies. Launchpad builds the shared library offline. Only bundled Psi+ builds with a PQ-enabled Iris
+lock require libpqomemo-dev directly.
 
 ## Configuration
 
@@ -39,8 +46,9 @@ the environment; enable deployment approval if desired.
 ## Publication policy
 
 The two Ubuntu series are independent. Each series serializes publishing jobs.
-Iris submits missing locked JDNS and QCA releases together; it submits Iris
-only once both dependencies have published binaries for amd64 and arm64.
+Iris submits the locked JDNS, QCA and (when present) PQOmemo releases together.
+It submits Iris
+only once all dependencies have published binaries for amd64 and arm64.
 Already accepted same/newer upstream versions are reused. A higher explicit
 Debian revision applies only to the requested component. Historical versions
 cannot be reused.

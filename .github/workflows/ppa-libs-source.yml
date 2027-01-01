@@ -10,7 +10,7 @@ on:
         description: Released library (Iris also ensures its locked dependencies)
         required: true
         type: choice
-        options: [jdns, qca, iris]
+        options: [jdns, qca, pqomemo, iris]
         default: iris
       tag:
         description: Exact published tag; empty selects latest stable release
@@ -64,6 +64,17 @@ jobs:
         run: |
           sudo apt-get -o Acquire::Retries=3 update
           sudo apt-get install -y --no-install-recommends debhelper dpkg-dev cmake ninja-build qt6-base-dev jq
+      - name: Exercise PQOmemo source preparation without signing
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SERIES: ${{ matrix.series }}
+          SUFFIX: ${{ matrix.suffix }}
+        run: |
+          lock=packaging/ppa/pqomemo.json
+          bash packaging/ppa/prepare-libs-source.sh pqomemo "$(jq -er .tag "$lock")" \
+            "$(jq -er .commit "$lock")" "$SERIES" "1~$SUFFIX" pq-test
+          (cd pq-test && sha256sum -c SHA256SUMS.txt)
       - name: Assemble and verify unsigned source packages
         env:
           GH_TOKEN: ${{ github.token }}
