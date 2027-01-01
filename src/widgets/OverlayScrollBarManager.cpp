@@ -799,9 +799,13 @@ bool OverlayScrollBarManager::eventFilter(QObject* watched, QEvent* event)
             case QEvent::Resize:
             case QEvent::LayoutRequest:
             case QEvent::Show:
-                QTimer::singleShot(0, area, [this, statePtr = it.value()] {
+                QTimer::singleShot(0, area, [this, statePtr = it.value(), type = event->type()] {
                     sync(*statePtr);
                     layout(*statePtr);
+                    // Hiding the arrows after a fade can itself request layout.
+                    // Revealing on that request would restart the cycle under a still cursor.
+                    if (type == QEvent::LayoutRequest)
+                        return;
                     statePtr->cursorInside = containsCursor(*statePtr);
                     if (statePtr->cursorInside) {
                         reveal(*statePtr);
