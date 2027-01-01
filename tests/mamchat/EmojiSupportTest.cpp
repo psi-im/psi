@@ -74,13 +74,34 @@ private slots:
         QCOMPARE(ClientIconRules::match(rules, "psi-im plus"), QStringLiteral("psi"));
     }
 
+    void bundledClientRules()
+    {
+        Iconset clients;
+        QVERIFY(clients.load(QStringLiteral(":/iconsets/clients/default")));
+        QSet<QString> names;
+        auto it = clients.iterator();
+        while (it.hasNext())
+            names.insert(it.next()->name().section('/', 1, 1));
+
+        QFile file(QFINDTESTDATA("../../client_icons.txt"));
+        QVERIFY(file.open(QIODevice::ReadOnly | QIODevice::Text));
+        const auto rules = ClientIconRules::parse(QString::fromUtf8(file.readAll()).split('\n'), names);
+        QCOMPARE(ClientIconRules::match(rules, "stork im"), QStringLiteral("stork"));
+        QCOMPARE(ClientIconRules::match(rules, "beagleim"), QStringLiteral("beagle"));
+        QCOMPARE(ClientIconRules::match(rules, "siskin im"), QStringLiteral("siskin"));
+        QCOMPARE(ClientIconRules::match(rules, "tigase.org/tigaseswiftx"), QStringLiteral("tigase"));
+        QCOMPARE(ClientIconRules::match(rules, "converse"), QStringLiteral("converse"));
+        QCOMPARE(ClientIconRules::match(rules, "conversejs.org"), QStringLiteral("converse"));
+        QCOMPARE(ClientIconRules::match(rules, "conversations"), QStringLiteral("conversations"));
+    }
+
     void bundledPsiLogos()
     {
         Iconset psi, plus, clients;
         QVERIFY(DefaultIconset::loadSystem(psi, QStringLiteral("psi")));
         QVERIFY(DefaultIconset::loadSystem(plus, QStringLiteral("psi+")));
         QVERIFY(clients.load(QStringLiteral(":/iconsets/clients/default")));
-        for (const auto &name : { "clients/blabber", "clients/sawim" }) {
+        for (const auto &name : { "clients/blabber", "clients/sawim", "clients/beagle", "clients/siskin", "clients/stork" }) {
             const auto *icon = clients.icon(name);
             QVERIFY2(icon && icon->isScalable(), name);
             QCOMPARE(icon->pixmap(QSize(32, 32)).size(), QSize(32, 32));

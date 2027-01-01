@@ -1,0 +1,19 @@
+<!-- Tigase, Inc. (GPL-3.0). Redrawn in SVG for the Psi roster.
+     https://github.com/tigase/siskin-im/blob/d77818f97597e0ea12c4004b91851776ab71e3b1/SiskinIM/Assets.xcassets/appLogo.imageset/1024.png
+     https://github.com/tigase/siskin-im/blob/d77818f97597e0ea12c4004b91851776ab71e3b1/COPYING -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 160 160">
+  <title>Siskin IM</title>
+  <rect width="160" height="160" rx="30" fill="#55547a"/>
+  <path fill="none" stroke="#1c1823" stroke-width="4" d="M88 112l7 11-8 5m8-20 6 11-7 4"/>
+  <path fill="#dcbe42" d="M88 80Q105 62 103 27Q107 42 110 48Q106 22 117 8Q113 30 119 40Q122 65 105 82Z"/>
+  <path fill="#342431" d="M103 45L109 38L110 49L104 57ZM110 42L118 33L119 44L111 53Z"/>
+  <path fill="#d9bd3c" d="M100 75Q95 48 61 33Q31 20 18 10Q25 29 72 54Q46 44 20 24Q34 50 66 59Q45 59 28 49Q39 64 66 66Z"/>
+  <path fill="#30212c" d="M79 43Q75 69 28 49Q51 76 91 60L85 75L99 70Z"/>
+  <path fill="#e6cf61" d="M103 76L87 51Q74 83 39 65Q47 77 66 82L47 80Q75 108 103 76Z"/>
+  <path fill="#d4b732" d="M109 69Q91 83 69 92L45 140L68 121Q104 116 121 86L127 69Z"/>
+  <path fill="#b6a041" d="M101 72Q78 89 54 93L68 102L45 140Q86 113 101 72Z"/>
+  <path fill="#e9d778" d="M100 74Q102 62 119 67L126 84L117 90Q108 109 97 104Z"/>
+  <path fill="#24212a" d="M109 68Q134 64 135 84L127 89L120 81L121 73Z"/>
+  <circle fill="#f7f2d8" cx="125" cy="77" r="3"/>
+  <path fill="#cfc5b6" d="M128 82Q141 81 142 94L129 88Z"/>
+</svg>

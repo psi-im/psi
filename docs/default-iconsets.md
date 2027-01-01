@@ -14,6 +14,10 @@ custom packs and troubleshooting.
 
 ## Sources
 
+* Tigase, Inc. client icons. The [Stork](https://github.com/tigase/stork/blob/1d892d6cf42dee19eee45e0d7883d4ae8d84fc85/graphics/app_logo.svg)
+  (AGPL v3) and [Beagle](https://github.com/tigase/beagle-im/blob/9b57687cfdc7ec75b605209faec2b047fc299d41/logo.svg)
+  (GPL v3) SVGs use flat fills for small sizes. The [Siskin](https://github.com/tigase/siskin-im/blob/d77818f97597e0ea12c4004b91851776ab71e3b1/SiskinIM/Assets.xcassets/appLogo.imageset/1024.png)
+  (GPL v3) mark was redrawn in SVG. Each file links to its source and license.
 * [blabber.im Android logo](https://github.com/Neustradamus/blabber.im/blob/4c9d5db979e0a814f7d2ff8b8fc2ca9ea4d75731/art/logo_android.png)
   by the blabber.im contributors. The simplified SVG adaptation uses the
   same [CC BY-SA 4.0 license](https://creativecommons.org/licenses/by-sa/4.0/).

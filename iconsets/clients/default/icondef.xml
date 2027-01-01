@@ -32,6 +32,11 @@
     </icon>
 
     <icon>
+        <x xmlns='name'>clients/beagle</x>
+        <object mime='image/svg+xml'>beagle.svg</object>
+    </icon>
+
+    <icon>
         <x xmlns='name'>clients/bitlbee</x>
         <object mime='image/png'>bitlbee.png</object>
     </icon>
@@ -207,6 +212,11 @@
     </icon>
 
     <icon>
+        <x xmlns='name'>clients/siskin</x>
+        <object mime='image/svg+xml'>siskin.svg</object>
+    </icon>
+
+    <icon>
         <x xmlns='name'>clients/smack-api</x>
         <object mime='image/png'>smack-api.png</object>
     </icon>
@@ -224,6 +234,11 @@
     <icon>
         <x xmlns='name'>clients/spectrum</x>
         <object mime='image/png'>spectrum.png</object>
+    </icon>
+
+    <icon>
+        <x xmlns='name'>clients/stork</x>
+        <object mime='image/svg+xml'>stork.svg</object>
     </icon>
 
     <icon>
