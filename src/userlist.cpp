@@ -429,6 +429,7 @@ QString UserListItem::makeBareTip(bool trim, bool doLinkify, const QString &room
 
     QString str;
     str += QString("<style type='text/css'> \
+        .contact-info > div { margin-top:2px; } \
         .layer1 { white-space:pre; } \
         .layer2 { white-space:normal;} \
     </style>");
@@ -457,12 +458,12 @@ QString UserListItem::makeBareTip(bool trim, bool doLinkify, const QString &room
         str += QString(R"(<icon name="avatars/%1" max-width="64">)").arg(mucItem ? jid().full() : jid().bare());
         str += "</td><td width=\"5\"></td>";
     }
-    str += "<td>";
 
     // A room roster resource describes our own presence.
     if (!roomProfileHtml.isEmpty())
-        return str + roomProfileHtml + QStringLiteral("</td></tr></table>");
+        return str + QStringLiteral("<td>") + roomProfileHtml + QStringLiteral("</td></tr></table>");
 
+    str += "<td class='contact-info'>";
     const QString nick = displayName();
     if (!mucItem) {
         if (jid().full() != nick)
