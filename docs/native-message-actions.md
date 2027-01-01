@@ -6,6 +6,12 @@ cannot redirect an action to another message. Copy with a text selection uses
 that text view, including selections in quoted excerpts. Otherwise it uses the
 same sender/timestamp/body formatter as whole-message copying.
 
+Forward opens the recipient picker. A direct XEP-0297 text quote has its own
+non-navigable preview, separate from a reply or an outer comment. For peers
+without support or encryption methods limited to bodies, Psi sends a single
+text quote through the selected method. See the [forwarding plan](message-forwarding-plan.md)
+for the boundaries between quoted content, history and file publication.
+
 MUC nicknames and avatars delegate to `GCMainDlg`'s existing roster menu.
 Departed participants get nickname actions and, when presence disclosed it,
 actions for the last known real JID. The bounded, session-only address cache is
