@@ -2,7 +2,9 @@
 #include "rosteravatarframe.h"
 #include <psioptions.h>
 
+#include <QAction>
 #include <QMenu>
+#include <QStyle>
 #include <QtTest>
 
 class RosterHeaderTest : public QObject {
@@ -37,6 +39,31 @@ private slots:
         QCOMPARE(button->menu(), &menu);
         QCOMPARE(button->popupMode(), QToolButton::InstantPopup);
         QCOMPARE(header.findChildren<QToolButton *>().size(), 2);
+    }
+
+    void savedRosterStyleKeepsStatusEditorWide()
+    {
+        RosterAvatarFrame header(nullptr);
+        header.setAvatar(QPixmap(48, 48));
+        QMenu menu;
+        header.setStatusMenu(&menu);
+        header.setStatusIcon(header.style()->standardIcon(QStyle::SP_DialogYesButton));
+        QAction tune(header.style()->standardIcon(QStyle::SP_MediaVolume), QStringLiteral("Tune"));
+        header.setTuneAction(&tune);
+        // Older profiles retain this rule even after the defaults change.
+        header.setStyleSheet(QStringLiteral("RosterAvatarFrame * { margin: 1px; }"
+                                           "QToolButton#tb_status, #tb_mood, #tb_activity { width: 100%; }"));
+        auto *nick = header.findChild<QLineEdit *>("le_nick");
+        auto *status = header.findChild<QLineEdit *>("le_status_text");
+        auto *button = header.findChild<QToolButton *>("tb_status");
+        QVERIFY(nick && status && button);
+        header.show();
+        for (int width : { 265, 215, 380 }) {
+            header.resize(width, header.sizeHint().height());
+            QCoreApplication::processEvents();
+            QVERIFY(status->width() >= nick->width() - 4);
+            QVERIFY(button->width() <= button->iconSize().width() + 12);
+        }
     }
 
     void submitAndCancel()

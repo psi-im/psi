@@ -36,6 +36,11 @@ RosterAvatarFrame::RosterAvatarFrame(QWidget *parent) : QFrame(parent), statusMe
     ui_.tb_status->setStyleSheet(QStringLiteral(
         "QToolButton { margin: 0; padding: 2px; }"
         "QToolButton::menu-indicator { image: none; width: 0; height: 0; }"));
+    // Old profiles specify width: 100% for tb_status. Reserve the same
+    // icon-sized column on both rows and give the editors the remaining width.
+    const int buttonWidth = qMax(ui_.tb_status->iconSize().width(), ui_.tb_tune->iconSize().width()) + 8;
+    ui_.tb_status->setFixedWidth(buttonWidth);
+    ui_.tb_tune->setFixedWidth(buttonWidth);
     for (auto *edit : { ui_.le_nick, ui_.le_status_text }) {
         edit->setFrame(false);
         edit->setStyleSheet(QStringLiteral(
