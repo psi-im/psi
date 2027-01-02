@@ -1635,6 +1635,11 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
 
     d->selfContact = new PsiContact(d->self, this, true);
 
+    // Seed Iris as well as the UI. An incremental result does not re-emit unchanged contacts.
+#ifdef IRIS_CLIENT_ROSTER_VERSIONING
+    if (acc.type == UserAccount::Type::Xmpp && acc.rosterVersionJid == Jid(acc.jid).bare())
+        d->client->restoreRoster(Jid(acc.jid), acc.roster, acc.rosterVersion);
+#endif
     // restore cached roster
     for (const auto &it : std::as_const(acc.roster))
         client_rosterItemUpdated(it);
@@ -1871,10 +1876,22 @@ const UserAccount &PsiAccount::userAccount() const
 {
     // save the roster and pgp key bindings
     d->acc.roster.clear();
+    d->acc.rosterVersion.clear();
+#ifdef IRIS_CLIENT_ROSTER_VERSIONING
+    const Jid owner(d->acc.jid);
+    d->acc.rosterVersionJid = owner.bare();
+    d->acc.rosterVersion = d->client->rosterVersion(owner);
+    // Persist the server snapshot with its version. UI entries can include
+    // local edits or temporary rooms that the server has never returned.
+    if (!d->acc.rosterVersion.isEmpty()) {
+        for (const auto &item : d->client->roster())
+            d->acc.roster.append(item);
+    }
+#endif
     d->acc.pgpKnownKeys.clear();
     for (UserListItem *u : std::as_const(d->userList)) {
         // Joined rooms are visible in the roster but lose their conference flag on disk.
-        if (u->inList() && !u->isConference())
+        if (d->acc.rosterVersion.isEmpty() && u->inList() && !u->isConference())
             d->acc.roster += *u;
 
         if (!u->publicKeyID().isEmpty())
@@ -3121,11 +3138,19 @@ void PsiAccount::client_rosterRequestFinished(bool success, int, const QString &
         }
         // printf("PsiAccount: [%s] roster retrieved ok.  %d entries.\n", name().latin1(), d->client->roster().count());
 
-        // delete flagged items
+        // Only full snapshots remove entries by omission. For incremental
+        // results the server sends an explicit push for each deletion.
+#ifdef IRIS_CLIENT_ROSTER_VERSIONING
+        const bool incremental = d->client->incrementalRosterResult();
+#else
+        const bool incremental = false;
+#endif
         QMutableListIterator<UserListItem *> it(d->userList);
         while (it.hasNext()) {
             auto u = it.next();
-            if (u->flagForDelete()) {
+            if (incremental)
+                u->setFlagForDelete(false);
+            else if (u->flagForDelete()) {
                 // QMessageBox::information(0, "blah", QString("deleting: [%1]").arg(u->jid().full()));
 
                 d->eventQueue->clear(u->jid());
