@@ -34,9 +34,11 @@ public:
         speed = remaining = 0;
     }
 
+    int pendingDelta() const { return distance - applied; }
+
     bool impulse(int delta, int low, int high, Time now = nowMs())
     {
-        const int carry = distance - applied;
+        const int carry = pendingDelta();
         const double total = double(delta) + ((carry > 0) == (delta > 0) ? carry : 0);
         distance = int(std::clamp(total, double(low), double(high)));
         applied = 0;

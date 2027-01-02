@@ -34,6 +34,7 @@
 #include <QTimer>
 #include <QVariantAnimation>
 #include <QVector>
+#include <functional>
 #include "long-list/LongListCore.h"
 #include "long-list/ScrollMomentum.h"
 
@@ -105,7 +106,9 @@ public:
 
     using Range = LongListCore::Range;
 
-    explicit LongListWidget(QWidget* parent = nullptr);
+    // An optional per-index estimate is consulted only for unmeasured rows.
+    // Without it, bulk changes use the core's uniform-height fast path.
+    explicit LongListWidget(QWidget* parent = nullptr, std::function<int(int)> estimateHeight = {});
     ~LongListWidget() override;
 
     int itemCount() const { return core.size(); }
@@ -132,6 +135,7 @@ public:
     int defaultItemHeight() const { return defaultHeight; }
     void setDefaultItemHeight(int height);
 
+    // @test-support Bound peak live rows in the desktop scrolling workload.
     int materializationLimit() const { return maxMaterializedItems; }
     void setMaterializationLimit(int count);
     // Optional viewport-relative residency for clients with expensive rows.
@@ -191,7 +195,7 @@ public:
      * logical index and geometry change. If filtering changes cardinality during
      * a genuine remap, pass the new count to commit it in the same transaction.
      */
-    void reconcileItemLayout(int first, int last, int count = -1);
+    void reconcileItemLayout(int first, int last, int count = -1, bool preferStableNeighbor = false);
 
     QWidget* itemWidget(int index) const;
     QVector<int> materializedIndices() const;
@@ -217,6 +221,7 @@ public:
     void scrollToIndex(int index, Alignment alignment = Alignment::EnsureVisible);
     void setSmoothScrollingEnabled(bool enabled);
     void scrollToEnd();
+    void scrollByUserStep(int delta);
     void scrollToEndAnimated(int durationMs = 180);
 
     /**
@@ -282,6 +287,11 @@ signals:
     void viewportLockReleased();
 
 protected:
+    int adjacentBottomIndex(int direction) const;
+    void scrollToUserBottom(int index, int direction);
+    // A viewport child centered before row zero until the next prepend.
+    void setLeadingSpacer(QWidget* indicator);
+
     /** Return a new widget for an available logical item. Ownership is transferred. */
     virtual QWidget* createItemWidget(int index) = 0;
 
@@ -316,9 +326,6 @@ protected:
     // call this while their row retirement hooks are still available.
     void destroyMaterializedWidgets();
 
-    /** Override when some unmeasured items have a better per-index estimate. */
-    virtual int estimatedItemHeight(int index) const;
-
     /**
      * Keep hover paint on a materialized item while an external overlay
      * logically belonging to that row owns the pointer. This affects only the
@@ -329,6 +336,8 @@ protected:
     // Reset physical hover as well as the painted override after a lost Leave.
     void clearItemHover();
     virtual QColor hoverHighlightOverlayColor() const;
+    // Return the paintable part of a row in viewport coordinates.
+    virtual QRect hoverHighlightRect(const QWidget* row) const { return row->geometry(); }
     QWidget* hoverHighlightOverrideWidget() const
     {
         return hoverHighlightOverride.data();
@@ -338,6 +347,7 @@ protected:
     void paintEvent(QPaintEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
     bool viewportEvent(QEvent* event) override;
+    void changeEvent(QEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     ScrollMomentum::Plan scrollPlan() const;
@@ -406,8 +416,8 @@ private:
     void restoreViewportLock();
     void touchViewportLock();
     void releaseViewportLock(bool notify);
-    void applyPixelScroll(int delta);
     void animateScrollStep(int delta);
+    void applyPixelScroll(int delta);
     void noteUserScrollStarted(bool preserveMomentum = false);
     void stopScrollAnimation();
 
@@ -415,6 +425,7 @@ private:
     qint64 contentOffset() const;
     int scrollValueForContentOffset(qint64 offset) const;
     qint64 contentOffsetForScrollValue(int value) const;
+    void updateScrollLineStep();
     void updateScrollBarRange(qint64 preservedOffset);
 
     void onScrollValueChanged();
@@ -425,6 +436,11 @@ private:
 
     void emitRangeChanges(VisibilityChangeReason reason = VisibilityChangeReason::LayoutChange);
     void updateItemVisibilities(VisibilityChangeReason reason);
+
+    QPointer<QWidget> leadingIndicator;
+    const std::function<int(int)> heightEstimator;
+    int estimatedHeight(int index) const { return heightEstimator ? heightEstimator(index) : defaultHeight; }
+    void refreshEstimates(int first);
 
     int defaultHeight = 96;
     int maxMaterializedItems = 200;
@@ -450,6 +466,7 @@ private:
     bool smoothScrolling = false;
     int lastTouchPosition = 0;
     QVariantAnimation momentumAnimation;
+    bool steppingRows = false;
     ScrollMomentum momentum;
     ScrollMomentum::Time lastPixelTime = 0;
     ScrollMomentum::Time requestStarted = 0;
