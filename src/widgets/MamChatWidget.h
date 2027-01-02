@@ -245,7 +245,6 @@ protected:
     QString  itemIdentity(const QWidget *widget) const override;
     int      indexOfItemIdentity(const QString &identity) const override;
     bool     isModelItemAvailable(int index) const override;
-    int      estimatedItemHeight(int index) const override;
     bool     event(QEvent *event) override;
     bool     eventFilter(QObject *target, QEvent *event) override;
     void     resizeEvent(QResizeEvent *event) override;
@@ -254,9 +253,10 @@ protected:
     void     changeEvent(QEvent *event) override;
     void     paintEvent(QPaintEvent *event) override;
     QColor   hoverHighlightOverlayColor() const override;
-    bool animateWheelSteps() const override { return true; }
+    WheelStep wheelStep() const override { return WheelStep::TextLine; }
 
 private:
+    int estimatedItemHeight(int index) const;
     bool localDeletionEnabled_ = false;
     bool historyBrowserMode_ = false;
     bool historyContextEnabled_ = false;

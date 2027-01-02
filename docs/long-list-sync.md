@@ -1,6 +1,12 @@
 # Shared long-list implementation
 
-The native timeline uses MatterLeast's MIT-licensed `LongListCore`, `ScrollMomentum` and Widgets adapter. The upstream snapshot is [MatterLeast de836011](https://github.com/Ri0n/matterleast/commit/de836011f86bb14b09f6a23faa64c5de77e8f146). Keep the six shared source files in sync rather than maintaining separate geometry or scrolling engines. Psi-specific MAM and EDB policy stays in `MamChatWidget` and its history source.
+The native timeline uses MatterLeast's MIT-licensed `LongListCore`, `ScrollMomentum` and Widgets adapter. An earlier shared snapshot was [MatterLeast de836011](https://github.com/Ri0n/matterleast/commit/de836011f86bb14b09f6a23faa64c5de77e8f146). Keep the six shared source files in sync rather than maintaining separate geometry or scrolling engines. Psi-specific MAM and EDB policy stays in `MamChatWidget` and its history source.
+
+## Current adapter contract
+
+The [six shared files](../AGENTS.md#shared-long-list-sources) use the same relative paths under `src/` here and `sources/` in MatterLeast. Psi supplies cached row heights for the current width and selects font-based wheel steps. Tail growth consults the estimator only for new rows. A structural insert can remap unmeasured estimates. MatterLeast uses uniform heights and half-row wheel steps with a 24-pixel minimum. Qt retains control of line count, fractional steps and page limits.
+
+Rows receive their viewport width before the first show. The shared adapter also supports MatterLeast's optional leading spacer, stable visible neighbor on reorder, row-specific hover bounds and momentum-aware message navigation. Psi keeps its own residency, resize, hover and history policies.
 
 ## Post-fork audit and retained semantics
 

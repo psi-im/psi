@@ -14,6 +14,17 @@ These rules apply to automated/AI-assisted changes in this repository.
 - Prefer extending the existing architecture over creating a parallel signaling/media stack.
 - Preserve build compatibility with the supported Qt baseline: Qt 5.15 and Qt 6.4. Guard APIs introduced in newer Qt releases with `QT_VERSION` checks and keep the older code path buildable.
 
+## Shared long-list sources
+
+Keep these six MIT-licensed files byte-for-byte identical under `Ri0n/matterleast:sources/` and `psi-im/psi:src/`. This includes comments, license notices and line endings.
+
+- `long-list/LongListCore.h`, `long-list/LongListCore.cpp`, `long-list/ScrollMomentum.h`
+- `widgets/LongListWidget.h`, `widgets/LongListWidget.cpp`, `widgets/LongListWidgetLayout.cpp`
+
+Before editing or removing an API, inspect both current branches, application callers, tests and optional benchmarks. Local reachability alone cannot establish that shared code is unused. Psi uses viewport residency, center anchoring, cached row estimates and hover surface colors. MatterLeast uses stable-neighbor remapping, message stepping, a leading spacer and row-specific hover bounds. Keep product policy in the consuming widgets.
+
+Reconcile changes in both directions and prepare paired PRs. Run both projects' long-list tests and affected chat regressions. Verify all six file pairs on the proposed revisions with `cmp` or Git blob IDs. Report any missing checkout, mismatch or untested path before claiming synchronization.
+
 ## CMake and build configuration
 
 - Use non-deprecated CMake commands and policies compatible with the repository's

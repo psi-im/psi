@@ -101,7 +101,8 @@ private:
 class TestLongListWidget : public Mattermost::LongListWidget
 {
 public:
-    explicit TestLongListWidget(QWidget* parent = nullptr) : LongListWidget(parent)
+    explicit TestLongListWidget(QWidget* parent = nullptr, std::function<int(int)> estimate = {})
+        : LongListWidget(parent, std::move(estimate))
     {
         setViewportResidencyEnabled(true);
         setResizeAnchor(ResizeAnchor::Center);
@@ -215,6 +216,40 @@ private slots:
         }
     }
 
+    void estimatesFollowStructuralChangesAndRespectMeasurements()
+    {
+        QVector<int> estimates{30, 40, 50};
+        QVector<int> lookups;
+        TestLongListWidget list(nullptr, [&](int index) {
+            lookups.append(index);
+            return estimates.at(index);
+        });
+        list.resize(400, 300);
+        list.setItemCount(3);
+        QCOMPARE(list.contentHeight(), qint64(120));
+        list.setFactoryHeight(1, 90);
+        list.setRangeAvailable(1, 1);
+        list.show();
+        settleEvents();
+        QVERIFY(list.itemWidget(1));
+        QCOMPARE(list.contentHeight(), qint64(170));
+
+        lookups.clear();
+        estimates.append(60);
+        list.insertItems(3, 1);
+        QCOMPARE(lookups, QVector<int>{3});
+        QCOMPARE(list.contentHeight(), qint64(230));
+
+        estimates.prepend(20);
+        list.insertItems(0, 1);
+        QCOMPARE(list.contentHeight(), qint64(250));
+        estimates[2] = 45;
+        list.setDefaultItemHeight(72);
+        QCOMPARE(list.contentHeight(), qint64(250));
+        list.setRangeAvailable(2, 2, false);
+        QCOMPARE(list.contentHeight(), qint64(205));
+    }
+
     void payloadEvictionPreservesMeasuredHeight()
     {
         TestLongListWidget list;
@@ -243,7 +278,7 @@ private slots:
     void acceleratedWheelAccumulatesAndStopsOnNavigation()
     {
         struct AcceleratedList : TestLongListWidget {
-            bool animateWheelSteps() const override { return true; }
+            WheelStep wheelStep() const override { return WheelStep::TextLine; }
         } list;
         list.resize(460, 320);
         list.setDefaultItemHeight(80);
@@ -309,7 +344,7 @@ private slots:
     void pageKeysShareWheelMomentum()
     {
         struct AcceleratedList : TestLongListWidget {
-            bool animateWheelSteps() const override { return true; }
+            WheelStep wheelStep() const override { return WheelStep::TextLine; }
         } list;
         list.resize(460, 320);
         list.setDefaultItemHeight(80);
@@ -2097,7 +2132,7 @@ private slots:
     void wheelNotchNormalizesMouseAndTouchpad()
     {
         struct AcceleratedList : TestLongListWidget {
-            bool animateWheelSteps() const override { return true; }
+            WheelStep wheelStep() const override { return WheelStep::TextLine; }
         } list;
         list.setSmoothScrollingEnabled(false);
         QFont font = list.font();

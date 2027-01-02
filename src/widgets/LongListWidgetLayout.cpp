@@ -13,7 +13,7 @@
 
 namespace Mattermost {
 
-void LongListWidget::reconcileItemLayout(int first, int last, int count)
+void LongListWidget::reconcileItemLayout(int first, int last, int count, bool preferStableNeighbor)
 {
     const int nextCount = count < 0 ? core.size() : count;
     const int extent = std::max(core.size(), nextCount);
@@ -66,8 +66,23 @@ void LongListWidget::reconcileItemLayout(int first, int last, int count)
         return widget ? itemIdentity(widget) : QString();
     };
 
-    const QString anchorIdentity = oldAnchor.kind == ViewAnchor::Item
+    QString anchorIdentity = oldAnchor.kind == ViewAnchor::Item
         ? identityAtIndex(oldAnchor.index) : QString();
+    // When a row jumps to the tail, hold a visible neighbor at its old pixel
+    // position. Explicit navigation locks and sticky-end intent still take precedence.
+    if (preferStableNeighbor && !anchorIdentity.isEmpty() && !hasViewportLock() && !core.hasSeek()
+        && indexOfItemIdentity(anchorIdentity) > oldAnchor.index) {
+        const int end = visibleRange().last;
+        for (int i = oldAnchor.index + 1; i <= end; ++i) {
+            const auto id = identityAtIndex(i);
+            if (id.isEmpty()) continue;
+            const int next = indexOfItemIdentity(id);
+            if (next < 0 || next > i) continue;
+            anchorIdentity = id;
+            anchor.offsetInsideItem = oldOffset - core.prefixHeight(i);
+            break;
+        }
+    }
     const QString lockIdentity = hasViewportLock()
         ? identityAtIndex(core.lockedIndex()) : QString();
     const QString seekIdentity = core.hasSeek()
@@ -121,7 +136,7 @@ void LongListWidget::reconcileItemLayout(int first, int last, int count)
         }
         core.setAvailable(index, isModelItemAvailable(index), false);
         if (core.forgetMeasurement(index)) {
-            core.setValue(index, estimatedItemHeight(index));
+            core.setValue(index, estimatedHeight(index));
         }
     }
 
