@@ -198,3 +198,17 @@ set_target_properties(diagnostic_log_test PROPERTIES AUTOMOC ON CXX_STANDARD 17 
 target_include_directories(diagnostic_log_test PRIVATE ../../src)
 target_link_libraries(diagnostic_log_test PRIVATE Qt${QT_DEFAULT_MAJOR_VERSION}::Core Qt${QT_DEFAULT_MAJOR_VERSION}::Test)
 add_test(NAME console_output_diagnostic_log COMMAND diagnostic_log_test)
+
+if(TARGET ${PROJECT_NAME})
+    option(PSI_ENABLE_ACCOUNT_RECOVERY_TESTS "Run PsiAccount against local Prosody 13" OFF)
+    if(PSI_ENABLE_ACCOUNT_RECOVERY_TESTS)
+        find_package(Python3 REQUIRED COMPONENTS Interpreter)
+        foreach(scenario IN ITEMS automatic explicit revoked disabled custom legacy reconnect)
+            add_test(NAME account_recovery_${scenario}
+                COMMAND ${Python3_EXECUTABLE} -B
+                    "${CMAKE_CURRENT_SOURCE_DIR}/../../qa/integration/account-recovery/run.py"
+                    --psi $<TARGET_FILE:${PROJECT_NAME}> --case ${scenario})
+            set_tests_properties(account_recovery_${scenario} PROPERTIES TIMEOUT 90 LABELS "integration")
+        endforeach()
+    endif()
+endif()
