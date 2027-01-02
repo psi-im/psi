@@ -300,6 +300,9 @@ jobs:
             trap 'docker logs omemo-ui-prosody || true; docker rm -f omemo-ui-prosody || true' EXIT
             docker exec omemo-ui-prosody prosodyctl register user01 localhost ci-pass-01
             docker exec omemo-ui-prosody prosodyctl register user02 localhost ci-pass-02
+            if [[ "$scenario" == forward ]]; then
+              docker exec omemo-ui-prosody prosodyctl register user03 localhost ci-pass-03
+            fi
             flags=()
             if [[ "$profile" == openpgp* ]]; then
               plugin="$(find build -name 'libopenpgpplugin.so' -print -quit)"

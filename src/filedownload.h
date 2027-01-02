@@ -40,6 +40,8 @@ public:
     bool           cancelRead(quint64 ticket);
     void           pin(bool active);
     quint64        downloadAll(GoalCompletion done, Progress progress = {});
+    // The owner can leave a shared transfer without disturbing the other consumers.
+    bool           downloadFor(QObject *owner, GoalCompletion done);
     bool           cancelGoal(quint64 goal);
     void           shutdown();
     MediaFileState state() const;

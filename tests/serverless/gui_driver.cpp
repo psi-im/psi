@@ -1176,9 +1176,9 @@ public:
     QString forwardPhase;
     int forwardStep = 0;
     int pickerRows = -1;
-    void probeForward(bool alice, bool encrypted, const QString &peer, const QString &source)
+    void probeForward(bool alice, bool encrypted, const QString &peer, const QString &source, bool file = false)
     {
-        const auto phase = encrypted ? QStringLiteral("encrypted") : QStringLiteral("plain");
+        const auto phase = file ? QStringLiteral("file") : encrypted ? QStringLiteral("encrypted") : QStringLiteral("plain");
         if (phase != forwardPhase) {
             forwardPhase = phase;
             forwardStep = 0;
@@ -1189,6 +1189,8 @@ public:
         auto *timeline = historyTimeline();
         if (!timeline)
             return;
+        if (file && (alice || forwardStep == 2))
+            return; // The independent recipient verifies the new publication.
         if (alice || forwardStep == 2) {
             if (alice && !encrypted && forwardStep == 0) {
                 forwardStep = 1;
@@ -1231,8 +1233,9 @@ public:
             return;
         }
         if (forwardStep == 0) {
+            // A downloaded image is inline, while an undownloaded one has a separate card.
             for (auto *body : timeline->findChildren<QTextEdit *>(QStringLiteral("mamBody"))) {
-                if (!body->isVisible() || body->toPlainText() != source)
+                if (!body->isVisible() || (file ? !body->toPlainText().contains(source) : body->toPlainText() != source))
                     continue;
                 QWidget *row = body;
                 while (row && !row->property("_psiMamRowKey").isValid())
@@ -1260,7 +1263,10 @@ public:
                 if (!dialog->isVisible() || dialog->windowTitle() != "Forward...")
                     continue;
                 auto *preview = dialog->findChild<QPlainTextEdit *>("forwardSourcePreview");
-                if (!preview || !preview->isReadOnly() || preview->toPlainText() != source) {
+                if (!preview || !preview->isReadOnly()
+                    || (file ? !preview->toPlainText().startsWith("forward.png (")
+                             || !preview->toPlainText().endsWith("\n" + source)
+                             : preview->toPlainText() != source)) {
                     fail("Forward picker does not show the selected source");
                     return;
                 }
@@ -1343,6 +1349,18 @@ public:
             auto *box = qobject_cast<QMessageBox *>(widget);
             if (!box || !box->isVisible())
                 continue;
+            if (!alice && forwardPhase == "file" && forwardStep == 2 && box->windowTitle() == "Forward file"
+                && (qEnvironmentVariable("PSI_UI_OMEMO_PROFILE") == "omemo2"
+                        ? box->text().startsWith("Download forward.png (")
+                            && box->text().contains("and upload a new unencrypted copy")
+                        : box->text().startsWith("Upload a new unencrypted copy of forward.png"))
+                && box->text().contains("user03@localhost") && box->text().contains("user02@localhost")
+                && box->defaultButton() == box->button(QMessageBox::Cancel) && box->button(QMessageBox::Yes)) {
+                forwardStep = 3;
+                box->button(QMessageBox::Yes)->click();
+                qInfo("FORWARD FILE CONFIRMED");
+                return;
+            }
             if (box->text().contains("Added " + peer + " to your roster.")) {
                 box->accept();
                 return;
@@ -1416,6 +1434,10 @@ public:
                 chat = widget;
                 if (qEnvironmentVariableIsSet("PSI_UI_FORWARD") && !omemoBarrier("forward-plain-done")) {
                     probeForward(alice, false, peer, QStringLiteral("forward-plain-source  🦊"));
+                    return;
+                }
+                if (qEnvironmentVariableIsSet("PSI_UI_FORWARD") && !omemoBarrier("forward-file-done")) {
+                    probeForward(alice, false, QStringLiteral("user03@localhost"), QStringLiteral("forward-caption"), true);
                     return;
                 }
                 auto *menu = encryptionMenu(chat);
