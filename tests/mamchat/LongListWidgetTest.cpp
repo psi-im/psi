@@ -254,7 +254,8 @@ private slots:
         settleEvents();
         auto* bar = list.verticalScrollBar();
         const int bottom = bar->value();
-        QVERIFY(bottom > 240);
+        const int notch = list.fontMetrics().lineSpacing() * QApplication::wheelScrollLines();
+        QVERIFY(bottom > 2 * notch);
         const auto up = [&] {
             QWheelEvent pulse(QPointF(10, 10), QPointF(10, 10), QPoint(), QPoint(0, 120),
                               Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
@@ -263,7 +264,7 @@ private slots:
         up();
         up();
         QCOMPARE(bar->value(), bottom);
-        QTRY_COMPARE(bar->value(), bottom - 240);
+        QTRY_COMPARE(bar->value(), bottom - 2 * notch);
 
         // A steady stream of pulses must move the viewport before input stops.
         QElapsedTimer burst;
@@ -274,8 +275,8 @@ private slots:
             ++pulses;
             QTest::qWait(3);
         }
-        QVERIFY(bar->value() < bottom - 240);
-        QTRY_COMPARE(bar->value(), bottom - 240 - 120 * pulses);
+        QVERIFY(bar->value() < bottom - 2 * notch);
+        QTRY_COMPARE(bar->value(), bottom - (2 + pulses) * notch);
         up();
         list.scrollToEnd();
         QTest::qWait(250);
@@ -337,7 +338,7 @@ private slots:
                           Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
         QApplication::sendEvent(list.viewport(), &wheel);
         QCOMPARE(bar->value(), bottom - page);
-        QTRY_COMPARE(bar->value(), bottom - 3 * page - 120);
+        QTRY_COMPARE(bar->value(), bottom - 3 * page - list.fontMetrics().lineSpacing() * QApplication::wheelScrollLines());
 
         // Reverse while an upward page is still in flight.
         press(Qt::Key_PageUp);
@@ -2114,8 +2115,7 @@ private slots:
         const int originalLines = QApplication::wheelScrollLines();
         const auto restore = qScopeGuard([originalLines] { QApplication::setWheelScrollLines(originalLines); });
         QApplication::setWheelScrollLines(5);
-        const int expected = 5 * std::max(24, list.defaultItemHeight() / 2);
-        QVERIFY(expected > 0);
+        const int expected = 5 * list.fontMetrics().lineSpacing();
         const auto wheel = [&list](QPoint pixelDelta, QPoint angleDelta, Qt::ScrollPhase phase) {
             QWheelEvent event(QPointF(5, 5), QPointF(list.viewport()->mapToGlobal(QPoint(5, 5))),
                               pixelDelta, angleDelta, Qt::NoButton, Qt::NoModifier, phase, false);

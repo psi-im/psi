@@ -7768,6 +7768,37 @@ private slots:
         QVERIFY(QApplication::clipboard()->text().contains(QStringLiteral("Hello :) world")));
     }
 
+    void wheelOverLongRoomSubjectUsesChatFont()
+    {
+        const int lines = QApplication::wheelScrollLines();
+        const auto restore = qScopeGuard([lines] { QApplication::setWheelScrollLines(lines); });
+        QApplication::setWheelScrollLines(3);
+        MamChatWidget list;
+        list.resize(500, 360);
+        list.setHistoryLoading(true);
+        list.setSmoothScrollingEnabled(false);
+        list.setGroupChat(true);
+        MessageView subject(MessageView::Subject);
+        subject.setPlainText(QStringLiteral("Long conference topic ").repeated(300));
+        list.appendMessage(subject);
+        list.show();
+        list.scrollToIndex(0, MamChatWidget::Alignment::Top);
+        QTRY_VERIFY(list.itemWidget(0));
+        QTRY_VERIFY(list.verticalScrollBar()->maximum() > 300);
+        QTRY_COMPARE(list.verticalScrollBar()->value(), 0);
+        for (int estimate : { 72, 600 }) {
+            list.setDefaultItemHeight(estimate);
+            auto *body = list.itemWidget(0)->findChild<ChatMessageText *>();
+            QVERIFY(body);
+            const int before = list.verticalScrollBar()->value();
+            QWheelEvent wheel(QPointF(4, 4), QPointF(body->viewport()->mapToGlobal(QPoint(4, 4))),
+                              QPoint(), QPoint(0, -120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+            QApplication::sendEvent(body->viewport(), &wheel);
+            QCOMPARE(list.verticalScrollBar()->value() - before, 3 * list.fontMetrics().lineSpacing());
+            QCOMPARE(list.defaultItemHeight(), estimate);
+        }
+    }
+
     void wheelOverTextScrollsTimeline()
     {
         MamChatWidget list;
