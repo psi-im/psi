@@ -841,8 +841,8 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0297.html'/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>Direct message forwarding supports text, sender and delay, including encrypted delivery and a body-only fallback. MAM and Carbons have separate transport handling. Quotes can show inert formatting and file metadata without downloading content. Sending attachments remains unsupported.</xmpp:note>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:note xml:lang='en'>Direct message forwarding supports text, sender and delay, including encrypted delivery and a body-only fallback. MAM and Carbons have separate transport handling. Quotes can show inert formatting and file metadata without downloading content. File publication is separate from stanza forwarding.</xmpp:note>
         <xmpp:version>1.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>

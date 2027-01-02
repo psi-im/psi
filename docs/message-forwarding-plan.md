@@ -247,4 +247,8 @@ wire behavior. Keep a short list of supported and deliberately omitted payloads.
 Update `psi.doap`, Iris `iris.doap` and `docs/xep-audit.md` against actual test
 evidence. Assess each project separately. Ignoring standalone IQ and presence
 is expected. Psi handles file re-publication as a separate feature.
-Leave status partial while significant supported message content is silently lost.
+XEP-0297 is complete for the client message profile. Psi advertises support,
+checks recipient capabilities and displays the untrusted quote separately from
+the outer message. Section 3 recommends retaining relevant child elements.
+Track file publication and location support separately. Keep unsupported
+actions disabled when sending would silently discard the selected content.
