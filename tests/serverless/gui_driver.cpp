@@ -1508,16 +1508,15 @@ public:
                     showDevices->trigger();
                     auto *devices = chat->findChild<QDialog *>("omemoDeviceList");
                     auto *keys = devices ? devices->findChild<QTreeWidget *>() : nullptr;
-                    auto *buttons = devices ? devices->findChild<QDialogButtonBox *>() : nullptr;
-                    if (!keys || keys->wordWrap() || !keys->currentItem() || keys->currentItem()->text(1).isEmpty()
-                        || !buttons) {
-                        fail("Expected a single-line own OMEMO fingerprint");
+                    auto *copy = devices ? devices->findChild<QPushButton *>("copyOmemoFingerprint") : nullptr;
+                    if (!keys || keys->wordWrap() || keys->columnCount() != 5 || !keys->currentItem()
+                        || keys->currentItem()->text(0).isEmpty() || !keys->currentItem()->text(1).toUInt()
+                        || keys->currentItem()->text(4).isEmpty() || !copy) {
+                        fail("Expected device name, numeric ID and single-line own OMEMO fingerprint");
                         return;
                     }
-                    for (auto *button : buttons->buttons())
-                        if (buttons->buttonRole(button) == QDialogButtonBox::ActionRole)
-                            button->click();
-                    if (QApplication::clipboard()->text() != keys->currentItem()->text(1)) {
+                    copy->click();
+                    if (QApplication::clipboard()->text() != keys->currentItem()->text(4)) {
                         fail("Copy did not preserve the whole OMEMO fingerprint");
                         return;
                     }

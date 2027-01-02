@@ -13,6 +13,7 @@ public:
     bool                       open(bool create);
     XMPP::PqOmemoEncryption   *method() const { return engine.get(); }
     QStringList                contacts() const { return pins.keys(); }
+    QList<QByteArray>          verifiedKeys(const QString &peer) const { return pins.value(peer); }
     bool                       approve(const XMPP::Jid &jid, const QList<QByteArray> &keys);
     XMPP::EncryptionTrustLevel trustLevel(const QString &, const XMPP::Jid &, const QByteArray &) const override;
     bool setTrustLevel(const QString &, const XMPP::Jid &, const QByteArray &, XMPP::EncryptionTrustLevel) override;
