@@ -111,7 +111,7 @@ public:
     enum class ForwardSource { Unavailable, Local, Remote };
     ForwardSource forwardSource(const ForwardFile &file, PsiAccount *source);
     void publishCopy(const ForwardFile &file, PsiAccount *source, PsiAccount *destination, bool allowDownload,
-                     QObject *owner, std::function<bool()> current, FileSharingItem::PublicationCompletion complete);
+                     const QString &savePath, QObject *owner, std::function<bool()> current, FileSharingItem::PublicationCompletion complete);
     QList<FileSharingItem *> createFromMimeData(const QMimeData *data, PsiAccount *acc);
     QList<FileSharingItem *> fromFilesList(const QStringList &fileList, PsiAccount *acc);
 
@@ -177,7 +177,8 @@ public:
     bool saveAs(const QUrl &url, QWidget *parent, const SaveCallback &completed = {},
                 const ProgressCallback &progress = {});
     bool saveTo(const QUrl &url, const QString &path, const SaveCallback &completed = {},
-                const ProgressCallback &progress = {}, const std::function<void()> &requestDestination = {});
+                const ProgressCallback &progress = {}, const std::function<void()> &requestDestination = {},
+                QObject *owner = nullptr);
     void cancelSave(const QUrl &url);
 
     FileSharingItem         *sharedItem(const QString &id);

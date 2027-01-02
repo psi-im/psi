@@ -25,6 +25,7 @@
 #include <QTreeWidget>
 #include <QUrl>
 #include <QFile>
+#include <QFileDialog>
 #include <QFileInfo>
 #include <QListView>
 #include <QLabel>
@@ -1173,6 +1174,8 @@ public:
 
     // Alice sends the source and Bob forwards it back using the same row menu
     // and roster picker as a user. The original already exists on both sides.
+    const QString forwardSave = qEnvironmentVariable("PSI_UI_FORWARD_SAVE");
+    const QString forwardName = forwardSave.isEmpty() ? QStringLiteral("forward.png") : QStringLiteral("forward.bin");
     QString forwardPhase;
     int forwardStep = 0;
     int pickerRows = -1;
@@ -1222,10 +1225,10 @@ public:
             }
             if (keys.size() == 2 && verified == keys) {
                 const bool expectQuote = !encrypted || qEnvironmentVariable("PSI_UI_OMEMO_PROFILE") == "omemo2";
-                if (structured != expectQuote) {
-                    fail("Unexpected forwarded message format");
+                // Rows can be rebuilt while a send is pending. The harness requires both
+                // verified markers before the phase deadline, including the final format.
+                if (structured != expectQuote)
                     return;
-                }
                 qInfo().noquote() << "FORWARD VERIFIED" << phase << (structured ? "quote" : "body")
                                   << (alice ? "recipient" : "sender");
                 forwardStep = 3;
@@ -1264,7 +1267,7 @@ public:
                     continue;
                 auto *preview = dialog->findChild<QPlainTextEdit *>("forwardSourcePreview");
                 if (!preview || !preview->isReadOnly()
-                    || (file ? !preview->toPlainText().startsWith("forward.png (")
+                    || (file ? !preview->toPlainText().startsWith(forwardName + " (")
                              || !preview->toPlainText().endsWith("\n" + source)
                              : preview->toPlainText() != source)) {
                     fail("Forward picker does not show the selected source");
@@ -1303,8 +1306,9 @@ public:
 
     void omemoStep()
     {
-        if (elapsed.elapsed() > ((qEnvironmentVariableIsSet("PSI_UI_OMEMO_HISTORY")
-                                  || qEnvironmentVariableIsSet("PSI_UI_OMEMO_FILE")) ? 420000 : 120000)) {
+        const bool longTest = qEnvironmentVariableIsSet("PSI_UI_OMEMO_HISTORY")
+            || qEnvironmentVariableIsSet("PSI_UI_OMEMO_FILE");
+        if (elapsed.elapsed() > (!forwardSave.isEmpty() ? 900000 : longTest ? 420000 : 120000)) {
             qCritical().noquote() << "UI-PROBE OMEMO RENDERED:" << otrRenderedMessages();
             fail("First-contact OMEMO timed out");
             return;
@@ -1344,21 +1348,37 @@ public:
         const QString draft = QStringLiteral("omemo-ui-followup-draft");
         const QString reply = QStringLiteral("omemo-ui-first-contact-bob");
         const QString ack = QStringLiteral("omemo-ui-first-contact-ack");
+        if (!alice && !forwardSave.isEmpty() && forwardPhase == "file" && forwardStep == 3) {
+            if (auto *dialog = qobject_cast<QFileDialog *>(QApplication::activeModalWidget())) {
+                if (dialog->acceptMode() != QFileDialog::AcceptSave
+                    || dialog->windowTitle() != "Forward file — Save a new copy") {
+                    fail("Unexpected forwarding destination dialog");
+                    return;
+                }
+                forwardStep = 4;
+                dialog->selectFile(forwardSave);
+                QMetaObject::invokeMethod(dialog, "accept", Qt::QueuedConnection);
+                return;
+            }
+        }
         // AddUserDlg displays a modal success message inside its Add slot.
         for (auto *widget : QApplication::topLevelWidgets()) {
             auto *box = qobject_cast<QMessageBox *>(widget);
             if (!box || !box->isVisible())
                 continue;
             if (!alice && forwardPhase == "file" && forwardStep == 2 && box->windowTitle() == "Forward file"
-                && (qEnvironmentVariable("PSI_UI_OMEMO_PROFILE") == "omemo2"
-                        ? box->text().startsWith("Download forward.png (")
+                && (!forwardSave.isEmpty() || qEnvironmentVariable("PSI_UI_OMEMO_PROFILE") == "omemo2"
+                        ? box->text().startsWith("Download " + forwardName + " (")
                             && box->text().contains("and upload a new unencrypted copy")
                         : box->text().startsWith("Upload a new unencrypted copy of forward.png"))
                 && box->text().contains("user03@localhost") && box->text().contains("user02@localhost")
                 && box->defaultButton() == box->button(QMessageBox::Cancel) && box->button(QMessageBox::Yes)) {
                 forwardStep = 3;
-                box->button(QMessageBox::Yes)->click();
-                qInfo("FORWARD FILE CONFIRMED");
+                // The save dialog uses a nested event loop. Keep the probe timer free to drive it.
+                QTimer::singleShot(0, box, [box] {
+                    box->button(QMessageBox::Yes)->click();
+                    qInfo("FORWARD FILE CONFIRMED");
+                });
                 return;
             }
             if (box->text().contains("Added " + peer + " to your roster.")) {

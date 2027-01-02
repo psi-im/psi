@@ -200,8 +200,6 @@ public slots:
     void networkSessionOpened();
 
 private:
-    void confirmForwardFile(const ForwardSelection &selection, const Jid &from, QPointer<PsiAccount> source,
-                            PsiContact *contact);
     class Private;
     Private *d;
     friend class Private;

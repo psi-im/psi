@@ -1449,12 +1449,14 @@ bool MamChatWidget::sameSender(const MessageView &a, const MessageView &b) const
 namespace {
 QByteArray forwardFileIdentity(const MessageView &message)
 {
-    const auto file = message.forwardFile();
+    const auto file = message.forwardFiles();
     if (!file)
         return {};
     QByteArray bytes;
     QDataStream out(&bytes, QIODevice::WriteOnly);
-    out << file->sha256 << file->sha1 << file->size << file->name << file->mime << file->caption;
+    out << file->caption;
+    for (const auto &item : file->items)
+        out << item.sha256 << item.sha1 << item.size << item.name << item.mime;
     return QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
 }
 
@@ -1475,7 +1477,7 @@ bool sameForward(const MessageView &a, const MessageView &b)
 quint64 historyTextHash(const MessageView &message)
 {
     auto text = message.text();
-    if (message.forwardFile())
+    if (message.forwardFiles())
         text += QLatin1Char(0) + QString::fromLatin1(forwardFileIdentity(message).toHex());
     if (message.stylingDisabled())
         text += QLatin1Char('\1');
@@ -5826,11 +5828,11 @@ QMenu *MamChatWidget::createMessageContextMenu(const QString &key, QWidget *targ
                 return false;
             const auto &row = guard->items_.at(index);
             return !guard->isRetracted(row) && row.message.userId() == author
-                && (!row.message.forwardFile() || (row.message.isSecurityKnown() && !row.message.isEncrypted()))
+                && (!row.message.forwardFiles() || (row.message.isSecurityKnown() && !row.message.isEncrypted()))
                 && (row.payloadEvicted ? row.evictedTextHash : historyTextHash(row.message)) == fingerprint;
         };
         const bool available = source.payloadEvicted || !plainMessage(source, true).trimmed().isEmpty()
-            || (source.message.forwardFile() && source.message.isSecurityKnown() && !source.message.isEncrypted());
+            || (source.message.forwardFiles() && source.message.isSecurityKnown() && !source.message.isEncrypted());
         forward->setEnabled(current() && available);
         if (!available)
             forward->setToolTip(tr("Forwarding is unavailable for this message or attachment."));
@@ -5843,10 +5845,10 @@ QMenu *MamChatWidget::createMessageContextMenu(const QString &key, QWidget *targ
                 }
                 const auto &row = items_.at(index);
                 const auto &message = row.message;
-                const auto file = message.forwardFile();
+                const auto file = message.forwardFiles();
                 if (file && (!message.isSecurityKnown() || message.isEncrypted()))
                     return;
-                const auto text = file ? (file->caption.isEmpty() ? file->name : file->caption) : plainMessage(row, true);
+                const auto text = file ? (file->caption.isEmpty() ? file->items.first().name : file->caption) : plainMessage(row, true);
                 if (text.trimmed().isEmpty()) {
                     QToolTip::showText(QCursor::pos(), tr("This message cannot be forwarded safely as text."), this);
                     return;

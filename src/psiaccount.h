@@ -29,6 +29,7 @@
 #include "filesharingdownloader.h"
 #include "geolocation.h"
 #include "iris/xmpp_reference.h"
+#include <QMap>
 #include "iris/xmpp_rosterx.h"
 #include "iris/xmpp_status.h"
 #include "mood.h"
@@ -339,8 +340,8 @@ public:
 
     void setClientVersionInfoMap(const QVariantMap &info);
 
-    void sendForwardedMessage(const Jid &to, const Jid &from, const ForwardSelection &selection,
-                              const XMPP::Reference &upload = {});
+    bool sendForwardedMessage(const Jid &to, const Jid &from, const ForwardSelection &selection,
+                              const QMap<int, XMPP::Reference> &uploads = {});
 
 signals:
     void accountDestroyed();
@@ -597,7 +598,7 @@ private:
     void          processPgpEncryptedMessage(const Message &);
     void          processPgpEncryptedMessageNext();
     void          processPgpEncryptedMessageDone();
-    void sendMessageInternal(Message &message, bool log, XMPP::EncryptedSession *session, const QString &methodId,
+    bool sendMessageInternal(Message &message, bool log, XMPP::EncryptedSession *session, const QString &methodId,
                              bool allowTransientSession, const MessageEvent::Ptr &delivery = {}, std::function<bool()> forwardCurrent = {});
     void finishSentMessage(const Message &message, bool log, const QString &ciphertextIdentity = {},
                            const MessageEvent::Ptr &delivery = {}, bool echoOnSuccess = false);

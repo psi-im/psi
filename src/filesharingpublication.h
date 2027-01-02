@@ -45,7 +45,8 @@ public:
     static void publishCopy(XMPP::Client *client, const ForwardFile &file, const QString &localPath,
                             const std::shared_ptr<QTemporaryDir> &directory, MediaDownloadPolicy::DownloadBudget::Lease lease,
                             QObject *owner, std::function<bool()> current,
-                            std::function<void(const XMPP::Reference &, const QString &)> complete);
+                            std::function<void(const XMPP::Reference &, const QString &)> complete,
+                            const QString &savePath = {});
     void               start(const QStringList &cachedSources, const FileSharingResponder::Lookup &lookup = {},
                              const QByteArray &omemoId = {});
     const QStringList &sources() const { return _sources; }

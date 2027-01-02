@@ -5811,12 +5811,12 @@ void PsiAccount::dj_sendMessage(Message &m, bool log)
     sendMessageInternal(m, log, nullptr, methodId, true);
 }
 
-void PsiAccount::sendForwardedMessage(const Jid &to, const Jid &from, const ForwardSelection &selection,
-                                      const XMPP::Reference &upload)
+bool PsiAccount::sendForwardedMessage(const Jid &to, const Jid &from, const ForwardSelection &selection,
+                                      const QMap<int, XMPP::Reference> &uploads)
 {
     const auto &current = selection.current;
     if (selection.text.isEmpty() || !to.isValid() || to.isEmpty() || !isAvailable())
-        return;
+        return false;
 
     const auto *controller = d->encryptionController;
     const auto method = controller ? controller->selectedMethod(to) : QString();
@@ -5827,14 +5827,14 @@ void PsiAccount::sendForwardedMessage(const Jid &to, const Jid &from, const Forw
         && (method.isEmpty() || controller->fullContentAvailable(peer, method));
     auto message = MessageForward::compose(to, from, selection.messageId, selection.text, selection.timestamp,
                                            structured, selection.unstyled, selection.styles);
-    if (selection.file) {
-        if (!method.isEmpty() || !controller || !upload.isValid())
-            return;
-        message = MessageForward::withPublication(message, *selection.file, upload,
+    if (selection.files) {
+        if (!method.isEmpty() || !controller || uploads.isEmpty())
+            return false;
+        message = MessageForward::withPublications(message, *selection.files, uploads,
                                                    d->client->capsManager()->features(peer));
     }
     if (message.isNull() || !current || !current())
-        return;
+        return false;
     message.setId(d->client->genUniqueId());
     message.setTimeStamp(QDateTime::currentDateTime());
     auto valid = [this, to, peer, method, current] {
@@ -5842,7 +5842,7 @@ void PsiAccount::sendForwardedMessage(const Jid &to, const Jid &from, const Forw
         return isAvailable() && current() && controller && controller->selectedMethod(to) == method
             && controller->capabilityJid(to) == peer;
     };
-    sendMessageInternal(message, true, nullptr, method, true, {}, valid);
+    return sendMessageInternal(message, true, nullptr, method, true, {}, valid);
 }
 
 void PsiAccount::sendRttMessage(const Jid &peer, const XMPP::Rtt::Packet &packet, const QString &methodId,
@@ -5925,7 +5925,7 @@ void PsiAccount::dj_sendMessage(Message &m, bool log, XMPP::EncryptedSession *se
     sendMessageInternal(m, log, session, methodId, false, delivery);
 }
 
-void PsiAccount::sendMessageInternal(Message &m, bool log, XMPP::EncryptedSession *session, const QString &methodId,
+bool PsiAccount::sendMessageInternal(Message &m, bool log, XMPP::EncryptedSession *session, const QString &methodId,
                                      bool allowTransientSession, const MessageEvent::Ptr &delivery, std::function<bool()> forwardCurrent)
 {
     const bool protectedShare = MessageFileShares::requiresEncryption(m);
@@ -5934,7 +5934,7 @@ void PsiAccount::sendMessageInternal(Message &m, bool log, XMPP::EncryptedSessio
             d->encryptionController->reportError(m.to(), tr("The encrypted file key was not sent without encryption."));
         if (delivery)
             delivery->finishHistoryCommit(0);
-        return;
+        return false;
     }
     UserListItem *u = findFirstRelevant(m.to());
 
@@ -5961,7 +5961,7 @@ void PsiAccount::sendMessageInternal(Message &m, bool log, XMPP::EncryptedSessio
         if (PluginManager::instance()->processOutgoingMessage(this, m.to().full(), body, m.typeStr(), subject)) {
             if (delivery)
                 delivery->finishHistoryCommit(0);
-            return;
+            return false;
         }
         if (body != m.body()) {
             m.setBody(body);
@@ -5982,19 +5982,20 @@ void PsiAccount::sendMessageInternal(Message &m, bool log, XMPP::EncryptedSessio
     }
 
     if (forwardCurrent && (!forwardCurrent() || MessageFileShares::requiresEncryption(m)))
-        return;
+        return false;
 
     if (!methodId.isEmpty()) {
         // The legacy OpenPGP chat path submits an already wrapped message
         // with no method ID. Never send plaintext for an explicit method.
         sendEncryptedMessage(m, log, methodId, session, allowTransientSession, delivery, forwardCurrent);
-        return;
+        return true;
     }
 
     // Use the final body after outgoing plugins have transformed it.
     MessageFileShares::addMediaLinkOob(m);
     d->client->sendMessage(m);
     finishSentMessage(m, log, {}, delivery, bool(forwardCurrent));
+    return true;
 }
 
 void PsiAccount::finishSentMessage(const Message &sent, bool log, const QString &ciphertextIdentity,
