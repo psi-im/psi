@@ -98,6 +98,34 @@ EncryptionTrustLevel PqOmemoVault::trustLevel(const QString &method, const Jid &
         : EncryptionTrustLevel::Undecided;
 }
 
+// Commit all checked identities together, including the user's other devices.
+// A refreshed or reassigned ID must never inherit a stale checkbox.
+bool PqOmemoVault::approveReviewed(const DeviceKeys &reviewed, const QMap<QString, QVariantMap> &current)
+{
+    if (!engine || reviewed.isEmpty())
+        return false;
+    auto next = pins;
+    for (auto peer = reviewed.cbegin(); peer != reviewed.cend(); ++peer) {
+        const Jid jid(peer.key());
+        if (!jid.isValid() || jid.bare() != peer.key() || peer->isEmpty())
+            return false;
+        const auto devices = current.value(peer.key());
+        auto &keys = next[peer.key()];
+        for (auto it = peer->cbegin(); it != peer->cend(); ++it) {
+            if (!it.key() || it.value().size() != 64
+                || devices.value(QString::number(it.key())).toByteArray() != it.value())
+                return false;
+            if (!keys.contains(it.value()))
+                keys.append(it.value());
+        }
+    }
+    pins.swap(next);
+    if (save(snapshot))
+        return true;
+    pins.swap(next);
+    return false;
+}
+
 bool PqOmemoVault::approve(const Jid &jid, const QList<QByteArray> &keys)
 {
     if (!engine || !jid.isValid())

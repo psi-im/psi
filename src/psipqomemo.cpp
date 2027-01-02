@@ -253,6 +253,36 @@ void PsiPqOmemo::deviceEvent(const Jid &jid, const QString &node, const QDomElem
     refresh(jid.bare());
 }
 
+bool PsiPqOmemo::prepareReview(const QString &peer)
+{
+    if (!vault || !client->isActive() || owner != account->jid().bare() || (!published && !publishing))
+        return false;
+    // A first conversation has no saved pins and is not discovered at login.
+    if (!pending.contains(peer) && !ready.contains(peer) && !fingerprints.contains(peer)
+        && !(peer == owner && publishing))
+        refresh(peer);
+    return true;
+}
+
+bool PsiPqOmemo::reviewPending(const QString &peer) const
+{
+    return publishing || pending.contains(owner) || pending.contains(peer);
+}
+
+bool PsiPqOmemo::approveReviewed(const PqOmemoVault::DeviceKeys &reviewed)
+{
+    if (!vault || !published || publishing || !client->isActive() || owner != account->jid().bare())
+        return false;
+    for (const auto &peer : reviewed.keys())
+        if (pending.contains(peer))
+            return false;
+    if (!vault->approveReviewed(reviewed, fingerprints))
+        return false;
+    for (const auto &peer : reviewed.keys())
+        refresh(peer);
+    return true;
+}
+
 void PsiPqOmemo::refresh(const Jid &jid) { refreshList(jid, { }); }
 
 void PsiPqOmemo::refreshList(const Jid &jid, const QDomElement &snapshot)

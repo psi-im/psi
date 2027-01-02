@@ -19,13 +19,14 @@ before redistributing a build with PQ enabled.
 1. Connect both accounts. On each, open **Options → Security → Devices and fingerprints → Set up PQ-OMEMO**.
    Confirm device creation and wait for publication.
    The device list and public bundle are published with open access on the server.
-2. In each chat, open **Devices and fingerprints** from the encryption menu.
-   Check the bare address and compare the entire fingerprint of each device with
-   its owner over a trusted independent channel. Select a verified device and press **Trust**. For additional devices on your account, load your own bare address and
-   verify the other devices as well.
-3. Select **PQ-OMEMO** in the encryption menu and exchange messages in both
-   directions. An unknown or changed device blocks sending until verified.
-   To revoke trust, select the device and press **Do not trust**.
+2. Select **PQ-OMEMO** in the chat and send a draft. Psi loads the contact's
+   devices and prompts for unknown identities, including your other devices.
+   Choose **Not now** and check that nothing was sent and the draft remains.
+3. Press Send again. Check each address and compare every full fingerprint
+   with its owner over an independent trusted channel. Check the verified
+   devices and choose **Trust and send**. Confirm that the original draft
+   arrives once. Repeat in the opposite direction. To revoke trust, open
+   **Devices and fingerprints**, select the device and press **Do not trust**.
 4. Restart Psi and reconnect. Check that the device ID, fingerprint and trust
    decisions are unchanged and exchange messages without opening settings.
 
