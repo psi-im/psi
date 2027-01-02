@@ -32,7 +32,7 @@ class QDomElement;
 
 class ConferenceBookmark {
 public:
-    enum JoinType { Never, Always, OnlyThisComputer, ExceptThisComputer, LastJoinType };
+    enum JoinType { Never, Always, OnlyThisComputer, ExceptThisComputer, StayOnline, LastJoinType };
 
     ConferenceBookmark(const QString &name, const XMPP::Jid &jid, JoinType auto_join, const QString &nick = QString(),
                        const QString &password = QString());

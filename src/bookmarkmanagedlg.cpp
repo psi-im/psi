@@ -47,6 +47,10 @@ BookmarkManageDlg::BookmarkManageDlg(PsiAccount *account) : QDialog(), account_(
     ui_.listView->addAction(removeBookmarkAction);
 
     ui_.autoJoin->addItems(ConferenceBookmark::joinTypeNames());
+    if (!account_->bookmarkManager()->supportsStayOnline()) {
+        if (auto *items = qobject_cast<QStandardItemModel *>(ui_.autoJoin->model()))
+            items->item(ConferenceBookmark::StayOnline)->setEnabled(false);
+    }
 
     ui_.pb_import->setIcon(IconsetFactory::icon("psi/import").icon());
     ui_.pb_export->setIcon(IconsetFactory::icon("psi/export").icon());

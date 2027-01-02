@@ -7,6 +7,8 @@
 
 #include "contactsettings.h"
 #include "iris/xmpp_bookmarkmanager.h"
+#include "iris/xmpp_client.h"
+#include "iris/xmpp_serverinfomanager.h"
 #include "psiaccount.h"
 
 #include <QHash>
@@ -18,10 +20,12 @@
 namespace {
 XMPP::NativeBookmark asNative(const ConferenceBookmark &room)
 {
-    return XMPP::NativeBookmark::create(room.jid(), room.name(),
+    auto native = XMPP::NativeBookmark::create(room.jid(), room.name(),
         room.autoJoin() == ConferenceBookmark::Always
             || room.autoJoin() == ConferenceBookmark::ExceptThisComputer,
         room.nick(), room.password());
+    native.setStayOnline(room.autoJoin() == ConferenceBookmark::StayOnline);
+    return native;
 }
 
 QList<XMPP::NativeBookmark> asNative(const QList<ConferenceBookmark> &rooms)
@@ -96,6 +100,28 @@ BookmarkManager::BookmarkManager(PsiAccount *account) : QObject(account), d(std:
 
 BookmarkManager::~BookmarkManager() = default;
 bool BookmarkManager::isAvailable() const { return d->protocol->isAvailable(); }
+bool BookmarkManager::supportsStayOnline() const
+{
+    return d->protocol->usesNativeBookmarks()
+        && d->account->client()->serverInfoManager()->serverFeatures().test(XMPP::NativeBookmark::stayOnlineNamespace());
+}
+
+bool BookmarkManager::validateStayOnline(const QList<ConferenceBookmark> &rooms)
+{
+    for (const auto &room : rooms) {
+        if (room.autoJoin() != ConferenceBookmark::StayOnline)
+            continue;
+        const auto index = indexOfConference(room.jid());
+        if (index >= 0 && d->conferences.at(index) == room)
+            continue;
+        if (!supportsStayOnline() || room.nick().trimmed().isEmpty() || room.jid().node().isEmpty()) {
+            emit syncError(tr("Staying online requires server support, a room address and a nickname."));
+            return false;
+        }
+    }
+    return true;
+}
+
 bool BookmarkManager::isBookmarked(const XMPP::Jid &jid) { return indexOfConference(jid) >= 0; }
 
 const QList<URLBookmark> &BookmarkManager::urls() const { return d->urls; }
@@ -137,7 +163,9 @@ void BookmarkManager::syncConferences()
             native.autoJoin() ? ConferenceBookmark::Always : ConferenceBookmark::Never,
             native.nick(), native.password());
         const auto policy = settings->bookmark(native.room().bare()).policy;
-        if (policy == ContactSettings::AutoJoin::OnlyHere)
+        if (native.stayOnline())
+            bookmark.setAutoJoin(ConferenceBookmark::StayOnline);
+        else if (policy == ContactSettings::AutoJoin::OnlyHere)
             bookmark.setAutoJoin(ConferenceBookmark::OnlyThisComputer);
         else if (policy == ContactSettings::AutoJoin::ExceptHere)
             bookmark.setAutoJoin(ConferenceBookmark::ExceptThisComputer);
@@ -202,6 +230,8 @@ bool BookmarkManager::setBookmarks(const QList<URLBookmark> &urls,
     }
     // Never treat URL save success as implicit consent to a destructive
     // Private XML write when the server uses XEP-0402.
+    if (!validateStayOnline(conferences))
+        return false;
     const auto old = d->conferences;
     if (!d->protocol->setBookmarks(asIrisUrls(urls), asNative(conferences)))
         return false;
@@ -220,6 +250,8 @@ bool BookmarkManager::setBookmarks(const QList<ConferenceBookmark> &conferences)
         emit syncError(QStringLiteral("Invalid conference bookmark list"));
         return false;
     }
+    if (!validateStayOnline(conferences))
+        return false;
     const auto old = d->conferences;
     if (!d->protocol->setConferences(asNative(conferences)))
         return false;
@@ -234,6 +266,8 @@ bool BookmarkManager::applyConferenceEdits(const QList<ConferenceBookmark> &base
         emit syncError(QStringLiteral("Invalid conference bookmark list"));
         return false;
     }
+    if (!validateStayOnline(edited))
+        return false;
     if (!d->protocol->applyConferenceEdits(asNative(baseline), asNative(edited)))
         return false;
     updateLocalPreferences(baseline, edited);
@@ -243,6 +277,8 @@ bool BookmarkManager::applyConferenceEdits(const QList<ConferenceBookmark> &base
 void BookmarkManager::addConference(const ConferenceBookmark &room)
 {
     if (!isAvailable() || room.isNull() || indexOfConference(room.jid()) >= 0)
+        return;
+    if (!validateStayOnline({ room }))
         return;
     const auto before = d->conferences;
     if (d->protocol->upsertConference(asNative(room))) {

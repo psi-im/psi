@@ -2077,6 +2077,8 @@ void GCMainDlg::doBookmarkAt(const QPoint &globalPos)
     storeHistory->setToolTip(tr("Store this room's messages on this device when account history logging is enabled."));
     QComboBox *cbAutoJoin = new QComboBox;
     cbAutoJoin->addItems(ConferenceBookmark::joinTypeNames());
+    if (!bm->supportsStayOnline() && b.autoJoin() != ConferenceBookmark::StayOnline)
+        cbAutoJoin->removeItem(ConferenceBookmark::StayOnline);
     QPushButton *saveBtn = new QPushButton(dlg->style()->standardIcon(QStyle::SP_DialogSaveButton), tr("Save"), dlg);
     QPushButton *deleteBtn
         = new QPushButton(dlg->style()->standardIcon(QStyle::SP_DialogDiscardButton), tr("Delete"), dlg);
@@ -2110,7 +2112,8 @@ void GCMainDlg::doBookmarkAt(const QPoint &globalPos)
             } else {
                 confs[confInd] = conf;
             }
-            bm->setBookmarks(confs);
+            if (!bm->setBookmarks(confs))
+                return;
 
             if (getDisplayName() != txtName->text())
                 account()->actionRename(jid(), txtName->text());

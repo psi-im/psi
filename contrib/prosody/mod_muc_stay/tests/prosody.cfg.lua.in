@@ -1,0 +1,19 @@
+-- Disposable loopback server only.
+prosody_user = "@USER@"
+data_path = "@LAB_DIR@"
+pidfile = "@LAB_DIR@/pid"
+plugin_paths = { "@PLUGIN_PATH@" }
+c2s_interfaces = { "127.0.0.1" }
+c2s_ports = { @PORT@ }
+c2s_require_encryption = false
+allow_unencrypted_plain_auth = true
+authentication = "internal_hashed"
+modules_enabled = { "roster"; "saslauth"; "disco"; "ping"; "private"; "pep"; "bookmarks"; "muc_stay" }
+modules_disabled = { "tls"; "s2s"; "c2s_limits" }
+log = { info = "*console" }
+VirtualHost "localhost"
+Component "conference.localhost" "muc"
+    modules_enabled = { "muc_mam" }
+    muc_room_default_persistent = true
+    muc_log_by_default = true
+    muc_log_all_rooms = true

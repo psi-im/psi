@@ -45,6 +45,7 @@ QStringList ConferenceBookmark::joinTypeNames()
         tmp[Always]             = QObject::tr("Always");
         tmp[OnlyThisComputer]   = QObject::tr("This computer only");
         tmp[ExceptThisComputer] = QObject::tr("Except this computer");
+        tmp[StayOnline]         = QObject::tr("Stay online on server (join here on demand)");
         jtn                     = tmp.toList();
     }
     return jtn;

@@ -27,6 +27,7 @@ public:
     ~BookmarkManager() override;
 
     bool isAvailable() const;
+    bool supportsStayOnline() const;
     bool isBookmarked(const XMPP::Jid &);
     const QList<URLBookmark> &urls() const;
     const QList<ConferenceBookmark> &conferences() const;
@@ -50,6 +51,7 @@ signals:
     void remoteConferenceChanged(const XMPP::Jid &room, bool autoJoin, bool removed);
 
 private:
+    bool validateStayOnline(const QList<ConferenceBookmark> &rooms);
     void syncConferences();
     void syncUrls();
     void updateLocalPreferences(const QList<ConferenceBookmark> &baseline,

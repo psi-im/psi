@@ -1068,6 +1068,9 @@ private slots:
         push(true);
         model.removeLast();
         QTRY_COMPARE(reads, 3);
+        push(true);
+        model.append(ConferenceBookmark("Room", room, ConferenceBookmark::StayOnline, "alice"));
+        QTRY_COMPARE(reads, 4);
         QCOMPARE(joins.size(), 1);
     }
 
