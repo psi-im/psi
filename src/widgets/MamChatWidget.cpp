@@ -28,6 +28,7 @@
 #include <QCheckBox>
 #include <QClipboard>
 #include <QCryptographicHash>
+#include <QDataStream>
 #include <cstring>
 #include <QDateTime>
 #include <QDesktopServices>
@@ -1445,9 +1446,21 @@ bool MamChatWidget::sameSender(const MessageView &a, const MessageView &b) const
 }
 
 namespace {
+QByteArray forwardFileIdentity(const MessageView &message)
+{
+    const auto file = message.forwardFile();
+    if (!file)
+        return {};
+    QByteArray bytes;
+    QDataStream out(&bytes, QIODevice::WriteOnly);
+    out << file->sha256 << file->sha1 << file->size << file->name << file->mime << file->caption;
+    return QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
+}
+
 bool sameForward(const MessageView &a, const MessageView &b)
 {
-    if (a.stylingDisabled() != b.stylingDisabled() || a.forwardStyles() != b.forwardStyles())
+    if (a.stylingDisabled() != b.stylingDisabled() || a.forwardStyles() != b.forwardStyles()
+        || forwardFileIdentity(a) != forwardFileIdentity(b))
         return false;
     const auto &left = a.forwardedQuote();
     const auto &right = b.forwardedQuote();
@@ -1461,6 +1474,8 @@ bool sameForward(const MessageView &a, const MessageView &b)
 quint64 historyTextHash(const MessageView &message)
 {
     auto text = message.text();
+    if (message.forwardFile())
+        text += QLatin1Char(0) + QString::fromLatin1(forwardFileIdentity(message).toHex());
     if (message.stylingDisabled())
         text += QLatin1Char('\1');
     if (!message.forwardStyles().isEmpty())
@@ -5792,12 +5807,14 @@ QMenu *MamChatWidget::createMessageContextMenu(const QString &key, QWidget *targ
                 return false;
             const auto &row = guard->items_.at(index);
             return !guard->isRetracted(row) && row.message.userId() == author
+                && (!row.message.forwardFile() || (row.message.isSecurityKnown() && !row.message.isEncrypted()))
                 && (row.payloadEvicted ? row.evictedTextHash : historyTextHash(row.message)) == fingerprint;
         };
-        const bool available = source.payloadEvicted || !plainMessage(source, true).trimmed().isEmpty();
+        const bool available = source.payloadEvicted || !plainMessage(source, true).trimmed().isEmpty()
+            || (source.message.forwardFile() && source.message.isSecurityKnown() && !source.message.isEncrypted());
         forward->setEnabled(current() && available);
         if (!available)
-            forward->setToolTip(tr("Forwarding is unavailable for no-copy messages, hidden content and attachments."));
+            forward->setToolTip(tr("Forwarding is unavailable for this message or attachment."));
         connect(forward, &QAction::triggered, this, [this, key, current] {
             restorePayloadBatch({ key }, [this, key, current](bool ok) {
                 const int index = indexOfKey(key);
@@ -5807,13 +5824,17 @@ QMenu *MamChatWidget::createMessageContextMenu(const QString &key, QWidget *targ
                 }
                 const auto &row = items_.at(index);
                 const auto &message = row.message;
-                const auto text = plainMessage(row, true);
+                const auto file = message.forwardFile();
+                if (file && (!message.isSecurityKnown() || message.isEncrypted()))
+                    return;
+                const auto text = file ? (file->caption.isEmpty() ? file->name : file->caption) : plainMessage(row, true);
                 if (text.trimmed().isEmpty()) {
                     QToolTip::showText(QCursor::pos(), tr("This message cannot be forwarded safely as text."), this);
                     return;
                 }
                 emit forwardMessageRequested({ message.messageId(), message.userId(), text, message.dateTime(),
-                                               message.isLocal(), current, message.stylingDisabled(), message.forwardStyles() });
+                                               message.isLocal(), current, message.stylingDisabled(),
+                                               message.forwardStyles(), file });
             });
         });
     }

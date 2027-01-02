@@ -27,6 +27,8 @@
 #include "filedatabase.h"
 #include "filedownload.h"
 #include "fileidentity.h"
+#include "forwardselection.h"
+#include <QTemporaryDir>
 #include "filereader.h"
 #include "filesharingcatalog.h"
 #include "filesharingchunksource.h"
@@ -608,6 +610,43 @@ FileSharingItem *FileSharingManager::item(const Hash &id, PsiAccount *account)
         restored->mergeSources(media, Jid(peer));
     d->rememberItem(restored);
     return restored;
+}
+
+FileSharingItem *FileSharingManager::localForwardSource(const ForwardFile &file, PsiAccount *source)
+{
+    if (!source || file.sha256.size() != 32 || !file.size || MediaDownloadPolicy::needsDestination(file.size))
+        return nullptr;
+    const XMPP::Hash id(XMPP::Hash::Sha256, file.sha256);
+    auto *resource = item(id, source);
+    if (!resource || resource->account() != source || resource->isUrlOnly() || !resource->sums().contains(id)
+        || resource->fileSize() != file.size)
+        return nullptr;
+    const QFileInfo info(resource->localFilePath());
+    return info.isFile() && info.isReadable() && quint64(info.size()) == file.size ? resource : nullptr;
+}
+
+void FileSharingManager::publishCopy(const ForwardFile &file, PsiAccount *source, PsiAccount *destination,
+                                     QObject *owner, std::function<bool()> current,
+                                     FileSharingItem::PublicationCompletion complete)
+{
+    auto *resource = localForwardSource(file, source);
+    if (!resource || !destination || !current()) {
+        complete({}, tr("The file or conversation is no longer available."));
+        return;
+    }
+    const auto root = ApplicationInfo::fileSharingTempDir();
+    if (root.isEmpty()) {
+        complete({}, tr("The file cache is unavailable."));
+        return;
+    }
+    auto directory = std::make_shared<QTemporaryDir>(QDir(root).filePath(QStringLiteral("open-XXXXXX")));
+    auto lease = directory->isValid() ? reserveDownload(resource, directory->path()) : nullptr;
+    if (!lease) {
+        complete({}, tr("Not enough temporary space to forward this file."));
+        return;
+    }
+    FileSharingPublication::publishCopy(destination->client(), file, resource->localFilePath(), directory, lease,
+                                        owner, std::move(current), std::move(complete));
 }
 
 QList<FileSharingItem *> FileSharingManager::createFromMimeData(const QMimeData *data, PsiAccount *acc)

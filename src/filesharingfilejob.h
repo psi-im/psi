@@ -10,6 +10,7 @@
 #include <vector>
 
 class QFileInfo;
+class QTemporaryDir;
 class QObject;
 class QIODevice;
 
@@ -38,6 +39,10 @@ QList<XMPP::Hash> publicationHashes(QIODevice &source, const std::function<void(
 QString mediaTypeForName(const QString &type, const QString &name);
 void hashPublication(const QFileInfo &source, QObject *receiver, std::function<void(QList<XMPP::Hash>)> complete,
                      std::function<void(int)> progress = {});
+
+// Return a verified snapshot path, or an empty string on failure.
+void prepareCopy(const QString &source, const std::shared_ptr<QTemporaryDir> &directory, quint64 size,
+                 const QList<XMPP::Hash> &expected, QObject *receiver, std::function<void(QString)> complete);
 
 using Completion = std::function<void(XMPP::Hash)>;
 

@@ -2426,11 +2426,22 @@ void PsiAccount::login()
           },
           [this] { return isConnected(); },
           [this] {
-#ifdef IRIS_CLIENTSTREAM_UNACKNOWLEDGED_STANZAS
+#ifdef IRIS_CLIENTSTREAM_SM_PROBE
+              // On current Iris only unmanaged streams use the IQ fallback.
+              return false;
+#elif defined(IRIS_CLIENTSTREAM_UNACKNOWLEDGED_STANZAS)
               // The unanswered ping itself is queued when SM is negotiated.
               return !d->stream->unacknowledgedStanzas().isEmpty();
 #else
               return d->acc.opt_sm;
+#endif
+          },
+          [this](int timeoutMs) {
+#ifdef IRIS_CLIENTSTREAM_SM_PROBE
+              return d->stream->probeStreamManagement(timeoutMs);
+#else
+              Q_UNUSED(timeoutMs)
+              return false;
 #endif
           } });
     d->health = health;
@@ -5783,7 +5794,8 @@ void PsiAccount::dj_sendMessage(Message &m, bool log)
     sendMessageInternal(m, log, nullptr, methodId, true);
 }
 
-void PsiAccount::sendForwardedMessage(const Jid &to, const Jid &from, const ForwardSelection &selection)
+void PsiAccount::sendForwardedMessage(const Jid &to, const Jid &from, const ForwardSelection &selection,
+                                      const XMPP::Reference &upload)
 {
     const auto &current = selection.current;
     if (selection.text.isEmpty() || !to.isValid() || to.isEmpty() || !isAvailable())
@@ -5798,6 +5810,12 @@ void PsiAccount::sendForwardedMessage(const Jid &to, const Jid &from, const Forw
         && (method.isEmpty() || controller->fullContentAvailable(peer, method));
     auto message = MessageForward::compose(to, from, selection.messageId, selection.text, selection.timestamp,
                                            structured, selection.unstyled, selection.styles);
+    if (selection.file) {
+        if (!method.isEmpty() || !controller || !upload.isValid())
+            return;
+        message = MessageForward::withPublication(message, *selection.file, upload,
+                                                   d->client->capsManager()->features(peer));
+    }
     if (message.isNull() || !current || !current())
         return;
     message.setId(d->client->genUniqueId());

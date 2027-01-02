@@ -12,6 +12,7 @@
 #include <QFutureWatcher>
 #include <QObject>
 #include <QTemporaryFile>
+#include <QTemporaryDir>
 #include <QTimer>
 #include <QtConcurrentRun>
 
@@ -127,6 +128,40 @@ void hashPublication(const QFileInfo &source, QObject *receiver, std::function<v
         if (input.pos() != size || current.size() != size || current.lastModified() != modified)
             return {};
         return hashes;
+    }));
+}
+
+// The caller owns a unique reserved directory and keeps it until publication
+// finishes. Never reopen the original path after verification.
+void prepareCopy(const QString &source, const std::shared_ptr<QTemporaryDir> &directory, quint64 size,
+                 const QList<XMPP::Hash> &expected, QObject *receiver, std::function<void(QString)> complete)
+{
+    auto cancelled = std::make_shared<std::atomic<bool>>(false);
+    auto watcher = watch<QString>(receiver, cancelled);
+    QObject::connect(watcher, &QFutureWatcher<QString>::finished, watcher, &QObject::deleteLater);
+    QObject::connect(watcher, &QFutureWatcher<QString>::finished, receiver,
+                     [watcher, directory, complete = std::move(complete)] { complete(watcher->result()); });
+    watcher->setFuture(QtConcurrent::run([directory, source, size, expected, cancelled]() -> QString {
+        if (!directory || !directory->isValid() || !FileSharingTemp::hasSpace(directory->path(), size)
+            || !QFileInfo(source).isFile() || !std::any_of(expected.cbegin(), expected.cend(), [](const auto &hash) {
+                   return hash.type() == XMPP::Hash::Sha256 && hash.data().size() == 32;
+               }))
+            return {};
+        CancellableFile input(source, cancelled);
+        QFile copy(directory->filePath(QStringLiteral("payload")));
+        if (!input.open(QIODevice::ReadOnly) || quint64(input.size()) != size
+            || !copy.open(QIODevice::WriteOnly | QIODevice::NewOnly))
+            return {};
+        StreamVerifier verifier;
+        verifier.add(expected);
+        while (quint64(copy.pos()) < size) {
+            const auto bytes = input.read(qMin<quint64>(size - quint64(copy.pos()), 256 * 1024));
+            if (cancelled->load() || bytes.isEmpty() || !verifier.update(bytes) || copy.write(bytes) != bytes.size())
+                return {};
+        }
+        if (!input.atEnd() || !copy.flush() || verifier.finish().isEmpty() || cancelled->load())
+            return {};
+        return copy.fileName();
     }));
 }
 

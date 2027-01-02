@@ -2,12 +2,16 @@
 #pragma once
 
 #include "chatreply.h"
+#include "forwardedattachments.h"
 #include "messagefileshares.h"
+#include "forwardselection.h"
+#include "mediadownloadpolicy.h"
 #include <iris/xmpp_forwarding.h>
 #include <iris/xmpp_htmlelement.h>
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDataStream>
+#include <QJsonDocument>
 #include <QLocale>
 #include <QIODevice>
 
@@ -38,7 +42,8 @@ inline QString visibleText(const XMPP::Message &source, const QString &language)
 inline bool hasQuote(const XMPP::Message &message)
 {
     return !message.isNull() && message.forwarded().type() == XMPP::Forwarding::ForwardedMessage
-        && !visibleText(message.forwarded().message(), {}).isEmpty();
+        && (!visibleText(message.forwarded().message(), {}).isEmpty()
+            || !XMPP::Forwarding::attachments(message.forwarded().message()).isEmpty());
 }
 
 // Quoted authors and IDs are supplied by the forwarding party. Keep the
@@ -58,6 +63,17 @@ inline ChatReply quote(const XMPP::Message &message, const QString &language = Q
     const auto styles = XMPP::Forwarding::textStyles(source);
     if (!styles.isEmpty() && result.text.endsWith(source.body()))
         result.styles = QByteArray(result.text.size() - styles.size(), 0) + styles;
+    const auto files = XMPP::Forwarding::attachments(source);
+    for (const auto &file : files) {
+        if (!result.text.isEmpty())
+            result.text += QLatin1Char('\n');
+        result.text += attachmentSummary(file);
+    }
+    if (!files.isEmpty()) {
+        result.unstyled = true; // Names and descriptions are always literal.
+        if (!result.styles.isEmpty())
+            result.styles.append(QByteArray(result.text.size() - result.styles.size(), 0));
+    }
     // Include undisplayed variants but never translated UI labels or theme markup.
     QByteArray bytes;
     QDataStream stream(&bytes, QIODevice::WriteOnly);
@@ -70,6 +86,8 @@ inline ChatReply quote(const XMPP::Message &message, const QString &language = Q
             stream << normalized(it.key()) << normalized(it.value());
     }
     stream << styles << source.stylingDisabled() << forward.timeStamp().toUTC();
+    if (!files.isEmpty())
+        stream << QJsonDocument(encodeAttachments(files)).toJson(QJsonDocument::Compact);
     result.contentFingerprint = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
     result.timestamp = forward.timeStamp().toLocalTime();
     return result;
@@ -106,9 +124,72 @@ inline bool restricted(const XMPP::Message &message)
 
 // Null asks the renderer for visible text only. A non-null empty value
 // explicitly forbids forwarding, including any nested preview.
+// Limit the first publication path to one explicit, unprotected file. Never
+// carry source addresses or a local pathname into the recipient picker.
+inline QSharedPointer<ForwardFile> publicFile(const XMPP::Message &message, bool filtered, bool rich)
+{
+    if (!MessageFileShares::hasFileShares(message) || filtered || rich || message.wasEncrypted()
+        || message.containsHTML() || message.processingHints().testFlag(XMPP::Message::NoCopy)
+        || message.decryptionFailure() != XMPP::Message::DecryptionFailure::None || message.reply().isValid()
+        || hasQuote(message) || MessageFileShares::requiresEncryption(message)
+        || message.bodyMap().size() > 1 || !message.subjectMap().isEmpty())
+        return {};
+    const auto shares = MessageFileShares::forDisplay(message);
+    if (shares.files.size() != 1 || !shares.links.isEmpty())
+        return {};
+    const auto &share = shares.files.first();
+    if (!share.hasContentHashes() || share.previewOnly || !share.repeats.isEmpty())
+        return {};
+    const auto media = share.reference.mediaSharing();
+    const auto file = media.file;
+    if (!file.size() || !*file.size() || MediaDownloadPolicy::needsDestination(*file.size()))
+        return {};
+    auto result = QSharedPointer<ForwardFile>::create();
+    result->size = *file.size();
+    for (const auto &hash : file.computedHashes()) {
+        if (hash.type() == XMPP::Hash::Sha256 && hash.data().size() == 32 && result->sha256.isEmpty())
+            result->sha256 = hash.data();
+        else if (hash.type() == XMPP::Hash::Sha1 && hash.data().size() == 20 && result->sha1.isEmpty())
+            result->sha1 = hash.data();
+        else
+            return {};
+    }
+    if (result->sha256.isEmpty())
+        return {};
+    // Use the same bounded, literal display labels as passive quotes.
+    XMPP::Forwarding::Attachment labels;
+    labels.name = file.name();
+    labels.mediaType = file.mediaType();
+    XMPP::Message clean;
+    XMPP::Forwarding::setAttachments(clean, { labels });
+    const auto safe = XMPP::Forwarding::attachments(clean).first();
+    if (safe.name.isEmpty() || safe.name == "." || safe.name == ".." || safe.name.contains(':'))
+        return {};
+    result->name = safe.name;
+    result->mime = safe.mediaType.isEmpty() ? QStringLiteral("application/octet-stream") : safe.mediaType;
+    QString caption = message.body();
+    const auto &ref = share.reference;
+    if (ref.begin() >= 0) {
+        if (ref.end() < ref.begin() || ref.end() >= caption.size())
+            return {};
+        const auto token = caption.mid(ref.begin(), ref.end() - ref.begin() + 1);
+        if (!media.sources.contains(token) && token != ref.uri())
+            return {};
+        caption.remove(ref.begin(), token.size());
+    }
+    // An unlocated source, signed URL or another attachment must not leak via a caption.
+    if (caption.contains("://") || caption.contains("xmpp:", Qt::CaseInsensitive)
+        || caption.contains("cid:", Qt::CaseInsensitive) || caption.contains("SIMS("))
+        return {};
+    result->caption = caption.trimmed();
+    return result;
+}
+
 inline QString sourceText(const XMPP::Message &message, bool filtered, bool rich,
                           const QString &language = QLocale().name())
 {
+    if (hasQuote(message) && !XMPP::Forwarding::attachments(message.forwarded().message()).isEmpty())
+        return QStringLiteral("");
     if (filtered || restricted(message) || (hasQuote(message) && restricted(message.forwarded().message())))
         return QStringLiteral("");
     if (rich && XMPP::Forwarding::textStyles(message).isEmpty())
@@ -153,6 +234,29 @@ inline XMPP::Message compose(const XMPP::Jid &to, const XMPP::Jid &from, const Q
         message.setStylingDisabled(unstyled);
         message.setForwarded({});
     }
+    return message;
+}
+
+// The destination publication is an ordinary outer share. Only attribution
+// and the selected caption belong to the inert quote.
+inline XMPP::Message withPublication(const XMPP::Message &quote, const ForwardFile &file,
+                                     const XMPP::Reference &upload, const XMPP::Features &peer)
+{
+    if (quote.isNull() || !upload.isValid() || !upload.mediaSharing().isValid())
+        return {};
+    const auto media = upload.mediaSharing();
+    const QUrl url(upload.uri(), QUrl::StrictMode);
+    if (media.file.hash(XMPP::Hash::Sha256).data() != file.sha256 || media.file.size() != file.size
+        || !url.isValid() || url.scheme() != QLatin1String("https") || url.host().isEmpty()
+        || !url.userInfo().isEmpty() || url.hasFragment() || media.sources != QStringList { upload.uri() })
+        return {};
+    auto message = MessageFileShares::composePlain(quote.body(), { { 0, upload } }, {}, peer);
+    if (message.fileSharings().size() != 1 || MessageFileShares::requiresEncryption(message))
+        return {};
+    message.setTo(quote.to());
+    message.setType(quote.type());
+    message.setStylingDisabled(quote.stylingDisabled());
+    message.setForwarded(quote.forwarded());
     return message;
 }
 } // namespace MessageForward

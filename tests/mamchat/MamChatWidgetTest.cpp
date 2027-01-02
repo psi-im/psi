@@ -1377,6 +1377,42 @@ private slots:
         QTest::newRow("retraction") << false;
     }
 
+    void forwardFileRequiresKnownPlaintext()
+    {
+        for (int state = 0; state < 3; ++state) {
+            MamChatWidget chat;
+            chat.resize(550, 350);
+            chat.setHistoryLoading(true);
+            auto original = message("source", "rendered");
+            auto file = QSharedPointer<ForwardFile>::create();
+            file->name = "photo.jpg";
+            original.file_ = file;
+            original.setForwardSource(QStringLiteral(""));
+            if (state)
+                original.setEncrypted(state == 2);
+            chat.appendMessage(original);
+            chat.show();
+            QTRY_VERIFY(chat.itemWidget(0));
+            auto *row = chat.itemWidget(0);
+            QContextMenuEvent event(QContextMenuEvent::Mouse, QPoint(3, 3), row->mapToGlobal(QPoint(3, 3)));
+            QApplication::sendEvent(row, &event);
+            auto *menu = chat.findChild<QMenu *>("mamMessageContextMenu");
+            QVERIFY(menu);
+            auto *action = menu->findChild<QAction *>("mamForwardMessage");
+            QVERIFY(action);
+            QCOMPARE(action->isEnabled(), state == 1);
+            if (state == 1) {
+                QSignalSpy spy(&chat, &MamChatWidget::forwardMessageRequested);
+                action->trigger();
+                QCOMPARE(spy.size(), 1);
+                const auto selection = spy.first().first().value<ForwardSelection>();
+                QCOMPARE(selection.text, file->name);
+                QVERIFY(selection.file && selection.current());
+            }
+            delete menu;
+        }
+    }
+
     void forwardSelectionTracksExactRevision()
     {
         MamChatWidget chat;
@@ -4779,6 +4815,40 @@ private slots:
             chat.copySelectedMessages();
             const auto expected = QString(quote.text).replace(QLatin1Char('\n'), QStringLiteral("\n> "));
             QCOMPARE(QApplication::clipboard()->text().count(expected), 3);
+        }
+    }
+
+    void passiveAttachmentPreviewNeverOpensMedia()
+    {
+        FileSharingDeviceOpener opener;
+        MamChatWidget chat;
+        chat.resize(600, 320);
+        chat.setMediaOpener(&opener);
+        chat.show();
+        ChatReply quote;
+        quote.author = "Forwarded message";
+        quote.unstyled = true;
+        quote.text = "voice.ogg · audio/ogg · 1:04 (download unavailable)\n<share id='voice'/>";
+        for (int pass = 0; pass < 2; ++pass) {
+            chat.clearMessages();
+            chat.setHistoryLoading(true);
+            for (int i = 0; i < 40; ++i) {
+                auto row = message(QString::number(i), "comment", i + 1);
+                row.setForwardedQuote(quote);
+                chat.appendMessage(row);
+            }
+            chat.setHistoryLoading(false);
+            chat.scrollToIndex(0, MamChatWidget::Alignment::Top);
+            QTRY_VERIFY(chat.itemWidget(0));
+            auto *preview = chat.itemWidget(0)->findChild<MessagePreview *>("mamForwardedQuote");
+            QVERIFY(preview);
+            QVERIFY(preview->findChild<QTextEdit *>("previewText")->toPlainText().contains("<share id='voice'/>"));
+            chat.selectMessageRange(0, 1);
+            chat.copySelectedMessages();
+            QCOMPARE(QApplication::clipboard()->text().count("voice.ogg"), 2);
+            QVERIFY(chat.loadedMediaItems().isEmpty());
+            QCOMPARE(opener.opens, 0);
+            QCOMPARE(opener.saves, 0);
         }
     }
 

@@ -40,13 +40,45 @@ public:
 class ConnectionGuardTest : public QObject {
     Q_OBJECT
 private slots:
+    void managedProbeUsesIrisDeadline()
+    {
+        QList<int> deadlines;
+        int pings = 0, errors = 0;
+        bool active = true;
+        ConnectionHealth health(nullptr, { [&] { ++pings; }, [] {}, [&] { ++errors; }, [&] { return active; },
+                                            [] { return false; }, [&](int ms) {
+                                                deadlines.append(ms);
+                                                return true;
+                                            } });
+        auto *timer = health.findChild<QTimer *>();
+        QVERIFY(timer);
+        health.enable(true);
+        QVERIFY(QMetaObject::invokeMethod(timer, "timeout", Qt::DirectConnection));
+        QVERIFY(!timer->isActive());
+        health.networkChanged(false);
+        health.networkChanged(true);
+        QCOMPARE(deadlines, QList<int>({ 10000, 4000 }));
+        health.received();
+        QCOMPARE(timer->interval(), 20000);
+        QVERIFY(timer->isActive());
+        health.networkChanged(true);
+        active = false;
+        health.resuming();
+        QVERIFY(health.interrupted());
+        active = true;
+        QVERIFY(QMetaObject::invokeMethod(timer, "timeout", Qt::DirectConnection));
+        QVERIFY(!health.interrupted());
+        QCOMPARE(pings, 0);
+        QCOMPARE(errors, 0);
+    }
+
     void silentStreamAndRecovery()
     {
         int              probes = 0, updates = 0, errors = 0;
         bool             authenticated = true;
         ConnectionHealth health(nullptr,
                                 { [&] { ++probes; }, [&] { ++updates; }, [&] { ++errors; },
-                                  [&] { return authenticated; }, [] { return true; } });
+                                  [&] { return authenticated; }, [] { return true; }, {} });
         auto            *timer = health.findChild<QTimer *>();
         QVERIFY(timer);
         const auto expire = [timer] {
@@ -94,7 +126,7 @@ private slots:
     {
         int              probes = 0, errors = 0;
         ConnectionHealth health(
-            nullptr, { [&] { ++probes; }, [] { }, [&] { ++errors; }, [] { return true; }, [] { return false; } });
+            nullptr, { [&] { ++probes; }, [] { }, [&] { ++errors; }, [] { return true; }, [] { return false; }, [](int) { return false; } });
         auto *timer = health.findChild<QTimer *>();
         QVERIFY(timer);
         health.enable(false);

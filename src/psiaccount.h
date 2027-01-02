@@ -338,7 +338,8 @@ public:
 
     void setClientVersionInfoMap(const QVariantMap &info);
 
-    void sendForwardedMessage(const Jid &to, const Jid &from, const ForwardSelection &selection);
+    void sendForwardedMessage(const Jid &to, const Jid &from, const ForwardSelection &selection,
+                              const XMPP::Reference &upload = {});
 
 signals:
     void accountDestroyed();

@@ -16,6 +16,7 @@ public:
         std::function<void()> disconnect;
         std::function<bool()> authenticated;
         std::function<bool()> managed;
+        std::function<bool(int)> probeSM;
     };
 
     ConnectionHealth(QObject *parent, Operations operations) : QObject(parent), ops(std::move(operations))
@@ -57,9 +58,18 @@ public:
         if (!enabled || state == Resuming || !ops.authenticated())
             return;
         if (state == Idle) {
+            const int timeoutMs = offline ? 4000 : 10000;
+            // Iris owns the deadline and the unacknowledged queue for SM.
+            // Set the state first, as the stream may signal synchronously.
+            timer.stop();
+            state = ProbingSM;
+            if (ops.probeSM && ops.probeSM(timeoutMs))
+                return;
             state = Probing;
-            timer.start(offline ? 4000 : 10000);
+            timer.start(timeoutMs);
             ops.ping();
+        } else if (offline && state == ProbingSM) {
+            ops.probeSM(4000);
         } else if (offline && state == Probing && timer.remainingTime() > 4000) {
             timer.start(4000);
         } else if (!offline && state == Silent) {
@@ -84,6 +94,8 @@ private:
         case Idle:
             networkChanged(false);
             break;
+        case ProbingSM:
+            break;
         case Probing:
             if (ops.managed()) {
                 state = Silent;
@@ -106,7 +118,7 @@ private:
             break;
         }
     }
-    enum State { Idle, Probing, Silent, Resuming } state = Idle;
+    enum State { Idle, ProbingSM, Probing, Silent, Resuming } state = Idle;
     bool       enabled                                   = false;
     QTimer     timer { this };
     Operations ops;
