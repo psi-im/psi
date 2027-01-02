@@ -30,14 +30,38 @@ PsiPqOmemo::PsiPqOmemo(PsiEncryptionController *c, PsiAccount *a, Client *xmpp, 
     // PsiAccount assigns its JID after constructing the encryption controller.
     connect(account, &PsiAccount::updatedAccount, this, &PsiPqOmemo::restore);
     rotation.setInterval(24 * 60 * 60 * 1000);
-    connect(&rotation, &QTimer::timeout, this, &PsiPqOmemo::publish);
+    connect(&rotation, &QTimer::timeout, this, [this] { synchronize(Mode::Check); });
+    progressTimer.setInterval(1000);
+    connect(&progressTimer, &QTimer::timeout, this, &PsiPqOmemo::publicationChanged);
     auto *manager = client->pubSubManager();
-    connect(manager, &PubSubManager::itemPublished, this, &PsiPqOmemo::deviceEvent);
-    connect(manager, &PubSubManager::itemRetracted, this, &PsiPqOmemo::deviceEvent);
-    connect(manager, &PubSubManager::nodeDeleted, this, &PsiPqOmemo::deviceEvent);
-    connect(manager, &PubSubManager::nodePurged, this, &PsiPqOmemo::deviceEvent);
+    connect(manager, &PubSubManager::itemPublished, this,
+            [this](const Jid &jid, const QString &node, const PubSubItem &item) {
+                if (item.id() == "current")
+                    deviceEvent(jid, node, item.payload());
+            });
+    const auto removed = [this](const Jid &jid, const QString &node, const QString &id) {
+        if (!vault || !jid.resource().isEmpty())
+            return;
+        if (node == PqOmemoEncryption::bundlesNode() && jid.bare() == owner
+            && (id.isEmpty() || id == QString::number(vault->method()->deviceId()))) {
+            published = false;
+            synchronize(Mode::Force);
+        } else if (node == PqOmemoEncryption::devicesNode() && (id.isEmpty() || id == "current")) {
+            if (jid.bare() == owner)
+                synchronize(Mode::Check);
+            else
+                deviceEvent(jid, node, { });
+        }
+    };
+    connect(manager, &PubSubManager::itemRetracted, this, removed);
+    const auto cleared = [removed](const Jid &jid, const QString &node) { removed(jid, node, { }); };
+    connect(manager, &PubSubManager::nodeDeleted, this, cleared);
+    connect(manager, &PubSubManager::nodePurged, this, cleared);
     connect(client, &Client::disconnected, this, [this] {
         ready.clear();
+        queued.reset();
+        ownList = pendingEvent = { };
+        progressTimer.stop();
         published   = false;
         publication = tr("Disconnected");
         emit devicesChanged();
@@ -80,7 +104,10 @@ void PsiPqOmemo::closeVault()
         client->encryptionManager()->unregisterMethod(vault->method());
         vault.reset();
     }
-    publishing = republish = published = false;
+    publishing = published = false;
+    queued.reset();
+    ownList = pendingEvent = { };
+    progressTimer.stop();
     pending.clear();
     again.clear();
     ready.clear();
@@ -101,32 +128,82 @@ void PsiPqOmemo::online()
     }
     published = false;
     ready.clear();
-    publish();
+    synchronize(Mode::Check);
     for (const auto &peer : vault->contacts())
         if (peer != owner)
             refresh(peer);
 }
 
-void PsiPqOmemo::publish()
+void PsiPqOmemo::publish() { synchronize(Mode::Force); }
+
+QString PsiPqOmemo::publicationStatus() const
 {
-    if (!vault || !client->isActive())
+    if (!progressTimer.isActive())
+        return publication;
+    return tr("%1 · waiting for server %2 s").arg(publication).arg(stageTime.elapsed() / 1000);
+}
+
+void PsiPqOmemo::synchronize(Mode mode)
+{
+    if (!vault || !client->isActive() || client->jid().bare() != owner)
         return;
     if (publishing) {
-        republish = true;
+        // A manual repair takes precedence. Check also covers a queued rename.
+        if (!queued || mode == Mode::Force || (mode == Mode::Check && *queued == Mode::Rename))
+            queued = mode;
         return;
     }
-    publishing  = true;
-    publication = tr("Publishing public keys…");
+    publishing   = true;
+    pendingEvent = { };
+    PqOmemoEncryption::Publication options;
+    options.mode  = mode == Mode::Rename && !published ? Mode::Check : mode;
+    options.label = ownName();
+    if (options.label.isEmpty())
+        options.label = QStringLiteral("");
+    options.receipt  = account->contactSettings()->value("pqomemo", "bundle-receipt", owner).toByteArray();
+    options.progress = [this](PqOmemoEncryption::PublicationStage stage) {
+        using Stage = PqOmemoEncryption::PublicationStage;
+        switch (stage) {
+        case Stage::CheckBundle:
+            publication = tr("Checking PQ-OMEMO keys");
+            break;
+        case Stage::PublishBundle:
+            publication = tr("Publishing PQ-OMEMO keys");
+            break;
+        case Stage::ReadDevices:
+            publication = tr("Reading the device list");
+            break;
+        case Stage::PublishDevices:
+            publication = tr("Updating the device list");
+            break;
+        }
+        stageTime.start();
+        progressTimer.start();
+        emit publicationChanged();
+    };
     emit devicesChanged();
-    observe(vault->method()->publish(client, ownName()), [this](EncryptionJob *job) {
+    observe(vault->method()->synchronize(client, options), [this, mode = options.mode](EncryptionJob *job) {
+        progressTimer.stop();
         publishing  = false;
-        published   = job->success();
-        publication = published ? tr("Public keys published") : tr("Publication failed. %1").arg(job->errorString());
-        if (published)
-            refresh(owner);
-        if (republish) {
-            republish = false;
-            publish();
+        published   = job->success() && client->isActive();
+        publication = published ? tr("Public keys up to date") : tr("Publication failed. %1").arg(job->errorString());
+        const bool onlyName = published && mode == Mode::Rename && ready.contains(owner)
+            && PqOmemoEncryption::sameDeviceList(ownList, job->stanza(), vault->method()->deviceId());
+        if (published) {
+            account->contactSettings()->set("pqomemo", "bundle-receipt", owner,
+                                            job->metadata().details.value("bundleReceipt"),
+                                            ContactSettings::Lifetime::Persistent);
+            ownList = job->stanza();
+        }
+        if (queued && client->isActive()) {
+            const auto next = *queued;
+            queued.reset();
+            synchronize(next);
+        } else if (published) {
+            const bool newer = !pendingEvent.isNull() && !PqOmemoEncryption::sameDeviceList(ownList, pendingEvent);
+            pendingEvent     = { };
+            if (newer || !onlyName)
+                refreshList(owner, newer ? QDomElement() : ownList);
         }
         emit devicesChanged();
     });
@@ -138,7 +215,7 @@ void PsiPqOmemo::decrypted(EncryptionJob *job)
         return;
     auto done = [this, job] {
         if (job->success() && job->metadata().details.value("bundleChanged").toBool())
-            QTimer::singleShot(0, vault->method(), [this] { publish(); });
+            QTimer::singleShot(0, vault->method(), [this] { synchronize(Mode::Check); });
     };
     if (job->isFinished())
         done();
@@ -146,19 +223,35 @@ void PsiPqOmemo::decrypted(EncryptionJob *job)
         connect(job, &EncryptionJob::finished, vault->method(), done);
 }
 
-void PsiPqOmemo::deviceEvent(const Jid &jid, const QString &node)
+void PsiPqOmemo::deviceEvent(const Jid &jid, const QString &node, const QDomElement &payload)
 {
-    if (vault && node == PqOmemoEncryption::devicesNode()
-        && (jid.bare() == owner || vault->contacts().contains(jid.bare()) || fingerprints.contains(jid.bare())
-            || pending.contains(jid.bare())))
-        refresh(jid.bare());
+    if (!vault || node != PqOmemoEncryption::devicesNode() || !jid.resource().isEmpty())
+        return;
+    if (jid.bare() == owner) {
+        if (publishing) {
+            if (!PqOmemoEncryption::sameDeviceList(ownList, payload, vault->method()->deviceId()))
+                ready.remove(owner);
+            pendingEvent = payload;
+            return;
+        }
+        if (PqOmemoEncryption::sameDeviceList(ownList, payload))
+            return;
+    } else if (!vault->contacts().contains(jid.bare()) && !fingerprints.contains(jid.bare())
+               && !pending.contains(jid.bare())) {
+        return;
+    }
+    refresh(jid.bare());
 }
 
-void PsiPqOmemo::refresh(const Jid &jid)
+void PsiPqOmemo::refresh(const Jid &jid) { refreshList(jid, { }); }
+
+void PsiPqOmemo::refreshList(const Jid &jid, const QDomElement &snapshot)
 {
     if (!vault)
         return;
     const auto peer = jid.bare();
+    if (peer == owner && publishing)
+        return;
     ready.remove(peer);
     if (!client->isActive())
         return;
@@ -169,7 +262,11 @@ void PsiPqOmemo::refresh(const Jid &jid)
     pending.insert(peer);
     errors.remove(peer);
     emit devicesChanged();
-    observe(vault->method()->refresh(client, peer), [this, peer](EncryptionJob *job) {
+    if (peer == owner && snapshot.isNull())
+        ownList = { };
+    auto *request = snapshot.isNull() ? vault->method()->refresh(client, peer)
+                                      : vault->method()->refreshOwnDevices(client, snapshot);
+    observe(request, [this, peer](EncryptionJob *job) {
         pending.remove(peer);
         if (again.remove(peer)) {
             refresh(peer);
@@ -181,9 +278,11 @@ void PsiPqOmemo::refresh(const Jid &jid)
             fingerprints[peer] = job->metadata().details.value("fingerprints").toMap();
             labels[peer]       = job->metadata().details.value("labels").toMap();
         }
-        if (job->success())
+        if (job->success()) {
+            if (peer == owner)
+                ownList = job->stanza();
             ready.insert(peer);
-        else if (job->error() == EncryptionJob::Error::UntrustedIdentity)
+        } else if (job->error() == EncryptionJob::Error::UntrustedIdentity)
             errors[peer] = tr("Verify all device fingerprints before sending.");
         else
             errors[peer] = tr("Cannot load devices. %1").arg(job->errorString());
@@ -246,7 +345,7 @@ bool PsiPqOmemo::rename(const QString &name)
         || !account->contactSettings()->set("pqomemo", "device-name", owner, name,
                                             ContactSettings::Lifetime::Persistent))
         return false;
-    publish();
+    synchronize(Mode::Rename);
     emit devicesChanged();
     return true;
 }

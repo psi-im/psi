@@ -42,6 +42,18 @@ does not verify ownership or replace the full PQ fingerprint check.
 one. It stays in this account's contact settings, bound to the contact and
 fingerprint. Clearing the alias restores the published name when available.
 
+## Publication
+
+The device dialog shows the current operation and seconds waiting for the
+server. The first login after upgrading publishes once to establish a local
+record of the confirmed public keys. Later logins check PEP for the device
+item. Servers without item discovery may require a full bundle download.
+Changing the name of a synchronized device updates only the list.
+
+Use **Republish PQ-OMEMO keys** to force a full upload, for example after a
+server backup restore that retained the same item ID. Changed keys are
+published automatically, including after consuming a one-time key.
+
 ## Local storage
 
 Psi creates a device only after confirmation. It opens existing devices automatically.

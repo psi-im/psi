@@ -1700,14 +1700,14 @@ void PsiEncryptionController::deleteOmemoPep()
 
 XMPP::OmemoEncryption *PsiEncryptionController::omemoEncryption() const { return omemo_; }
 
-void PsiEncryptionController::setUpOmemo(const QString &deviceLabel)
+void PsiEncryptionController::setUpOmemo(const QString &deviceLabel, bool forcePublication)
 {
     if (!omemo_)
         return;
     // A null label on reconnect preserves the existing device name. Only a
     // new identity needs a default; a non-null label is an explicit UI edit.
     const auto label = deviceLabel.isNull() && !omemo_->ownDeviceId() ? ApplicationInfo::name() : deviceLabel;
-    auto      *job   = omemo_->setUp(label);
+    auto      *job   = omemo_->setUp(label, forcePublication);
     const auto report = [this, job]() {
         if (job->success() || job->error() == XMPP::EncryptionJob::Error::Cancelled)
             return;

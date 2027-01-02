@@ -151,7 +151,7 @@ public:
     bool setOmemoEnabled(bool enabled);
     void deleteOmemoPep();
     XMPP::OmemoEncryption *omemoEncryption() const;
-    void                   setUpOmemo(const QString &deviceLabel = {});
+    void                   setUpOmemo(const QString &deviceLabel = {}, bool forcePublication = false);
 #endif
 
 signals:
