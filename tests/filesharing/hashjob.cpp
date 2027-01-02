@@ -44,6 +44,22 @@ private slots:
         }
     }
 
+    void stagedForwardRejectsChangedBytes()
+    {
+        auto stage = std::make_shared<QTemporaryDir>();
+        QFile file(stage->filePath("payload"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write("other"), qint64(5));
+        file.close();
+        const auto hash = XMPP::Hash::from(XMPP::Hash::Sha256, QByteArray("right"));
+        bool done = false;
+        FileSharingFileJob::prepareCopy(file.fileName(), stage, 5, { hash }, this, [&](QString result) {
+            QVERIFY(result.isEmpty());
+            done = true;
+        });
+        QTRY_VERIFY(done);
+    }
+
     void forwardSnapshotIsIndependentAndVerified()
     {
         QTemporaryDir dir;

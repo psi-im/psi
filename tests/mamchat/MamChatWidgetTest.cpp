@@ -1406,8 +1406,9 @@ private slots:
             chat.resize(550, 350);
             chat.setHistoryLoading(true);
             auto original = message("source", "rendered");
-            auto file = QSharedPointer<ForwardFile>::create();
-            file->name = "photo.jpg";
+            auto file = QSharedPointer<ForwardFiles>::create();
+            file->items.append(ForwardFile {});
+            file->items.first().name = "photo.jpg";
             original.file_ = file;
             original.setForwardSource(QStringLiteral(""));
             if (state)
@@ -1428,8 +1429,8 @@ private slots:
                 action->trigger();
                 QCOMPARE(spy.size(), 1);
                 const auto selection = spy.first().first().value<ForwardSelection>();
-                QCOMPARE(selection.text, file->name);
-                QVERIFY(selection.file && selection.current());
+                QCOMPARE(selection.text, file->items.first().name);
+                QVERIFY(selection.files && selection.current());
             }
             delete menu;
         }

@@ -437,13 +437,23 @@ private slots:
     void forwardCopy_data()
     {
         QTest::addColumn<bool>("change");
-        QTest::newRow("fresh") << false;
-        QTest::newRow("edited-during-upload") << true;
+        QTest::addColumn<bool>("external");
+        QTest::addColumn<bool>("remote");
+        QTest::addColumn<bool>("collision");
+        QTest::newRow("fresh") << false << false << false << false;
+        QTest::newRow("edited-during-upload") << true << false << false << false;
+        QTest::newRow("save-local") << false << true << false << false;
+        QTest::newRow("save-downloaded") << false << true << true << false;
+        QTest::newRow("edited-before-save") << true << true << true << false;
+        QTest::newRow("destination-created-during-upload") << false << true << true << true;
     }
 
     void forwardCopy()
     {
         QFETCH(bool, change);
+        QFETCH(bool, external);
+        QFETCH(bool, remote);
+        QFETCH(bool, collision);
         PublicationFixture f;
         QVERIFY(f.init());
         ForwardFile file;
@@ -451,28 +461,47 @@ private slots:
         file.mime = "text/plain";
         file.size = 7;
         file.sha256 = f.file.hash(Hash::Sha256).data();
-        auto dir = std::make_shared<QTemporaryDir>();
+        auto dir = std::make_shared<QTemporaryDir>(f.dir.filePath("stage-XXXXXX"));
+        const auto output = external ? f.dir.filePath("local-only-name.txt") : QString();
+        const auto input = remote ? dir->filePath("payload") : f.path();
+        if (remote)
+            QVERIFY(QFile::copy(f.path(), input));
         const auto path = dir->path();
         MediaDownloadPolicy::DownloadBudget budget;
         QObject owner;
         bool current = true;
         bool done = false;
         Reference sent;
-        FileSharingPublication::publishCopy(&f.client, file, f.path(), dir, budget.reserve(&owner, 7, 0, path),
+        FileSharingPublication::publishCopy(&f.client, file, input, dir, external ? nullptr : budget.reserve(&owner, 7, 0, path),
             &owner, [&] { return current; }, [&](const Reference &ref, const QString &) {
                 sent = ref;
                 done = true;
-            });
+            }, output);
         dir.reset();
         uploadSlot(f);
         QVERIFY(f.request("pubsub").isNull());
         QCOMPARE(f.nam.requests.size(), 1);
         QVERIFY(!done);
+        if (external)
+            QVERIFY(!QFileInfo::exists(output));
+        if (collision) {
+            QFile other(output);
+            QVERIFY(other.open(QIODevice::WriteOnly));
+            QCOMPARE(other.write("other"), qint64(5));
+        }
         current = !change;
         f.nam.requests.last()->complete(201);
         QTRY_VERIFY(done);
-        QCOMPARE(sent.isValid(), !change);
-        if (!change) {
+        QCOMPARE(sent.isValid(), !change && !collision);
+        if (external) {
+            QFile copy(output);
+            QCOMPARE(copy.exists(), !change);
+            if (!change) {
+                QVERIFY(copy.open(QIODevice::ReadOnly));
+                QCOMPARE(copy.readAll(), collision ? QByteArray("other") : QByteArray("payload"));
+            }
+        }
+        if (sent.isValid()) {
             QCOMPARE(sent.mediaSharing().file.name(), file.name);
             QCOMPARE(sent.mediaSharing().sources, QStringList { "https://download.example.test/new/file.txt" });
             QCOMPARE(sent.mediaSharing().file.hash(Hash::Sha256).data(), file.sha256);

@@ -99,11 +99,20 @@ def upload_path(url):
     return parsed.path
 
 
-def send_file_source(alice, data):
+def stream_digest(stream):
+    digest = hashlib.sha256()
+    for chunk in iter(lambda: stream.read(256 * 1024), b""):
+        digest.update(chunk)
+    return digest.digest()
+
+
+def send_file_source(alice, path):
+    size = path.stat().st_size
+    mime = "image/png" if path.suffix == ".png" else "application/octet-stream"
     ns = "{urn:xmpp:http:upload:0}"
     alice.send("<iq type='get' to='upload.localhost' id='original-slot'>"
-               f"<request xmlns='urn:xmpp:http:upload:0' filename='forward.png' size='{len(data)}' "
-               "content-type='image/png'/></iq>")
+               f"<request xmlns='urn:xmpp:http:upload:0' filename='{path.name}' size='{size}' "
+               f"content-type='{mime}'/></iq>")
     slot = ET.fromstring(alice.iq("original-slot")).find(ns + "slot")
     put = slot.find(ns + "put")
     original = slot.find(ns + "get").attrib["url"]
@@ -111,18 +120,20 @@ def send_file_source(alice, data):
     upload_path(put.attrib["url"])
     headers = {h.attrib["name"]: h.text for h in put.findall(ns + "header")
                if h.attrib["name"].lower() in ("authorization", "cookie", "expires")}
-    headers["Content-Type"] = "image/png"
-    with urllib.request.urlopen(urllib.request.Request(put.attrib["url"], data, headers, method="PUT"),
-                                timeout=10) as response:
-        response.read()
-    digest = base64.b64encode(hashlib.sha256(data).digest()).decode()
+    headers.update({"Content-Type": mime, "Content-Length": str(size)})
+    with path.open("rb") as data:
+        digest = stream_digest(data)
+        data.seek(0)
+        request = urllib.request.Request(put.attrib["url"], data, headers, method="PUT")
+        with urllib.request.urlopen(request, timeout=60) as response:
+            response.read()
     alice.send("<message to='user02@localhost/psi-runtime' type='chat' id='original-file'>"
                "<body>forward-caption</body><file-sharing xmlns='urn:xmpp:sfs:0' disposition='inline' id='1'>"
-               "<file xmlns='urn:xmpp:file:metadata:0'><name>forward.png</name><media-type>image/png</media-type>"
-               f"<size>{len(data)}</size><hash xmlns='urn:xmpp:hashes:2' algo='sha-256'>{digest}</hash></file>"
+               f"<file xmlns='urn:xmpp:file:metadata:0'><name>{path.name}</name><media-type>{mime}</media-type>"
+               f"<size>{size}</size><hash xmlns='urn:xmpp:hashes:2' algo='sha-256'>{base64.b64encode(digest).decode()}</hash></file>"
                f"<sources><url-data xmlns='http://jabber.org/protocol/url-data' target={quoteattr(original)}/>"
                "</sources></file-sharing></message>")
-    return original
+    return original, digest
 
 
 def receive_file_copy(carol):
@@ -140,7 +151,7 @@ def receive_file_copy(carol):
         target = source.attrib["target"]
         upload_path(target)
         with urllib.request.urlopen(target, timeout=10) as response:
-            return raw, target, response.read(65536)
+            return raw, target, stream_digest(response)
 
 
 def cached_image(base, role, plain):
@@ -471,6 +482,8 @@ def run(args, base):
                        QT_LOGGING_RULES="psi.omemo.trust.debug=true")
             if args.forward:
                 env["PSI_UI_FORWARD"] = "1"
+                if args.forward_large:
+                    env["PSI_UI_FORWARD_SAVE"] = str(base / "chosen-copy.bin")
             if args.self_chat:
                 env["PSI_UI_SELF_CHAT"] = "1"
                 if role == "bob":
@@ -672,17 +685,34 @@ def run(args, base):
             carol.send("<presence to='user02@localhost' type='subscribed'/>")
             wait_for(lambda: roster_subscription(bob, "user03@localhost") == "to",
                      "Bob can select Carol", processes)
-            data = test_png("alice")
-            original = send_file_source(alice, data)
-            if args.profile == "legacy":
+            if args.forward_large:
+                source = base / "forward.bin"
+                with source.open("wb") as output:
+                    output.write(b"original")
+                    output.seek(128 * 1024 * 1024)
+                    output.write(b"!")
+                carol.socket.settimeout(480)
+            else:
+                data = test_png("alice")
+                source = base / "forward.png"
+                source.write_bytes(data)
+            original, digest = send_file_source(alice, source)
+            if not args.forward_large and args.profile == "legacy":
                 wait_for(lambda: cached_image(base, "bob", data), "Bob received original bytes", processes)
             (barriers / "forward-file").touch()
             wait_for(lambda: "FORWARD FILE CONFIRMED" in (logs / "bob.log").read_text(),
                      "Bob confirmed the upload to Carol", processes)
             raw, target, received = receive_file_copy(carol)
             if (upload_path(original) == upload_path(target) or upload_path(original).encode() in raw
-                    or raw.count(b"forward-caption") != 1 or received != data):
+                    or raw.count(b"forward-caption") != 1 or received != digest):
                 raise RuntimeError("Forwarded file did not have an independent URL, single caption and matching bytes")
+            if args.forward_large:
+                with (base / "chosen-copy.bin").open("rb") as saved:
+                    if stream_digest(saved) != digest or b"chosen-copy.bin" in raw:
+                        raise RuntimeError("External save changed bytes or leaked the local filename")
+                if any(base.glob(".psi-forward-*")):
+                    raise RuntimeError("External forwarding left a partial copy")
+                print("FORWARD_LARGE_PASS", flush=True)
             for client in clients:
                 client.close()
             clients.clear()
@@ -1081,6 +1111,8 @@ def main():
     parser.add_argument("--profile", choices=("legacy", "omemo2", "openpgp", "openpgp-ox", "otr"), required=True)
     parser.add_argument("--plugin", type=Path, help="Real plugin library for OpenPGP or OTR")
     parser.add_argument("--self-chat", action="store_true")
+    parser.add_argument("--forward-large", action="store_true",
+                        help="Run --forward with a 128 MiB + 1 byte file and a separate save destination")
     parser.add_argument("--forward", action="store_true", help="Forward messages in a plain and then an OMEMO chat")
     parser.add_argument("--history", action="store_true",
                         help="Assert committed encrypted history eviction and restoration (OMEMO profiles)")
@@ -1099,6 +1131,7 @@ def main():
     parser.add_argument("--files", action="store_true",
                         help="Test encrypted HTTP upload/download on a TLS-enabled Prosody fixture")
     args = parser.parse_args()
+    args.forward |= args.forward_large
     with tempfile.TemporaryDirectory(prefix="psi-omemo-ui-") as temporary:
         run(args, Path(temporary))
 

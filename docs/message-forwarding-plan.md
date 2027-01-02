@@ -174,13 +174,38 @@ copying and replaying those rows trigger zero network requests.
 Implement public files first, then protected files as a separate review. Use a
 third account as the recipient so an existing authorization cannot mask a defect.
 
-**Current scope.** One unencrypted file with a known size within the temporary
-limit and a SHA-256 digest can be sent to one direct contact. The confirmation
-includes a download only when the source is missing locally. The sender publishes
-a verified copy via HTTP Upload. The Prosody `--forward` runs require a fresh
+**Current scope.** One message can contain several unencrypted files with
+known sizes and SHA-256 digests. Confirm downloads and the list of direct
+recipients before uploading. Publish each verified file once per sending
+account within this operation. Send one complete message per recipient with
+one caption, using that recipient's capabilities. Each large upload requires
+a separate external destination.
+
+A failed upload blocks the remaining recipients on that sending account for
+this attempt. Other accounts can proceed. Retry keeps successful uploads and
+skips recipients already submitted to the XMPP client. Submission does not
+confirm delivery. Cancel stops outstanding work without retracting messages,
+deleting saved files or removing earlier publications.
+
+The Prosody `--forward` runs require a fresh
 `user03@localhost` account in addition to the two GUI accounts. The legacy run
 uses a cached image and the OMEMO 2 run disables automatic download. Both file
 transfers occur in the plaintext phase before the encrypted text checks.
+
+Files larger than half the cache require a new destination outside the cache.
+The download streams into a private directory on the selected volume. A local
+source is copied there instead. Psi verifies the size and digests before the
+HTTP upload and renames the verified copy to the selected name before sending.
+Cancellation discards staging data. A destination created during the upload
+prevents delivery. The recipient sees only the original approved name.
+
+To exercise the boundary with real clients, run the same Prosody fixture with
+`--forward-large --profile omemo2` instead of `--forward --profile omemo2`.
+Set `http_file_share_size_limit = 150000000` on the disposable upload component.
+On slow test systems set `network_default_read_size = 131072` globally in the
+disposable Prosody config to reduce the number of socket reads.
+The fixture uses a 128 MiB + 1 byte file, checks both the recipient download
+and the selected local file, and verifies cleanup and filename isolation.
 
 1. Extract common publication setup from `PsiChatDlg::shareFiles` and
    `GCMainDlg::shareFiles`. Reuse `FileShareDlg::finish`, `FileSharingItem::publish`

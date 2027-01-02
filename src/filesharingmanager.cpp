@@ -614,7 +614,7 @@ FileSharingItem *FileSharingManager::item(const Hash &id, PsiAccount *account)
 
 FileSharingManager::ForwardSource FileSharingManager::forwardSource(const ForwardFile &file, PsiAccount *source)
 {
-    if (!source || file.sha256.size() != 32 || !file.size || MediaDownloadPolicy::needsDestination(file.size))
+    if (!source || file.sha256.size() != 32 || !file.size)
         return ForwardSource::Unavailable;
     const XMPP::Hash id(XMPP::Hash::Sha256, file.sha256);
     auto *resource = item(id, source);
@@ -630,7 +630,7 @@ FileSharingManager::ForwardSource FileSharingManager::forwardSource(const Forwar
 }
 
 void FileSharingManager::publishCopy(const ForwardFile &file, PsiAccount *source, PsiAccount *destination,
-                                     bool allowDownload, QObject *owner, std::function<bool()> current,
+                                     bool allowDownload, const QString &savePath, QObject *owner, std::function<bool()> current,
                                      FileSharingItem::PublicationCompletion complete)
 {
     const auto state = forwardSource(file, source);
@@ -642,6 +642,48 @@ void FileSharingManager::publishCopy(const ForwardFile &file, PsiAccount *source
     auto *resource = item(XMPP::Hash(XMPP::Hash::Sha256, file.sha256), source);
     if (!resource) {
         complete({}, tr("The file is no longer available."));
+        return;
+    }
+    if (MediaDownloadPolicy::needsDestination(file.size)) {
+        // Stage on the selected volume. The final rename must never replace an existing file.
+        const QFileInfo output(savePath);
+        const auto root = output.absoluteDir().canonicalPath();
+        const auto inside = [&root](const QString &path) {
+            const auto cache = QDir(path).canonicalPath();
+            if (cache.isEmpty())
+                return false;
+            const auto relative = QDir(cache).relativeFilePath(root);
+            return QDir::isRelativePath(relative) && relative != ".." && !relative.startsWith("../");
+        };
+        if (!output.isAbsolute() || root.isEmpty() || output.exists() || output.isSymLink()
+            || inside(cacheDir()) || inside(ApplicationInfo::fileSharingTempDir())) {
+            complete({}, tr("Choose a new file outside the Psi cache."));
+            return;
+        }
+        const auto directory = std::make_shared<QTemporaryDir>(QDir(root).filePath(".psi-forward-XXXXXX"));
+        if (!directory->isValid() || !FileSharingTemp::hasSpace(root, file.size)) {
+            complete({}, tr("Cannot save the file here. Check permissions and available space."));
+            return;
+        }
+        const auto saved = QDir(root).filePath(output.fileName());
+        auto ready = [file, directory, saved, target = QPointer<PsiAccount>(destination), guard = QPointer<QObject>(owner),
+                      current, complete](const QString &path, const QString &error) {
+            if (!guard)
+                return;
+            if (!error.isEmpty() || path.isEmpty() || !target || !current()) {
+                complete({}, error.isEmpty() ? tr("The file or conversation is no longer available.") : error);
+                return;
+            }
+            FileSharingPublication::publishCopy(target->client(), file, path, directory, {}, guard, current, complete, saved);
+        };
+        if (state == ForwardSource::Local) {
+            ready(resource->localFilePath(), {});
+            return;
+        }
+        auto *opener = source->fileSharingDeviceOpener();
+        const QUrl url(QStringLiteral("share:") + XMPP::Hash(XMPP::Hash::Sha256, file.sha256).toString());
+        if (!opener || !opener->saveTo(url, directory->filePath("payload"), ready, {}, {}, owner))
+            complete({}, tr("Cannot start the download. Check for an active transfer."));
         return;
     }
     if (state == ForwardSource::Remote) {
@@ -658,7 +700,7 @@ void FileSharingManager::publishCopy(const ForwardFile &file, PsiAccount *source
                 return;
             }
             // Recheck the revision and snapshot the verified bytes without starting another download.
-            publishCopy(file, source, destination, false, owner, current, complete);
+            publishCopy(file, source, destination, false, {}, owner, current, complete);
         };
         if (!controller || !controller->downloadFor(owner, std::move(ready)))
             complete({}, tr("The download could not be started."));
@@ -1319,7 +1361,8 @@ bool FileSharingDeviceOpener::saveAs(const QUrl &url, QWidget *parent, const Sav
 }
 
 bool FileSharingDeviceOpener::saveTo(const QUrl &url, const QString &path, const SaveCallback &completed,
-                                     const ProgressCallback &progress, const std::function<void()> &requestDestination)
+                                     const ProgressCallback &progress, const std::function<void()> &requestDestination,
+                                     QObject *owner)
 {
     QPointer<FileSharingItem> item  = acc->psi()->fileSharingManager()->item(urlToSourceId(url), acc);
     QPointer<ITEMediaState>   state = mediaState(url);
@@ -1335,6 +1378,12 @@ bool FileSharingDeviceOpener::saveTo(const QUrl &url, const QString &path, const
         requestDestination();
         return false;
     }
+    const auto track = [owner, &reservation](FileSharingMediaSave *save) {
+        if (owner)
+            QObject::connect(owner, &QObject::destroyed, save, &FileSharingMediaSave::cancel);
+        save->setReservation(std::move(reservation));
+        save->setObjectName(QStringLiteral("psi-sims-save"));
+    };
     FileSharingMediaSave *save;
     // An explicit destination is already available if admission fails. A new
     // temporary open needs only its private output, not a second full cache copy.
@@ -1356,8 +1405,7 @@ bool FileSharingDeviceOpener::saveTo(const QUrl &url, const QString &path, const
                 requestDestination();
         };
         save = new FileSharingMediaSave(input, item->fileSize(), true, path, state, item, done, progress);
-        save->setReservation(std::move(reservation));
-        save->setObjectName(QStringLiteral("psi-sims-save"));
+        track(save);
         const auto verifier = std::make_shared<FileSharingFileJob::StreamVerifier>();
         if (!item->isUrlOnly())
             verifier->add(item->sums());
@@ -1392,8 +1440,7 @@ bool FileSharingDeviceOpener::saveTo(const QUrl &url, const QString &path, const
     if (local.isEmpty()) {
         if (auto source = manager->download(item)) {
             save = new FileSharingMediaSave(source, path, state, item, completed, progress);
-            save->setReservation(std::move(reservation));
-            save->setObjectName(QStringLiteral("psi-sims-save"));
+            track(save);
             return true;
         }
     }
@@ -1410,8 +1457,7 @@ bool FileSharingDeviceOpener::saveTo(const QUrl &url, const QString &path, const
             });
         },
         path, state, item, completed, progress);
-    save->setReservation(std::move(reservation));
-    save->setObjectName(QStringLiteral("psi-sims-save"));
+    track(save);
     return true;
 }
 

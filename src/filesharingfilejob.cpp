@@ -142,24 +142,30 @@ void prepareCopy(const QString &source, const std::shared_ptr<QTemporaryDir> &di
     QObject::connect(watcher, &QFutureWatcher<QString>::finished, receiver,
                      [watcher, directory, complete = std::move(complete)] { complete(watcher->result()); });
     watcher->setFuture(QtConcurrent::run([directory, source, size, expected, cancelled]() -> QString {
-        if (!directory || !directory->isValid() || !FileSharingTemp::hasSpace(directory->path(), size)
+        if (!directory || !directory->isValid()
             || !QFileInfo(source).isFile() || !std::any_of(expected.cbegin(), expected.cend(), [](const auto &hash) {
                    return hash.type() == XMPP::Hash::Sha256 && hash.data().size() == 32;
                }))
             return {};
         CancellableFile input(source, cancelled);
         QFile copy(directory->filePath(QStringLiteral("payload")));
+        // A sequential download already lives in the private output directory.
+        // Verify that file in place instead of allocating a second full copy.
+        const bool staged = source == copy.fileName();
         if (!input.open(QIODevice::ReadOnly) || quint64(input.size()) != size
-            || !copy.open(QIODevice::WriteOnly | QIODevice::NewOnly))
+            || (staged && QFileInfo(source).isSymLink())
+            || (!staged && (!FileSharingTemp::hasSpace(directory->path(), size)
+                             || !copy.open(QIODevice::WriteOnly | QIODevice::NewOnly))))
             return {};
         StreamVerifier verifier;
         verifier.add(expected);
-        while (quint64(copy.pos()) < size) {
-            const auto bytes = input.read(qMin<quint64>(size - quint64(copy.pos()), 256 * 1024));
-            if (cancelled->load() || bytes.isEmpty() || !verifier.update(bytes) || copy.write(bytes) != bytes.size())
+        while (quint64(input.pos()) < size) {
+            const auto bytes = input.read(qMin<quint64>(size - quint64(input.pos()), 256 * 1024));
+            if (cancelled->load() || bytes.isEmpty() || !verifier.update(bytes)
+                || (!staged && copy.write(bytes) != bytes.size()))
                 return {};
         }
-        if (!input.atEnd() || !copy.flush() || verifier.finish().isEmpty() || cancelled->load())
+        if (!input.atEnd() || (!staged && !copy.flush()) || verifier.finish().isEmpty() || cancelled->load())
             return {};
         return copy.fileName();
     }));

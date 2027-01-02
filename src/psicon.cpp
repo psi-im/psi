@@ -19,8 +19,11 @@
 
 #include "psicon.h"
 #include "forwardselection.h"
+#include "forwardbatch.h"
+#include <QLabel>
 #include "psiencryptioncontroller.h"
 #include <QProgressDialog>
+#include "fileutil.h"
 #include <QPlainTextEdit>
 #include <iris/xmpp_client.h>
 #include <iris/xmpp_status.h>
@@ -2088,75 +2091,217 @@ int PsiCon::idle() const { return d->idleSettings_.secondsIdle; }
 
 ContactUpdatesManager *PsiCon::contactUpdatesManager() const { return contactUpdatesManager_; }
 
-void PsiCon::confirmForwardFile(const ForwardSelection &selection, const Jid &from, QPointer<PsiAccount> source,
-                                PsiContact *contact)
-{
-    QPointer<PsiAccount> target = contact->account();
-    const auto to = contact->jid();
-    auto *controller = target ? target->encryptionController() : nullptr;
-    if (!to.isValid() || to.isEmpty() || !target || !target->isAvailable() || !controller
-        || !controller->selectedMethod(to).isEmpty()) {
-        QMessageBox::warning(d->mainwin, tr("Forward"), tr("This file requires an online destination without encryption. "
-                                                    "The encryption setting was left unchanged."));
-        return;
+namespace {
+struct ForwardTarget {
+    QPointer<PsiAccount> account;
+    Jid to, peer, sender;
+    QString label;
+
+    bool available() const
+    {
+        auto *controller = account ? account->encryptionController() : nullptr;
+        return controller && account->isAvailable() && account->jid().compare(sender, false)
+            && controller->selectedMethod(to).isEmpty()
+            && controller->capabilityJid(to) == peer;
     }
-    const auto peer = controller->capabilityJid(to);
-    auto current = [source, target, to, peer, current = selection.current] {
-        return source && target && target->isAvailable() && current() && target->encryptionController()
-            && target->encryptionController()->selectedMethod(to).isEmpty()
-            && target->encryptionController()->capabilityJid(to) == peer;
-    };
-    const auto state = fileSharingManager()->forwardSource(*selection.file, source);
-    if (state == FileSharingManager::ForwardSource::Unavailable) {
-        QMessageBox::warning(d->mainwin, tr("Forward file"), tr("The file is no longer available."));
-        return;
+};
+
+class ForwardProgress : public QProgressDialog {
+public:
+    ForwardProgress(QWidget *parent, FileSharingManager *manager, const ForwardSelection &selection,
+                    const Jid &from, PsiAccount *source) :
+        QProgressDialog(QString(), PsiCon::tr("Cancel"), 0, 0, parent), manager(manager), selection(selection),
+        from(from), source(source)
+    {
+        setWindowTitle(PsiCon::tr("Forward file"));
+        auto *label = new QLabel(this);
+        label->setTextFormat(Qt::PlainText);
+        setLabel(label);
+        connect(this, &QProgressDialog::canceled, this, &QObject::deleteLater);
+        connect(this, &QDialog::rejected, this, [this] {
+            cancel();
+            deleteLater();
+        });
+        connect(source, &QObject::destroyed, this, &QObject::deleteLater);
     }
-    const bool download = state == FileSharingManager::ForwardSource::Remote;
-    const auto prompt = download
-        ? tr("Download %1 (%2 bytes) and upload a new unencrypted copy to share with %3 using %4?")
-        : tr("Upload a new unencrypted copy of %1 (%2 bytes) to share with %3 using %4?");
-    auto *confirm = new QMessageBox(QMessageBox::Question, tr("Forward file"),
-        prompt.arg(selection.file->name, QString::number(selection.file->size), to.full(), target->jid().bare()),
-        QMessageBox::Yes | QMessageBox::Cancel, d->mainwin);
-    confirm->setAttribute(Qt::WA_DeleteOnClose);
-    confirm->setTextFormat(Qt::PlainText);
-    confirm->setDefaultButton(QMessageBox::Cancel);
-    connect(confirm, &QMessageBox::finished, this, [this, selection, from, source, target, to, current, download](int result) {
-        if (result != QMessageBox::Yes)
+
+    void confirm(const QList<PsiContact *> &contacts)
+    {
+        QStringList recipients, prompts;
+        QMap<PsiAccount *, int> accounts;
+        for (auto *contact : contacts) {
+            auto *account = contact->account();
+            auto *controller = account ? account->encryptionController() : nullptr;
+            const auto to = contact->jid();
+            if (!controller || !to.isValid() || to.isEmpty() || contact->isConference() || contact->isPrivate()
+                || !controller->selectedMethod(to).isEmpty()) {
+                QMessageBox::warning(parentWidget(), windowTitle(), PsiCon::tr(
+                    "Choose direct contacts without encryption. The encryption settings were left unchanged."));
+                deleteLater();
+                return;
+            }
+            const auto label = PsiCon::tr("%1 using %2").arg(to.full(), account->jid().bare());
+            if (recipients.contains(label))
+                continue;
+            recipients.append(label);
+            targets.append(ForwardTarget { account, to, controller->capabilityJid(to), account->jid(), label });
+            if (!accounts.contains(account))
+                accounts.insert(account, accounts.size());
+            batch.add(accounts.value(account));
+        }
+        bool external = false;
+        for (const auto &file : selection.files->items) {
+            const auto state = manager->forwardSource(file, source);
+            if (state == FileSharingManager::ForwardSource::Unavailable) {
+                QMessageBox warning(QMessageBox::Warning, windowTitle(), PsiCon::tr("File unavailable — %1").arg(file.name),
+                                    QMessageBox::Ok, parentWidget());
+                warning.setTextFormat(Qt::PlainText);
+                warning.exec();
+                deleteLater();
+                return;
+            }
+            const bool download = state == FileSharingManager::ForwardSource::Remote;
+            downloads.append(download);
+            auto prompt = download
+                ? PsiCon::tr("Download %1 (%2 bytes) and upload a new unencrypted copy")
+                : PsiCon::tr("Upload a new unencrypted copy of %1 (%2 bytes)");
+            prompts.append(prompt.arg(file.name, QString::number(file.size)));
+            external |= MediaDownloadPolicy::needsDestination(file.size);
+        }
+        prompts.append(PsiCon::tr("Share with the following recipients?"));
+        prompts.append(recipients);
+        if (external)
+            prompts.append(PsiCon::tr("Choose a new file outside the cache for each large upload. "
+                                      "The copy will be saved after upload."));
+        auto *box = new QMessageBox(QMessageBox::Question, windowTitle(), prompts.join(QLatin1Char('\n')),
+                                    QMessageBox::Yes | QMessageBox::Cancel, parentWidget());
+        box->setAttribute(Qt::WA_DeleteOnClose);
+        box->setTextFormat(Qt::PlainText);
+        box->setDefaultButton(QMessageBox::Cancel);
+        connect(box, &QMessageBox::finished, this, [this](int result) {
+            if (result == QMessageBox::Yes)
+                next();
+            else
+                deleteLater();
+        });
+        connect(this, &QObject::destroyed, box, &QObject::deleteLater);
+        box->open();
+    }
+
+private:
+    void next() { QTimer::singleShot(0, this, [this] { step(); }); }
+
+    void step()
+    {
+        if (wasCanceled())
             return;
-        if (!current()) {
-            QMessageBox::warning(d->mainwin, tr("Forward file"), tr("The conversation changed."));
+        if (batch.done()) {
+            hide();
+            if (batch.errors().isEmpty()) {
+                deleteLater();
+                return;
+            }
+            QStringList lines { PsiCon::tr("Not submitted. Retry only these recipients?") };
+            for (auto it = batch.errors().cbegin(); it != batch.errors().cend(); ++it)
+                lines.append(targets.at(it.key()).label + QLatin1Char('\n') + it.value());
+            auto *box = new QMessageBox(QMessageBox::Warning, windowTitle(), lines.join(QLatin1Char('\n')),
+                                        QMessageBox::Retry | QMessageBox::Cancel, parentWidget());
+            box->setAttribute(Qt::WA_DeleteOnClose);
+            box->setTextFormat(Qt::PlainText);
+            box->setDefaultButton(QMessageBox::Cancel);
+            connect(box, &QMessageBox::finished, this, [this](int result) {
+                if (result == QMessageBox::Retry) {
+                    batch.retry();
+                    next();
+                } else {
+                    deleteLater();
+                }
+            });
+            connect(this, &QObject::destroyed, box, &QObject::deleteLater);
+            box->open();
             return;
         }
-        auto *progress = new QProgressDialog(download ? tr("Downloading, verifying and uploading file…")
-                                                      : tr("Verifying and uploading file…"),
-                                             tr("Cancel"), 0, 0, d->mainwin);
-        progress->setWindowTitle(tr("Forward file"));
-        progress->setMinimumDuration(0);
-        connect(progress, &QProgressDialog::canceled, progress, &QObject::deleteLater);
-        connect(target, &PsiAccount::disconnected, progress, [progress] {
-            progress->cancel();
-            progress->deleteLater();
-        });
-        connect(target, &QObject::destroyed, progress, &QObject::deleteLater);
-        connect(source, &QObject::destroyed, progress, &QObject::deleteLater);
-        progress->show();
-        auto valid = [progress, current] { return !progress->wasCanceled() && current(); };
-        fileSharingManager()->publishCopy(*selection.file, source, target, download, progress, valid,
-            [target, to, from, selection, valid, progress](const XMPP::Reference &ref, const QString &error) {
-                progress->deleteLater();
-                if (progress->wasCanceled())
+        const auto target = targets.at(batch.destination());
+        if (!source || !selection.current() || !target.available()) {
+            batch.finish(PsiCon::tr("The account is offline or the conversation changed."));
+            next();
+            return;
+        }
+        if (!batch.publicationError().isEmpty()) {
+            batch.finish(batch.publicationError());
+            next();
+            return;
+        }
+        const int index = batch.nextFile();
+        if (index == selection.files->items.size()) {
+            const bool submitted = target.account->sendForwardedMessage(target.to, from, selection, batch.uploads());
+            batch.finish(submitted ? QString() : PsiCon::tr("The message could not be submitted."));
+            next();
+            return;
+        }
+        const auto &file = selection.files->items.at(index);
+        QString path;
+        if (MediaDownloadPolicy::needsDestination(file.size)) {
+            hide();
+            QPointer<ForwardProgress> guard(this);
+            path = FileUtil::getSaveFileName(parentWidget(), PsiCon::tr("Forward file — Save a new copy"),
+                                             QFileInfo(file.name).fileName());
+            if (!guard)
+                return;
+            if (path.isEmpty()) {
+                deleteLater();
+                return;
+            }
+            if (!source || !target.available() || !selection.current()) {
+                batch.finish(PsiCon::tr("The conversation changed."));
+                next();
+                return;
+            }
+        }
+        setLabelText(PsiCon::tr("Verifying and uploading %1 (%2/%3)\n%4")
+                         .arg(file.name, QString::number(index + 1), QString::number(selection.files->items.size()), target.label));
+        show();
+        auto *owner = new QObject(this);
+        active = owner;
+        auto interrupted = [this, owner] {
+            if (active == owner) {
+                active = nullptr;
+                owner->deleteLater();
+                batch.finish(PsiCon::tr("The account disconnected."));
+                next();
+            }
+        };
+        connect(target.account, &PsiAccount::disconnected, owner, interrupted);
+        connect(target.account, &QObject::destroyed, owner, interrupted);
+        auto valid = [this, owner, target] {
+            return active == owner && !wasCanceled() && source && selection.current() && target.available();
+        };
+        manager->publishCopy(file, source, target.account, downloads.at(index), path, owner, valid,
+            [this, owner, target, file](const XMPP::Reference &ref, const QString &error) {
+                if (active != owner || wasCanceled())
                     return;
-                if (!error.isEmpty() || !valid()) {
-                    QMessageBox::warning(progress->parentWidget(), tr("Forward file"),
-                                         error.isEmpty() ? tr("The conversation changed.") : error);
-                    return;
-                }
-                target->sendForwardedMessage(to, from, selection, ref);
+                active = nullptr;
+                owner->deleteLater();
+                if (!target.available())
+                    batch.finish(PsiCon::tr("The conversation changed."));
+                else if (!error.isEmpty() || !ref.isValid())
+                    batch.failPublication(file.name + QLatin1Char('\n') + error);
+                else
+                    batch.published(ref);
+                next();
             });
-    });
-    confirm->open();
-}
+    }
+
+    FileSharingManager *manager;
+    ForwardSelection selection;
+    Jid from;
+    QPointer<PsiAccount> source;
+    QList<ForwardTarget> targets;
+    QList<bool> downloads;
+    ForwardBatch<XMPP::Reference> batch;
+    QObject *active = nullptr;
+};
+} // namespace
 
 void PsiCon::invokeForwardMessage(ForwardSelection selection, const Jid &from, PsiAccount *source)
 {
@@ -2186,16 +2331,9 @@ void PsiCon::invokeForwardMessage(ForwardSelection selection, const Jid &from, P
             QMessageBox::warning(dlg, tr("Forward"), tr("Message changed or unavailable. Select it again."));
             return;
         }
-        if (selection.file) {
-            if (contacts.size() != 1) {
-                QMessageBox::warning(dlg, tr("Forward"), tr("Select one recipient for this file."));
-                return;
-            }
-            if (contacts.first()->isConference() || contacts.first()->isPrivate()) {
-                QMessageBox::warning(dlg, tr("Forward"), tr("Choose a direct contact for this file."));
-                return;
-            }
-            confirmForwardFile(selection, from, source, contacts.first());
+        if (selection.files) {
+            auto *progress = new ForwardProgress(d->mainwin, fileSharingManager(), selection, from, source);
+            progress->confirm(contacts);
             return;
         }
         for (auto *contact : contacts) {
@@ -2214,9 +2352,12 @@ void PsiCon::invokeForwardMessage(ForwardSelection selection, const Jid &from, P
     auto *preview = new QPlainTextEdit(dlg);
     preview->setObjectName(QStringLiteral("forwardSourcePreview"));
     preview->setReadOnly(true);
-    if (selection.file) {
-        preview->setPlainText(tr("%1 (%2 bytes)").arg(selection.file->name, QString::number(selection.file->size))
-                              + QLatin1Char('\n') + selection.file->caption);
+    if (selection.files) {
+        QStringList lines;
+        for (const auto &file : selection.files->items)
+            lines.append(tr("%1 (%2 bytes)").arg(file.name, QString::number(file.size)));
+        lines.append(selection.files->caption);
+        preview->setPlainText(lines.join(QLatin1Char('\n')));
     } else {
         preview->setPlainText(selection.text);
     }

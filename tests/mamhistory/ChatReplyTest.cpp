@@ -2,6 +2,8 @@
 #include "chatreply.h"
 #include "historymessageextras.h"
 #include "messageforward.h"
+#include "forwardbatch.h"
+#include "mediadownloadpolicy.h"
 #include <QtTest>
 #include <iris/xmpp.h>
 #include <iris/xmpp_clientstream.h>
@@ -20,6 +22,89 @@ public:
 class ChatReplyTest : public QObject {
     Q_OBJECT
 private slots:
+    void forwardBatchRetriesOnlyUnsubmittedRecipients()
+    {
+        ForwardBatch<QString> batch;
+        batch.add(0);
+        batch.add(1);
+        batch.add(0);
+        batch.add(1);
+        batch.published("first");
+        batch.failPublication("upload failed");
+        QCOMPARE(batch.destination(), 1);
+        QCOMPARE(batch.nextFile(), 0);
+        batch.published("other");
+        batch.published("another");
+        batch.finish();
+        QCOMPARE(batch.publicationError(), QString("upload failed"));
+        batch.finish(batch.publicationError());
+        QCOMPARE(batch.uploads().value(1), QString("another"));
+        batch.finish("offline");
+        QVERIFY(batch.done());
+        QCOMPARE(batch.errors().size(), 3);
+
+        batch.retry();
+        QCOMPARE(batch.destination(), 0);
+        QVERIFY(batch.publicationError().isEmpty());
+        QCOMPARE(batch.nextFile(), 1);
+        QCOMPARE(batch.uploads().value(0), QString("first"));
+        batch.published("second");
+        batch.finish();
+        QCOMPARE(batch.destination(), 2);
+        QCOMPARE(batch.uploads().value(1), QString("second"));
+        batch.finish("offline");
+        QCOMPARE(batch.destination(), 3);
+        QCOMPARE(batch.uploads().value(0), QString("other"));
+        batch.finish();
+        QVERIFY(batch.done());
+        batch.retry();
+        QCOMPARE(batch.destination(), 2);
+        batch.finish();
+        QVERIFY(batch.done());
+        QVERIFY(batch.errors().isEmpty());
+    }
+
+    void forwardFilesRequireACompleteNewSet()
+    {
+        const auto upload = [](const QString &base, const QString &name) {
+            MediaSharing media;
+            media.file.setName(name);
+            media.file.setMediaType("text/plain");
+            media.file.setSize(3);
+            media.file.addHash(Hash::from(Hash::Sha256, name.toUtf8()));
+            media.sources.append(base + name);
+            Reference ref(Reference::Data, base + name);
+            ref.setMediaSharing(media);
+            return ref;
+        };
+        const QString caption = QString::fromUtf8("🦊 documents");
+        const QString old = "https://original.example/private/";
+        const QString fresh = "https://upload.example/";
+        const QMap<int, Reference> original { { 0, upload(old, "one") }, { 1, upload(old, "two") } };
+        const auto source = MessageFileShares::composePlain(caption, original, {});
+        const auto files = MessageForward::publicFiles(source, false, false);
+        QVERIFY(files);
+        QCOMPARE(files->items.size(), 2);
+        QCOMPARE(files->caption, caption);
+        const auto quote = MessageForward::compose(Jid("third@example.org"), Jid("alice@example.org"),
+                                                   "src", files->caption, {}, true);
+        QMap<int, Reference> copies { { 0, upload(fresh, "one") } };
+        QVERIFY(MessageForward::withPublications(quote, *files, copies, {}).isNull());
+        copies.insert(1, upload(fresh, "bad"));
+        QVERIFY(MessageForward::withPublications(quote, *files, copies, {}).isNull());
+        copies.insert(1, upload(fresh, "two"));
+        const auto result = MessageForward::withPublications(quote, *files, copies, {});
+        QCOMPARE(MessageFileShares::forDisplay(result).files.size(), 2);
+        QCOMPARE(MessageForward::plainText(result).count(caption), 1);
+        ReplyConnector connector;
+        ClientStream stream(&connector);
+        const auto wire = result.toStanza(&stream).toString();
+        QVERIFY(!wire.contains("original.example"));
+        QVERIFY(wire.contains(fresh + "one") && wire.contains(fresh + "two"));
+        const auto extra = MessageFileShares::composePlain(caption + " " + old + "secret", original, {});
+        QVERIFY(!MessageForward::publicFiles(extra, false, false));
+    }
+
     void noCopySurvivesHistory()
     {
         Message source;
@@ -173,6 +258,31 @@ private slots:
         QVERIFY(fallback.toStanza(&stream).element().firstChildElement("forwarded").isNull());
     }
 
+    void forwardFileSizeDoesNotRequireCacheAdmission()
+    {
+        const auto half = MediaDownloadPolicy::TemporaryLimit;
+        for (quint64 size : { half, half + 1, quint64(std::numeric_limits<qint64>::max()) + 1 }) {
+            const QString url = "https://original.example/file";
+            MediaSharing media;
+            media.file.setName("large.bin");
+            media.file.setMediaType("application/octet-stream");
+            media.file.setSize(size);
+            media.file.addHash(Hash::from(Hash::Sha256, QByteArray("test")));
+            media.sources.append(url);
+            Reference ref(Reference::Data, url);
+            ref.setMediaSharing(media);
+            const auto source = MessageFileShares::composePlain({}, { { 0, ref } }, {});
+            const auto file = MessageForward::publicFiles(source, false, false);
+            if (size > quint64(std::numeric_limits<qint64>::max())) {
+                QVERIFY(!file);
+                continue;
+            }
+            QVERIFY(file);
+            QCOMPARE(file->items.first().size, size);
+            QCOMPARE(MediaDownloadPolicy::needsDestination(file->items.first().size), size > half);
+        }
+    }
+
     void forwardPublicFileUsesOnlyTheNewPublication()
     {
         const QString oldUrl = "https://original.example/private?token=secret";
@@ -191,18 +301,18 @@ private slots:
         };
         const QString caption = QString::fromUtf8("🦊 document");
         auto source = MessageFileShares::composePlain(caption, { { 0, upload(oldUrl) } }, {});
-        const auto selected = MessageForward::publicFile(source, false, false);
+        const auto selected = MessageForward::publicFiles(source, false, false);
         QVERIFY(selected);
         QCOMPARE(selected->caption, caption);
-        QCOMPARE(selected->sha256, hash.data());
-        QVERIFY(!MessageForward::publicFile(source, true, false));
-        QVERIFY(!MessageForward::publicFile(source, false, true));
+        QCOMPARE(selected->items.first().sha256, hash.data());
+        QVERIFY(!MessageForward::publicFiles(source, true, false));
+        QVERIFY(!MessageForward::publicFiles(source, false, true));
         ReplyConnector connector;
         ClientStream stream(&connector);
         for (bool structured : { false, true }) {
             const auto quote = MessageForward::compose(Jid("third@example.org"), Jid("alice@example.org"),
                                                        "src", selected->caption, {}, structured);
-            const auto result = MessageForward::withPublication(quote, *selected, upload(newUrl), {});
+            const auto result = MessageForward::withPublications(quote, *selected, { { 0, upload(newUrl) } }, {});
             QVERIFY(!result.isNull());
             QCOMPARE(result.to().bare(), QString("third@example.org"));
             QCOMPARE(MessageForward::hasQuote(result), structured);
@@ -211,13 +321,13 @@ private slots:
             QVERIFY(!wire.contains("original.example") && !wire.contains("secret"));
             QVERIFY(wire.contains(newUrl));
             QCOMPARE(MessageFileShares::forDisplay(result).files.size(), 1);
-            QVERIFY(MessageForward::withPublication(quote, *selected, upload("http://unsafe.example/file"), {}).isNull());
+            QVERIFY(MessageForward::withPublications(quote, *selected, { { 0, upload("http://unsafe.example/file") } }, {}).isNull());
         }
         source.setProcessingHints(Message::NoCopy);
-        QVERIFY(!MessageForward::publicFile(source, false, false));
+        QVERIFY(!MessageForward::publicFiles(source, false, false));
         source.setProcessingHints({});
         source.setWasEncrypted(true);
-        QVERIFY(!MessageForward::publicFile(source, false, false));
+        QVERIFY(!MessageForward::publicFiles(source, false, false));
     }
 
     void passiveGallerySurvivesHistoryWithoutBecomingFileShares()

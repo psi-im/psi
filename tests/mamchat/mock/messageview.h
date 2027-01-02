@@ -121,8 +121,8 @@ public:
     void             setText(const QString &text) { body_ = text; }
     void             setPlainText(const QString &body) { body_ = body; }
     QByteArray forwardStyles() const { return {}; }
-    QSharedPointer<const ForwardFile> file_;
-    QSharedPointer<const ForwardFile> forwardFile() const { return file_; }
+    QSharedPointer<const ForwardFiles> file_;
+    QSharedPointer<const ForwardFiles> forwardFiles() const { return file_; }
     QString forwardSource_;
     const QString &forwardSource() const { return forwardSource_; }
     void setForwardSource(const QString &source) { forwardSource_ = source; }

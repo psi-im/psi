@@ -159,10 +159,14 @@ void FileSharingPublication::publishCopy(XMPP::Client *client, const ForwardFile
                                          const std::shared_ptr<QTemporaryDir> &directory,
                                          MediaDownloadPolicy::DownloadBudget::Lease lease, QObject *owner,
                                          std::function<bool()> current,
-                                         std::function<void(const XMPP::Reference &, const QString &)> complete)
+                                         std::function<void(const XMPP::Reference &, const QString &)> complete,
+                                         const QString &savePath)
 {
-    if (!client || !directory || !lease || lease->bytes != file.size || directory->path() != lease->outputDirectory
-        || !current()) {
+    const bool external = !savePath.isEmpty();
+    if (!client || !directory || !directory->isValid() || !current()
+        || (external && (lease || QFileInfo(savePath).absolutePath() != QFileInfo(directory->path()).absolutePath()
+                         || QFileInfo::exists(savePath)))
+        || (!external && (!lease || lease->bytes != file.size || directory->path() != lease->outputDirectory))) {
         complete({}, tr("The file or conversation is no longer available."));
         return;
     }
@@ -170,7 +174,7 @@ void FileSharingPublication::publishCopy(XMPP::Client *client, const ForwardFile
     if (!file.sha1.isEmpty())
         expected.append(XMPP::Hash(XMPP::Hash::Sha1, file.sha1));
     FileSharingFileJob::prepareCopy(localPath, directory, file.size, expected, owner,
-        [file, expected, directory, lease, target = QPointer<XMPP::Client>(client), owner, current, complete]
+        [file, expected, directory, lease, savePath, target = QPointer<XMPP::Client>(client), owner, current, complete]
         (const QString &path) {
             if (path.isEmpty() || !target || !current()) {
                 complete({}, tr("The file could not be verified or the conversation changed."));
@@ -184,13 +188,17 @@ void FileSharingPublication::publishCopy(XMPP::Client *client, const ForwardFile
             // Do not register the local path for Jingle or consult the original
             // account's catalog. The new recipient gets only a fresh upload.
             auto *upload = new FileSharingPublication(target, metadata, path, target->jid(), owner);
-            QObject::connect(upload, &FileSharingPublication::finished, owner, [upload, directory, lease, current, complete] {
+            QObject::connect(upload, &FileSharingPublication::finished, owner, [upload, directory, lease, path, savePath, current, complete] {
                 upload->deleteLater();
                 const auto reference = upload->reference();
                 const QUrl url(reference.isValid() ? reference.uri() : QString(), QUrl::StrictMode);
                 if (!current() || !url.isValid() || url.scheme() != "https" || url.host().isEmpty()
                     || url.hasFragment() || !url.userInfo().isEmpty()) {
                     complete({}, tr("The upload failed or the conversation changed. No message was sent."));
+                    return;
+                }
+                if (!savePath.isEmpty() && !QFile::rename(path, savePath)) {
+                    complete({}, tr("Could not save the verified copy. No message was sent."));
                     return;
                 }
                 complete(reference, {});

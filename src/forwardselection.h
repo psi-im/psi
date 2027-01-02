@@ -3,14 +3,20 @@
 
 #include <QDateTime>
 #include <QMetaType>
+#include <QList>
 #include <QString>
 #include <QSharedPointer>
 #include <functional>
 
 struct ForwardFile {
-    QString name, mime, caption;
+    QString name, mime;
     QByteArray sha256, sha1;
     quint64 size = 0;
+};
+
+struct ForwardFiles {
+    QList<ForwardFile> items;
+    QString caption;
 };
 
 // The callback identifies a single revision in its original timeline. Never
@@ -24,6 +30,6 @@ struct ForwardSelection {
     std::function<bool()> current;
     bool unstyled = false;
     QByteArray styles;
-    QSharedPointer<const ForwardFile> file;
+    QSharedPointer<const ForwardFiles> files;
 };
 Q_DECLARE_METATYPE(ForwardSelection)
