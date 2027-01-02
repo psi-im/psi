@@ -249,6 +249,8 @@ list(APPEND HEADERS
 if(ENABLE_OMEMO)
     list(APPEND SOURCES
         ${CMAKE_CURRENT_SOURCE_DIR}/omemodevicedecision.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/omemodeviceview.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/omemodeviceview.h
         ${CMAKE_CURRENT_SOURCE_DIR}/psiomemostorage.cpp
     )
     list(APPEND HEADERS

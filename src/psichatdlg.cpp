@@ -67,8 +67,7 @@
 #include "widgets/OverlayScrollBarManager.h"
 #ifdef IRIS_ENABLE_OMEMO
 #include "iris/xmpp_omemo.h"
-#include "omemodevicedecision.h"
-#include "widgets/KeyTreeWidget.h"
+#include "omemodeviceview.h"
 #endif
 #include "psiactionlist.h"
 #include "psicon.h"
@@ -1636,46 +1635,12 @@ void PsiChatDlg::buildEncryptionMenu()
 #endif
 
 #ifdef IRIS_ENABLE_OMEMO
-    if (method == XMPP::OmemoEncryption::methodId() && controller->omemoEncryption()) {
+    if (!isRoomOccupantChat() && method == XMPP::OmemoEncryption::methodId() && controller->omemoEncryption()) {
         auto *showOmemoInfo = new QAction(tr("Devices and fingerprints…"), extra);
         showOmemoInfo->setObjectName(QStringLiteral("omemoDevicesAction"));
         extra->insertAction(extra->actions().value(0), showOmemoInfo);
-        connect(showOmemoInfo, &QAction::triggered, this, [this, controller]() {
-            auto *omemo = controller->omemoEncryption();
-            if (!omemo)
-                return;
-
-            auto *dialog = new QDialog(this);
-            dialog->setObjectName(QStringLiteral("omemoDeviceList"));
-            dialog->setAttribute(Qt::WA_DeleteOnClose);
-            dialog->setWindowTitle(tr("OMEMO devices"));
-            auto *layout = new QVBoxLayout(dialog);
-            auto *keys = new KeyTreeWidget(dialog);
-            keys->setRootIsDecorated(false);
-            keys->setHeaderLabels({ tr("Device ID"), tr("Fingerprint"), tr("Trust") });
-            layout->addWidget(keys);
-            new QTreeWidgetItem(keys, { tr("Own device: %1").arg(omemo->ownDeviceId()),
-                                        PsiOmemo::formatFingerprint(omemo->ownIdentityKey()) });
-            const auto devices = omemo->devices(jid().bare());
-            if (devices.isEmpty())
-                layout->addWidget(new QLabel(tr("No remote OMEMO devices are known yet."), dialog));
-            for (const auto &device : devices)
-                new QTreeWidgetItem(keys, { QString::number(device.id), PsiOmemo::formatFingerprint(device.identityKey),
-                                            PsiOmemo::trustText(device.trust) });
-            auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, dialog);
-            auto *copy = buttons->addButton(tr("Copy fingerprint"), QDialogButtonBox::ActionRole);
-            connect(keys, &QTreeWidget::currentItemChanged, dialog, [copy](QTreeWidgetItem *item) {
-                copy->setEnabled(item && !item->text(1).isEmpty());
-            });
-            connect(copy, &QPushButton::clicked, dialog, [keys] {
-                if (auto *item = keys->currentItem())
-                    QApplication::clipboard()->setText(item->text(1));
-            });
-            keys->setCurrentItem(keys->topLevelItem(0));
-            connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
-            layout->addWidget(buttons);
-            keys->fitDialog(this);
-            dialog->open();
+        connect(showOmemoInfo, &QAction::triggered, this, [this] {
+            OmemoDeviceView::showDialog(account(), jid(), this);
         });
     }
 #endif

@@ -10,6 +10,7 @@
 
 #ifdef PSI_ENABLE_PQOMEMO
 #include "psipqomemo.h"
+#include "omemodeviceview.h"
 #endif
 #include "contactsettings.h"
 #include "psiencryptioncontroller.h"
@@ -681,10 +682,10 @@ QMenu *PsiEncryptionController::populateMethodMenu(
     }
 #endif
 #ifdef PSI_ENABLE_PQOMEMO
-    if (pqOmemo_ && !groupchat && !account_->isRoomPrivatePeer(jid)) {
-        auto *devices = menu->addAction(tr("PQ-OMEMO devices…"));
+    if (pqOmemo_ && !groupchat && !account_->isRoomPrivatePeer(jid) && current != XMPP::OmemoEncryption::methodId()) {
+        auto *devices = menu->addAction(tr("Devices and fingerprints…"));
         connect(devices, &QAction::triggered, pqOmemo_.get(),
-                [this, jid, parent = menu->parentWidget()] { pqOmemo_->manage(parent, jid); });
+                [this, jid, parent = menu->parentWidget()] { OmemoDeviceView::showDialog(account_, jid, parent); });
     }
 #endif
     if (current.isEmpty() && !preselect)
@@ -1039,14 +1040,6 @@ void PsiEncryptionController::adoptIncomingMethod(const XMPP::Jid &peer, const Q
     if (method && (method->capabilities() & required) == required)
         setSelectedMethod(peer, methodId);
 }
-
-#ifdef PSI_ENABLE_PQOMEMO
-void PsiEncryptionController::managePqOmemo(QWidget *parent)
-{
-    if (pqOmemo_)
-        pqOmemo_->manage(parent);
-}
-#endif
 
 void PsiEncryptionController::observeDecryption(const QString &methodId, XMPP::EncryptionJob *job)
 {

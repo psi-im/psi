@@ -16,19 +16,31 @@ before redistributing a build with PQ enabled.
 
 ## Two-account check
 
-1. Connect both accounts. On each, open **Options → Security → PQ-OMEMO**.
+1. Connect both accounts. On each, open **Options → Security → Devices and fingerprints → Set up PQ-OMEMO**.
    Confirm device creation and wait for publication.
    The device list and public bundle are published with open access on the server.
-2. In each chat, open **PQ-OMEMO devices** from the encryption menu.
+2. In each chat, open **Devices and fingerprints** from the encryption menu.
    Check the bare address and compare the entire fingerprint of each device with
-   its owner over a trusted independent channel. Tick only verified devices and
-   save. For additional devices on your account, load your own bare address and
+   its owner over a trusted independent channel. Select a verified device and press **Trust**. For additional devices on your account, load your own bare address and
    verify the other devices as well.
 3. Select **PQ-OMEMO** in the encryption menu and exchange messages in both
    directions. An unknown or changed device blocks sending until verified.
-   To revoke trust, clear the relevant checkbox and save.
+   To revoke trust, select the device and press **Do not trust**.
 4. Restart Psi and reconnect. Check that the device ID, fingerprint and trust
    decisions are unchanged and exchange messages without opening settings.
+
+## Device names
+
+Select this device in the PQ-OMEMO row and choose **Rename device** to change
+the public name (initially the application name). Clear it to stop publishing a name.
+Psi uses the OMEMO 2 device list attributes `label` and `labelsig` in the separate
+PQ node, signed with the EC part of the PQ identity. This is a compatibility
+convention. Other clients may omit or discard these attributes. A valid signature
+does not verify ownership or replace the full PQ fingerprint check.
+
+**Local name** assigns a private alias to another device, including an unnamed
+one. It stays in this account's contact settings, bound to the contact and
+fingerprint. Clearing the alias restores the published name when available.
 
 ## Local storage
 
