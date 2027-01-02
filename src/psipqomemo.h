@@ -36,6 +36,9 @@ public:
     QList<Device> devices(const QString &peer) const;
     QStringList   contacts() const { return vault ? vault->contacts() : QStringList(); }
     bool          setVerified(const QString &peer, quint32 id, const QByteArray &key, bool verified);
+    bool prepareReview(const QString &peer);
+    bool reviewPending(const QString &peer) const;
+    bool approveReviewed(const PqOmemoVault::DeviceKeys &reviewed);
     void          refresh(const XMPP::Jid &);
     void          online();
     void          decrypted(XMPP::EncryptionJob *);

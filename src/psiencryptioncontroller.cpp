@@ -14,6 +14,7 @@
 #endif
 #include "contactsettings.h"
 #include "psiencryptioncontroller.h"
+#include "encryptionlabel.h"
 #include "pluginmethodadapter.h"
 
 #include "applicationinfo.h"
@@ -96,7 +97,8 @@ QString omemoProtocolText(XMPP::OmemoProtocols protocols)
 } // namespace
 
 #ifdef IRIS_ENABLE_OMEMO
-// One modeless review per account, shared by incoming and outgoing operations.
+// Classic OMEMO shares one modeless review per account. PQ reviews belong
+// to the chat whose pending send they can resume.
 // A row represents the exact identity, not merely a numeric device id.
 class PsiEncryptionController::TrustReviewDialog final : public QDialog {
 public:
@@ -115,15 +117,21 @@ public:
     };
     enum class Action { None, Approve, Distrust };
 
-    explicit TrustReviewDialog(PsiEncryptionController *controller)
-        : controller_(controller)
+    explicit TrustReviewDialog(PsiEncryptionController *controller, QWidget *sendParent = nullptr)
+        : QDialog(sendParent), controller_(controller), pq_(sendParent != nullptr)
     {
         setWindowTitle(tr("Review OMEMO devices — %1").arg(controller_->client()->jid().bare()));
         setModal(false);
-        setAttribute(Qt::WA_ShowWithoutActivating);
+        setAttribute(Qt::WA_ShowWithoutActivating, !pq_);
         auto *layout = new QVBoxLayout(this);
         auto *intro = new QLabel(tr("Review new identity keys and session repair requests. "
                                    "Newly discovered devices are added to this list while it is open."), this);
+        if (pq_) {
+            setObjectName(QStringLiteral("pqOmemoSendReview"));
+            setWindowTitle(tr("Review PQ-OMEMO devices — %1").arg(controller_->client()->jid().bare()));
+            intro->setText(tr("Compare each full fingerprint with its owner over a trusted channel. "
+                              "Check the devices you recognize to continue sending."));
+        }
         intro->setWordWrap(true);
         layout->addWidget(intro);
         tree_ = new KeyTreeWidget(this);
@@ -135,6 +143,7 @@ public:
         auto *hint = new QLabel(tr("Trust / approve selected verifies the checked identities and authorizes "
                                   "session repair only for rows marked for repair. Repair cannot recover "
                                   "the missed message. Not now leaves unresolved identities unchanged."), this);
+        hint_ = hint;
         hint->setWordWrap(true);
         layout->addWidget(hint);
         auto *buttons = new QDialogButtonBox(this);
@@ -149,15 +158,103 @@ public:
             if (column == 0)
                 updateActions();
         });
-        connect(approve_, &QPushButton::clicked, this, [this] { action_ = Action::Approve; accept(); });
+        if (pq_) {
+            approve_->setText(tr("Trust and send"));
+            buttons->removeButton(distrust_);
+            distrust_->hide();
+            hint_->setText(tr("Loading PQ-OMEMO devices…"));
+            approve_->setEnabled(false);
+        } else {
+            connect(approve_, &QPushButton::clicked, this, [this] { action_ = Action::Approve; accept(); });
+        }
         connect(distrust_, &QPushButton::clicked, this, [this] { action_ = Action::Distrust; accept(); });
         connect(later, &QPushButton::clicked, this, &QDialog::reject);
         layout->addWidget(buttons);
+        if (pq_)
+            return;
         auto *omemo = controller_->omemoEncryption();
         connect(omemo, &XMPP::OmemoEncryption::deviceChanged, this, [this] { refresh(); });
         connect(omemo, &XMPP::OmemoEncryption::deviceRemoved, this, [this] { refresh(); });
         connect(omemo, &XMPP::OmemoEncryption::trustChanged, this, [this] { refresh(); });
     }
+
+#ifdef PSI_ENABLE_PQOMEMO
+    void reviewPq(const QString &peer, QWidget *anchor)
+    {
+        auto *pq = controller_->pqOmemo();
+        const auto self = controller_->client()->jid().bare();
+        const auto collect = [pq, self, peer] {
+            QList<Device> result;
+            QSet<QString> owners { self, peer };
+            for (const auto &address : std::as_const(owners)) {
+                for (const auto &d : pq->devices(address)) {
+                    if (!d.id || d.trust == XMPP::EncryptionTrustLevel::Authenticated)
+                        continue;
+                    Device row;
+                    row.owner = XMPP::Jid(address);
+                    row.id = d.id;
+                    row.identityKey = d.fingerprint;
+                    row.label = d.name;
+                    result.append(row);
+                }
+            }
+            return result;
+        };
+        requests_.append({ collect, Purpose::VerifyIdentity, {} });
+        const auto update = [this, pq, peer, self, anchor] {
+            if (resolving_)
+                return;
+            if (!pq->enabled() || controller_->client()->jid().bare() != self) {
+                reject();
+                return;
+            }
+            waiting_ = pq->reviewPending(peer);
+            if (waiting_) {
+                hint_->setText(pq->publishingKeys() ? pq->publicationStatus() : tr("Checking PQ-OMEMO devices…"));
+                updateActions();
+                return;
+            }
+            const bool empty = rows_.isEmpty();
+            refresh();
+            const auto error = pq->sendError(peer);
+            if (error.isEmpty()) {
+                accept();
+                return;
+            }
+            if (rows_.isEmpty()) {
+                controller_->reportError(peer, tr("Message NOT sent: %1").arg(error));
+                reject();
+                return;
+            }
+            hint_->setText(tr("All listed devices must be verified. Not now keeps your draft."));
+            if (empty)
+                fitDialog(anchor);
+        };
+        connect(pq, &PsiPqOmemo::devicesChanged, this, update, Qt::QueuedConnection);
+        connect(pq, &PsiPqOmemo::publicationChanged, this, update, Qt::QueuedConnection);
+        connect(approve_, &QPushButton::clicked, this, [this, pq, peer] {
+            if (waiting_ || resolving_ || pq->reviewPending(peer))
+                return;
+            PqOmemoVault::DeviceKeys checked;
+            for (const auto &row : std::as_const(rows_)) {
+                if (row.item->checkState(0) != Qt::Checked)
+                    return;
+                checked[row.device.owner.bare()].insert(row.device.id, row.device.identityKey);
+            }
+            waiting_ = true;
+            updateActions();
+            if (!pq->approveReviewed(checked)) {
+                controller_->reportError(peer, tr("Could not confirm PQ-OMEMO devices. Check the current fingerprints."));
+                reject();
+            }
+        });
+        connect(controller_->client(), &XMPP::Client::disconnected, this, &QDialog::reject);
+        connect(pq, &QObject::destroyed, this, &QDialog::reject);
+        connect(this, &QDialog::finished, this, [this] { resolving_ = true; });
+        show();
+        QMetaObject::invokeMethod(this, update, Qt::QueuedConnection);
+    }
+#endif
 
     void add(Request request)
     {
@@ -288,6 +385,12 @@ private:
         const bool selected = std::any_of(rows_.cbegin(), rows_.cend(), [](const Row &row) {
             return row.item->checkState(0) == Qt::Checked;
         });
+        if (pq_) {
+            approve_->setEnabled(!waiting_ && selected && std::all_of(rows_.cbegin(), rows_.cend(), [](const Row &row) {
+                return row.item->checkState(0) == Qt::Checked;
+            }));
+            return;
+        }
         approve_->setEnabled(selected);
         distrust_->setEnabled(selected);
     }
@@ -305,9 +408,10 @@ private:
         const auto address = device.owner.bare();
         row.item->setText(1, address == controller_->client()->jid().bare()
                                ? tr("Your account (%1)").arg(address) : address);
-        row.item->setText(2, omemoProtocolText(device.protocols));
+        row.item->setText(2, pq_ ? QStringLiteral("PQ-OMEMO") : omemoProtocolText(device.protocols));
         row.item->setText(3, formatFingerprint(device.identityKey));
-        row.item->setToolTip(3, PsiOmemo::legacyFingerprintTooltip(controller_->omemoEncryption(), device.identityKey));
+        if (!pq_)
+            row.item->setToolTip(3, PsiOmemo::legacyFingerprintTooltip(controller_->omemoEncryption(), device.identityKey));
         row.item->setText(4, row.repair ? (needsManualTrustDecision(device.trust) ? tr("Trust and repair")
                                                                                : tr("Repair session"))
                                         : tr("Verify identity"));
@@ -316,6 +420,9 @@ private:
     }
 
     PsiEncryptionController *controller_;
+    bool pq_ = false;
+    bool waiting_ = false;
+    QLabel *hint_ = nullptr;
     KeyTreeWidget *tree_ = nullptr;
     QPushButton *approve_ = nullptr;
     QPushButton *distrust_ = nullptr;
@@ -542,6 +649,16 @@ bool PsiEncryptionController::hasMethod(const QString &methodId) const
     if (methodId == QLatin1String(OpenPgpMethodId))
         return account_->hasPgp() && PsiOptions::instance()->getOption("plugins.auto-load.openpgp", false).toBool();
     return false;
+}
+
+QString PsiEncryptionController::methodDisplayName(const QString &methodId) const
+{
+    if (const auto *method = client_->encryptionManager()->method(methodId)) {
+        const auto name = method->name();
+        if (!name.isEmpty() && name != methodId)
+            return name;
+    }
+    return encryptionLabel(methodId);
 }
 
 PsiEncryptionController::MethodInfo PsiEncryptionController::methodInfo(const QString &methodId) const
@@ -1147,6 +1264,33 @@ QString PsiEncryptionController::checkMessageSend(const QString &methodId, const
     if (!error.isEmpty())
         return error;
     return client_->encryptionManager()->checkMessageSend(methodId, capabilityJid(peer));
+}
+
+bool PsiEncryptionController::reviewBeforeSend(const QString &methodId, const XMPP::Jid &jid, QWidget *parent,
+                                                std::function<void()> resume)
+{
+#ifdef PSI_ENABLE_PQOMEMO
+    if (!pqOmemo_ || methodId != XMPP::PqOmemoEncryption::namespaceUri() || !parent || account_->isRoomPrivatePeer(jid))
+        return false;
+    if (auto *existing = parent->findChild<QDialog *>("pqOmemoSendReview", Qt::FindDirectChildrenOnly)) {
+        existing->raise();
+        existing->activateWindow();
+        return true;
+    }
+    if (pqOmemo_->sendError(jid).isEmpty() || !pqOmemo_->prepareReview(jid.bare()))
+        return false;
+    auto *dialog = new TrustReviewDialog(this, parent);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    connect(dialog, &QDialog::accepted, parent, std::move(resume), Qt::QueuedConnection);
+    dialog->reviewPq(jid.bare(), parent);
+    return true;
+#else
+    Q_UNUSED(methodId)
+    Q_UNUSED(jid)
+    Q_UNUSED(parent)
+    Q_UNUSED(resume)
+    return false;
+#endif
 }
 
 void PsiEncryptionController::reportError(const XMPP::Jid &jid, const QString &message)

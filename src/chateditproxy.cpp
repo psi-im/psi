@@ -120,6 +120,7 @@ void ChatEditProxy::setReply(const ChatReply &reply)
     if (!reply.isValid())
         return;
     textEdit_->cancelCorrection();
+    ++replyRevision_;
     reply_ = reply;
     refreshReplyPreview();
     textEdit_->setFocus();
@@ -127,6 +128,7 @@ void ChatEditProxy::setReply(const ChatReply &reply)
 
 void ChatEditProxy::clearReply()
 {
+    ++replyRevision_;
     reply_ = {};
     if (!textEdit_->isCorrection())
         refreshReplyPreview();

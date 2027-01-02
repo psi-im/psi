@@ -42,6 +42,7 @@ public:
     void setPlainQuotes(bool enabled);
     void setReply(const ChatReply &);
     void clearReply();
+    quint64 replyRevision() const { return replyRevision_; }
     void applyReply(XMPP::Message &);
     void insertAsQuote(const QString &text);
 
@@ -54,6 +55,7 @@ private:
     MessagePreview *replyPreview_ = nullptr;
     bool plainQuotes_ = false;
     ChatReply reply_;
+    quint64 replyRevision_ = 0;
     QTimer *replyTimestampTimer_ = nullptr;
     QHash<QString, ChatReply> sentReplies_;
 };

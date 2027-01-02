@@ -127,6 +127,7 @@ void PsiPqOmemo::online()
         return;
     }
     published = false;
+    publication.clear();
     ready.clear();
     synchronize(Mode::Check);
     for (const auto &peer : vault->contacts())
@@ -153,6 +154,7 @@ void PsiPqOmemo::synchronize(Mode mode)
             queued = mode;
         return;
     }
+    publication.clear();
     publishing   = true;
     pendingEvent = { };
     PqOmemoEncryption::Publication options;
@@ -186,7 +188,15 @@ void PsiPqOmemo::synchronize(Mode mode)
         progressTimer.stop();
         publishing  = false;
         published   = job->success() && client->isActive();
-        publication = published ? tr("Public keys up to date") : tr("Publication failed. %1").arg(job->errorString());
+        if (!client->isActive())
+            publication = tr("Disconnected");
+        else if (published)
+            publication = tr("Public keys up to date");
+        else {
+            const auto stage = publication.isEmpty() ? tr("Preparing PQ-OMEMO keys") : publication;
+            const auto reason = job->errorString().isEmpty() ? tr("No error details available.") : job->errorString();
+            publication = tr("%1 failed. %2").arg(stage, reason);
+        }
         const bool onlyName = published && mode == Mode::Rename && ready.contains(owner)
             && PqOmemoEncryption::sameDeviceList(ownList, job->stanza(), vault->method()->deviceId());
         if (published) {
@@ -243,6 +253,36 @@ void PsiPqOmemo::deviceEvent(const Jid &jid, const QString &node, const QDomElem
     refresh(jid.bare());
 }
 
+bool PsiPqOmemo::prepareReview(const QString &peer)
+{
+    if (!vault || !client->isActive() || owner != account->jid().bare() || (!published && !publishing))
+        return false;
+    // A first conversation has no saved pins and is not discovered at login.
+    if (!pending.contains(peer) && !ready.contains(peer) && !fingerprints.contains(peer)
+        && !(peer == owner && publishing))
+        refresh(peer);
+    return true;
+}
+
+bool PsiPqOmemo::reviewPending(const QString &peer) const
+{
+    return publishing || pending.contains(owner) || pending.contains(peer);
+}
+
+bool PsiPqOmemo::approveReviewed(const PqOmemoVault::DeviceKeys &reviewed)
+{
+    if (!vault || !published || publishing || !client->isActive() || owner != account->jid().bare())
+        return false;
+    for (const auto &peer : reviewed.keys())
+        if (pending.contains(peer))
+            return false;
+    if (!vault->approveReviewed(reviewed, fingerprints))
+        return false;
+    for (const auto &peer : reviewed.keys())
+        refresh(peer);
+    return true;
+}
+
 void PsiPqOmemo::refresh(const Jid &jid) { refreshList(jid, { }); }
 
 void PsiPqOmemo::refreshList(const Jid &jid, const QDomElement &snapshot)
@@ -282,10 +322,23 @@ void PsiPqOmemo::refreshList(const Jid &jid, const QDomElement &snapshot)
             if (peer == owner)
                 ownList = job->stanza();
             ready.insert(peer);
-        } else if (job->error() == EncryptionJob::Error::UntrustedIdentity)
-            errors[peer] = tr("Verify all device fingerprints before sending.");
-        else
-            errors[peer] = tr("Cannot load devices. %1").arg(job->errorString());
+        } else if (job->error() == EncryptionJob::Error::UntrustedIdentity) {
+            QStringList ids;
+            for (const auto &device : devices(peer)) {
+                if (device.id && device.trust != EncryptionTrustLevel::Authenticated)
+                    ids << QString::number(device.id);
+            }
+            errors[peer] = ids.isEmpty() ? tr("Verify all device fingerprints before sending.")
+                                         : tr("Unverified PQ-OMEMO device IDs for %1: %2. Compare the fingerprints "
+                                              "in Devices and fingerprints before choosing Trust.")
+                                               .arg(peer, ids.join(", "));
+        } else if (job->error() == EncryptionJob::Error::AuthenticationFailed) {
+            errors[peer] = tr("Could not authenticate the PQ-OMEMO bundle for %1.").arg(peer);
+        } else if (job->error() == EncryptionJob::Error::StorageError) {
+            errors[peer] = tr("Could not save PQ-OMEMO session data for %1.").arg(peer);
+        } else {
+            errors[peer] = tr("Cannot load PQ-OMEMO devices for %1. %2").arg(peer, job->errorString());
+        }
         emit devicesChanged();
         emit controller->peerAvailabilityChanged(peer);
     });
@@ -293,12 +346,34 @@ void PsiPqOmemo::refreshList(const Jid &jid, const QDomElement &snapshot)
 
 QString PsiPqOmemo::sendError(const Jid &jid) const
 {
-    if (!vault || owner != account->jid().bare() || !published)
-        return tr("Set up PQ-OMEMO and publish your device in Security settings.");
-    if (!ready.contains(owner))
-        return tr("Check your other devices in PQ-OMEMO settings.");
-    if (!ready.contains(jid.bare()) || vault->method()->availability(jid) != EncryptionMethod::Availability::Available)
-        return tr("Open Devices and fingerprints and verify the contact’s PQ-OMEMO devices.");
+    if (!vault || owner != account->jid().bare())
+        return tr("Set up PQ-OMEMO under Security → Devices and fingerprints.");
+    if (!client->isActive())
+        return tr("Connect this account before sending with PQ-OMEMO.");
+    if (!published) {
+        if (publishing)
+            return tr("PQ-OMEMO is not ready yet. %1").arg(publicationStatus());
+        if (publication.isEmpty())
+            return tr("Waiting for PQ-OMEMO setup to start. Try again after account discovery.");
+        return tr("%1 Open Devices and fingerprints to retry PQ-OMEMO publication.").arg(publication);
+    }
+    if (!ready.contains(owner)) {
+        if (pending.contains(owner))
+            return tr("Checking your other PQ-OMEMO devices. Try again when the check finishes.");
+        return tr("Check your own PQ-OMEMO devices in Devices and fingerprints. %1").arg(errors.value(owner)).trimmed();
+    }
+    const auto peer = jid.bare();
+    if (pending.contains(peer))
+        return tr("Checking the contact’s PQ-OMEMO devices. Try again when the check finishes.");
+    if (!ready.contains(peer)) {
+        if (errors.contains(peer))
+            return errors.value(peer);
+        return tr("Open Devices and fingerprints to load PQ-OMEMO devices for %1.").arg(peer);
+    }
+    if (fingerprints.value(peer).isEmpty())
+        return tr("No other PQ-OMEMO devices were found for %1.").arg(peer);
+    if (vault->method()->availability(jid) != EncryptionMethod::Availability::Available)
+        return tr("PQ-OMEMO is unavailable for %1. Reload the device list in Devices and fingerprints.").arg(peer);
     return { };
 }
 

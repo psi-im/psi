@@ -671,6 +671,9 @@ void PsiChatDlg::initUi()
     ui_.setupUi(this);
 
     nativeTimeline_ = new MamChatWidget(ui_.topFrame);
+    nativeTimeline_->setEncryptionNameResolver([this](const QString &id) {
+        return account()->encryptionController()->methodDisplayName(id);
+    });
     delete ui_.topFrame->layout()->replaceWidget(ui_.log, nativeTimeline_);
     delete ui_.log; // The .ui placeholder is not part of the native timeline.
     connect(nativeTimeline_, &MamChatWidget::plainQuotesChanged, ui_.mle, &ChatEditProxy::setPlainQuotes);

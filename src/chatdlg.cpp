@@ -857,6 +857,29 @@ void ChatDlg::doSend()
         if (!html.body().isNull())
             message.setHTML(html);
     }
+    const auto method = encryptionMethodId();
+    if (!method.isEmpty() && account()->loggedIn() && account()->isAvailable() && !rttCommitting_) {
+        const auto target = jid();
+        const QPointer<QTextDocument> document = chatEdit()->document();
+        const auto *composer = qobject_cast<ChatEditProxy *>(chatEdit()->parentWidget());
+        const auto resume = [this, message, target, method, document, revision = document->revision(),
+                             owner = account()->jid().bare(), thread = currentThread_,
+                             reply = composer ? composer->replyRevision() : 0,
+                             correction = chatEdit()->isCorrection() ? chatEdit()->correctionId() : QString()] {
+            const auto *editor = qobject_cast<ChatEditProxy *>(chatEdit()->parentWidget());
+            if (!document || chatEdit()->document() != document || document->revision() != revision
+                || jid().full() != target.full() || account()->jid().bare() != owner || method != encryptionMethodId()
+                || currentThread_ != thread || (editor ? editor->replyRevision() : 0) != reply
+                || (chatEdit()->isCorrection() ? chatEdit()->correctionId() : QString()) != correction
+                || !isVisible()) {
+                appendSysMsg(tr("Message not sent. Review the draft and press Send again."));
+                return;
+            }
+            sendComposedMessage(message);
+        };
+        if (account()->encryptionController()->reviewBeforeSend(method, target, this, resume))
+            return;
+    }
     sendComposedMessage(message);
 }
 
@@ -1133,10 +1156,9 @@ void ChatDlg::appendMessage(const Message &m, bool local, qint64 historyId, cons
                               : tr("Received an unencrypted message. Replies are set to be encrypted.");
         } else if (!encEnabled) {
             msg += tr("Encryption is disabled");
-        } else if (!m.encryptionProtocol().isEmpty()) {
-            msg += tr("%1 encryption is enabled").arg(m.encryptionProtocol().toHtmlEscaped());
         } else {
-            msg += tr("Encryption is enabled");
+            const auto name = account()->encryptionController()->methodDisplayName(m.encryptionProtocol());
+            msg += name.isEmpty() ? tr("Encryption is enabled") : tr("%1 encryption is enabled").arg(name.toHtmlEscaped());
         }
         dispatchMessage(MessageView::fromHtml(msg, MessageView::System));
         if (!local) {

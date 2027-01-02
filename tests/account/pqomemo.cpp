@@ -10,6 +10,33 @@ using namespace XMPP;
 class PqTest : public QObject {
     Q_OBJECT
 private slots:
+    void firstSendReview()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const Jid alice("alice@example.org"), bob("bob@example.org");
+        const QByteArray sibling(64, 'a'), phone(64, 'b'), replacement(64, 'c');
+        const PqOmemoVault::DeviceKeys reviewed { { alice.bare(), { { 1, sibling } } },
+                                                  { bob.bare(), { { 2, phone } } } };
+        QMap<QString, QVariantMap> current { { alice.bare(), { { "1", sibling } } },
+                                             { bob.bare(), { { "2", replacement } } } };
+        {
+            PqOmemoVault a(dir.path(), "a", alice);
+            QVERIFY(a.open(true));
+            QVERIFY(!a.approveReviewed(reviewed, current));
+            QVERIFY(a.verifiedKeys(alice.bare()).isEmpty());
+            QVERIFY(a.verifiedKeys(bob.bare()).isEmpty());
+            current[bob.bare()] = { { "3", phone } };
+            QVERIFY(!a.approveReviewed(reviewed, current));
+            current[bob.bare()] = { { "2", phone } };
+            QVERIFY(a.approveReviewed(reviewed, current));
+        }
+        PqOmemoVault restored(dir.path(), "a", alice);
+        QVERIFY(restored.open(false));
+        QCOMPARE(restored.verifiedKeys(alice.bare()), QList<QByteArray> { sibling });
+        QCOMPARE(restored.verifiedKeys(bob.bare()), QList<QByteArray> { phone });
+    }
+
     void profileProtection()
     {
         QTemporaryDir dir;
@@ -101,10 +128,13 @@ private slots:
             id          = b.method()->deviceId();
             fingerprint = b.method()->fingerprint();
             QVERIFY(!a.method()->setBundles(bob, { { id, b.method()->bundle() } }));
-            QVERIFY(a.approve(bob, { fingerprint }));
+            QVERIFY(a.approveReviewed({ { bob.bare(), { { id, fingerprint } } } },
+                                      { { bob.bare(), { { QString::number(id), fingerprint } } } }));
             QVERIFY(b.approve(alice, { a.method()->fingerprint() }));
             QVERIFY(a.method()->setBundles(bob, { { id, b.method()->bundle() } }));
             QVERIFY(b.method()->setBundles(alice, { { a.method()->deviceId(), a.method()->bundle() } }));
+            QCOMPARE(a.method()->availability(Jid(bob.bare() + "/monocles chat.jImG")),
+                     EncryptionMethod::Availability::Available);
             QVERIFY(receiver.registerMethod(b.method()));
             tx       = sender.startSession(a.method()->id(), caps, { });
             auto *rx = receiver.startSession(b.method()->id(), caps, { });

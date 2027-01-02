@@ -70,6 +70,7 @@ public:
     QList<MethodInfo> methods(XMPP::EncryptionMethod::Capabilities capabilities
                               = XMPP::EncryptionMethod::XmppStanza) const;
     bool              hasMethod(const QString &methodId) const;
+    QString           methodDisplayName(const QString &methodId) const;
     MethodInfo        methodInfo(const QString &methodId) const;
     XMPP::EncryptionMethod::GroupchatRequirements groupchatRequirements(const QString &methodId) const;
     void configureGroupchat(const XMPP::Jid &room, const QString &methodId, XMPP::EncryptionContext &context) const;
@@ -119,6 +120,8 @@ public:
     XMPP::Jid    capabilityJid(const XMPP::Jid &jid) const;
     Availability availability(const QString &methodId, const XMPP::Jid &jid) const;
     QString      checkMessageSend(const QString &methodId, const XMPP::Jid &jid) const;
+    bool reviewBeforeSend(const QString &methodId, const XMPP::Jid &jid, QWidget *parent,
+                          std::function<void()> resume);
     void         reportError(const XMPP::Jid &jid, const QString &message);
 
     bool registerPluginMethod(int accountId, EncryptionMethodProvider *provider, QObject *pluginLifetime = nullptr);
