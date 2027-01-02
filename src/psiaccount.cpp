@@ -2482,6 +2482,11 @@ void PsiAccount::login()
 
     Jid j = d->jid.withResource((d->acc.opt_automatic_resource ? localHostName() : d->acc.resource));
     d->stream->setSMEnabled(d->acc.opt_sm);
+#ifdef IRIS_CLIENTSTREAM_BIND2_FAST
+    d->stream->setAllowBind2(d->acc.opt_automatic_resource);
+    if (d->acc.opt_sm && !d->acc.customAuth)
+        d->stream->setFastUserAgent(QUuid(d->acc.id));
+#endif
     if (reconnectAttempt)
         d->startReconnectTimeout();
     d->client->connectToServer(d->stream, j);
