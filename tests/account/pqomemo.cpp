@@ -48,6 +48,27 @@ private slots:
         QCOMPARE(file.readAll(), invalid);
     }
 
+    void revokeOneDevice()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const Jid        alice("alice@example.org"), bob("bob@example.org");
+        const auto       method = PqOmemoEncryption::namespaceUri();
+        const QByteArray desktop(64, 'a'), phone(64, 'b');
+        {
+            PqOmemoVault vault(dir.path(), "a", alice);
+            QVERIFY(vault.open(true));
+            QVERIFY(vault.setTrustLevel(method, bob, desktop, EncryptionTrustLevel::Authenticated));
+            QVERIFY(vault.setTrustLevel(method, bob, phone, EncryptionTrustLevel::Authenticated));
+            QCOMPARE(vault.verifiedKeys(bob.bare()).size(), 2);
+            QVERIFY(vault.removeTrust(method, bob, desktop));
+        }
+        PqOmemoVault restored(dir.path(), "a", alice);
+        QVERIFY(restored.open(false));
+        QCOMPARE(restored.verifiedKeys(bob.bare()), QList<QByteArray> { phone });
+        QVERIFY(restored.verifiedKeys(alice.bare()).isEmpty());
+    }
+
     void persistence()
     {
         QTemporaryDir dir;

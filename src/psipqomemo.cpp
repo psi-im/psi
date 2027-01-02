@@ -1,16 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "psipqomemo.h"
+#include "applicationinfo.h"
+#include "contactsettings.h"
 #include "psiaccount.h"
 #include "psiencryptioncontroller.h"
-#include <QCheckBox>
-#include <QComboBox>
-#include <QDialog>
-#include <QDialogButtonBox>
-#include <QLabel>
 #include <QMessageBox>
-#include <QPushButton>
-#include <QScrollArea>
-#include <QVBoxLayout>
 #include <iris/xmpp_client.h>
 #include <iris/xmpp_pubsub.h>
 
@@ -28,24 +22,6 @@ template <typename F> void observe(EncryptionJob *job, F callback)
         QObject::connect(job, &EncryptionJob::finished, job, done);
 }
 
-QString displayKey(const QByteArray &key)
-{
-    auto hex = QString::fromLatin1(key.toHex().toUpper());
-    for (int i = hex.size() - 8; i > 0; i -= 8)
-        hex.insert(i, ' ');
-    return hex;
-}
-
-QLabel *label(QVBoxLayout *layout, const QString &text, const QString &name = { })
-{
-    auto *l = new QLabel(text);
-    l->setTextFormat(Qt::PlainText);
-    l->setWordWrap(true);
-    l->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
-    l->setObjectName(name);
-    layout->addWidget(l);
-    return l;
-}
 }
 
 PsiPqOmemo::PsiPqOmemo(PsiEncryptionController *c, PsiAccount *a, Client *xmpp, const QString &path,
@@ -64,7 +40,7 @@ PsiPqOmemo::PsiPqOmemo(PsiEncryptionController *c, PsiAccount *a, Client *xmpp, 
         ready.clear();
         published   = false;
         publication = tr("Disconnected");
-        updatePanel();
+        emit devicesChanged();
     });
 }
 
@@ -100,7 +76,6 @@ void PsiPqOmemo::restore()
 void PsiPqOmemo::closeVault()
 {
     rotation.stop();
-    delete panel.data();
     if (vault) {
         client->encryptionManager()->unregisterMethod(vault->method());
         vault.reset();
@@ -110,6 +85,7 @@ void PsiPqOmemo::closeVault()
     again.clear();
     ready.clear();
     fingerprints.clear();
+    labels.clear();
     errors.clear();
     publication.clear();
 }
@@ -141,8 +117,8 @@ void PsiPqOmemo::publish()
     }
     publishing  = true;
     publication = tr("Publishing public keys…");
-    updatePanel();
-    observe(vault->method()->publish(client), [this](EncryptionJob *job) {
+    emit devicesChanged();
+    observe(vault->method()->publish(client, ownName()), [this](EncryptionJob *job) {
         publishing  = false;
         published   = job->success();
         publication = published ? tr("Public keys published") : tr("Publication failed. %1").arg(job->errorString());
@@ -152,7 +128,7 @@ void PsiPqOmemo::publish()
             republish = false;
             publish();
         }
-        updatePanel();
+        emit devicesChanged();
     });
 }
 
@@ -173,12 +149,15 @@ void PsiPqOmemo::decrypted(EncryptionJob *job)
 void PsiPqOmemo::deviceEvent(const Jid &jid, const QString &node)
 {
     if (vault && node == PqOmemoEncryption::devicesNode()
-        && (jid.bare() == owner || vault->contacts().contains(jid.bare()) || (panel && jid.bare() == selected)))
+        && (jid.bare() == owner || vault->contacts().contains(jid.bare()) || fingerprints.contains(jid.bare())
+            || pending.contains(jid.bare())))
         refresh(jid.bare());
 }
 
 void PsiPqOmemo::refresh(const Jid &jid)
 {
+    if (!vault)
+        return;
     const auto peer = jid.bare();
     ready.remove(peer);
     if (!client->isActive())
@@ -188,24 +167,27 @@ void PsiPqOmemo::refresh(const Jid &jid)
         return;
     }
     pending.insert(peer);
-    fingerprints.remove(peer);
     errors.remove(peer);
-    updatePanel();
+    emit devicesChanged();
     observe(vault->method()->refresh(client, peer), [this, peer](EncryptionJob *job) {
         pending.remove(peer);
         if (again.remove(peer)) {
             refresh(peer);
             return;
         }
-        if (job->success() || job->error() == EncryptionJob::Error::UntrustedIdentity)
+        fingerprints.remove(peer);
+        labels.remove(peer);
+        if (job->success() || job->error() == EncryptionJob::Error::UntrustedIdentity) {
             fingerprints[peer] = job->metadata().details.value("fingerprints").toMap();
+            labels[peer]       = job->metadata().details.value("labels").toMap();
+        }
         if (job->success())
             ready.insert(peer);
         else if (job->error() == EncryptionJob::Error::UntrustedIdentity)
             errors[peer] = tr("Verify all device fingerprints before sending.");
         else
             errors[peer] = tr("Cannot load devices. %1").arg(job->errorString());
-        updatePanel();
+        emit devicesChanged();
         emit controller->peerAvailabilityChanged(peer);
     });
 }
@@ -217,25 +199,13 @@ QString PsiPqOmemo::sendError(const Jid &jid) const
     if (!ready.contains(owner))
         return tr("Check your other devices in PQ-OMEMO settings.");
     if (!ready.contains(jid.bare()) || vault->method()->availability(jid) != EncryptionMethod::Availability::Available)
-        return tr("Open PQ-OMEMO devices and verify the contact's fingerprints.");
+        return tr("Open Devices and fingerprints and verify the contact’s PQ-OMEMO devices.");
     return { };
 }
 
-void PsiPqOmemo::manage(QWidget *parent, const Jid &peer)
+void PsiPqOmemo::enable(QWidget *parent)
 {
-    if (vault && owner != account->jid().bare())
-        closeVault();
-    if (panel) {
-        if (peer.isValid() && selected != peer.bare()) {
-            selected = peer.bare();
-            panel->findChild<QComboBox *>()->setEditText(selected);
-            refresh(selected);
-            updatePanel();
-        }
-        panel->raise();
-        panel->activateWindow();
-        return;
-    }
+    restore();
     if (!vault) {
         const auto jid     = account->jid().bare();
         const auto title   = tr("Experimental PQ-OMEMO — %1").arg(jid);
@@ -261,119 +231,74 @@ void PsiPqOmemo::manage(QWidget *parent, const Jid &peer)
             online();
     }
 
-    panel = new QDialog(parent);
-    panel->setAttribute(Qt::WA_DeleteOnClose);
-    panel->setWindowTitle(tr("Experimental PQ-OMEMO — %1").arg(owner));
-    panel->resize(580, 520);
-    auto *layout = new QVBoxLayout(panel);
-    label(layout, tr("This device · %1").arg(vault->method()->deviceId()));
-    label(layout, displayKey(vault->method()->fingerprint()));
-    label(layout, { }, "publication");
-    auto *publishButton = new QPushButton(tr("Publish public keys"));
-    publishButton->setObjectName("publishKeys");
-    layout->addWidget(publishButton);
-    connect(publishButton, &QPushButton::clicked, this, &PsiPqOmemo::publish);
-    label(layout,
-          tr("Enter a contact address or select your own address to check other devices. "
-             "Compare each fingerprint over an independent, trusted channel before checking it."));
-    auto *row     = new QHBoxLayout;
-    auto *address = new QComboBox;
-    address->setEditable(true);
-    address->addItem(owner);
-    for (const auto &jid : vault->contacts())
-        if (jid != owner)
-            address->addItem(jid);
-    selected = peer.isValid() ? peer.bare() : owner;
-    address->setEditText(selected);
-    row->addWidget(address, 1);
-    auto *load = new QPushButton(tr("Load devices"));
-    load->setObjectName("loadDevices");
-    load->setDefault(true);
-    row->addWidget(load);
-    layout->addLayout(row);
-    connect(load, &QPushButton::clicked, this, [this, address] {
-        Jid jid(address->currentText().trimmed());
-        if (!jid.isValid() || jid.node().isEmpty() || !jid.resource().isEmpty()) {
-            QMessageBox::warning(panel, tr("PQ-OMEMO"), tr("Enter an address like user@example.org."));
-            return;
-        }
-        selected = jid.bare();
-        refresh(jid);
-        updatePanel();
-    });
-    label(layout, { }, "status");
-    auto *scroll = new QScrollArea;
-    scroll->setWidgetResizable(true);
-    layout->addWidget(scroll, 1);
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close);
-    connect(buttons, &QDialogButtonBox::rejected, panel, &QDialog::close);
-    layout->addWidget(buttons);
-    if (!pending.contains(selected) && (selected != owner || !publishing))
-        refresh(selected);
-    updatePanel();
-    panel->show();
+    emit devicesChanged();
 }
 
-void PsiPqOmemo::updatePanel()
+QString PsiPqOmemo::ownName() const
 {
-    if (!panel)
-        return;
-    panel->findChild<QPushButton *>("publishKeys")->setEnabled(client->isActive() && !publishing);
-    panel->findChild<QPushButton *>("loadDevices")->setEnabled(client->isActive());
-    panel->findChild<QLabel *>("publication")
-        ->setText(client->isActive() ? publication : tr("Connect to publish and check devices."));
-    auto      *status  = panel->findChild<QLabel *>("status");
-    const auto devices = fingerprints.value(selected);
-    auto       info    = errors.value(selected);
-    if (pending.contains(selected))
-        info = tr("Loading…");
-    else if (ready.contains(selected))
-        info = devices.isEmpty() ? tr("No other devices found") : tr("Devices verified");
-    status->setText(selected + " — " + info);
-    // An unrelated PEP update must not discard a partly reviewed checklist.
-    auto *scroll = panel->findChild<QScrollArea *>();
-    if (auto *current = scroll->widget()) {
-        if (current->property("peer").toString() == selected && current->property("devices").toMap() == devices
-            && current->property("loaded").toBool() == fingerprints.contains(selected))
-            return;
+    const auto name = account->contactSettings()->value("pqomemo", "device-name", owner);
+    return name.isValid() ? name.toString() : ApplicationInfo::name();
+}
+
+bool PsiPqOmemo::rename(const QString &name)
+{
+    if (!vault || !PqOmemoEncryption::isValidDeviceLabel(name)
+        || !account->contactSettings()->set("pqomemo", "device-name", owner, name,
+                                            ContactSettings::Lifetime::Persistent))
+        return false;
+    publish();
+    emit devicesChanged();
+    return true;
+}
+
+PsiPqOmemo::Device PsiPqOmemo::localDevice() const
+{
+    Q_ASSERT(vault);
+    return { vault->method()->deviceId(), ownName(), vault->method()->fingerprint(),
+             EncryptionTrustLevel::Authenticated };
+}
+
+QList<PsiPqOmemo::Device> PsiPqOmemo::devices(const QString &peer) const
+{
+    QList<Device> result;
+    if (!vault)
+        return result;
+    const auto prints  = fingerprints.value(peer);
+    auto       missing = vault->verifiedKeys(peer);
+    for (auto it = prints.cbegin(); it != prints.cend(); ++it) {
+        const auto key = it.value().toByteArray();
+        missing.removeAll(key);
+        result.append(Device { it.key().toUInt(), labels.value(peer).value(it.key()).toString(), key,
+                               vault->trustLevel(vault->method()->id(), peer, key) });
     }
-    auto *list = new QWidget;
-    list->setProperty("peer", selected);
-    list->setProperty("devices", devices);
-    list->setProperty("loaded", fingerprints.contains(selected));
-    auto              *layout = new QVBoxLayout(list);
-    QList<QCheckBox *> checks;
-    for (auto it = devices.begin(); it != devices.end(); ++it) {
-        const auto key   = it.value().toByteArray();
-        auto      *check = new QCheckBox(tr("Verified device %1").arg(it.key()));
-        check->setChecked(vault->trustLevel(vault->method()->id(), selected, key)
-                          == EncryptionTrustLevel::Authenticated);
-        check->setProperty("fingerprint", key);
-        checks << check;
-        layout->addWidget(check);
-        label(layout, displayKey(key));
-    }
-    if (fingerprints.contains(selected) && (!checks.isEmpty() || vault->contacts().contains(selected))) {
-        auto *save = new QPushButton(checks.isEmpty() ? tr("Forget previously verified devices for %1").arg(selected)
-                                                      : tr("Save verified devices for %1").arg(selected));
-        layout->addWidget(save);
-        save->setEnabled(!pending.contains(selected));
-        connect(save, &QPushButton::clicked, this, [this, checks, jid = selected] {
-            QList<QByteArray> keys;
-            for (const auto *check : checks)
-                if (check->isChecked())
-                    keys << check->property("fingerprint").toByteArray();
-            if (!vault->approve(jid, keys)) {
-                QMessageBox::warning(panel, tr("PQ-OMEMO"), tr("Failed to save verified devices."));
-                return;
-            }
-            refresh(jid);
-        });
-    }
-    layout->addStretch();
-    if (auto *old = scroll->takeWidget()) {
-        old->hide();
-        old->deleteLater();
-    }
-    scroll->setWidget(list);
+    // A removed device must still be revocable, even after a key change.
+    if (fingerprints.contains(peer))
+        for (const auto &key : missing)
+            result.append(Device { 0, { }, key, EncryptionTrustLevel::Authenticated });
+    return result;
+}
+
+bool PsiPqOmemo::setVerified(const QString &peer, quint32 id, const QByteArray &key, bool verified)
+{
+    if (!vault || pending.contains(peer) || key.size() != 64
+        || (id ? fingerprints.value(peer).value(QString::number(id)).toByteArray() != key : verified))
+        return false;
+    const auto method = vault->method()->id();
+    if (verified ? !vault->setTrustLevel(method, peer, key, EncryptionTrustLevel::Authenticated)
+                 : !vault->removeTrust(method, peer, key))
+        return false;
+    refresh(peer);
+    emit devicesChanged();
+    return true;
+}
+
+QString PsiPqOmemo::status(const QString &peer) const
+{
+    if (!client->isActive())
+        return tr("Connect to publish and check devices.");
+    if (pending.contains(peer))
+        return tr("Loading…");
+    if (ready.contains(peer))
+        return fingerprints.value(peer).isEmpty() ? tr("No other devices found") : tr("Devices verified");
+    return errors.value(peer);
 }

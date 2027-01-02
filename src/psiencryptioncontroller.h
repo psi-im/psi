@@ -112,7 +112,7 @@ public:
     void observeDecryption(const QString &methodId, XMPP::EncryptionJob *job);
     QString sendPolicyError(const QString &methodId, const XMPP::Jid &peer) const;
 #ifdef PSI_ENABLE_PQOMEMO
-    void managePqOmemo(QWidget *parent);
+    PsiPqOmemo *pqOmemo() const { return pqOmemo_.get(); }
 #endif
     XMPP::Jid prepareMessageRoute(const QString &methodId, const XMPP::Jid &address,
                                   XMPP::EncryptionContext &operation) const;

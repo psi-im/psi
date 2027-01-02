@@ -20,6 +20,7 @@
 #include "psicon.h"
 #include "psicontactlist.h"
 #include "psiencryptioncontroller.h"
+#include "omemodeviceview.h"
 #include "psioptions.h"
 #include "widgets/KeyTreeWidget.h"
 
@@ -129,12 +130,12 @@ QWidget *OptionsTabSecurity::widget()
     accountStatus_->setObjectName("securityAccountStatus");
     actions->addWidget(toggleOmemo_);
     actions->addWidget(deletePep_);
-#ifdef PSI_ENABLE_PQOMEMO
-    pqOmemo_ = new QPushButton(tr("PQ-OMEMO…"), w_);
-    actions->addWidget(pqOmemo_);
-    connect(pqOmemo_, &QPushButton::clicked, w_, [this] {
+#ifdef IRIS_ENABLE_OMEMO
+    manageDevices_ = new QPushButton(tr("Devices and fingerprints…"), w_);
+    actions->addWidget(manageDevices_);
+    connect(manageDevices_, &QPushButton::clicked, w_, [this] {
         if (auto *account = currentAccount())
-            account->encryptionController()->managePqOmemo(w_);
+            OmemoDeviceView::showDialog(account, account->jid(), w_);
     });
 #endif
     actions->addStretch();
@@ -660,9 +661,8 @@ void OptionsTabSecurity::refreshOmemo()
     const bool busy = supported && controller->omemoCleanupRunning();
     toggleOmemo_->setVisible(supported);
     deletePep_->setVisible(supported);
-#ifdef PSI_ENABLE_PQOMEMO
-    pqOmemo_->setVisible(supported);
-#endif
+    manageDevices_->setVisible(supported);
+    manageDevices_->setEnabled(supported && !busy);
     toggleOmemo_->setEnabled(supported && !busy);
     toggleOmemo_->setText(supported && controller->omemoEnabled() ? tr("Disable OMEMO…") : tr("Enable OMEMO"));
     deletePep_->setEnabled(supported && !busy && account->isAvailable());
