@@ -120,8 +120,9 @@ void ChangePasswordDlg::finished()
         UserAccount acc = pa->userAccount();
         acc.pass        = ui_.le_pwnew->text();
         acc.opt_pass    = !acc.pass.isEmpty();
-        pa->savePassword();
+        pa->forgetFastToken();
         pa->setUserAccount(acc);
+        pa->savePassword();
         AccountModifyDlg *amd = pa->findDialog<AccountModifyDlg *>();
         if (amd)
             amd->setPassword(acc.pass);

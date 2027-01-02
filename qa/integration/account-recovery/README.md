@@ -33,3 +33,19 @@ the transport. Prosody queues a ping during hibernation and sends another
 after the first reply.
 The event trace checks the original session, one roster request, one initial
 presence and a single response to each ping within the observation window.
+
+## FAST across restarts
+
+With a Qt 6 client built with QtKeychain and KWallet6 support, run
+`python3 -B qa/integration/account-recovery/restart.py --psi build/psi/psi`.
+This manual test needs dbus-run-session, Python D-Bus bindings and PyGObject.
+It starts a private session bus and an in-memory KWallet test service.
+Four separate client processes share a disposable profile and server.
+The first requests a token, the second authenticates with it, the third
+falls back to a password after revocation and the fourth uses the replacement.
+The test also checks that the revoked entry was removed from the wallet.
+
+Psi stores FAST credentials in a separate system keychain entry scoped to the
+account UUID and bare JID. Password authentication must have a saved password
+before Psi persists a newly issued token. Without an enabled keychain the
+stream can still use an in-memory token for SM recovery.

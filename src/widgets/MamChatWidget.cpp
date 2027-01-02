@@ -418,7 +418,8 @@ private:
 
 MamChatWidget::~MamChatWidget() = default;
 
-MamChatWidget::MamChatWidget(QWidget *parent) : Mattermost::LongListWidget(parent)
+MamChatWidget::MamChatWidget(QWidget *parent)
+    : Mattermost::LongListWidget(parent, [this](int index) { return estimatedItemHeight(index); })
 {
     // Native chat logs should meet the splitter edge without the default
     // QAbstractScrollArea frame, in both private and group conversations.

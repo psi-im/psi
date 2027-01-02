@@ -101,7 +101,8 @@ private:
 class TestLongListWidget : public Mattermost::LongListWidget
 {
 public:
-    explicit TestLongListWidget(QWidget* parent = nullptr) : LongListWidget(parent)
+    explicit TestLongListWidget(QWidget* parent = nullptr, std::function<int(int)> estimate = {})
+        : LongListWidget(parent, std::move(estimate))
     {
         setViewportResidencyEnabled(true);
         setResizeAnchor(ResizeAnchor::Center);
@@ -213,6 +214,40 @@ private slots:
                 QVERIFY(!list.isAtEnd());
             }
         }
+    }
+
+    void estimatesFollowStructuralChangesAndRespectMeasurements()
+    {
+        QVector<int> estimates{30, 40, 50};
+        QVector<int> lookups;
+        TestLongListWidget list(nullptr, [&](int index) {
+            lookups.append(index);
+            return estimates.at(index);
+        });
+        list.resize(400, 300);
+        list.setItemCount(3);
+        QCOMPARE(list.contentHeight(), qint64(120));
+        list.setFactoryHeight(1, 90);
+        list.setRangeAvailable(1, 1);
+        list.show();
+        settleEvents();
+        QVERIFY(list.itemWidget(1));
+        QCOMPARE(list.contentHeight(), qint64(170));
+
+        lookups.clear();
+        estimates.append(60);
+        list.insertItems(3, 1);
+        QCOMPARE(lookups, QVector<int>{3});
+        QCOMPARE(list.contentHeight(), qint64(230));
+
+        estimates.prepend(20);
+        list.insertItems(0, 1);
+        QCOMPARE(list.contentHeight(), qint64(250));
+        estimates[2] = 45;
+        list.setDefaultItemHeight(72);
+        QCOMPARE(list.contentHeight(), qint64(250));
+        list.setRangeAvailable(2, 2, false);
+        QCOMPARE(list.contentHeight(), qint64(205));
     }
 
     void payloadEvictionPreservesMeasuredHeight()
@@ -2092,6 +2127,36 @@ private slots:
         QVERIFY(concrete.contains(visible.first));
         QVERIFY(concrete.contains(visible.last));
         QVERIFY(visible.contains(9999));
+    }
+
+    void wheelLineTracksLiveFontInsteadOfRowHeight()
+    {
+        const int lines = QApplication::wheelScrollLines();
+        const auto restore = qScopeGuard([lines] { QApplication::setWheelScrollLines(lines); });
+        QApplication::setWheelScrollLines(3);
+        TestLongListWidget list;
+        list.resize(420, 360);
+        list.setFactoryHeight(0, 3000);
+        list.setItemCount(1);
+        list.setRangeAvailable(0, 0);
+        list.show();
+        list.scrollToIndex(0, Mattermost::LongListWidget::Alignment::Top);
+        settleEvents();
+        auto* bar = list.verticalScrollBar();
+        QVERIFY(bar->maximum() > 2000);
+        for (int estimate : {60, 600}) {
+            list.setDefaultItemHeight(estimate);
+            for (int pixels : {14, 26}) {
+                QFont font = list.font();
+                font.setPixelSize(pixels);
+                list.setFont(font);
+                const int before = bar->value();
+                QWheelEvent pulse(QPointF(5, 5), QPointF(5, 5), QPoint(), QPoint(0, -120),
+                                  Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+                QApplication::sendEvent(list.viewport(), &pulse);
+                QCOMPARE(bar->value() - before, 3 * list.fontMetrics().lineSpacing());
+            }
+        }
     }
 
     void wheelNotchNormalizesMouseAndTouchpad()
