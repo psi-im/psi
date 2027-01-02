@@ -67,8 +67,6 @@ public:
                           EncryptionOptions encryption = {}, ChatEditProxy *composer = nullptr);
     ~FileShareDlg();
 
-    static void shareFiles(PsiAccount *acc, const XMPP::Jid &myJid, const XMPP::Jid &recipient, const Callback &callback, QWidget *parent,
-                           EncryptionOptions encryption = {}, ChatEditProxy *composer = nullptr);
     static void shareFiles(PsiAccount *acc, const XMPP::Jid &myJid, const XMPP::Jid &recipient, const QMimeData *data, const Callback &callback,
                            QWidget *parent, EncryptionOptions encryption = {}, ChatEditProxy *composer = nullptr);
 protected:

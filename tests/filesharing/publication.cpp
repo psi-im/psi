@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "filesharingpublication.h"
 #include "aesgcmurl.h"
+#include "forwardselection.h"
 #include <QFile>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
@@ -409,6 +410,78 @@ private slots:
         for (const auto &source : publication.sources())
             QVERIFY(source.startsWith("https://"));
     }
+    void cancellingCopyReleasesBudgetWithoutStartingUpload()
+    {
+        PublicationFixture f;
+        QVERIFY(f.init());
+        ForwardFile file;
+        file.name = "approved.txt";
+        file.size = 7;
+        file.sha256 = f.file.hash(Hash::Sha256).data();
+        auto dir = std::make_shared<QTemporaryDir>();
+        const auto path = dir->path();
+        MediaDownloadPolicy::DownloadBudget budget;
+        {
+            QObject owner;
+            FileSharingPublication::publishCopy(&f.client, file, f.path(), dir, budget.reserve(&owner, 7, 0, path),
+                &owner, [] { return true; }, [](const Reference &, const QString &) { QFAIL("Cancelled copy completed"); });
+        }
+        dir.reset();
+        QTRY_VERIFY(!QFileInfo::exists(path));
+        QVERIFY(budget.activeOutputs().isEmpty());
+        QVERIFY(f.nam.requests.isEmpty());
+        QVERIFY(f.request("request").isNull());
+        QVERIFY(QFileInfo::exists(f.path()));
+    }
+
+    void forwardCopy_data()
+    {
+        QTest::addColumn<bool>("change");
+        QTest::newRow("fresh") << false;
+        QTest::newRow("edited-during-upload") << true;
+    }
+
+    void forwardCopy()
+    {
+        QFETCH(bool, change);
+        PublicationFixture f;
+        QVERIFY(f.init());
+        ForwardFile file;
+        file.name = "approved.txt";
+        file.mime = "text/plain";
+        file.size = 7;
+        file.sha256 = f.file.hash(Hash::Sha256).data();
+        auto dir = std::make_shared<QTemporaryDir>();
+        const auto path = dir->path();
+        MediaDownloadPolicy::DownloadBudget budget;
+        QObject owner;
+        bool current = true;
+        bool done = false;
+        Reference sent;
+        FileSharingPublication::publishCopy(&f.client, file, f.path(), dir, budget.reserve(&owner, 7, 0, path),
+            &owner, [&] { return current; }, [&](const Reference &ref, const QString &) {
+                sent = ref;
+                done = true;
+            });
+        dir.reset();
+        uploadSlot(f);
+        QVERIFY(f.request("pubsub").isNull());
+        QCOMPARE(f.nam.requests.size(), 1);
+        QVERIFY(!done);
+        current = !change;
+        f.nam.requests.last()->complete(201);
+        QTRY_VERIFY(done);
+        QCOMPARE(sent.isValid(), !change);
+        if (!change) {
+            QCOMPARE(sent.mediaSharing().file.name(), file.name);
+            QCOMPARE(sent.mediaSharing().sources, QStringList { "https://download.example.test/new/file.txt" });
+            QCOMPARE(sent.mediaSharing().file.hash(Hash::Sha256).data(), file.sha256);
+        }
+        QTRY_VERIFY(!QFileInfo::exists(path));
+        QVERIFY(budget.activeOutputs().isEmpty());
+        QVERIFY(QFileInfo::exists(f.path()));
+    }
+
     void noUploadService()
     {
         PublicationFixture f;

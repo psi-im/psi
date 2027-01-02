@@ -4,7 +4,14 @@
 #include <QDateTime>
 #include <QMetaType>
 #include <QString>
+#include <QSharedPointer>
 #include <functional>
+
+struct ForwardFile {
+    QString name, mime, caption;
+    QByteArray sha256, sha1;
+    quint64 size = 0;
+};
 
 // The callback identifies a single revision in its original timeline. Never
 // serialize it or look up a replacement by the (non-unique) wire ID.
@@ -17,5 +24,6 @@ struct ForwardSelection {
     std::function<bool()> current;
     bool unstyled = false;
     QByteArray styles;
+    QSharedPointer<const ForwardFile> file;
 };
 Q_DECLARE_METATYPE(ForwardSelection)

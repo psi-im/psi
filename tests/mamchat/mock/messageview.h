@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #pragma once
 #include "chatreply.h"
+#include "forwardselection.h"
 #include "messagestate.h"
 
 // Test-only MessageView contract. Keeps this widget test independent from
@@ -120,13 +121,16 @@ public:
     void             setText(const QString &text) { body_ = text; }
     void             setPlainText(const QString &body) { body_ = body; }
     QByteArray forwardStyles() const { return {}; }
+    QSharedPointer<const ForwardFile> file_;
+    QSharedPointer<const ForwardFile> forwardFile() const { return file_; }
     QString forwardSource_;
     const QString &forwardSource() const { return forwardSource_; }
     void setForwardSource(const QString &source) { forwardSource_ = source; }
     void discardHistoryPayload()
-    { forwardSource_.clear(); body_.clear(); userText_.clear(); reply_ = {}; forwarded_ = {}; replyBody_.clear(); hasReplyFallback_ = false; }
+    { file_.clear(); forwardSource_.clear(); body_.clear(); userText_.clear(); reply_ = {}; forwarded_ = {}; replyBody_.clear(); hasReplyFallback_ = false; }
     void restoreHistoryPayload(const MessageView &source)
     {
+        file_ = source.file_;
         forwardSource_ = source.forwardSource_;
         body_ = source.body_; userText_ = source.userText_; reply_ = source.reply_; forwarded_ = source.forwarded_;
         replyBody_ = source.replyBody_; hasReplyFallback_ = source.hasReplyFallback_;

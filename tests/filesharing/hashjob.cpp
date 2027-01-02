@@ -44,6 +44,41 @@ private slots:
         }
     }
 
+    void forwardSnapshotIsIndependentAndVerified()
+    {
+        QTemporaryDir dir;
+        const QByteArray bytes(300000, 'x');
+        QFile source(dir.filePath("original"));
+        QVERIFY(source.open(QIODevice::WriteOnly));
+        QCOMPARE(source.write(bytes), qint64(bytes.size()));
+        source.close();
+        const auto hash = XMPP::Hash::from(XMPP::Hash::Sha256, bytes);
+        const auto wrong = XMPP::Hash::from(XMPP::Hash::Sha1, QByteArray("other"));
+        for (int i = 0; i < 4; ++i) {
+            auto stage = std::make_shared<QTemporaryDir>(dir.filePath("stage-XXXXXX"));
+            QList<XMPP::Hash> expected { hash };
+            if (i == 1)
+                expected.append(wrong);
+            if (i == 2)
+                expected.clear();
+            QString result;
+            bool done = false;
+            FileSharingFileJob::prepareCopy(source.fileName(), stage, bytes.size() + (i == 0), expected, this,
+                                             [&](QString path) { result = path; done = true; });
+            QTRY_VERIFY(done);
+            QCOMPARE(!result.isEmpty(), i == 3);
+            if (!result.isEmpty()) {
+                QVERIFY(source.remove());
+                QFile copy(result);
+                QVERIFY(copy.open(QIODevice::ReadOnly));
+                QCOMPARE(copy.readAll(), bytes);
+            }
+            const auto path = stage->path();
+            stage.reset();
+            QTRY_VERIFY(!QFileInfo::exists(path));
+        }
+    }
+
     void publicationHashesCoverAllChunks()
     {
         QBuffer source;

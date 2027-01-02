@@ -531,22 +531,16 @@ void FileShareDlg::finish(bool confirmed)
     }
 }
 
-void FileShareDlg::shareFiles(PsiAccount *acc, const XMPP::Jid &myJid, const XMPP::Jid &recipient, const Callback &callback, QWidget *parent,
-                             EncryptionOptions encryption, ChatEditProxy *composer)
-{
-    QStringList files  = FileUtil::getOpenFileNames(parent, FileShareDlg::tr("Share Files — Open Files"));
-    auto        itList = acc->psi()->fileSharingManager()->fromFilesList(files, acc);
-    if (!itList.count())
-        return;
-
-    auto dlg = new FileShareDlg(acc, myJid, recipient, itList, callback, parent, encryption, composer);
-    dlg->show();
-}
-
 void FileShareDlg::shareFiles(PsiAccount *acc, const XMPP::Jid &myJid, const XMPP::Jid &recipient, const QMimeData *data, const Callback &callback,
                               QWidget *parent, EncryptionOptions encryption, ChatEditProxy *composer)
 {
-    auto items = acc->psi()->fileSharingManager()->createFromMimeData(data, acc);
+    QPointer<PsiAccount> guard(acc);
+    QPointer<QWidget> window(parent);
+    const auto files = data ? QStringList() : FileUtil::getOpenFileNames(parent, tr("Share Files — Open Files"));
+    if (!guard || !window)
+        return;
+    auto *manager = acc->psi()->fileSharingManager();
+    auto items = data ? manager->createFromMimeData(data, acc) : manager->fromFilesList(files, acc);
     if (items.isEmpty())
         return;
     auto dlg = new FileShareDlg(acc, myJid, recipient, items, callback, parent, encryption, composer);
