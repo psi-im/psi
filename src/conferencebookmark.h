@@ -47,6 +47,8 @@ public:
     void             setAutoJoin(JoinType type);
     const QString   &nick() const;
     const QString   &password() const;
+    bool             keepOnline() const { return keepOnline_; }
+    void             setKeepOnline(bool enabled) { keepOnline_ = enabled; }
     bool             storeHistory() const { return storeHistory_; }
     void             setStoreHistory(bool enabled) { storeHistory_ = enabled; }
 
@@ -64,6 +66,7 @@ private:
     QString   nick_;
     QString   password_;
     // Local presentation preference; deliberately excluded from bookmark XML.
+    bool      keepOnline_ = false;
     bool      storeHistory_ = false;
 };
 

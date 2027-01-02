@@ -21,6 +21,7 @@
 
 #include "bookmarkmanager.h"
 #include "fileutil.h"
+#include "historydlg.h"
 #include "iconset.h"
 #include "psiaccount.h"
 
@@ -57,12 +58,17 @@ BookmarkManageDlg::BookmarkManageDlg(PsiAccount *account) : QDialog(), account_(
     editButton_      = new QPushButton(tr("E&dit"), this);
     removeButton_    = new QPushButton(tr("&Remove"), this);
     auto *sortButton = new QPushButton(tr("A–Z"), this);
+    archiveButton_   = new QPushButton(tr("Read &archive"), this);
+    archiveButton_->setObjectName(QStringLiteral("readRoomArchive"));
+    archiveButton_->setToolTip(tr("Read the server archive without joining or requesting the participant list."));
+    connect(archiveButton_, &QPushButton::clicked, this, [this] { HistoryDlg::openRoomArchive(account_, jid()); });
     joinButton_      = new QPushButton(tr("&Join"), this);
     ui_.bookmarkActions->addWidget(addButton);
     ui_.bookmarkActions->addWidget(editButton_);
     ui_.bookmarkActions->addWidget(removeButton_);
     ui_.bookmarkActions->addWidget(sortButton);
     ui_.bookmarkActions->addStretch();
+    ui_.bookmarkActions->addWidget(archiveButton_);
     ui_.bookmarkActions->addWidget(joinButton_);
 
     connect(addButton, &QPushButton::clicked, this, &BookmarkManageDlg::addBookmark);
@@ -96,6 +102,7 @@ BookmarkManageDlg::BookmarkManageDlg(PsiAccount *account) : QDialog(), account_(
     connect(ui_.nickname, SIGNAL(textEdited(const QString &)), SLOT(updateCurrentItem()));
     connect(ui_.password, SIGNAL(textEdited(const QString &)), SLOT(updateCurrentItem()));
     connect(ui_.autoJoin, SIGNAL(activated(int)), SLOT(updateCurrentItem()));
+    connect(ui_.keepOnline, &QCheckBox::clicked, this, &BookmarkManageDlg::updateCurrentItem);
     connect(ui_.storeHistory, &QCheckBox::clicked, this, &BookmarkManageDlg::updateCurrentItem);
 
     loadBookmarks();
@@ -133,6 +140,7 @@ void BookmarkManageDlg::loadBookmarks()
         item->setData(QVariant(c.autoJoin()), AutoJoinRole);
         item->setData(QVariant(c.nick()), NickRole);
         item->setData(QVariant(c.password()), PasswordRole);
+        item->setData(c.keepOnline(), KeepOnlineRole);
         item->setData(c.storeHistory(), StoreHistoryRole);
         appendItem(item);
     }
@@ -143,6 +151,7 @@ ConferenceBookmark BookmarkManageDlg::bookmarkFor(const QModelIndex &index) cons
     ConferenceBookmark bookmark(index.data(MucNameRole).toString(), index.data(JidRole).toString(),
                                 ConferenceBookmark::JoinType(index.data(AutoJoinRole).toInt()),
                                 index.data(NickRole).toString(), index.data(PasswordRole).toString());
+    bookmark.setKeepOnline(index.data(KeepOnlineRole).toBool());
     bookmark.setStoreHistory(index.data(StoreHistoryRole).toBool());
     return bookmark;
 }
@@ -242,9 +251,11 @@ void BookmarkManageDlg::showCurrentBookmark()
     ui_.password->setText(current.data(PasswordRole).toString());
     ui_.password->setCursorPosition(0);
     ui_.autoJoin->setCurrentIndex(current.data(AutoJoinRole).toInt());
+    ui_.keepOnline->setChecked(current.data(KeepOnlineRole).toBool());
     ui_.storeHistory->setChecked(current.data(StoreHistoryRole).toBool());
     QList<QWidget *> editors;
-    editors << ui_.mucName << ui_.host << ui_.room << ui_.nickname << ui_.password << ui_.autoJoin << ui_.storeHistory;
+    editors << ui_.mucName << ui_.host << ui_.room << ui_.nickname << ui_.password << ui_.autoJoin << ui_.storeHistory
+            << ui_.keepOnline;
     for (QWidget *w : std::as_const(editors)) {
         w->setEnabled(current.isValid());
     }
@@ -258,6 +269,7 @@ XMPP::Jid BookmarkManageDlg::jid() const { return XMPP::Jid(ui_.room->text(), ui
 
 void BookmarkManageDlg::updateJoinButton()
 {
+    archiveButton_->setEnabled(currentIndex().isValid() && account_->bookmarkManager()->isBookmarked(jid()));
     joinButton_->setEnabled(currentIndex().isValid() && !jid().domain().isEmpty()
                             && !jid().node().isEmpty() && !ui_.nickname->text().isEmpty());
 }
@@ -274,6 +286,7 @@ void BookmarkManageDlg::updateCurrentItem()
         item->setData(QVariant(ui_.autoJoin->currentIndex()), AutoJoinRole);
         item->setData(QVariant(ui_.nickname->text()), NickRole);
         item->setData(QVariant(ui_.password->text()), PasswordRole);
+        item->setData(ui_.keepOnline->isChecked(), KeepOnlineRole);
         item->setData(ui_.storeHistory->isChecked(), StoreHistoryRole);
     }
 }

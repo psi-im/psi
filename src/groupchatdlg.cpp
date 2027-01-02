@@ -27,6 +27,7 @@
 #include "avatars.h"
 #include "avcall/avcall.h"
 #include "bookmarkmanager.h"
+#include "contactsettings.h"
 #include "chatmediaviewersource.h"
 #include "chatviewcommon.h"
 #include "coloropt.h"
@@ -1000,6 +1001,10 @@ GCMainDlg::GCMainDlg(PsiAccount *pa, const Jid &j, TabManager *tabManager) :
     d->mucNameSource       = Private::TitleNone;
     account()->dialogRegister(this, jid());
     connect(account(), SIGNAL(updatedActivity()), SLOT(pa_updatedActivity()));
+    connect(account()->contactSettings(), &ContactSettings::roomPresenceChanged, this, [this](const QString &bare) {
+        if (bare == this->jid().bare() && d->state == Private::Connected && this->account()->isAvailable())
+            pa_updatedActivity();
+    });
     d->mucManager = new MUCManager(account()->client(), jid());
 
     d->pending    = 0;
@@ -1287,6 +1292,15 @@ GCMainDlg::GCMainDlg(PsiAccount *pa, const Jid &j, TabManager *tabManager) :
 
     BookmarkManager *bm = account()->bookmarkManager();
     updateBookmarkIcon();
+    connect(bm, &BookmarkManager::onlineBookmarkRemoved, this, [this](const Jid &room) {
+        if (!this->jid().compare(room, false))
+            return;
+        d->selfPingIdle_.stop();
+        goForcedLeave();
+        d->state = Private::ForcedLeave;
+        // Keep drafts and scrollback intact, but never rejoin on reconnect.
+        ui_.pb_rejoin->setVisible(true);
+    });
     connect(bm, SIGNAL(availabilityChanged()), SLOT(updateBookmarkIcon()));
     connect(bm, SIGNAL(conferencesChanged(QList<ConferenceBookmark>)), SLOT(updateBookmarkIcon()));
     connect(bm, SIGNAL(conferencesChanged(QList<ConferenceBookmark>)), SLOT(updateMucName()));
@@ -1556,10 +1570,15 @@ void GCMainDlg::scrollDown()
     nativeTimeline_->verticalScrollBar()->triggerAction(QAbstractSlider::SliderPageStepAdd);
 }
 
+bool GCMainDlg::hideOnClose() const
+{
+    return !d->forceQuit && (PsiOptions::instance()->getOption("options.ui.muc.hide-when-closing").toBool()
+        || (d->state != Private::ForcedLeave && account()->contactSettings()->keepRoomOnline(jid().bare())));
+}
+
 void GCMainDlg::closeEvent(QCloseEvent *e)
 {
-    if (!d->forceQuit && PsiOptions::instance()->getOption("options.ui.muc.hide-when-closing").toBool()
-        && !isTabbed()) {
+    if (hideOnClose() && !isTabbed()) {
         hide();
         e->ignore();
         return;
@@ -2072,6 +2091,10 @@ void GCMainDlg::doBookmarkAt(const QPoint &globalPos)
     QFormLayout *formLayout = new QFormLayout;
     QLineEdit   *txtName    = new QLineEdit;
     QLineEdit   *txtNick    = new QLineEdit;
+    auto *keepOnline = new QCheckBox(tr("Stay online in this room while connected"), dlg);
+    keepOnline->setChecked(b.keepOnline());
+    keepOnline->setToolTip(tr("After joining, show Online instead of your account status and hide the room when closed. "
+                              "Choose Leave to exit. Applies only on this device."));
     auto *storeHistory = new QCheckBox(tr("Keep local message history"), dlg);
     storeHistory->setChecked(b.storeHistory());
     storeHistory->setToolTip(tr("Store this room's messages on this device when account history logging is enabled."));
@@ -2092,12 +2115,15 @@ void GCMainDlg::doBookmarkAt(const QPoint &globalPos)
     formLayout->addRow(tr("N&ick:"), txtNick);
     formLayout->addRow(tr("&Auto join:"), cbAutoJoin);
     formLayout->addRow(storeHistory);
+    formLayout->addRow(keepOnline);
     layout->addLayout(formLayout);
     layout->addLayout(blayout);
     dlg->setMinimumWidth(300);
-    dlg->connect(saveBtn, &QPushButton::clicked, this, [menu, txtName, txtNick, cbAutoJoin, storeHistory, this](bool) {
+    dlg->connect(saveBtn, &QPushButton::clicked, this,
+                 [menu, txtName, txtNick, cbAutoJoin, storeHistory, keepOnline, this](bool) {
         ConferenceBookmark conf(txtName->text(), jid(), ConferenceBookmark::JoinType(cbAutoJoin->currentIndex()),
                                 txtNick->text(), d->password);
+        conf.setKeepOnline(keepOnline->isChecked());
         conf.setStoreHistory(storeHistory->isChecked());
 
         auto bm = account()->bookmarkManager();
@@ -2126,6 +2152,9 @@ void GCMainDlg::doBookmarkAt(const QPoint &globalPos)
     });
 
     menu->addAction(wa);
+    auto *manage = menu->addAction(tr("Manage Bookmarks"));
+    manage->setObjectName(QStringLiteral("manageRoomBookmarks"));
+    connect(manage, &QAction::triggered, account(), &PsiAccount::actionManageBookmarks);
     menu->popup(globalPos - QPoint(menu->sizeHint().width(), 0));
 }
 

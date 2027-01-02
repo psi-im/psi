@@ -51,6 +51,7 @@ public:
     virtual const QString &getDisplayName() const;
 
     virtual bool readyToHide();
+    virtual bool hideOnClose() const { return false; }
     TabDlg      *getManagingTabDlg();
 
     bool isTabbed();

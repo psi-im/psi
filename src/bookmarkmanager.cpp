@@ -88,8 +88,13 @@ BookmarkManager::BookmarkManager(PsiAccount *account) : QObject(account), d(std:
     });
     connect(d->protocol, &XMPP::BookmarksManager::conferenceRemoved, this,
             [this](const XMPP::Jid &room, XMPP::BookmarksManager::ChangeSource source) {
-        if (source == XMPP::BookmarksManager::ChangeSource::Push)
+        if (source == XMPP::BookmarksManager::ChangeSource::Push) {
+            if (d->account->contactSettings()->keepRoomOnline(room.bare())) {
+                emit onlineBookmarkRemoved(room);
+                d->account->contactSettings()->setKeepRoomOnline(room.bare(), false);
+            }
             emit remoteConferenceChanged(room, false, true);
+        }
     });
     d->protocol->setOnline(account->isAvailable());
 }
@@ -141,6 +146,7 @@ void BookmarkManager::syncConferences()
             bookmark.setAutoJoin(ConferenceBookmark::OnlyThisComputer);
         else if (policy == ContactSettings::AutoJoin::ExceptHere)
             bookmark.setAutoJoin(ConferenceBookmark::ExceptThisComputer);
+        bookmark.setKeepOnline(settings->keepRoomOnline(native.room().bare()));
         bookmark.setStoreHistory(d->account->mucHistoryEnabled(native.room()));
         rooms.append(bookmark);
     }
@@ -176,6 +182,10 @@ void BookmarkManager::updateLocalPreferences(const QList<ConferenceBookmark> &ba
                 policy = Join::ExceptHere;
             changed |= settings->setBookmark(id, policy, room.nick());
         }
+        if (prev == old.cend() || prev->keepOnline() != room.keepOnline()) {
+            changed |= settings->keepRoomOnline(id) != room.keepOnline();
+            settings->setKeepRoomOnline(id, room.keepOnline());
+        }
         if (prev == old.cend() || prev->storeHistory() != room.storeHistory()) {
             changed |= settings->historyEnabled(id) != room.storeHistory();
             settings->setHistoryEnabled(id, room.storeHistory());
@@ -185,6 +195,11 @@ void BookmarkManager::updateLocalPreferences(const QList<ConferenceBookmark> &ba
         const auto id = room.jid().bare();
         if (!requested.contains(id)) {
             changed |= settings->setBookmark(id, Join::Server);
+            if (settings->keepRoomOnline(id)) {
+                emit onlineBookmarkRemoved(room.jid());
+                settings->setKeepRoomOnline(id, false);
+                changed = true;
+            }
             changed |= settings->historyEnabled(id);
             settings->setHistoryEnabled(id, false);
         }

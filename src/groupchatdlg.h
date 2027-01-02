@@ -85,6 +85,7 @@ public:
     PsiAccount *account() const;
 
     void leave();
+    bool hideOnClose() const override;
 
     void             error(int, const QString &);
     void             gcSelfPresence(const Status &s);

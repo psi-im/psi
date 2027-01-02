@@ -50,6 +50,8 @@ public:
 
     bool alwaysVisible(const QString &bare) const { return visible_.contains(bare); }
     void setAlwaysVisible(const QString &bare, bool visible);
+    bool keepRoomOnline(const QString &room) const { return onlineRooms_.contains(room); }
+    void setKeepRoomOnline(const QString &room, bool enabled);
     bool historyEnabled(const QString &room) const { return history_.contains(room); }
     void setHistoryEnabled(const QString &room, bool enabled);
     std::optional<QString> encryptionMethod(const QString &bare) const;
@@ -77,6 +79,7 @@ public:
     void discardAccount();
 
 signals:
+    void roomPresenceChanged(const QString &room);
     void rttSharingChanged(const QString &bare);
     void changed(const QString &owner, const QString &key, const QString &bare);
     void writeFailed(const QString &error);
@@ -106,7 +109,7 @@ private:
     bool accountImported_ = false;
     bool omemoImported_ = false;
     bool readFailed_ = false;
-    QSet<QString> visible_, history_;
+    QSet<QString> visible_, history_, onlineRooms_;
     QHash<QString, QString> methods_;
     QHash<QString, quint8> pgp_, omemo_;
     QString file_;

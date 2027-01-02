@@ -19,6 +19,7 @@ const QString visibleKey = QStringLiteral("roster.always-visible");
 const QString bookmarkKey = QStringLiteral("muc.autojoin");
 const QString bookmarkMarker = QStringLiteral("import.bookmarks-v1");
 const QString directHistoryKey = QStringLiteral("chat.store-history");
+const QString onlineKey = QStringLiteral("muc.keep-online");
 const QString historyKey = QStringLiteral("muc.store-history");
 const QString methodKey = QStringLiteral("encryption.method");
 const QString pgpKey = QStringLiteral("legacy.pgp");
@@ -146,6 +147,8 @@ void ContactSettings::load()
                 visible_.insert(bare);
             else if (column.second == directHistoryKey && entry.value.userType() == QMetaType::Bool)
                 directHistory_.insert(bare, entry.value.toBool() ? History::Always : History::Never);
+            else if (column.second == onlineKey && entry.value.userType() == QMetaType::Bool && entry.value.toBool())
+                onlineRooms_.insert(bare);
             else if (column.second == historyKey)
                 history_.insert(bare);
             else if (column.second == methodKey)
@@ -252,6 +255,14 @@ void ContactSettings::setHistory(const QString &bare, History policy)
         entry = { policy == History::Always, Life::Persistent };
     }
     record({ { QStringLiteral(""), directHistoryKey }, bare }, entry);
+}
+
+void ContactSettings::setKeepRoomOnline(const QString &room, bool enabled)
+{
+    if (room.isEmpty() || keepRoomOnline(room) == enabled)
+        return;
+    setFlag(onlineRooms_, onlineKey, room, enabled, Life::Persistent);
+    emit roomPresenceChanged(room);
 }
 
 void ContactSettings::setHistoryEnabled(const QString &room, bool enabled)

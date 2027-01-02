@@ -62,3 +62,28 @@ Both cold and cached openings are exercised. No index adapter is required.
 ### XEP-0490 MUC synchronization
 
 `mds_runtime.py` uses the same real Psi and offscreen probe, two accounts and two resources of the reader account. It checks publication of the room-issued stanza ID, partial and complete remote reads while inactive, and stale/unknown cursor rejection. Start the stock MUC Prosody fixture, register `user01` / `ci-pass-01` and `user02` / `ci-pass-02`, then run `python3 mds_runtime.py --psi /path/to/psi --probe /path/to/probe-build --output mds-runtime`. The output directory must not exist. No XEP-0333 markable marker or server-assist module is required.
+
+## Client-only bookmarked rooms
+
+Use the same stock MUC server, register a second user and build the Qt probe
+matching the client. No custom Prosody module is needed.
+
+```sh
+docker exec mam-native prosodyctl register user02 localhost ci-pass-02
+cmake -S qa/integration/mam-live/probe -B build/room-probe -DQT_DEFAULT_MAJOR_VERSION=6
+cmake --build build/room-probe
+python3 qa/integration/mam-live/room_bookmarks.py --port 55323 \
+    --psi build/qt6_Debug/psi/psi --probe build/room-probe
+```
+
+The test uses two rooms and two launches of Psi. It changes the local setting
+through the bookmark editor, reads the other room's server archive, closes the
+joined window and checks the observed presence on a separate XMPP stream.
+The next login checks persistence. Disconnecting must still end membership.
+
+In **Manage Bookmarks**, use **On demand** and **Read archive** for rooms
+whose participant lists should not be loaded at login. The server must allow
+MAM access outside the room. For a room that should remain joined, enable
+autojoin and **Stay online in this room while connected**. Closing hides it.
+Deleting a pinned bookmark leaves that room. Explicit Leave, server removal and disconnect still apply. This device-local
+choice never enters bookmark XML and does not override Invisible or Offline.

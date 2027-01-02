@@ -129,6 +129,7 @@ class HistoryDlg : public AdvancedWidget<QDialog> {
 public:
     HistoryDlg(const XMPP::Jid &, PsiAccount *);
     virtual ~HistoryDlg();
+    static void openRoomArchive(PsiAccount *account, const XMPP::Jid &room);
 
 private slots:
     void openSelectedContact();
