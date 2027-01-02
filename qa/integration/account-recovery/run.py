@@ -106,7 +106,8 @@ def expected(mode):
     return events + ["resumed", "queued-reply", "live-reply", "done"]
 
 
-def run(psi, root, mode):
+@contextmanager
+def start_server(root, mode):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -122,6 +123,11 @@ def run(psi, root, mode):
                 if server.poll() is not None or time.monotonic() > deadline:
                     raise RuntimeError("Prosody failed to start")
                 time.sleep(.1)
+        yield server, log
+
+
+def run(psi, root, mode):
+    with start_server(root, mode) as (server, log):
         env = dict(os.environ, PSIDATADIR=str(root), QT_QPA_PLATFORM="offscreen", HOME=str(root))
         with running([psi, "--profile=recovery"], root / "psi.log", env=env) as client:
             deadline = time.monotonic() + 55
