@@ -47,6 +47,7 @@ signals:
     void conferencesChanged(const QList<ConferenceBookmark> &);
     void bookmarksSaved();
     void syncError(const QString &message);
+    void onlineBookmarkRemoved(const XMPP::Jid &room);
     void remoteConferenceChanged(const XMPP::Jid &room, bool autoJoin, bool removed);
 
 private:

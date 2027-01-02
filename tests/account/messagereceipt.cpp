@@ -1071,6 +1071,20 @@ private slots:
         QCOMPARE(joins.size(), 1);
     }
 
+    void roomPresenceIsLocalAndIndependentOfAutoJoin()
+    {
+        ConferenceBookmark bookmark("Room", Jid("room@conference.example.test"), ConferenceBookmark::Never);
+        auto pinned = bookmark;
+        pinned.setKeepOnline(true);
+        QVERIFY(!(pinned == bookmark));
+        QVERIFY(!pinned.needJoin());
+        QDomDocument document;
+        const auto xml = pinned.toXml(document);
+        QVERIFY(ConferenceBookmark(xml) == bookmark);
+        pinned.fromXml(xml);
+        QVERIFY(!pinned.keepOnline());
+    }
+
     void bookmarkHistoryIsLocalAndOffByDefault()
     {
         ConferenceBookmark bookmark(QStringLiteral("Room"), Jid("room@conference.example.test"),

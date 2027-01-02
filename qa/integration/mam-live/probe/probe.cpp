@@ -5,6 +5,8 @@
 #include <QApplication>
 #include <QAction>
 #include <QLabel>
+#include <QListView>
+#include <QCheckBox>
 #include <QContextMenuEvent>
 #include <QMenu>
 #include <QPushButton>
@@ -470,8 +472,89 @@ private:
                                  .arg(command).arg(area != nullptr).arg(model, queues, heap);
     }
 
+    void roomBookmarks()
+    {
+        if (phase_ == 5 && QFile::exists(qEnvironmentVariable("MUC_REMOVE_FILE"))) {
+            phase_ = 6;
+            if (!room_ || !QMetaObject::invokeMethod(room_, "doBookmark"))
+                qFatal("Cannot reopen the hidden room's bookmark");
+            return;
+        }
+        for (auto *w : QApplication::topLevelWidgets()) {
+            if (phase_ == 0 && w->inherits("GCMainDlg") && w->isVisible()) {
+                auto *composer = w->findChild<QWidget *>("mle");
+                if (!composer || !composer->isEnabled())
+                    continue;
+                room_ = w;
+                phase_ = 1;
+                if (!QMetaObject::invokeMethod(w, "doBookmark"))
+                    qFatal("Cannot edit bookmark");
+                return;
+            }
+            if ((phase_ == 1 || phase_ == 6) && w->isVisible() && w->inherits("QMenu")) {
+                auto *manage = w->findChild<QAction *>("manageRoomBookmarks");
+                if (!manage)
+                    continue;
+                ++phase_;
+                manage->trigger();
+                w->close();
+                return;
+            }
+            if ((phase_ == 2 || phase_ == 7) && w->inherits("BookmarkManageDlg") && w->isVisible()) {
+                auto *list = w->findChild<QListView *>("listView");
+                const auto select = [list](const QString &text) {
+                    auto *model = list->model();
+                    const auto found = model->match(model->index(0, 0), Qt::DisplayRole, text, 1, Qt::MatchExactly);
+                    if (found.isEmpty())
+                        qFatal("Missing room bookmark");
+                    list->setCurrentIndex(found.front());
+                };
+                select(QStringLiteral("Pinned"));
+                if (phase_ == 7) {
+                    phase_ = 8;
+                    if (!QMetaObject::invokeMethod(w, "removeBookmark") || !QMetaObject::invokeMethod(w, "accept"))
+                        qFatal("Could not remove bookmarked room");
+                    return;
+                }
+                auto *online = w->findChild<QCheckBox *>("keepOnline");
+                if (online->isChecked() != qEnvironmentVariableIsSet("MUC_VERIFY_RESTART"))
+                    qFatal("Unexpected local presence preference");
+                if (!online->isChecked())
+                    online->click();
+                select(QStringLiteral("Demand"));
+                if (online->isChecked())
+                    qFatal("Room preference leaked to another bookmark");
+                phase_ = 3;
+                w->findChild<QPushButton *>("readRoomArchive")->click();
+                QMetaObject::invokeMethod(w, "accept");
+                return;
+            }
+            if (phase_ == 3 && w->inherits("HistoryDlg")) {
+                for (auto *body : w->findChildren<QTextEdit *>("mamBody")) {
+                    if (!body->toPlainText().contains(QStringLiteral("archive-only-marker")))
+                        continue;
+                    phase_ = 4;
+                    room_->close();
+                    return;
+                }
+            }
+            if (phase_ == 4) {
+                if (!room_ || room_->isVisible())
+                    qFatal("Closing a pinned room failed to keep the window hidden");
+                phase_ = 5;
+                qInfo("MUC_BOOKMARK_ARCHIVE_READY");
+                return;
+            }
+        }
+    }
+    QPointer<QWidget> room_;
+
     void tick()
     {
+        if (qEnvironmentVariable("MAM_RUNTIME_PROBE_MODE") == QStringLiteral("room-bookmarks")) {
+            roomBookmarks();
+            return;
+        }
         if (rcClosePending_) {
             if (rcClosing_.isNull()) {
                 rcClosePending_ = false;

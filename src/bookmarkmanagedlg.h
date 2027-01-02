@@ -53,7 +53,8 @@ private:
         NickRole     = Qt::UserRole + 4,
         PasswordRole = Qt::UserRole + 5,
         StoreHistoryRole = Qt::UserRole + 6,
-        SortNameRole     = Qt::UserRole + 7
+        SortNameRole     = Qt::UserRole + 7,
+        KeepOnlineRole   = Qt::UserRole + 8
     };
 
     void loadBookmarks();
@@ -82,6 +83,7 @@ private:
     QPushButton        *editButton_;
     QPushButton        *removeButton_;
     QPushButton        *joinButton_;
+    QPushButton        *archiveButton_;
     QList<ConferenceBookmark> baseline_; // Original editor snapshot, not the live server cache.
 
     ConferenceBookmark bookmarkFor(const QModelIndex &index) const;

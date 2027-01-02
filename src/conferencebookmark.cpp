@@ -41,7 +41,7 @@ QStringList ConferenceBookmark::joinTypeNames()
     static QStringList jtn;
     if (jtn.isEmpty()) {
         QVector<QString> tmp(LastJoinType);
-        tmp[Never]              = QObject::tr("Never");
+        tmp[Never]              = QObject::tr("On demand");
         tmp[Always]             = QObject::tr("Always");
         tmp[OnlyThisComputer]   = QObject::tr("This computer only");
         tmp[ExceptThisComputer] = QObject::tr("Except this computer");
@@ -71,6 +71,7 @@ bool ConferenceBookmark::isNull() const { return name_.isEmpty() && jid_.isEmpty
 
 void ConferenceBookmark::fromXml(const QDomElement &e)
 {
+    keepOnline_ = false;
     storeHistory_ = false;
     jid_       = e.attribute("jid");
     name_      = e.attribute("name");
@@ -108,7 +109,8 @@ QDomElement ConferenceBookmark::toXml(QDomDocument &doc) const
 bool ConferenceBookmark::operator==(const ConferenceBookmark &other) const
 {
     return name_ == other.name_ && jid_.full() == other.jid_.full() && auto_join_ == other.auto_join_
-        && nick_ == other.nick_ && password_ == other.password_ && storeHistory_ == other.storeHistory_;
+        && nick_ == other.nick_ && password_ == other.password_ && storeHistory_ == other.storeHistory_
+        && keepOnline_ == other.keepOnline_;
 }
 
 void scheduleBookmarkAutoJoin(QObject *context, const XMPP::Jid &room, bool autoJoin, bool removed,

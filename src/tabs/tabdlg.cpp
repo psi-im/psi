@@ -540,10 +540,7 @@ void TabDlg::closeEvent(QCloseEvent *closeEvent)
     }
     auto copy = tabs_; // we need a copy since closeTab will likely modify the list
     for (TabbableWidget *tab : copy) {
-        bool res = true;
-        if (PsiOptions::instance()->getOption("options.ui.muc.hide-when-closing").toBool() && tab->isGroupChat())
-            res = false;
-        closeTab(tab, res);
+        closeTab(tab, !tab->hideOnClose());
     }
 }
 
@@ -834,7 +831,7 @@ void TabDlg::tabCloseRequested(int i)
             return;
         }
     }
-    if (PsiOptions::instance()->getOption("options.ui.muc.hide-when-closing").toBool() && tw->isGroupChat()) {
+    if (tw->hideOnClose()) {
         hideTab(tw);
         return;
     }

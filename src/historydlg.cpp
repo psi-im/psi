@@ -699,6 +699,28 @@ HistoryDlg::HistoryDlg(const Jid &jid, PsiAccount *pa) :
     setShortcuts();
 }
 
+void HistoryDlg::openRoomArchive(PsiAccount *account, const Jid &room)
+{
+    if (!account->bookmarkManager()->isBookmarked(room))
+        return;
+    auto *window = account->findDialog<HistoryDlg *>(room);
+    // The user may have navigated elsewhere in an existing history window.
+    if (!window || window->d->pa != account || window->d->jid.bare() != room.bare())
+        window = new HistoryDlg(room, account);
+    if (window->d->pa != account || window->d->jid.bare() != room.bare()) {
+        window->deleteLater();
+        return;
+    }
+    if (!window->d->room) {
+        window->d->room = true;
+        window->configureScope();
+    }
+    window->ui_.archiveMode->setCurrentIndex(1);
+    window->show();
+    window->raise();
+    window->activateWindow();
+}
+
 HistoryDlg::~HistoryDlg()
 {
     cancelServerRequest();
