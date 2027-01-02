@@ -8141,10 +8141,14 @@ private slots:
 
         MessageView secured(MessageView::MessageSecurity);
         secured.setMessageId("out-1");
-        secured.setEncrypted(true, "OMEMO");
+        secured.setEncrypted(true, "urn:monocles:omemo-pq:1");
         chat.appendMessage(secured);
         QTRY_VERIFY(chat.itemWidget(1) && chat.itemWidget(1)->findChild<QLabel *>("mamEncryptionIndicator"));
         QVERIFY(chat.itemWidget(1)->findChild<QLabel *>("mamEncryptionIndicator")->property("encrypted").toBool());
+
+        auto *pq = chat.itemWidget(1)->findChild<QLabel *>("mamEncryptionIndicator");
+        QCOMPARE(pq->toolTip(), QString("Encrypted with PQ-OMEMO"));
+        QCOMPARE(pq->accessibleName(), pq->toolTip());
 
         auto *open = chat.itemWidget(2)->findChild<QLabel *>("mamEncryptionIndicator");
         QVERIFY(open);

@@ -14,6 +14,7 @@
 #endif
 #include "contactsettings.h"
 #include "psiencryptioncontroller.h"
+#include "encryptionlabel.h"
 #include "pluginmethodadapter.h"
 
 #include "applicationinfo.h"
@@ -648,6 +649,16 @@ bool PsiEncryptionController::hasMethod(const QString &methodId) const
     if (methodId == QLatin1String(OpenPgpMethodId))
         return account_->hasPgp() && PsiOptions::instance()->getOption("plugins.auto-load.openpgp", false).toBool();
     return false;
+}
+
+QString PsiEncryptionController::methodDisplayName(const QString &methodId) const
+{
+    if (const auto *method = client_->encryptionManager()->method(methodId)) {
+        const auto name = method->name();
+        if (!name.isEmpty() && name != methodId)
+            return name;
+    }
+    return encryptionLabel(methodId);
 }
 
 PsiEncryptionController::MethodInfo PsiEncryptionController::methodInfo(const QString &methodId) const

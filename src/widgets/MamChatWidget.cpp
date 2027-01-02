@@ -10,6 +10,7 @@
 #include "MessagePreview.h"
 #include "OverlayScrollBarManager.h"
 #include "applicationinfo.h"
+#include "encryptionlabel.h"
 #include "filesharingmanager.h"
 #include "fileutil.h"
 #include "iconset.h"
@@ -3579,6 +3580,9 @@ QWidget *MamChatWidget::createItemWidget(int logicalIndex)
             }
         });
     }
+
+    if (encrypted && !protocol.isEmpty())
+        protocol = encryptionNameResolver_ ? encryptionNameResolver_(protocol) : encryptionLabel(protocol);
 
     if (row->options.noticeHoverTime
         && (mv.type() == MessageView::MUCJoin || mv.type() == MessageView::MUCPart

@@ -70,6 +70,7 @@ public:
     QList<MethodInfo> methods(XMPP::EncryptionMethod::Capabilities capabilities
                               = XMPP::EncryptionMethod::XmppStanza) const;
     bool              hasMethod(const QString &methodId) const;
+    QString           methodDisplayName(const QString &methodId) const;
     MethodInfo        methodInfo(const QString &methodId) const;
     XMPP::EncryptionMethod::GroupchatRequirements groupchatRequirements(const QString &methodId) const;
     void configureGroupchat(const XMPP::Jid &room, const QString &methodId, XMPP::EncryptionContext &context) const;

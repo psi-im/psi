@@ -1042,6 +1042,9 @@ GCMainDlg::GCMainDlg(PsiAccount *pa, const Jid &j, TabManager *tabManager) :
                 appendSysMsg(tr("Could not decrypt %1 message from %2: %3").arg(methodId, sender, error));
             });
     nativeTimeline_ = new MamChatWidget(ui_.topFrame);
+    nativeTimeline_->setEncryptionNameResolver([this](const QString &id) {
+        return account()->encryptionController()->methodDisplayName(id);
+    });
     nativeTimeline_->setGroupChat(true);
     connect(account()->displayedSync(), &PsiDisplayedSync::stateChanged, this, [this](const Jid &chat, bool room) {
         if (room && chat.bare() == jid().bare())
@@ -3170,12 +3173,9 @@ void GCMainDlg::appendMessage(const Message &m, bool alert, const MessageEvent::
         const bool encEnabled = lastWasEncrypted_;
         QString msg = QString("<icon name=\"psi/cryptoNo\"> ") + tr("Encryption is disabled");
         if (encEnabled) {
-            if (!dm.encryptionProtocol().isEmpty()) {
-                msg = QString("<icon name=\"psi/cryptoYes\"> ")
-                    + tr("%1 encryption is enabled").arg(dm.encryptionProtocol());
-            } else {
-                msg = QString("<icon name=\"psi/cryptoYes\"> ") + tr("Encryption is enabled");
-            }
+            const auto name = account()->encryptionController()->methodDisplayName(dm.encryptionProtocol());
+            msg = QStringLiteral("<icon name=\"psi/cryptoYes\"> ")
+                + (name.isEmpty() ? tr("Encryption is enabled") : tr("%1 encryption is enabled").arg(name.toHtmlEscaped()));
         }
         dispatchMessage(MessageView::fromHtml(msg, MessageView::System));
     }
