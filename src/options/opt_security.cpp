@@ -248,6 +248,15 @@ QWidget *OptionsTabSecurity::widget()
     identityLayout->addRow(tr("Published profiles:"), omemoProfiles_);
     setUpOmemo_ = new QPushButton(identityGroup);
     identityLayout->addRow(setUpOmemo_);
+#ifdef IRIS_ENABLE_OMEMO
+    connect(ownDeviceLabel_, &QLineEdit::textChanged, w_, [this](const QString &name) {
+        if (auto *account = currentAccount()) {
+            auto *omemo = account->encryptionController()->omemoEncryption();
+            if (omemo && omemo->isReady())
+                setUpOmemo_->setText(name == omemo->ownDeviceLabel() ? tr("Republish keys") : tr("Save name"));
+        }
+    });
+#endif
     ownDevicesLayout->addWidget(identityGroup);
 
     auto *otherDevicesHint = new QLabel(
@@ -337,7 +346,10 @@ QWidget *OptionsTabSecurity::widget()
         auto *controller = account->encryptionController();
         if (!controller || !controller->omemoEncryption())
             return;
-        controller->setUpOmemo(ownDeviceLabel_->text());
+        auto *omemo = controller->omemoEncryption();
+        const auto label = ownDeviceLabel_->text();
+        controller->setUpOmemo(label.isEmpty() ? QStringLiteral("") : label,
+                               omemo->isReady() && label == omemo->ownDeviceLabel());
 #endif
     });
     connect(sanitizePep_, &QPushButton::clicked, w_, [this]() {
@@ -688,7 +700,7 @@ void OptionsTabSecurity::refreshOmemo()
     ownDeviceLabel_->setEnabled(true);
     ownDeviceLabel_->setText(omemo->isReady() ? omemo->ownDeviceLabel() : QStringLiteral("Psi"));
     setUpOmemo_->setEnabled(true);
-    setUpOmemo_->setText(omemo->isReady() ? tr("Save name and republish") : tr("Set up OMEMO"));
+    setUpOmemo_->setText(omemo->isReady() ? tr("Republish keys") : tr("Set up OMEMO"));
     QStringList states;
     for (const auto profile : { XMPP::OmemoProtocol::Omemo2, XMPP::OmemoProtocol::Legacy }) {
         states.append(

@@ -19,6 +19,7 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QProgressBar>
 #include <QSignalBlocker>
 #include <QVBoxLayout>
 #include <iris/xmpp_client.h>
@@ -98,11 +99,30 @@ OmemoDeviceView::OmemoDeviceView(PsiAccount *pa, const Jid &jid, QWidget *parent
                     rebuild();
             });
 #ifdef PSI_ENABLE_PQOMEMO
+    auto *progress = new QProgressBar(this);
+    progress->setRange(0, 0);
+    progress->hide();
+    layout->addWidget(progress);
+    auto *phase = new QLabel(this);
+    phase->setTextFormat(Qt::PlainText);
+    phase->setWordWrap(true);
+    phase->hide();
+    layout->addWidget(phase);
     setup = new QPushButton(this);
     setup->setAutoDefault(false);
     layout->addWidget(setup, 0, Qt::AlignLeft);
     if (auto *pq = controller->pqOmemo()) {
         connect(pq, &PsiPqOmemo::devicesChanged, this, &OmemoDeviceView::rebuild);
+        if (includeLocal) {
+            const auto update = [pq, phase, progress] {
+                phase->setText(pq->publicationStatus());
+                phase->setVisible(pq->enabled() && !phase->text().isEmpty());
+                progress->setVisible(pq->publishingKeys());
+            };
+            connect(pq, &PsiPqOmemo::publicationChanged, this, update);
+            connect(pq, &PsiPqOmemo::devicesChanged, this, update);
+            update();
+        }
         connect(setup, &QPushButton::clicked, pq, [this, pq] {
             if (!pq->enabled()) {
                 QPointer<OmemoDeviceView> guard(this);
@@ -214,9 +234,9 @@ void OmemoDeviceView::rebuild()
             }
             for (const auto &d : pq->devices(peer))
                 add(d.name, d.id, "PQ-OMEMO", d.trust, d.fingerprint, false, true, d.id != 0);
-            info = tr("PQ-OMEMO devices · %1 — %2").arg(peer, pq->status(peer));
-            if (includeLocal && !pq->publicationStatus().isEmpty())
-                info += "\n" + pq->publicationStatus();
+            const auto state = pq->status(peer);
+            if (!state.isEmpty())
+                info = tr("PQ-OMEMO devices · %1 — %2").arg(peer, state);
         }
     }
 #endif
