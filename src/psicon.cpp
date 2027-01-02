@@ -2105,21 +2105,31 @@ void PsiCon::confirmForwardFile(const ForwardSelection &selection, const Jid &fr
             && target->encryptionController()->selectedMethod(to).isEmpty()
             && target->encryptionController()->capabilityJid(to) == peer;
     };
+    const auto state = fileSharingManager()->forwardSource(*selection.file, source);
+    if (state == FileSharingManager::ForwardSource::Unavailable) {
+        QMessageBox::warning(d->mainwin, tr("Forward file"), tr("The file is no longer available."));
+        return;
+    }
+    const bool download = state == FileSharingManager::ForwardSource::Remote;
+    const auto prompt = download
+        ? tr("Download %1 (%2 bytes) and upload a new unencrypted copy to share with %3 using %4?")
+        : tr("Upload a new unencrypted copy of %1 (%2 bytes) to share with %3 using %4?");
     auto *confirm = new QMessageBox(QMessageBox::Question, tr("Forward file"),
-        tr("Upload a new unencrypted copy of %1 (%2 bytes) to share with %3 using %4?")
-            .arg(selection.file->name, QString::number(selection.file->size), to.full(), target->jid().bare()),
+        prompt.arg(selection.file->name, QString::number(selection.file->size), to.full(), target->jid().bare()),
         QMessageBox::Yes | QMessageBox::Cancel, d->mainwin);
     confirm->setAttribute(Qt::WA_DeleteOnClose);
     confirm->setTextFormat(Qt::PlainText);
     confirm->setDefaultButton(QMessageBox::Cancel);
-    connect(confirm, &QMessageBox::finished, this, [this, selection, from, source, target, to, current](int result) {
+    connect(confirm, &QMessageBox::finished, this, [this, selection, from, source, target, to, current, download](int result) {
         if (result != QMessageBox::Yes)
             return;
         if (!current()) {
             QMessageBox::warning(d->mainwin, tr("Forward file"), tr("The conversation changed."));
             return;
         }
-        auto *progress = new QProgressDialog(tr("Verifying and uploading file…"), tr("Cancel"), 0, 0, d->mainwin);
+        auto *progress = new QProgressDialog(download ? tr("Downloading, verifying and uploading file…")
+                                                      : tr("Verifying and uploading file…"),
+                                             tr("Cancel"), 0, 0, d->mainwin);
         progress->setWindowTitle(tr("Forward file"));
         progress->setMinimumDuration(0);
         connect(progress, &QProgressDialog::canceled, progress, &QObject::deleteLater);
@@ -2131,7 +2141,7 @@ void PsiCon::confirmForwardFile(const ForwardSelection &selection, const Jid &fr
         connect(source, &QObject::destroyed, progress, &QObject::deleteLater);
         progress->show();
         auto valid = [progress, current] { return !progress->wasCanceled() && current(); };
-        fileSharingManager()->publishCopy(*selection.file, source, target, progress, valid,
+        fileSharingManager()->publishCopy(*selection.file, source, target, download, progress, valid,
             [target, to, from, selection, valid, progress](const XMPP::Reference &ref, const QString &error) {
                 progress->deleteLater();
                 if (progress->wasCanceled())
@@ -2204,12 +2214,6 @@ void PsiCon::invokeForwardMessage(ForwardSelection selection, const Jid &from, P
     preview->setObjectName(QStringLiteral("forwardSourcePreview"));
     preview->setReadOnly(true);
     if (selection.file) {
-        if (!fileSharingManager()->localForwardSource(*selection.file, source)) {
-            dlg->deleteLater();
-            QMessageBox::information(d->mainwin, tr("Forward file"),
-                                     tr("Download this file first, then try forwarding it again."));
-            return;
-        }
         preview->setPlainText(tr("%1 (%2 bytes)").arg(selection.file->name, QString::number(selection.file->size))
                               + QLatin1Char('\n') + selection.file->caption);
     } else {

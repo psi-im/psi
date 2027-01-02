@@ -612,26 +612,63 @@ FileSharingItem *FileSharingManager::item(const Hash &id, PsiAccount *account)
     return restored;
 }
 
-FileSharingItem *FileSharingManager::localForwardSource(const ForwardFile &file, PsiAccount *source)
+FileSharingManager::ForwardSource FileSharingManager::forwardSource(const ForwardFile &file, PsiAccount *source)
 {
     if (!source || file.sha256.size() != 32 || !file.size || MediaDownloadPolicy::needsDestination(file.size))
-        return nullptr;
+        return ForwardSource::Unavailable;
     const XMPP::Hash id(XMPP::Hash::Sha256, file.sha256);
     auto *resource = item(id, source);
     if (!resource || resource->account() != source || resource->isUrlOnly() || !resource->sums().contains(id)
         || resource->fileSize() != file.size)
-        return nullptr;
-    const QFileInfo info(resource->localFilePath());
-    return info.isFile() && info.isReadable() && quint64(info.size()) == file.size ? resource : nullptr;
+        return ForwardSource::Unavailable;
+    const auto path = resource->localFilePath();
+    if (path.isEmpty())
+        return resource->uris().isEmpty() ? ForwardSource::Unavailable : ForwardSource::Remote;
+    const QFileInfo info(path);
+    return info.isFile() && info.isReadable() && quint64(info.size()) == file.size
+        ? ForwardSource::Local : ForwardSource::Unavailable;
 }
 
 void FileSharingManager::publishCopy(const ForwardFile &file, PsiAccount *source, PsiAccount *destination,
-                                     QObject *owner, std::function<bool()> current,
+                                     bool allowDownload, QObject *owner, std::function<bool()> current,
                                      FileSharingItem::PublicationCompletion complete)
 {
-    auto *resource = localForwardSource(file, source);
-    if (!resource || !destination || !current()) {
+    const auto state = forwardSource(file, source);
+    if (state == ForwardSource::Unavailable || !destination || !current()
+        || (state == ForwardSource::Remote && !allowDownload)) {
         complete({}, tr("The file or conversation is no longer available."));
+        return;
+    }
+    auto *resource = item(XMPP::Hash(XMPP::Hash::Sha256, file.sha256), source);
+    if (!resource) {
+        complete({}, tr("The file is no longer available."));
+        return;
+    }
+    if (state == ForwardSource::Remote) {
+        auto reservation = reserveDownload(resource);
+        if (!reservation) {
+            complete({}, tr("Not enough cache space to download this file."));
+            return;
+        }
+        auto *controller = download(resource);
+        // One consumer of the shared transfer. Cancelling must not stop a preview or another save.
+        const auto goal = controller ? controller->downloadAll(
+            [this, file, source = QPointer<PsiAccount>(source), destination = QPointer<PsiAccount>(destination),
+             guard = QPointer<QObject>(owner), current, complete, reservation](const QString &path, MediaChunkError error) {
+                if (!guard)
+                    return;
+                if (!error.isEmpty() || path.isEmpty()) {
+                    complete({}, tr("The file could not be downloaded. No message was sent."));
+                    return;
+                }
+                // Resolve the original revision again. Never restart a download or bypass snapshot verification.
+                publishCopy(file, source, destination, false, guard, current, complete);
+            }) : 0;
+        if (!goal) {
+            complete({}, tr("The download could not be started."));
+            return;
+        }
+        connect(owner, &QObject::destroyed, controller, [controller, goal] { controller->cancelGoal(goal); });
         return;
     }
     const auto root = ApplicationInfo::fileSharingTempDir();

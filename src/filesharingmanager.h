@@ -108,9 +108,10 @@ public:
     void forgetUrlContent(const QString &account, const XMPP::Hash &urlIdentity);
 
     FileSharingItem *item(const XMPP::Hash &id, PsiAccount *account = nullptr);
-    FileSharingItem *localForwardSource(const ForwardFile &file, PsiAccount *source);
-    void publishCopy(const ForwardFile &file, PsiAccount *source, PsiAccount *destination, QObject *owner,
-                     std::function<bool()> current, FileSharingItem::PublicationCompletion complete);
+    enum class ForwardSource { Unavailable, Local, Remote };
+    ForwardSource forwardSource(const ForwardFile &file, PsiAccount *source);
+    void publishCopy(const ForwardFile &file, PsiAccount *source, PsiAccount *destination, bool allowDownload,
+                     QObject *owner, std::function<bool()> current, FileSharingItem::PublicationCompletion complete);
     QList<FileSharingItem *> createFromMimeData(const QMimeData *data, PsiAccount *acc);
     QList<FileSharingItem *> fromFilesList(const QStringList &fileList, PsiAccount *acc);
 

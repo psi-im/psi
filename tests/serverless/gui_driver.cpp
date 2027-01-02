@@ -1352,7 +1352,10 @@ public:
             if (!box || !box->isVisible())
                 continue;
             if (!alice && forwardPhase == "file" && forwardStep == 2 && box->windowTitle() == "Forward file"
-                && box->text().contains("Upload a new unencrypted copy of forward.png")
+                && (qEnvironmentVariable("PSI_UI_OMEMO_PROFILE") == "omemo2"
+                        ? box->text().startsWith("Download forward.png (")
+                            && box->text().contains("and upload a new unencrypted copy")
+                        : box->text().startsWith("Upload a new unencrypted copy of forward.png"))
                 && box->text().contains("user03@localhost") && box->text().contains("user02@localhost")
                 && box->defaultButton() == box->button(QMessageBox::Cancel) && box->button(QMessageBox::Yes)) {
                 forwardStep = 3;

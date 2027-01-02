@@ -379,6 +379,8 @@ def run(args, base):
         if args.forward:
             carol = fixture(args.port, "user03")
             clients.append(carol)
+            if not roster_empty(carol):
+                raise RuntimeError("Expected a fresh third account")
             clients[1].send("<presence to='user03@localhost' type='subscribe'/>")
             carol.until(b"subscribe")
             carol.send("<presence to='user02@localhost' type='subscribed'/>")
@@ -441,7 +443,8 @@ def run(args, base):
             if files or args.forward:
                 chat_options = ET.SubElement(options.find(ns + "ui"), ns + "chat")
                 ET.SubElement(chat_options, ns + "show-previews", type="bool").text = "true"
-                ET.SubElement(chat_options, ns + "auto-download-size", type="qlonglong").text = str(1024 * 1024)
+                limit = 0 if args.forward and args.profile == "omemo2" else 1024 * 1024
+                ET.SubElement(chat_options, ns + "auto-download-size", type="qlonglong").text = str(limit)
             if args.muc_jingle:
                 if role == "alice":
                     tabs = options.find(ns + "ui/" + ns + "tabs")
@@ -674,7 +677,8 @@ def run(args, base):
             wait_for(lambda: marker("FORWARD READY file"), "plaintext file forwarding", processes)
             data = test_png("alice")
             original = send_file_source(clients[-1], data)
-            wait_for(lambda: cached_image(base, "bob", data), "Bob received original bytes", processes)
+            if args.profile == "legacy":
+                wait_for(lambda: cached_image(base, "bob", data), "Bob received original bytes", processes)
             (barriers / "forward-file").touch()
             wait_for(lambda: "FORWARD FILE CONFIRMED" in (logs / "bob.log").read_text(),
                      "Bob confirmed the upload to Carol", processes)
