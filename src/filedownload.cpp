@@ -201,6 +201,25 @@ quint64 FileDownload::downloadAll(GoalCompletion done, Progress progress)
         emit fullDownloadChanged(true);
     return id;
 }
+bool FileDownload::downloadFor(QObject *owner, GoalCompletion done)
+{
+    if (!owner || !done)
+        return false;
+    const QPointer<QObject> guard(owner);
+    const auto goal = downloadAll([guard, done = std::move(done)](const QString &path, MediaChunkError error) {
+        if (guard)
+            done(path, error);
+    });
+    if (!goal)
+        return false;
+    if (!guard) {
+        cancelGoal(goal);
+        return false;
+    }
+    connect(owner, &QObject::destroyed, this, [this, goal] { cancelGoal(goal); });
+    return true;
+}
+
 bool FileDownload::cancelGoal(quint64 goal)
 {
     auto it = goals_.find(goal);

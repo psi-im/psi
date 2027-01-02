@@ -3,6 +3,7 @@
 #include "filedatabase.h"
 #include "filedownload.h"
 #include "mediachunkcache.h"
+#include "mediadownloadpolicy.h"
 #include <QBuffer>
 #include <QCryptographicHash>
 #include <QFile>
@@ -431,6 +432,46 @@ private slots:
             request.done(pattern(request.offset, request.length), {});
         QTRY_COMPARE(finished, 1);
     }
+    void cancellingForwardPreservesConcurrentSave()
+    {
+        QTemporaryDir directory;
+        MediaChunkCache cache(directory.path());
+        MediaChunkCompletion finish;
+        int requests = 0;
+        FileDownload download(&cache, "file", 1024, "account",
+            [&](quint64, quint64, FileDownload::FullDownloadAllowed, MediaChunkCompletion done) -> MediaChunkAbort {
+                ++requests;
+                finish = std::move(done);
+                return {};
+            });
+        MediaDownloadPolicy::DownloadBudget budget;
+        std::weak_ptr<const MediaDownloadPolicy::DownloadBudget::Reservation> lease;
+        QObject save;
+        bool saved = false;
+        {
+            QObject forward;
+            auto reservation = budget.reserve(&download, 1024);
+            lease = reservation;
+            QVERIFY(download.downloadFor(&forward, [reservation](const QString &, MediaChunkError) {
+                QFAIL("A cancelled forward must not publish");
+            }));
+            QTRY_VERIFY(bool(finish));
+            QVERIFY(download.downloadFor(&save, [&](const QString &path, MediaChunkError error) {
+                QVERIFY(error.isEmpty());
+                QFile file(path);
+                QVERIFY(file.open(QIODevice::ReadOnly));
+                QCOMPARE(file.readAll(), pattern(0, 1024));
+                saved = true;
+            }));
+        }
+        QVERIFY(lease.expired());
+        QVERIFY(download.hasFullDownloadGoal());
+        finish(pattern(0, 1024), {});
+        QTRY_VERIFY(saved);
+        QCOMPARE(requests, 1);
+        QVERIFY(!download.hasFullDownloadGoal());
+    }
+
     void fallbackPermissionTracksGoalsDuringNegotiation()
     {
         QTemporaryDir                     directory;

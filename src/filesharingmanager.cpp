@@ -651,24 +651,17 @@ void FileSharingManager::publishCopy(const ForwardFile &file, PsiAccount *source
             return;
         }
         auto *controller = download(resource);
-        // One consumer of the shared transfer. Cancelling must not stop a preview or another save.
-        const auto goal = controller ? controller->downloadAll(
-            [this, file, source = QPointer<PsiAccount>(source), destination = QPointer<PsiAccount>(destination),
-             guard = QPointer<QObject>(owner), current, complete, reservation](const QString &path, MediaChunkError error) {
-                if (!guard)
-                    return;
-                if (!error.isEmpty() || path.isEmpty()) {
-                    complete({}, tr("The file could not be downloaded. No message was sent."));
-                    return;
-                }
-                // Resolve the original revision again. Never restart a download or bypass snapshot verification.
-                publishCopy(file, source, destination, false, guard, current, complete);
-            }) : 0;
-        if (!goal) {
+        auto ready = [this, file, source = QPointer<PsiAccount>(source), destination = QPointer<PsiAccount>(destination),
+                      owner, current, complete, reservation](const QString &path, MediaChunkError error) {
+            if (!error.isEmpty() || path.isEmpty()) {
+                complete({}, tr("The file could not be downloaded. No message was sent."));
+                return;
+            }
+            // Recheck the revision and snapshot the verified bytes without starting another download.
+            publishCopy(file, source, destination, false, owner, current, complete);
+        };
+        if (!controller || !controller->downloadFor(owner, std::move(ready)))
             complete({}, tr("The download could not be started."));
-            return;
-        }
-        connect(owner, &QObject::destroyed, controller, [controller, goal] { controller->cancelGoal(goal); });
         return;
     }
     const auto root = ApplicationInfo::fileSharingTempDir();

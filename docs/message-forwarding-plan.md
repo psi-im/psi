@@ -174,6 +174,14 @@ copying and replaying those rows trigger zero network requests.
 Implement public files first, then protected files as a separate review. Use a
 third account as the recipient so an existing authorization cannot mask a defect.
 
+**Current scope.** One unencrypted file with a known size within the temporary
+limit and a SHA-256 digest can be sent to one direct contact. The confirmation
+includes a download only when the source is missing locally. The sender publishes
+a verified copy via HTTP Upload. The Prosody `--forward` runs require a fresh
+`user03@localhost` account in addition to the two GUI accounts. The legacy run
+uses a cached image and the OMEMO 2 run disables automatic download. Both file
+transfers occur in the plaintext phase before the encrypted text checks.
+
 1. Extract common publication setup from `PsiChatDlg::shareFiles` and
    `GCMainDlg::shareFiles`. Reuse `FileShareDlg::finish`, `FileSharingItem::publish`
    and account encryption routing. Keep the forward preview independent of the
