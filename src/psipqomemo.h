@@ -2,9 +2,11 @@
 #pragma once
 
 #include "pqomemovault.h"
+#include <QElapsedTimer>
 #include <QPointer>
 #include <QSet>
 #include <QTimer>
+#include <optional>
 
 class PsiAccount;
 class PsiEncryptionController;
@@ -26,7 +28,7 @@ public:
     void          enable(QWidget *parent);
     bool          enabled() const { return bool(vault); }
     bool          publishingKeys() const { return publishing; }
-    QString       publicationStatus() const { return publication; }
+    QString       publicationStatus() const;
     QString       status(const QString &peer) const;
     QString       ownName() const;
     bool          rename(const QString &name);
@@ -41,13 +43,17 @@ public:
 
 signals:
     void devicesChanged();
+    void publicationChanged();
 
 private:
     bool openVault(std::unique_ptr<PqOmemoVault> storage, bool create);
     void restore();
     void closeVault();
 
-    void deviceEvent(const XMPP::Jid &, const QString &node);
+    using Mode = XMPP::PqOmemoEncryption::PublicationMode;
+    void synchronize(Mode mode);
+    void refreshList(const XMPP::Jid &, const QDomElement &snapshot);
+    void deviceEvent(const XMPP::Jid &, const QString &node, const QDomElement &payload);
 
     PsiEncryptionController      *controller;
     PsiAccount                   *account;
@@ -55,7 +61,11 @@ private:
     QString                       directory, accountId, owner, publication;
     std::unique_ptr<PqOmemoVault> vault;
     QTimer                        rotation;
-    bool                          publishing = false, republish = false, published = false;
+    bool                          publishing = false, published = false;
+    std::optional<Mode>           queued;
+    QDomElement                   ownList, pendingEvent;
+    QElapsedTimer                 stageTime;
+    QTimer                        progressTimer;
     QSet<QString>                 pending, again, ready;
     QMap<QString, QVariantMap>    fingerprints, labels;
     QMap<QString, QString>        errors;
