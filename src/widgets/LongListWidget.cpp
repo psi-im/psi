@@ -1403,8 +1403,9 @@ void LongListWidget::wheelEvent(QWheelEvent* event)
         // Commit only the resulting motion through the list's user-scroll path.
         const QSignalBlocker blocker(bar);
         const int step = bar->singleStep();
+        // A wheel line follows the chat font even when history estimates change.
         if (animateWheelSteps())
-            bar->setSingleStep(std::max(24, defaultHeight / 2));
+            bar->setSingleStep(std::max(1, fontMetrics().lineSpacing()));
         QAbstractScrollArea::wheelEvent(event);
         delta = bar->value() - before;
         bar->setValue(before);
