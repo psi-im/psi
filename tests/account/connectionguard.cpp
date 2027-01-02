@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "accountconnectionguard.h"
+#include "connectionhealth.h"
 #include <QEventLoop>
 #include <QTest>
 #include <QTimer>
@@ -39,6 +40,111 @@ public:
 class ConnectionGuardTest : public QObject {
     Q_OBJECT
 private slots:
+    void managedProbeUsesIrisDeadline()
+    {
+        QList<int> deadlines;
+        int pings = 0, errors = 0;
+        bool active = true;
+        ConnectionHealth health(nullptr, { [&] { ++pings; }, [] {}, [&] { ++errors; }, [&] { return active; },
+                                            [] { return false; }, [&](int ms) {
+                                                deadlines.append(ms);
+                                                return true;
+                                            } });
+        auto *timer = health.findChild<QTimer *>();
+        QVERIFY(timer);
+        health.enable(true);
+        QVERIFY(QMetaObject::invokeMethod(timer, "timeout", Qt::DirectConnection));
+        QVERIFY(!timer->isActive());
+        health.networkChanged(false);
+        health.networkChanged(true);
+        QCOMPARE(deadlines, QList<int>({ 10000, 4000 }));
+        health.received();
+        QCOMPARE(timer->interval(), 20000);
+        QVERIFY(timer->isActive());
+        health.networkChanged(true);
+        active = false;
+        health.resuming();
+        QVERIFY(health.interrupted());
+        active = true;
+        QVERIFY(QMetaObject::invokeMethod(timer, "timeout", Qt::DirectConnection));
+        QVERIFY(!health.interrupted());
+        QCOMPARE(pings, 0);
+        QCOMPARE(errors, 0);
+    }
+
+    void silentStreamAndRecovery()
+    {
+        int              probes = 0, updates = 0, errors = 0;
+        bool             authenticated = true;
+        ConnectionHealth health(nullptr,
+                                { [&] { ++probes; }, [&] { ++updates; }, [&] { ++errors; },
+                                  [&] { return authenticated; }, [] { return true; }, {} });
+        auto            *timer = health.findChild<QTimer *>();
+        QVERIFY(timer);
+        const auto expire = [timer] {
+            QVERIFY(timer->isActive());
+            timer->stop();
+            QVERIFY(QMetaObject::invokeMethod(timer, "timeout", Qt::DirectConnection));
+        };
+        health.enable(true);
+        QCOMPARE(timer->interval(), 20000);
+        expire();
+        QCOMPARE(probes, 1);
+        QCOMPARE(timer->interval(), 10000);
+        health.networkChanged(true);
+        QCOMPARE(timer->interval(), 4000);
+        QCOMPARE(probes, 1);
+        health.received();
+        QVERIFY(!health.interrupted());
+        QCOMPARE(updates, 0);
+
+        health.networkChanged(true);
+        QCOMPARE(probes, 2);
+        expire();
+        QVERIFY(health.interrupted());
+        QCOMPARE(errors, 0);
+        QVERIFY(!health.timedOut());
+        health.enable(true);
+        QVERIFY(health.interrupted());
+        health.received();
+        QVERIFY(!health.interrupted());
+        QCOMPARE(updates, 2);
+
+        authenticated = false;
+        health.resuming();
+        health.received();
+        expire();
+        QVERIFY(health.interrupted());
+        authenticated = true;
+        expire();
+        QVERIFY(!health.interrupted());
+        QCOMPARE(errors, 0);
+        QCOMPARE(timer->interval(), 20000);
+    }
+
+    void keepAliveDisabledAndUnmanagedTimeout()
+    {
+        int              probes = 0, errors = 0;
+        ConnectionHealth health(
+            nullptr, { [&] { ++probes; }, [] { }, [&] { ++errors; }, [] { return true; }, [] { return false; }, [](int) { return false; } });
+        auto *timer = health.findChild<QTimer *>();
+        QVERIFY(timer);
+        health.enable(false);
+        health.networkChanged(true);
+        QVERIFY(!timer->isActive());
+        QCOMPARE(probes, 0);
+        health.enable(true);
+        health.networkChanged(true);
+        QCOMPARE(probes, 1);
+        QCOMPARE(errors, 0);
+        timer->stop();
+        QVERIFY(QMetaObject::invokeMethod(timer, "timeout", Qt::DirectConnection));
+        QCOMPARE(errors, 1);
+        QVERIFY(health.timedOut());
+        health.received();
+        QVERIFY(!health.timedOut());
+    }
+
     void staleSignalsCannotReachNewAttempt()
     {
         Account account;

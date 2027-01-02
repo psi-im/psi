@@ -1321,7 +1321,7 @@ void PsiCon::updateMainwinStatus()
     for (PsiAccount *account : d->contactList->enabledAccounts()) {
         if (account->isActive())
             active = true;
-        if (account->loggedIn()) {
+        if (account->isAvailable()) {
             loggedIn = true;
             state    = makeSTATUS(account->status());
         }

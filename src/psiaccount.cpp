@@ -31,6 +31,8 @@
 #include "Certificates/CertificateHelpers.h"
 #include "accountclientidentity.h"
 #include "accountconnectionguard.h"
+#include "accounttlshandler.h"
+#include "connectionhealth.h"
 #include "accountincomingmessage.h"
 #include "accountoutgoingmessage.h"
 #include "selfchatecho.h"
@@ -180,6 +182,11 @@
 #include <QMap>
 #include <QMessageBox>
 #include <QNetworkProxy>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+#include <QNetworkInformation>
+#elif !defined(QT_NO_BEARERMANAGEMENT)
+#include <QNetworkConfigurationManager>
+#endif
 #include <QObject>
 #include <QPixmap>
 #include <QPointer>
@@ -586,6 +593,8 @@ public:
 
     QPointer<AdvancedConnector> conn;
     QPointer<ClientStream>      stream;
+    QPointer<ConnectionHealth>  health;
+    std::shared_ptr<QCA::TLSSession> tlsTicket;
     QPointer<QCA::TLS>          tls;
     QPointer<QCATLSHandler>     tlsHandler;
     bool                        usingSSL = false;
@@ -1749,6 +1758,7 @@ void PsiAccount::cleanupStream(bool warnIfUnconfirmed)
     // Invalidate queued stream signals and pending credential lookups before
     // deleting anything: teardown may itself emit signals.
     ++d->connectionGeneration;
+    delete d->health.data();
     d->displayedSync->endSession();
     d->reconnectDelayTimer_->stop();
     d->reconnectTimeoutTimer_->stop();
@@ -1841,7 +1851,10 @@ bool PsiAccount::isServerless() const { return d->acc.type == UserAccount::Type:
  * This function returns true when the account is connected to the server,
  * authenticated and is not currently trying to disconnect.
  */
-bool PsiAccount::isAvailable() const { return isConnected() && isActive() && loggedIn() && !isDisconnecting; }
+bool PsiAccount::isAvailable() const
+{
+    return isConnected() && isActive() && loggedIn() && !isDisconnecting && !(d->health && d->health->interrupted());
+}
 
 const QString &PsiAccount::name() const { return d->acc.name; }
 
@@ -2008,6 +2021,7 @@ void PsiAccount::removeKnownPgpKey(const QString &jid)
 
 void PsiAccount::setUserAccount(const UserAccount &_acc)
 {
+    d->tlsTicket.reset();
     UserAccount acc          = _acc;
     const bool  restartLocal = isServerless() && d->serverless
         && (acc.serverlessInterface != d->acc.serverlessInterface || acc.serverlessPort != d->acc.serverlessPort);
@@ -2054,12 +2068,8 @@ void PsiAccount::setUserAccount(const UserAccount &_acc)
         }
     }
 
-    if (d->stream) {
-        if (d->acc.opt_keepAlive)
-            d->stream->setNoopTime(55000); // prevent NAT timeouts every minute
-        else
-            d->stream->setNoopTime(0);
-    }
+    if (d->health && loggedIn())
+        d->health->enable(d->acc.opt_keepAlive);
 
     // d->cp->setName(d->acc.name);
 
@@ -2374,7 +2384,13 @@ void PsiAccount::login()
     if (d->acc.ssl != UserAccount::TLS_No && tlsSupported && keyStoreManagerAvailable) {
         d->tls = new QCA::TLS;
         d->tls->setTrustedCertificates(CertificateHelpers::allCertificates(ApplicationInfo::getCertificateStoreDirs()));
+#if defined(IRIS_HAS_XMPP_TLS_IDENTITY) && QCA_VERSION >= QCA_VERSION_CHECK(3, 5, 4)
+        if (!d->tlsTicket)
+            d->tlsTicket = std::make_shared<QCA::TLSSession>();
+        d->tlsHandler = new AccountTLSHandler(d->tls, d->tlsTicket);
+#else
         d->tlsHandler = new QCATLSHandler(d->tls);
+#endif
         d->tlsHandler->setXMPPCertCheck(true);
         const AccountConnectionGuard<QCATLSHandler> guard(d->tlsHandler.data(), d->connectionGeneration);
         connect(d->tlsHandler, &QCATLSHandler::tlsHandshaken, this, guard.callback(this, &PsiAccount::tls_handshaken));
@@ -2394,12 +2410,64 @@ void PsiAccount::login()
     d->stream->setAllowPlain(d->acc.allow_plain);
     d->stream->setCompress(d->acc.opt_compress);
     d->stream->setLang(TranslationManager::instance()->currentXMLLanguage());
-    if (d->acc.opt_keepAlive) {
-        d->stream->setNoopTime(55000); // prevent NAT timeouts every minute
-    } else {
-        d->stream->setNoopTime(0);
-    }
     const AccountConnectionGuard<ClientStream> guard(d->stream.data(), d->connectionGeneration);
+    auto                                      *health = new ConnectionHealth(
+        d->stream,
+        { [this] {
+             auto iq = createIQ(client()->doc(), "get", QString(), client()->genUniqueId());
+             iq.appendChild(client()->doc()->createElementNS(QStringLiteral("urn:xmpp:ping"), QStringLiteral("ping")));
+             client()->send(iq);
+         },
+          [this, guard] { QTimer::singleShot(0, this, guard.callback(this, &PsiAccount::stateChanged)); },
+          [this, guard] {
+              QTimer::singleShot(0, this, [this, guard] {
+                  if (guard.isCurrent() && d->health && d->health->timedOut() && isConnected())
+                      cs_error(-1);
+              });
+          },
+          [this] { return isConnected(); },
+          [this] {
+#ifdef IRIS_CLIENTSTREAM_SM_PROBE
+              // On current Iris only unmanaged streams use the IQ fallback.
+              return false;
+#elif defined(IRIS_CLIENTSTREAM_UNACKNOWLEDGED_STANZAS)
+              // The unanswered ping itself is queued when SM is negotiated.
+              return !d->stream->unacknowledgedStanzas().isEmpty();
+#else
+              return d->acc.opt_sm;
+#endif
+          },
+          [this](int timeoutMs) {
+#ifdef IRIS_CLIENTSTREAM_SM_PROBE
+              return d->stream->probeStreamManagement(timeoutMs);
+#else
+              Q_UNUSED(timeoutMs)
+              return false;
+#endif
+          } });
+    d->health = health;
+    connect(d->stream, &ClientStream::incomingXml, health, &ConnectionHealth::received);
+    connect(d->stream, &ClientStream::stanzasAcked, health, &ConnectionHealth::received);
+    connect(d->stream, &ClientStream::readyRead, health, &ConnectionHealth::received);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    if (!QNetworkInformation::instance())
+        QNetworkInformation::loadDefaultBackend();
+    if (auto *network = QNetworkInformation::instance())
+        connect(
+            network, &QNetworkInformation::reachabilityChanged, health,
+            [health](QNetworkInformation::Reachability value) {
+                health->networkChanged(value == QNetworkInformation::Reachability::Disconnected);
+            },
+            Qt::QueuedConnection);
+#elif !defined(QT_NO_BEARERMANAGEMENT)
+    QT_WARNING_PUSH
+    QT_WARNING_DISABLE_DEPRECATED
+    auto *network = new QNetworkConfigurationManager(health);
+    connect(
+        network, &QNetworkConfigurationManager::onlineStateChanged, health,
+        [health](bool online) { health->networkChanged(!online); }, Qt::QueuedConnection);
+    QT_WARNING_POP
+#endif
     connect(d->stream, &ClientStream::connected, this, guard.callback(this, &PsiAccount::cs_connected));
     connect(d->stream, &ClientStream::securityLayerActivated, this,
             guard.callback(this, &PsiAccount::cs_securityLayerActivated));
@@ -2426,6 +2494,8 @@ void PsiAccount::fastLogout() { logout(true, loggedOutStatus()); }
 //        finalize connection as fast as possible. Even so xmpp connection must be closed properly.
 void PsiAccount::logout(bool fast, const Status &s)
 {
+    d->tlsTicket.reset();
+    delete d->health.data();
     if (isServerless()) {
         qCDebug(serverlessLifecycleLog) << "logout requested" << "service" << bool(d->serverless)
                                        << "disconnecting" << isDisconnecting
@@ -2735,8 +2805,11 @@ void PsiAccount::cs_delayedCloseFinished()
 
 void PsiAccount::cs_warning(int w)
 {
-    if (w == ClientStream::WarnSMReconnection)
+    if (w == ClientStream::WarnSMReconnection) {
+        if (d->health)
+            d->health->resuming();
         return;
+    }
 
     bool showNoTlsWarning = w == ClientStream::WarnNoTLS && d->acc.ssl == UserAccount::TLS_Yes;
     bool doCleanupStream  = !d->stream || showNoTlsWarning;
@@ -4255,6 +4328,8 @@ bool PsiAccount::noPopup() const { return d->noPopup(UserAction); }
 
 void PsiAccount::sentInitialPresence()
 {
+    if (d->health)
+        d->health->enable(d->acc.opt_keepAlive);
     QTimer::singleShot(15000, this, SLOT(enableNotifyOnline()));
     d->displayedSync->start();
 }
@@ -4632,7 +4707,7 @@ void PsiAccount::actionJoin(const ConferenceBookmark &bookmark, bool connectImme
 
 void PsiAccount::stateChanged()
 {
-    if (loggedIn()) {
+    if (loggedIn() && !(d->health && d->health->interrupted())) {
         d->setState(makeSTATUS(status()));
     } else {
         if (isActive()) {

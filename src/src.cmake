@@ -229,6 +229,8 @@ list(APPEND HEADERS
     profiles.h
     proxy.h
     accountconnectionguard.h
+    connectionhealth.h
+    accounttlshandler.h
     accountincomingmessage.h
     psiaccount.h
     psidisplayedsync.h
