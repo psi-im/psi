@@ -19,7 +19,9 @@
 
 #include "statuspreset.h"
 
+#include "activitycatalog.h"
 #include "maybe.h"
+#include "moodcatalog.h"
 #include "psioptions.h"
 
 #include <QString>
@@ -133,9 +135,36 @@ void StatusPreset::filterStatus()
     }
 }
 
+QString StatusPreset::defaultKey(XMPP::Status::Type type)
+{
+    return QStringLiteral("options.status.default-presets.") + XMPP::Status(type).typeString();
+}
+
+StatusPreset StatusPreset::defaultFor(OptionsTree *options, XMPP::Status::Type type)
+{
+    const auto   name = options->getOption(defaultKey(type), QString()).toString();
+    StatusPreset preset;
+    if (!name.isEmpty())
+        preset.fromOptions(options, name);
+    return !preset.name().isEmpty() && preset.status() == type ? preset : StatusPreset();
+}
+
 void StatusPreset::toOptions(OptionsTree *o)
 {
     QString base = o->mapPut("options.status.presets", name());
+    if (presence.mood)
+        o->setOption(base + ".mood", QStringList { presence.mood->typeValue(), presence.mood->text() });
+    else
+        o->removeOption(base + ".mood");
+    if (presence.activity)
+        o->setOption(base + ".activity",
+                     QStringList { presence.activity->isNull() ? QString() : presence.activity->typeValue(),
+                                   presence.activity->specificType() == Activity::UnknownSpecific
+                                       ? QString()
+                                       : presence.activity->specificTypeValue(),
+                                   presence.activity->text() });
+    else
+        o->removeOption(base + ".activity");
     o->setOption(base + ".message", message());
     o->setOption(base + ".status", XMPP::Status(status()).typeString());
     o->setOption(base + ".force-priority", priority().hasValue());
@@ -146,8 +175,28 @@ void StatusPreset::toOptions(OptionsTree *o)
 
 void StatusPreset::fromOptions(OptionsTree *o, QString name)
 {
+    presence = { };
+    clearPriority();
     auto path = o->mapLookup("options.status.presets", name);
     if (path) {
+        const auto mood = o->getOption(*path + ".mood", QStringList()).toStringList();
+        if (mood.size() == 2) {
+            const auto entry = MoodCatalog::instance()->findEntryByValue(mood.at(0));
+            if (mood.at(0).isEmpty() || !entry.isNull())
+                presence.mood.emplace(entry.type(), mood.at(1));
+        }
+        const auto activity = o->getOption(*path + ".activity", QStringList()).toStringList();
+        if (activity.size() == 3) {
+            auto      *catalog  = ActivityCatalog::instance();
+            const auto general  = catalog->findEntryByValue(activity.at(0));
+            const auto specific = catalog->findEntryByValue(activity.at(1));
+            if ((activity.at(0).isEmpty() && activity.at(1).isEmpty())
+                || (general.type() != Activity::Unknown && general.specificType() == Activity::UnknownSpecific
+                    && (activity.at(1).isEmpty() || specific.specificType() == Activity::Other
+                        || (specific.type() == general.type()
+                            && specific.specificType() != Activity::UnknownSpecific))))
+                presence.activity.emplace(general.type(), specific.specificType(), activity.at(2));
+        }
         name_              = name;
         bool forcePriority = o->getOption(*path + ".force-priority").toBool();
         message_           = o->getOption(*path + ".message").toString();

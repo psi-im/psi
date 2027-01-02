@@ -23,6 +23,7 @@
 #include "iris/xmpp_status.h"
 #include "maybe.h"
 #include "optionstree.h"
+#include "presetpresence.h"
 
 #include <QString>
 
@@ -31,6 +32,7 @@ class QDomElement;
 
 class StatusPreset {
 public:
+    PresetPresence presence;
     StatusPreset();
     StatusPreset(QString name, QString message = QString(), XMPP::Status::Type status = XMPP::Status::Away);
     StatusPreset(QString name, int priority, QString message = QString(),
@@ -48,6 +50,9 @@ public:
     void               setPriority(const QString &priority);
     void               clearPriority();
     void               filterStatus();
+
+    static QString      defaultKey(XMPP::Status::Type);
+    static StatusPreset defaultFor(OptionsTree *, XMPP::Status::Type);
 
     void        toOptions(OptionsTree *o);
     void        fromOptions(OptionsTree *o, QString name);

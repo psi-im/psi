@@ -38,6 +38,8 @@ private slots:
     void presetDoubleClicked(const QModelIndex &);
 
 private:
+    QMap<XMPP::Status::Type, QString> defaults;
+    void                              updateDefaultMarkers();
     void loadStatusPreset();
     void saveStatusPreset();
     void switchPresetMode(bool toEdit);

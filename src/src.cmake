@@ -276,6 +276,8 @@ list(APPEND HEADERS
     statuscombobox.h
     statusdlg.h
     statusmenu.h
+    presetpresence.h
+    presetpresenceeditor.h
     statuspreset.h
     svgiconengine.h
     systeminfo.h

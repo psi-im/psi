@@ -20,6 +20,7 @@
 #ifndef PSICON_H
 #define PSICON_H
 
+#include "presetpresence.h"
 #include "profiles.h"
 #include "psiactions.h"
 #include "psievent.h"
@@ -158,7 +159,8 @@ signals:
     void statusPresetsChanged();
 
 public slots:
-    void setGlobalStatus(const XMPP::Status &, bool withPriority = false, bool isManualStatus = false);
+    void setGlobalStatus(const XMPP::Status &, bool withPriority = false, bool isManualStatus = false,
+                         const PresetPresence &presence = { });
     void showStatusDialog(const QString &presetName);
     void doToolbars();
     void doAccounts();
