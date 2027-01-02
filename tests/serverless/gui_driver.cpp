@@ -1233,11 +1233,9 @@ public:
             return;
         }
         if (forwardStep == 0) {
-            const auto candidates = file ? timeline->findChildren<QWidget *>("mamFilePreview")
-                                         : timeline->findChildren<QWidget *>("mamBody");
-            for (auto *body : candidates) {
-                auto *text = qobject_cast<QTextEdit *>(body);
-                if (!body->isVisible() || (!file && (!text || text->toPlainText() != source)))
+            // A downloaded image is inline, while an undownloaded one has a separate card.
+            for (auto *body : timeline->findChildren<QTextEdit *>(QStringLiteral("mamBody"))) {
+                if (!body->isVisible() || (file ? !body->toPlainText().contains(source) : body->toPlainText() != source))
                     continue;
                 QWidget *row = body;
                 while (row && !row->property("_psiMamRowKey").isValid())

@@ -614,7 +614,10 @@ MediaChunkAbort FileSharingChunkSource::fetch(FileSharingItem *item, quint64 off
             }
         }
 
-        auto download = resource->download(FileShareDownloader::Range { offset, length }, source);
+        // A complete HTTP request needs no Range header. Some servers only accept ranges for resuming.
+        const bool wholeHttp = !offset && length == resource->fileSize()
+            && FileSourceSelector::type(source) == FileSourceSelector::Type::HTTP;
+        auto download = resource->download(FileShareDownloader::Range { offset, wholeHttp ? 0 : length }, source);
         download->setJingleSessionPool(
             resource->account()->psi()->fileSharingManager()->jingleMediaSessions(resource->account()));
         const int negotiationIdleMs = FileSourceSelector::type(source) == FileSourceSelector::Type::Jingle

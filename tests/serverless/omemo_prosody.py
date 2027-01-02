@@ -376,17 +376,6 @@ def run(args, base):
             verify_upload_limit(clients[0], file_inputs)
         if not all(roster_empty(client) for client in clients):
             raise RuntimeError("Expected two strangers with empty rosters")
-        if args.forward:
-            carol = fixture(args.port, "user03")
-            clients.append(carol)
-            if not roster_empty(carol):
-                raise RuntimeError("Expected a fresh third account")
-            clients[1].send("<presence to='user03@localhost' type='subscribe'/>")
-            carol.until(b"subscribe")
-            carol.send("<presence to='user02@localhost' type='subscribed'/>")
-            wait_for(lambda: roster_subscription(clients[1], "user03@localhost") == "to",
-                     "Bob can select Carol", processes)
-            clients.pop().close()
         for role, user in roles.items():
             home = base / role
             profile(home, args.port, "default", user, "ci-pass-" + user[-2:])
@@ -444,7 +433,7 @@ def run(args, base):
                 chat_options = ET.SubElement(options.find(ns + "ui"), ns + "chat")
                 ET.SubElement(chat_options, ns + "show-previews", type="bool").text = "true"
                 limit = 0 if args.forward and args.profile == "omemo2" else 1024 * 1024
-                ET.SubElement(chat_options, ns + "auto-download-size", type="qlonglong").text = str(limit)
+                ET.SubElement(chat_options, ns + "auto-download-size", type="int").text = str(limit)
             if args.muc_jingle:
                 if role == "alice":
                     tabs = options.find(ns + "ui/" + ns + "tabs")
@@ -671,12 +660,20 @@ def run(args, base):
         (barriers / "chat").touch()
         if args.forward:
             check_forward("plain")
-            carol = fixture(args.port, "user03")
-            clients.append(carol)
-            clients.append(fixture(args.port, "user01"))
             wait_for(lambda: marker("FORWARD READY file"), "plaintext file forwarding", processes)
+            # Introduce the third contact only after the original two-party test.
+            for user in ("user01", "user02", "user03"):
+                clients.append(fixture(args.port, user))
+            alice, bob, carol = clients
+            if not roster_empty(carol):
+                raise RuntimeError("Expected a fresh third account")
+            bob.send("<presence to='user03@localhost' type='subscribe'/>")
+            carol.until(b"subscribe")
+            carol.send("<presence to='user02@localhost' type='subscribed'/>")
+            wait_for(lambda: roster_subscription(bob, "user03@localhost") == "to",
+                     "Bob can select Carol", processes)
             data = test_png("alice")
-            original = send_file_source(clients[-1], data)
+            original = send_file_source(alice, data)
             if args.profile == "legacy":
                 wait_for(lambda: cached_image(base, "bob", data), "Bob received original bytes", processes)
             (barriers / "forward-file").touch()
