@@ -347,11 +347,11 @@ protected:
     void paintEvent(QPaintEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
     bool viewportEvent(QEvent* event) override;
+    void changeEvent(QEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     ScrollMomentum::Plan scrollPlan() const;
-    enum class WheelStep { Native, HalfRow, TextLine };
-    virtual WheelStep wheelStep() const { return WheelStep::Native; }
+    virtual bool animateWheelSteps() const { return false; }
 
 private:
     using ViewAnchor = LongListCore::ViewAnchor;
@@ -425,6 +425,7 @@ private:
     qint64 contentOffset() const;
     int scrollValueForContentOffset(qint64 offset) const;
     qint64 contentOffsetForScrollValue(int value) const;
+    void updateScrollLineStep();
     void updateScrollBarRange(qint64 preservedOffset);
 
     void onScrollValueChanged();

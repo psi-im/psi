@@ -278,7 +278,7 @@ private slots:
     void acceleratedWheelAccumulatesAndStopsOnNavigation()
     {
         struct AcceleratedList : TestLongListWidget {
-            WheelStep wheelStep() const override { return WheelStep::TextLine; }
+            bool animateWheelSteps() const override { return true; }
         } list;
         list.resize(460, 320);
         list.setDefaultItemHeight(80);
@@ -344,7 +344,7 @@ private slots:
     void pageKeysShareWheelMomentum()
     {
         struct AcceleratedList : TestLongListWidget {
-            WheelStep wheelStep() const override { return WheelStep::TextLine; }
+            bool animateWheelSteps() const override { return true; }
         } list;
         list.resize(460, 320);
         list.setDefaultItemHeight(80);
@@ -2129,10 +2129,40 @@ private slots:
         QVERIFY(visible.contains(9999));
     }
 
+    void wheelLineTracksLiveFontInsteadOfRowHeight()
+    {
+        const int lines = QApplication::wheelScrollLines();
+        const auto restore = qScopeGuard([lines] { QApplication::setWheelScrollLines(lines); });
+        QApplication::setWheelScrollLines(3);
+        TestLongListWidget list;
+        list.resize(420, 360);
+        list.setFactoryHeight(0, 3000);
+        list.setItemCount(1);
+        list.setRangeAvailable(0, 0);
+        list.show();
+        list.scrollToIndex(0, Mattermost::LongListWidget::Alignment::Top);
+        settleEvents();
+        auto* bar = list.verticalScrollBar();
+        QVERIFY(bar->maximum() > 2000);
+        for (int estimate : {60, 600}) {
+            list.setDefaultItemHeight(estimate);
+            for (int pixels : {14, 26}) {
+                QFont font = list.font();
+                font.setPixelSize(pixels);
+                list.setFont(font);
+                const int before = bar->value();
+                QWheelEvent pulse(QPointF(5, 5), QPointF(5, 5), QPoint(), QPoint(0, -120),
+                                  Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+                QApplication::sendEvent(list.viewport(), &pulse);
+                QCOMPARE(bar->value() - before, 3 * list.fontMetrics().lineSpacing());
+            }
+        }
+    }
+
     void wheelNotchNormalizesMouseAndTouchpad()
     {
         struct AcceleratedList : TestLongListWidget {
-            WheelStep wheelStep() const override { return WheelStep::TextLine; }
+            bool animateWheelSteps() const override { return true; }
         } list;
         list.setSmoothScrollingEnabled(false);
         QFont font = list.font();

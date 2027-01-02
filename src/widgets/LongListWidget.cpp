@@ -1416,6 +1416,13 @@ bool LongListWidget::viewportEvent(QEvent* event)
     return QAbstractScrollArea::viewportEvent(event);
 }
 
+void LongListWidget::changeEvent(QEvent* event)
+{
+    QAbstractScrollArea::changeEvent(event);
+    if (event->type() == QEvent::FontChange)
+        updateScrollLineStep();
+}
+
 void LongListWidget::wheelEvent(QWheelEvent* event)
 {
     clearSeek();
@@ -1440,21 +1447,14 @@ void LongListWidget::wheelEvent(QWheelEvent* event)
 
     auto* bar = verticalScrollBar();
     const int before = bar->value();
-    const auto unit = wheelStep();
     int delta;
     {
         // Let Qt handle wheel lines, modifiers, fractional detents and page limits.
         // Commit only the resulting motion through the list's user-scroll path.
         const QSignalBlocker blocker(bar);
-        const int step = bar->singleStep();
-        if (unit == WheelStep::TextLine)
-            bar->setSingleStep(std::max(1, fontMetrics().lineSpacing()));
-        else if (unit == WheelStep::HalfRow)
-            bar->setSingleStep(std::max(24, defaultHeight / 2));
         QAbstractScrollArea::wheelEvent(event);
         delta = bar->value() - before;
         bar->setValue(before);
-        bar->setSingleStep(step);
     }
     if (!delta) {
         // Qt cannot move at an edge, but an outward gesture can request history.
@@ -1465,7 +1465,7 @@ void LongListWidget::wheelEvent(QWheelEvent* event)
             return;
         delta = direction;
     }
-    if (unit != WheelStep::Native && event->phase() == Qt::NoScrollPhase) {
+    if (animateWheelSteps() && event->phase() == Qt::NoScrollPhase) {
         animateScrollStep(delta);
     } else {
         noteUserScrollStarted();
@@ -1952,6 +1952,15 @@ qint64 LongListWidget::contentOffsetForScrollValue(int value) const
     return core.offsetForScrollValue(value, maximumContentOffset(), verticalScrollBar()->maximum());
 }
 
+void LongListWidget::updateScrollLineStep()
+{
+    // A wheel line is one line of text, independent of measured or estimated row heights.
+    // Very large archives map several content pixels to one scrollbar unit.
+    const int line = fontMetrics().lineSpacing();
+    const int step = maximumContentOffset() > INT_MAX ? scrollValueForContentOffset(line) : line;
+    verticalScrollBar()->setSingleStep(std::max(1, step));
+}
+
 void LongListWidget::updateScrollBarRange(qint64 preservedOffset)
 {
     const qint64 maximumOffset = maximumContentOffset();
@@ -1961,15 +1970,13 @@ void LongListWidget::updateScrollBarRange(qint64 preservedOffset)
 
     if (maximumOffset <= INT_MAX) {
         bar->setPageStep(std::max(1, viewport()->height()));
-        bar->setSingleStep(std::max(1, defaultHeight / 3));
     } else {
         const long double scale = static_cast<long double>(maximum)
             / static_cast<long double>(maximumOffset);
         bar->setPageStep(std::max(1,
             static_cast<int>(std::llround(viewport()->height() * scale))));
-        bar->setSingleStep(std::max(1,
-            static_cast<int>(std::llround((defaultHeight / 3.0L) * scale))));
     }
+    updateScrollLineStep();
     bar->setValue(scrollValueForContentOffset(preservedOffset));
 }
 

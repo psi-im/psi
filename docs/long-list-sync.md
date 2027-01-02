@@ -4,7 +4,7 @@ The native timeline uses MatterLeast's MIT-licensed `LongListCore`, `ScrollMomen
 
 ## Current adapter contract
 
-The [six shared files](../AGENTS.md#shared-long-list-sources) use the same relative paths under `src/` here and `sources/` in MatterLeast. Psi supplies cached row heights for the current width and selects font-based wheel steps. Tail growth consults the estimator only for new rows. A structural insert can remap unmeasured estimates. MatterLeast uses uniform heights and half-row wheel steps with a 24-pixel minimum. Qt retains control of line count, fractional steps and page limits.
+The [six shared files](../AGENTS.md#shared-long-list-sources) use the same relative paths under `src/` here and `sources/` in MatterLeast. Psi supplies cached row heights for the current width. MatterLeast uses uniform estimates. Tail growth consults the estimator only for new rows. A structural insert can remap unmeasured estimates. In both projects, all lists use the current list font's line spacing per wheel line, independently of row height. Qt retains control of line count, fractional steps and page limits.
 
 Rows receive their viewport width before the first show. The shared adapter also supports MatterLeast's optional leading spacer, stable visible neighbor on reorder, row-specific hover bounds and momentum-aware message navigation. Psi keeps its own residency, resize, hover and history policies.
 

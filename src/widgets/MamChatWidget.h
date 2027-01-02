@@ -253,7 +253,7 @@ protected:
     void     changeEvent(QEvent *event) override;
     void     paintEvent(QPaintEvent *event) override;
     QColor   hoverHighlightOverlayColor() const override;
-    WheelStep wheelStep() const override { return WheelStep::TextLine; }
+    bool animateWheelSteps() const override { return true; }
 
 private:
     int estimatedItemHeight(int index) const;
