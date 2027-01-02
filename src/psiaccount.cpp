@@ -116,6 +116,7 @@
 #include "iris/xmpp_caps.h"
 #include "iris/xmpp_captcha.h"
 #include "iris/xmpp_carbons.h"
+#include "iris/xmpp_clientstream.h"
 #include "iris/xmpp_encryption.h"
 #include "iris/xmpp_pubsub.h"
 #include "iris/xmpp_stanza.h"
@@ -203,6 +204,11 @@
 #else
 #include <qt6keychain/keychain.h>
 #endif
+#endif
+
+#if defined(HAVE_KEYCHAIN) && defined(IRIS_CLIENTSTREAM_FAST_TOKEN_STORAGE)
+#include "accountfasttoken.h"
+#define PSI_FAST_KEYCHAIN
 #endif
 
 #include <optional>
@@ -524,6 +530,9 @@ public:
     PresetPresence             pendingPresence;
     Status                     loginStatus;
     QMetaObject::Connection    reconnectConnection;
+#ifdef PSI_FAST_KEYCHAIN
+    QPointer<AccountFastToken> fastToken;
+#endif
     quint64                    connectionGeneration = 0;
     bool                       loginInProgress      = false;
     bool                       loginWithPriority    = false;
@@ -1643,6 +1652,12 @@ PsiAccount::PsiAccount(const UserAccount &acc, PsiContactList *parent, TabManage
     setKnownPgpKeys(acc.pgpKnownKeys);
 
     setUserAccount(acc);
+#ifdef PSI_FAST_KEYCHAIN
+    connect(parent, &PsiContactList::accountRemoved, this, [this](PsiAccount *removed) {
+        if (removed == this)
+            forgetFastToken();
+    });
+#endif
     XmlConsole::startAccountLogging(this);
     connect(ProxyManager::instance(), &ProxyManager::proxyRemoved, d, &Private::pm_proxyRemoved);
 
@@ -2042,6 +2057,12 @@ void PsiAccount::setUserAccount(const UserAccount &_acc)
         oldfname = d->pathToProfileEvents();
     }
 
+#ifdef PSI_FAST_KEYCHAIN
+    if (!d->acc.jid.isEmpty()
+        && (d->acc.jid != acc.jid || d->acc.id != acc.id || d->acc.customAuth != acc.customAuth
+            || d->acc.opt_sm != acc.opt_sm))
+        forgetFastToken();
+#endif
     d->acc = acc;
     // An account editor may have opened before migration. Its snapshot
     // must never overwrite a newer per-contact choice.
@@ -2484,8 +2505,13 @@ void PsiAccount::login()
     d->stream->setSMEnabled(d->acc.opt_sm);
 #ifdef IRIS_CLIENTSTREAM_BIND2_FAST
     d->stream->setAllowBind2(d->acc.opt_automatic_resource);
-    if (d->acc.opt_sm && !d->acc.customAuth)
+    if (d->acc.opt_sm && !d->acc.customAuth) {
         d->stream->setFastUserAgent(QUuid(d->acc.id));
+#ifdef PSI_FAST_KEYCHAIN
+        if (d->tls && isKeychainEnabled() && !QUuid(d->acc.id).isNull())
+            d->fastToken = new AccountFastToken(d->stream, AccountFastToken::key(d->acc.id, d->jid.bare()));
+#endif
+    }
 #endif
     if (reconnectAttempt)
         d->startReconnectTimeout();
@@ -2581,6 +2607,15 @@ void PsiAccount::tls_handshaken()
     if (!guard.isCurrent() || isDisconnecting)
         return;
     if (certificateOk) {
+#ifdef PSI_FAST_KEYCHAIN
+        if (d->fastToken) {
+            d->fastToken->restore([this, guard] {
+                if (guard.isCurrent() && !isDisconnecting)
+                    d->tlsHandler->continueAfterHandshake();
+            });
+            return;
+        }
+#endif
         d->tlsHandler->continueAfterHandshake();
     } else {
         logout(false, loggedOutStatus());
@@ -2672,6 +2707,10 @@ void PsiAccount::cs_needAuthParams(bool user, bool pass, bool realm)
                 if (job->error() == QKeychain::NoError) {
                     // REVIEW can we protect from mem dumps?
                     d->acc.pass = static_cast<QKeychain::ReadPasswordJob *>(job)->textData();
+#ifdef PSI_FAST_KEYCHAIN
+                    if (d->fastToken && !d->acc.pass.isEmpty())
+                        d->fastToken->passwordSaved();
+#endif
                 }
                 if (d->acc.pass.isEmpty()) {
                     if (job->error() != QKeychain::EntryNotFound && job->error() != QKeychain::NoError) {
@@ -4219,6 +4258,16 @@ bool PsiAccount::passwordPrompt()
     return false;
 }
 
+void PsiAccount::forgetFastToken()
+{
+#ifdef PSI_FAST_KEYCHAIN
+    if (d->fastToken)
+        d->fastToken->invalidate();
+    else if (!d->acc.jid.isEmpty() && !QUuid(d->acc.id).isNull())
+        AccountFastToken::forget(AccountFastToken::key(d->acc.id, Jid(d->acc.jid).bare()));
+#endif
+}
+
 void PsiAccount::savePassword()
 {
 #ifdef HAVE_KEYCHAIN
@@ -4229,7 +4278,10 @@ void PsiAccount::savePassword()
     pwJob->setTextData(d->acc.pass);
     pwJob->setKey(d->jid.bare());
     pwJob->setAutoDelete(true);
-    connect(pwJob, &QKeychain::Job::finished, this, [this](QKeychain::Job *job) {
+    const auto generation = d->connectionGeneration;
+    connect(pwJob, &QKeychain::Job::finished, this, [this, generation](QKeychain::Job *job) {
+        if (generation != d->connectionGeneration)
+            return;
         if (job->error() != QKeychain::NoError) {
             qWarning("Failed to save password in keyring manager");
             if (job->error() > QKeychain::AccessDeniedByUser) { // unrecoverable
@@ -4237,6 +4289,10 @@ void PsiAccount::savePassword()
             }
             return;
         }
+#ifdef PSI_FAST_KEYCHAIN
+        if (d->fastToken)
+            d->fastToken->passwordSaved();
+#endif
         d->acc.opt_pass = false;
         d->acc.pass.clear();
         emit updatedAccount(); // to rewrite accounts.xml

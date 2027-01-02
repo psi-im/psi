@@ -1,13 +1,14 @@
 -- One disposable account per Prosody instance. Observe the wire without logging secrets.
 local st = require "util.stanza";
 local mode = module:get_option_string("recovery_case");
-local fast = mode == "revoked" and module:depends("sasl2_fast");
+local fast = (mode == "revoked" or mode == "restart") and module:depends("sasl2_fast");
 local sm = "urn:xmpp:sm:3";
 local bind = "urn:xmpp:bind:0";
 local tokens = "urn:xmpp:fast:0";
 local expected_agent = module:get_option_string("account_id");
 if mode == "disabled" or mode == "custom" then expected_agent = nil; end
 local session, silent, probed;
+local logins = 0;
 
 local function record(event)
     module:log("info", "ACCOUNT_TEST %s", event);
@@ -48,6 +49,15 @@ end
 module:hook("pre-presence/bare", function (event)
     if event.stanza.attr.to or event.stanza.attr.type then return; end
     record("presence");
+    if mode == "restart" then
+        session = event.origin;
+        logins = logins + 1;
+        if logins == 2 then
+            fast.revoke_fast_tokens(session.username, session.client_id);
+        end
+        ping("after");
+        return;
+    end
     if session then
         if mode == "reconnect" and session ~= event.origin then
             session = event.origin;
@@ -85,7 +95,7 @@ module:hook_tag(sm, "r", function (origin)
 end, 200);
 
 module:hook("smacks-hibernation-start", function (event)
-    if event.origin ~= session then return; end
+    if mode == "restart" or event.origin ~= session then return; end
     silent = false;
     record("suspended");
     if mode ~= "reconnect" then ping("queued"); end

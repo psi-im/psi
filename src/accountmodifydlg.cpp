@@ -582,6 +582,9 @@ void AccountModifyDlg::save()
         const auto current         = pa->accountOptions();
         acc.lastStatus             = current.lastStatus;
         acc.lastStatusWithPriority = current.lastStatusWithPriority;
+        // A keychain-backed password may be absent from the account snapshot.
+        if (le_pass->isModified() || !acc.opt_pass)
+            pa->forgetFastToken();
         pa->setUserAccount(acc);
 
         if (pa->isActive()) {
