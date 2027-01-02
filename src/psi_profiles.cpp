@@ -34,10 +34,14 @@
 #include "varlist.h"
 
 #include <QApplication>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QDomElement>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QList>
+#include <QMap>
 #include <QTextStream>
 #include <QUuid>
 #include <QtCrypto>
@@ -49,6 +53,24 @@
 
 using namespace XMLHelper;
 using namespace XMPP;
+
+// The options tree can return entries in a different order. Bind the version
+// to the exact account and snapshot, including empty rosters and group names.
+static QString rosterFingerprint(const UserAccount &account)
+{
+    QMap<QString, const RosterItem *> sorted;
+    for (const auto &item : account.roster)
+        sorted.insert(item.jid().full(), &item);
+    QCryptographicHash digest(QCryptographicHash::Sha256);
+    digest.addData(QJsonDocument(QJsonArray { account.rosterVersionJid, account.rosterVersion,
+                                              int(account.roster.size()) }).toJson(QJsonDocument::Compact));
+    for (const auto *item : std::as_const(sorted)) {
+        const QJsonArray fields { item->jid().full(), item->name(), item->subscription().toString(), item->ask(),
+                                  QJsonArray::fromStringList(item->groups()) };
+        digest.addData(QJsonDocument(fields).toJson(QJsonDocument::Compact));
+    }
+    return QString::fromLatin1(digest.result().toHex());
+}
 
 UserAccount::UserAccount() : lastStatus(XMPP::Status::Online) { reset(); }
 
@@ -125,6 +147,8 @@ void UserAccount::reset()
     pgpDisabledChats.clear();
 
     roster.clear();
+    rosterVersion.clear();
+    rosterVersionJid.clear();
 }
 
 UserAccount::~UserAccount() { }
@@ -254,6 +278,12 @@ void UserAccount::fromOptions(OptionsTree *o, QString base)
         ri.setAsk(o->getOption(rbase + ".ask").toString());
         ri.setGroups(o->getOption(rbase + ".groups").toStringList());
         roster += ri;
+    }
+    rosterVersion = o->getOption(base + ".roster-version", QString()).toString();
+    if (!rosterVersion.isEmpty()) {
+        rosterVersionJid = Jid(jid).bare();
+        if (o->getOption(base + ".roster-fingerprint", QString()).toString() != rosterFingerprint(*this))
+            rosterVersion.clear();
     }
 
     groupState.clear();
@@ -415,6 +445,11 @@ void UserAccount::toOptions(OptionsTree *o, QString base)
         o->setOption(rbase + ".subscription", ri.subscription().toString());
         o->setOption(rbase + ".ask", ri.ask());
         o->setOption(rbase + ".groups", ri.groups());
+    }
+
+    if (!rosterVersion.isEmpty() && rosterVersionJid == Jid(jid).bare()) {
+        o->setOption(base + ".roster-version", rosterVersion);
+        o->setOption(base + ".roster-fingerprint", rosterFingerprint(*this));
     }
 
     // now we check for redundant entries

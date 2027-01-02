@@ -10,7 +10,7 @@
 
     <shortdesc xml:lang='en'>Qt-based XMPP client</shortdesc>
 
-    <description xml:lang='en'>Psi is an XMPP client designed for experienced users. It is highly portable and runs on GNU/Linux, MS Windows, macOS, FreeBSD and Haiku.</description>
+    <description xml:lang='en'>Psi is an XMPP client designed for experienced users. It is highly portable and runs on GNU/Linux, MS Windows, macOS, FreeBSD and Haiku. Optional PQ-OMEMO for direct chats follows the experimental Monocles proposal (urn:monocles:omemo-pq:1).</description>
 
     <homepage rdf:resource='https://psi-im.org/'/>
     <download-page rdf:resource='https://psi-im.org/downloads/'/>
@@ -354,8 +354,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0084.html'/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>PEP avatar data and metadata are supported; loading avatars from URLs is not implemented.</xmpp:note>
-        <xmpp:version>1.1.4</xmpp:version>
+        <xmpp:note xml:lang='en'>Publishes and retrieves avatar data and metadata via PEP. External avatar URLs are skipped.</xmpp:note>
+        <xmpp:version>1.1.5</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -441,7 +441,7 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0107.html'/>
         <xmpp:status>complete</xmpp:status>
-        <xmpp:note xml:lang='en'>Personal mood via PEP.</xmpp:note>
+        <xmpp:note xml:lang='en'>Publishes personal mood via PEP, including from status presets.</xmpp:note>
         <xmpp:version>1.2.2</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
@@ -451,7 +451,7 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0108.html'/>
         <xmpp:status>complete</xmpp:status>
-        <xmpp:note xml:lang='en'>Personal activity via PEP.</xmpp:note>
+        <xmpp:note xml:lang='en'>Publishes personal activity via PEP, including from status presets.</xmpp:note>
         <xmpp:version>1.3</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
@@ -638,7 +638,7 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0198.html'/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>Stream-management acknowledgements and resumption, including range validation, rejected enable and failed-resume acknowledgements. Resumed session ID validation and server-advertised maximum resumption time handling are incomplete.</xmpp:note>
+        <xmpp:note xml:lang='en'>Supports acknowledgement probes, counter validation, selective replay and SASL2 inline resumption. Recovery respects the server time limit. Only inline resumption checks the echoed session ID.</xmpp:note>
         <xmpp:version>1.6.3</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
@@ -648,7 +648,7 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0199.html'/>
         <xmpp:status>complete</xmpp:status>
-        <xmpp:note xml:lang='en'>Responds to XMPP pings and sends MUC self-pings; transport keepalive is also handled separately.</xmpp:note>
+        <xmpp:note xml:lang='en'>Responds to pings, sends MUC self-pings and probes the server when stream management is unavailable.</xmpp:note>
         <xmpp:version>2.0.1</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
@@ -737,6 +737,16 @@
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0234.html'/>
         <xmpp:status>complete</xmpp:status>
         <xmpp:version>0.19.1</xmpp:version>
+      </xmpp:SupportedXep>
+    </implements>
+
+    <!-- XEP-0237: Roster Versioning -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0237.html'/>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:note xml:lang='en'>Roster versioning follows RFC 6121 section 2.6, which supersedes XEP-0237. Psi reuses a cached version only when the account JID and roster fingerprint match. It requests a full roster from servers without versioning.</xmpp:note>
+        <xmpp:version>1.3</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -842,7 +852,7 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0297.html'/>
         <xmpp:status>complete</xmpp:status>
-        <xmpp:note xml:lang='en'>Direct message forwarding supports text, sender and delay, including encrypted delivery and a body-only fallback. MAM and Carbons have separate transport handling. Quotes can show inert formatting and file metadata without downloading content. File publication is separate from stanza forwarding.</xmpp:note>
+        <xmpp:note xml:lang='en'>Direct message forwarding supports text, sender and delay, including encrypted delivery and a body-only fallback. MAM and Carbons have separate transport handling. Quotes can show inert formatting and file metadata without downloading content. After confirmation, Psi can separately republish multiple public attachments to a direct recipient.</xmpp:note>
         <xmpp:version>1.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
@@ -863,6 +873,16 @@
         <xmpp:status>partial</xmpp:status>
         <xmpp:note xml:lang='en'>Live text in direct chats, including encrypted transport where supported; body-only encryption pauses live text.</xmpp:note>
         <xmpp:version>1.0</xmpp:version>
+      </xmpp:SupportedXep>
+    </implements>
+
+    <!-- XEP-0307: Unique Room Names for Multi-User Chat -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0307.html'/>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:note xml:lang='en'>Requests a unique room name when the service advertises support. Otherwise, or on failure, Psi suggests a local UUID. A suggestion does not reserve a room.</xmpp:note>
+        <xmpp:version>0.1</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -1008,7 +1028,7 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0371.html'/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>Native Jingle ICE transport for calls and file transfer; ICE-TCP and full active transport restart are not implemented.</xmpp:note>
+        <xmpp:note xml:lang='en'>Jingle ICE supports UDP and active/passive ICE-TCP when direct connections are allowed. Simultaneous TCP open and peer-initiated ICE restart on established sessions are unsupported.</xmpp:note>
         <xmpp:version>0.3.1</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
@@ -1058,7 +1078,7 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0384.html'/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>Native OMEMO 2 (urn:xmpp:omemo:2) with SCE, and legacy eu.siacs.conversations.axolotl interoperability. Encrypted file sharing and members-only OMEMO 2 MUCs are supported; OMEMO 1 and full key lifecycle handling are not implemented.</xmpp:note>
+        <xmpp:note xml:lang='en'>Direct chats support mixed Legacy and OMEMO 2 devices. Rooms use one profile per message. Legacy room encryption covers only the body. Supports OMEMO 2 with SCE and encrypted file sharing. OMEMO 1, automatic signed prekey rotation and the opt-out confirmation flow are unsupported.</xmpp:note>
         <xmpp:version>0.9.1</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
@@ -1069,6 +1089,26 @@
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0385.html'/>
         <xmpp:status>complete</xmpp:status>
         <xmpp:version>0.2.1</xmpp:version>
+      </xmpp:SupportedXep>
+    </implements>
+
+    <!-- XEP-0386: Bind 2 -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0386.html'/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Supports server-assigned resources and inline stream management enablement. Fixed resources use ordinary binding. Inline Carbons are not implemented.</xmpp:note>
+        <xmpp:version>1.1.0</xmpp:version>
+      </xmpp:SupportedXep>
+    </implements>
+
+    <!-- XEP-0388: Extensible SASL Profile -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0388.html'/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>SASL2 over TLS supports inline stream resumption and resource binding without a stream restart. Interactive continuation tasks are not supported.</xmpp:note>
+        <xmpp:version>1.0.4</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 
@@ -1197,7 +1237,7 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0428.html'/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>Parses and produces body fallback ranges for supported extensions, including replies and file sharing; no general fallback processing for all extensions and subjects.</xmpp:note>
+        <xmpp:note xml:lang='en'>Handles reply fallbacks and per-URL file sharing ranges in Unicode code points. General subject fallback processing is missing.</xmpp:note>
         <xmpp:version>0.2.1</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
@@ -1247,7 +1287,7 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0447.html'/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang='en'>File metadata, URL and Jingle sources, compatibility with SIMS and authenticated encrypted file sources; not all source-management workflows are implemented.</xmpp:note>
+        <xmpp:note xml:lang='en'>Prefers SFS for direct resources advertising support. Uses SIMS for compatibility and per-URL fallbacks for inline files. Supports URL, Jingle and encrypted sources. Source management is incomplete.</xmpp:note>
         <xmpp:version>0.3.1</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
@@ -1288,6 +1328,16 @@
         <xmpp:status>partial</xmpp:status>
         <xmpp:note xml:lang='en'>Reply references, quoted previews and fallback handling in supported conversations.</xmpp:note>
         <xmpp:version>0.2.1</xmpp:version>
+      </xmpp:SupportedXep>
+    </implements>
+
+    <!-- XEP-0484: Fast Authentication Streamlining Tokens -->
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource='https://xmpp.org/extensions/xep-0484.html'/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang='en'>Automatic stream recovery can use HT-SHA-256 on verified TLS with an in-memory token per account. Rejected tokens trigger ordinary authentication. No early data or explicit token invalidation.</xmpp:note>
+        <xmpp:version>0.2.0</xmpp:version>
       </xmpp:SupportedXep>
     </implements>
 

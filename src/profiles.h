@@ -74,6 +74,7 @@ public:
     QString proxyID;
 
     XMPP::Roster roster;
+    QString rosterVersion, rosterVersionJid;
     QString      autoStatusPreset;
     XMPP::Status lastStatus;
     bool         lastStatusWithPriority;

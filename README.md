@@ -7,6 +7,7 @@
 [Support chat](xmpp:psi@conference.psi-im.org?join)
 [Wiki](https://psi-im.org/wiki)
 [Dev Wiki](https://github.com/psi-im/psi/wiki)
+[Supported XMPP extensions](psi.doap)
 
 ## License
 
@@ -16,7 +17,7 @@ This program is licensed under the GNU General Public License. See the [COPYING]
 
 Psi is an XMPP client designed for experienced users. It is highly portable and runs on GNU/Linux, MS Windows, macOS, FreeBSD, NetBSD and Haiku.
 
-User interface of program is very flexible in customization. For example, there are "multi windows" and "all in one" modes, support of different iconsets and themes. Psi supports file sharing and audio/video calls. Security is also a major consideration, and Psi provides it for both client-to-server (TLS) and client-to-client (OpenPGP, OTR, OMEMO) via appropriate plugins.
+User interface of program is very flexible in customization. For example, there are "multi windows" and "all in one" modes, support of different iconsets and themes. Psi supports file sharing and audio/video calls. Psi supports TLS for client connections and end-to-end encryption with OpenPGP, OTR and OMEMO. Optional PQ-OMEMO support is experimental.
 
 Psi's networking and cryptographic functionality uses [Iris](https://github.com/psi-im/iris) and [QCA3 (Qt Cryptographic Architecture 3)](https://psi-im.github.io/qca/), a provider-based cryptography library for Qt. See [QCA3 releases](https://github.com/psi-im/qca/releases) for SDKs and source archives.
 
