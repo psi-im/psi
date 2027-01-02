@@ -2,6 +2,7 @@
 """Two real Psi GUI clients; fresh accounts and keys, OMEMO, OpenPGP or OTR."""
 import argparse
 import base64
+import hashlib
 import json
 from datetime import datetime, timezone
 import os
@@ -17,6 +18,7 @@ import sys
 import tempfile
 import time
 import xml.etree.ElementTree as ET
+from xml.sax.saxutils import quoteattr
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "qa/integration/mam-live"))
 from muc_runtime import FixtureClient, profile
@@ -87,6 +89,68 @@ def verify_upload_limit(client, inputs):
     if slot is None or slot.find(f"{{{ns}}}put") is None or slot.find(f"{{{ns}}}get") is None:
         raise RuntimeError("Upload service did not grant a small slot")
     print(f"OMEMO_UI_UPLOAD_LIMIT limit={limits[0]} sizes={sizes}", flush=True)
+
+
+def upload_path(url):
+    parsed = urllib.parse.urlsplit(url)
+    if (parsed.scheme != "https" or parsed.netloc != "localhost:55324"
+            or not parsed.path.startswith("/file_share/") or parsed.fragment):
+        raise RuntimeError("Unexpected upload server or path")
+    return parsed.path
+
+
+def send_file_source(alice, data):
+    ns = "{urn:xmpp:http:upload:0}"
+    alice.send("<iq type='get' to='upload.localhost' id='original-slot'>"
+               f"<request xmlns='urn:xmpp:http:upload:0' filename='forward.png' size='{len(data)}' "
+               "content-type='image/png'/></iq>")
+    slot = ET.fromstring(alice.iq("original-slot")).find(ns + "slot")
+    put = slot.find(ns + "put")
+    original = slot.find(ns + "get").attrib["url"]
+    upload_path(original)
+    upload_path(put.attrib["url"])
+    headers = {h.attrib["name"]: h.text for h in put.findall(ns + "header")
+               if h.attrib["name"].lower() in ("authorization", "cookie", "expires")}
+    headers["Content-Type"] = "image/png"
+    with urllib.request.urlopen(urllib.request.Request(put.attrib["url"], data, headers, method="PUT"),
+                                timeout=10) as response:
+        response.read()
+    digest = base64.b64encode(hashlib.sha256(data).digest()).decode()
+    alice.send("<message to='user02@localhost/psi-runtime' type='chat' id='original-file'>"
+               "<body>forward-caption</body><file-sharing xmlns='urn:xmpp:sfs:0' disposition='inline' id='1'>"
+               "<file xmlns='urn:xmpp:file:metadata:0'><name>forward.png</name><media-type>image/png</media-type>"
+               f"<size>{len(data)}</size><hash xmlns='urn:xmpp:hashes:2' algo='sha-256'>{digest}</hash></file>"
+               f"<sources><url-data xmlns='http://jabber.org/protocol/url-data' target={quoteattr(original)}/>"
+               "</sources></file-sharing></message>")
+    return original
+
+
+def receive_file_copy(carol):
+    # Only use the URL from the new outer share, without Alice's slot or Bob's cache.
+    while True:
+        raw = carol.until(b"</message>")
+        stanza = ET.fromstring(raw[raw.rindex(b"<message"):])
+        if stanza.get("from", "").split("/")[0] != "user02@localhost":
+            continue
+        shares = stanza.findall("{urn:xmpp:sfs:0}file-sharing")
+        if not shares:
+            continue
+        share, = shares
+        source, = share.findall("{urn:xmpp:sfs:0}sources/{http://jabber.org/protocol/url-data}url-data")
+        target = source.attrib["target"]
+        upload_path(target)
+        with urllib.request.urlopen(target, timeout=10) as response:
+            return raw, target, response.read(65536)
+
+
+def cached_image(base, role, plain):
+    for path in (base / role / "profiles/default/shares").rglob("*"):
+        try:
+            if path.is_file() and path.stat().st_size == len(plain) and path.read_bytes() == plain:
+                return True
+        except FileNotFoundError:
+            continue
+    return False
 
 
 def devices_ready(client, wire_profile, minimum=1):
@@ -312,6 +376,15 @@ def run(args, base):
             verify_upload_limit(clients[0], file_inputs)
         if not all(roster_empty(client) for client in clients):
             raise RuntimeError("Expected two strangers with empty rosters")
+        if args.forward:
+            carol = fixture(args.port, "user03")
+            clients.append(carol)
+            clients[1].send("<presence to='user03@localhost' type='subscribe'/>")
+            carol.until(b"subscribe")
+            carol.send("<presence to='user02@localhost' type='subscribed'/>")
+            wait_for(lambda: roster_subscription(clients[1], "user03@localhost") == "to",
+                     "Bob can select Carol", processes)
+            clients.pop().close()
         for role, user in roles.items():
             home = base / role
             profile(home, args.port, "default", user, "ci-pass-" + user[-2:])
@@ -365,7 +438,7 @@ def run(args, base):
             xml = ET.fromstring(path.read_text())
             ns = "{http://psi-im.org/options}"
             options = xml.find(ns + "options")
-            if files:
+            if files or args.forward:
                 chat_options = ET.SubElement(options.find(ns + "ui"), ns + "chat")
                 ET.SubElement(chat_options, ns + "show-previews", type="bool").text = "true"
                 ET.SubElement(chat_options, ns + "auto-download-size", type="qlonglong").text = str(1024 * 1024)
@@ -595,6 +668,25 @@ def run(args, base):
         (barriers / "chat").touch()
         if args.forward:
             check_forward("plain")
+            carol = fixture(args.port, "user03")
+            clients.append(carol)
+            clients.append(fixture(args.port, "user01"))
+            wait_for(lambda: marker("FORWARD READY file"), "plaintext file forwarding", processes)
+            data = test_png("alice")
+            original = send_file_source(clients[-1], data)
+            wait_for(lambda: cached_image(base, "bob", data), "Bob received original bytes", processes)
+            (barriers / "forward-file").touch()
+            wait_for(lambda: "FORWARD FILE CONFIRMED" in (logs / "bob.log").read_text(),
+                     "Bob confirmed the upload to Carol", processes)
+            raw, target, received = receive_file_copy(carol)
+            if (upload_path(original) == upload_path(target) or upload_path(original).encode() in raw
+                    or raw.count(b"forward-caption") != 1 or received != data):
+                raise RuntimeError("Forwarded file did not have an independent URL, single caption and matching bytes")
+            for client in clients:
+                client.close()
+            clients.clear()
+            print("FORWARD_FILE_THREE_ACCOUNTS_PASS", flush=True)
+            (barriers / "forward-file-done").touch()
         wait_for(lambda: marker("UI-PROBE OMEMO CHAT READY"), "both new chats", processes)
         (barriers / "send").touch()
         if otr:
@@ -874,19 +966,9 @@ def run(args, base):
                     if len(ciphertext) != len(plain) + 16 or plain in ciphertext:
                         raise RuntimeError(f"{role}: server did not store authenticated ciphertext")
 
-                def exact_cached_image(owner=role):
-                    root = base / owner / "profiles/default/shares"
-                    for path in root.rglob("*"):
-                        try:
-                            if path.is_file() and path.stat().st_size == len(plain) and path.read_bytes() == plain:
-                                return True
-                        except FileNotFoundError:
-                            continue
-                    return False
-
                 if clipboard:
-                    wait_for(lambda: exact_cached_image(other), "sender's cached clipboard image", processes)
-                wait_for(exact_cached_image, f"{role} authenticated download with exact PNG bytes", processes, 45)
+                    wait_for(lambda: cached_image(base, other, plain), "sender's cached clipboard image", processes)
+                wait_for(lambda: cached_image(base, role, plain), f"{role} authenticated download with exact PNG bytes", processes, 45)
             if jingle:
                 wait_for(lambda: marker("Verified OMEMO JinglePub payload"),
                          "both clients verified encrypted Jingle file contents", processes, 30)
